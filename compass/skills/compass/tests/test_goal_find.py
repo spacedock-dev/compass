@@ -36,6 +36,7 @@ from compass_runtime import (
     lane_permission,
     live_monitor,
     message_events,
+    model_runners,
     project_context,
     reading_jobs,
     reading_long_coordinator,
@@ -48,6 +49,7 @@ from compass_runtime import (
     summary_jobs,
     terminal_client,
     terminal_drift,
+    transcript_lookup,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
@@ -435,7 +437,7 @@ class FindGoalRouteTest(unittest.TestCase):
             "press": True,
             "observer_model": 1,
             "provider": "claude",
-            "model": runtime_observer.CLAUDE_READING_MODEL,
+            "model": model_runners.CLAUDE_READING_MODEL,
         }
         body.update(over)
         return body
@@ -632,9 +634,9 @@ class FindGoalRouteTest(unittest.TestCase):
         with (
             self._model(),
             mock.patch.object(runtime_observer, "CodexGoalModel", side_effect=caller),
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
             mock.patch.object(
-                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+                model_runners, "codex_refusal", return_value=("", str(config.state_dir))
             ),
             self._serving(self._app(config, state, harness, project)) as port,
         ):
@@ -753,7 +755,7 @@ class FindGoalRouteTest(unittest.TestCase):
         config, state = self._runtime()
         runner = mock.Mock(side_effect=self._answer_summary)
         with self._summary(config, state, runner, lambda _: sys.executable) as port:
-            with self._pause_at(port, runtime_observer, "codex_refusal", resume=True) as pool:
+            with self._pause_at(port, model_runners, "codex_refusal", resume=True) as pool:
                 pending = pool.submit(self._summarize, port)
             self._assert_stopped(pending.result())
             runner.assert_not_called()
@@ -770,7 +772,7 @@ class FindGoalRouteTest(unittest.TestCase):
                 config, state = self._runtime()
                 runner = mock.Mock(side_effect=self._answer_summary)
                 with self._summary(config, state, runner, lambda _: sys.executable) as port:
-                    owner = runtime_observer if preparing else self
+                    owner = model_runners if preparing else self
                     name = "codex_refusal" if preparing else "_answer_summary"
                     with self._pause_at(port, owner, name, resume=False) as pool:
                         runner.side_effect = self._answer_summary
@@ -1191,7 +1193,7 @@ class FindGoalRouteTest(unittest.TestCase):
         runner = mock.Mock(side_effect=AssertionError)
         with (
             self._summary(config, state, runner, lambda _: sys.executable) as port,
-            mock.patch.object(runtime_observer, "codex_refusal", return_value=("failed", "")),
+            mock.patch.object(model_runners, "codex_refusal", return_value=("failed", "")),
         ):
             status, body = self._summarize(port)
         self.assertEqual(200, status)
@@ -1970,9 +1972,9 @@ class FindGoalRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+                model_runners, "codex_refusal", return_value=("", str(config.state_dir))
             ),
-            mock.patch.object(runtime_observer, "_spawn_hook", side_effect=pause),
+            mock.patch.object(model_runners, "_spawn_hook", side_effect=pause),
         ):
             self.assertIsNone(caller(PROMPTS_TEXT[0], ""))
         self.assertEqual("stopped-by-pause", caller.metadata()["status"])
@@ -2088,9 +2090,9 @@ class FindGoalRouteTest(unittest.TestCase):
 
         with (
             self._model(block=lambda spawn, _runner: block(0, spawn)) as calls,
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
-            mock.patch.object(runtime_observer, "codex_refusal", return_value=("", "/unused")),
-            mock.patch.object(runtime_observer, "codex_exec", side_effect=codex) as execute,
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(model_runners, "codex_refusal", return_value=("", "/unused")),
+            mock.patch.object(model_runners, "codex_exec", side_effect=codex) as execute,
             self._serving(self._app(config, state)) as port,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):

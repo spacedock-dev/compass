@@ -43,7 +43,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     cli,
     http_api,
-    observer,
+    model_runners,
     project_context,
     reading_policy,
     reading_route,
@@ -296,7 +296,7 @@ class _Journey(_App):
             "press": True,
             "observer_model": 1,
             "provider": "claude",
-            "model": observer.CLAUDE_READING_MODEL,
+            "model": model_runners.CLAUDE_READING_MODEL,
             "consent_token": reading_route.resolve("claude", config=self.config)["consent_token"],
             "allow": True,
             "words_destination": "",

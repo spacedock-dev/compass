@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import claude_settings, observer, reading_capacity, reading_route
+from compass_runtime import claude_settings, model_runners, reading_capacity, reading_route
 
 from .support import make_config
 
@@ -308,7 +308,7 @@ class ClaudeSettingsTest(unittest.TestCase):
 
 class AnalyzeClaudeExecutionTest(unittest.TestCase):
     def test_analyze_execution_controls_are_explicit_and_stdin_is_unchanged(self) -> None:
-        self.assertIn("analyze", inspect.signature(observer.claude_exec).parameters)
+        self.assertIn("analyze", inspect.signature(model_runners.claude_exec).parameters)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "stub.py"
@@ -329,7 +329,7 @@ class AnalyzeClaudeExecutionTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {"DISABLE_COMPACT": "0"}),
             ):
                 for analyze in (False, True):
-                    text, status = observer.claude_exec(
+                    text, status = model_runners.claude_exec(
                         config,
                         "unchanged 界🙂",
                         output_cap_bytes=8192,
@@ -355,7 +355,7 @@ class AnalyzeClaudeExecutionTest(unittest.TestCase):
                 self.assertEqual("0", os.environ["DISABLE_COMPACT"])
 
     def test_a_policy_change_after_preparation_refuses_before_the_runner(self) -> None:
-        self.assertIn("analyze", inspect.signature(observer.prepare_claude_exec).parameters)
+        self.assertIn("analyze", inspect.signature(model_runners.prepare_claude_exec).parameters)
         module = importlib.import_module("compass_runtime.claude_settings")
         with tempfile.TemporaryDirectory() as directory:
             config = dataclasses.replace(make_config(), state_dir=Path(directory))
@@ -369,7 +369,7 @@ class AnalyzeClaudeExecutionTest(unittest.TestCase):
                         module.Controls(refusal="fallback-policy-conflict"),
                     ],
                 ),
-                observer.prepare_claude_exec(
+                model_runners.prepare_claude_exec(
                     config,
                     runner=runner,
                     binary_resolver=lambda _name: "/synthetic/claude",
@@ -386,7 +386,7 @@ class AnalyzeClaudeExecutionTest(unittest.TestCase):
             controls = claude_settings.Controls(deployment="direct", window_limits=(180_000,))
             with (
                 mock.patch.object(claude_settings, "resolve", return_value=controls),
-                observer.prepare_claude_exec(
+                model_runners.prepare_claude_exec(
                     config,
                     runner=runner,
                     binary_resolver=lambda _name: "/synthetic/claude",

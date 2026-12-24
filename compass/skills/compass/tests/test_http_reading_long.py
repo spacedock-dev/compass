@@ -11,11 +11,11 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
-    observer,
     reading_long_plan,
     reading_policy,
     reading_route,
     settings,
+    transcript_lookup,
 )
 from compass_runtime import annotations as annotations_store
 
@@ -91,7 +91,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         )
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             mock.patch.object(
                 reading_policy, "status", side_effect=AssertionError("writer status")
@@ -126,7 +126,7 @@ class LongReadingHTTPTest(unittest.TestCase):
     def test_long_mode_with_noncanonical_native_identity_never_falls_through_ordinary(self) -> None:
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             self.fixture._serving(self.app) as port,
         ):
@@ -146,7 +146,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         before = reading_policy.store_path(self.config).read_bytes()
         with (
             mock.patch.object(reading_route, "resolve", return_value=route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             self.fixture._serving(self.app) as port,
         ):
@@ -174,7 +174,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
             mock.patch.object(
-                observer, "resolve_transcript", side_effect=AssertionError("body resolver")
+                transcript_lookup, "resolve_transcript", side_effect=AssertionError("body resolver")
             ),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             mock.patch.object(
@@ -204,7 +204,7 @@ class LongReadingHTTPTest(unittest.TestCase):
     ) -> None:
         with (
             mock.patch.object(
-                observer, "resolve_transcript", side_effect=AssertionError("resolver")
+                transcript_lookup, "resolve_transcript", side_effect=AssertionError("resolver")
             ),
             self.fixture._serving(self.app) as port,
         ):
@@ -259,7 +259,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         before = reading_policy.store_path(self.config).read_bytes()
         with (
             mock.patch.object(
-                observer, "resolve_transcript", side_effect=AssertionError("resolver")
+                transcript_lookup, "resolve_transcript", side_effect=AssertionError("resolver")
             ),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             self.fixture._serving(self.app) as port,
@@ -297,7 +297,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         before = annotations_store.find(annotations_store.load(self.config), "claude", sid)
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.app, "collect_json", return_value=("owned", board)),
             self.fixture._serving(self.app) as port,
         ):
@@ -326,7 +326,7 @@ class LongReadingHTTPTest(unittest.TestCase):
     def test_stale_intent_route_or_binding_refuses_without_keeping_or_adopting(self) -> None:
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError("collection")),
             self.fixture._serving(self.app) as port,
         ):
@@ -373,7 +373,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         )
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             self.fixture._serving(self.app) as port,
         ):
             status, body = self.get(port)
@@ -395,7 +395,7 @@ class LongReadingHTTPTest(unittest.TestCase):
     def test_settings_change_requires_an_explicit_new_preview(self) -> None:
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             self.fixture._serving(self.app) as port,
         ):
             _, body = self.get(port)
@@ -413,7 +413,7 @@ class LongReadingHTTPTest(unittest.TestCase):
         link.symlink_to(self.path)
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
-            mock.patch.object(observer, "resolve_transcript") as resolve,
+            mock.patch.object(transcript_lookup, "resolve_transcript") as resolve,
             self.fixture._serving(self.app) as port,
         ):
             for path in (str(link), str(self.path.with_name("missing.jsonl")), None):

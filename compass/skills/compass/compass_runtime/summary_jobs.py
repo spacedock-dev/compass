@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from . import io as runtime_io
 from . import (
     lane_permission,
-    observer,
+    model_runners,
     reading_jobs,
     reading_policy,
     reading_route,
@@ -47,7 +47,7 @@ ACTIVE = {"running", "stopping"}
 # Stops the producer reports about itself. Its final result is still offered for saving after
 # one of these; every other reason bars publication
 # (docs/design-session-summary.md#job-and-grant-contract).
-PRODUCER_STOPS = {"daily-cap", "model-unavailable", "stopping", observer.SETTINGS_REFUSED}
+PRODUCER_STOPS = {"daily-cap", "model-unavailable", "stopping", model_runners.SETTINGS_REFUSED}
 # A summary disclosure must not renew Analyze's notice when its content changes.
 CONTENT_VERSION = 2
 # Looked up at each job start, so a test can run the whole-job ceiling on a fake clock.
@@ -440,8 +440,8 @@ class GuardedSummaryModel:
                 job.reason = "stopping"
                 return "", "closed"
             refused = getattr(self.model, "settings_refusal", None)
-            if callable(refused) and refused() == observer.SETTINGS_REFUSED:
-                job.reason = observer.SETTINGS_REFUSED
+            if callable(refused) and refused() == model_runners.SETTINGS_REFUSED:
+                job.reason = model_runners.SETTINGS_REFUSED
                 return "", "unavailable"
             available = getattr(self.model, "available", None)
             if available is not None and not available():
@@ -499,20 +499,20 @@ class ClaudeSummaryModel:
         )
         if timeout <= 0:
             return "", "failed"
-        return observer.claude_exec(
+        return model_runners.claude_exec(
             self.application.config,
             prompt,
             output_cap_bytes=output_cap_bytes,
             system_prompt=session_summary.SYSTEM_PROMPT,
             timeout=timeout,
-            runner=observer.CheckedRunner.for_launch(supervise.run, self.job.launch),
+            runner=model_runners.CheckedRunner.for_launch(supervise.run, self.job.launch),
             on_spawn=self.spawned,
         )
 
     def settings_refusal(self) -> str:
         """The settings check every Claude lane shares, asked before the summary is charged."""
-        refused = observer.claude_lane_refusal(self.application.config.claude_reading_model)
-        return observer.SETTINGS_REFUSED if refused else ""
+        refused = model_runners.claude_lane_refusal(self.application.config.claude_reading_model)
+        return model_runners.SETTINGS_REFUSED if refused else ""
 
     @staticmethod
     def available() -> bool:

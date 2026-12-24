@@ -142,13 +142,13 @@ def _runtime() -> tuple[Any, Any, Any, Any, Any]:
         sys.path.insert(0, skill)
     from compass_runtime import (  # noqa: PLC0415 - operator-only runtime admission
         annotations,
-        observer,
+        model_runners,
         reading,
         reading_policy,
         reading_route,
     )
 
-    return annotations, observer, reading, reading_policy, reading_route
+    return annotations, model_runners, reading, reading_policy, reading_route
 
 
 def _qualification_snapshot() -> dict[str, Any]:
@@ -701,8 +701,8 @@ def config_digest(config: Any) -> str:
 
 def app_binding(application: Any, selected: dict[str, Any]) -> str:
     """Read the actual owned application's native row, source, revision, route and consent."""
-    annotations, observer, _reading, policy, route = _runtime()
-    from compass_runtime import reading_ledger  # noqa: PLC0415
+    annotations, _, _reading, policy, route = _runtime()
+    from compass_runtime import reading_ledger, transcript_lookup  # noqa: PLC0415
 
     config = application.config
     _require(
@@ -738,7 +738,9 @@ def app_binding(application: Any, selected: dict[str, Any]) -> str:
         admit_idle=False,
     )
     _require(scope and not why, "native Claude session is not eligible")
-    transcript = observer.resolve_transcript(config, application.state, "claude", selected["sid"])
+    transcript: Any = transcript_lookup.resolve_transcript(
+        config, application.state, "claude", selected["sid"]
+    )
     _require(
         transcript and Path(transcript).stem == selected["full_sid"],
         "route native transcript identity differs",
@@ -794,7 +796,7 @@ def app_binding(application: Any, selected: dict[str, Any]) -> str:
 
 
 def transport_binding(config: Any, *, claude_executor: Any = None) -> dict[str, Any]:
-    _, observer, _, _, route = _runtime()
+    _, model_runners, _, _, route = _runtime()
     import score_abstention as scorer  # noqa: PLC0415 - existing native identity verifier
     from compass_runtime import rooted_path  # noqa: PLC0415 - the lookup the reading model uses
 
@@ -809,7 +811,7 @@ def transport_binding(config: Any, *, claude_executor: Any = None) -> dict[str, 
             "provider": "claude",
             "destination": route.destination("claude"),
             "model": config.claude_reading_model,
-            "effort": observer.CLAUDE_READING_EFFORT,
+            "effort": model_runners.CLAUDE_READING_EFFORT,
             "binary_sha256": verified.identity[-1],
             "argv_digest": scorer.argv_digest("claude", config, claude_executor=claude_executor),
         }
@@ -819,15 +821,15 @@ def transport_binding(config: Any, *, claude_executor: Any = None) -> dict[str, 
 def install_native_guard() -> Iterator[dict[str, Any]]:
     """Guard this owned genuine server process; no fake provider or replacement HTTP route."""
     qualification_snapshot()
-    _, observer, _, _, _ = _runtime()
+    _, model_runners, _, _, _ = _runtime()
     from compass_runtime import (  # noqa: PLC0415 - canonical runtime seams
         cli,
         rooted_path,
         supervise,
     )
 
-    native_exec = observer.claude_exec
-    native_codex = observer.codex_exec
+    native_exec = model_runners.claude_exec
+    native_codex = model_runners.codex_exec
     native_builder = cli.build_server
     captured: dict[str, Any] = {}
     _mkdir(PRIVATE_DIR)
@@ -910,14 +912,14 @@ def install_native_guard() -> Iterator[dict[str, Any]]:
         current.settle_transport(charge, status, output_digest=sha(raw.encode()))
         return raw, status
 
-    observer.claude_exec = guarded
-    observer.codex_exec = deny_codex
+    model_runners.claude_exec = guarded
+    model_runners.codex_exec = deny_codex
     cli.build_server = build_server
     try:
         yield captured
     finally:
-        observer.claude_exec = native_exec
-        observer.codex_exec = native_codex
+        model_runners.claude_exec = native_exec
+        model_runners.codex_exec = native_codex
         cli.build_server = native_builder
 
 

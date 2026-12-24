@@ -15,7 +15,7 @@ Deliberately not covered:
 - `correction.compose` builds the text the reader copies into the agent's session, and it carries
   the stored `detail` by owner ruling (2026-10-20, quoted in its module docstring). No model is
   sent it.
-- The static system prompts and `observer._queued_prompt_text` take no stored input.
+- The static system prompts and `message_records._queued_prompt_text` take no stored input.
 - The Update summary prompt carries prior phase titles. Those are a stored summary's prose, kept by
   design, and this test seeds no summary store. The tail lede variant is reached only through
   `session_summary.update`, so it is not covered here.
@@ -75,7 +75,9 @@ MARK_EARLIER = "ZQMARK-EARLIER-DEPARTURE-9b2e"
 MARKERS = (MARK_STORED, MARK_EARLIER)
 
 # The modules whose code starts a model call. Each one has a test above that reaches it.
-COVERED_CALLERS = frozenset({"observer.py", "reading.py", "summary_jobs.py", "live_monitor.py"})
+COVERED_CALLERS = frozenset(
+    {"observer.py", "model_runners.py", "reading.py", "summary_jobs.py", "live_monitor.py"}
+)
 
 FIRST_READ = 100.0
 SECOND_READ = 200.0

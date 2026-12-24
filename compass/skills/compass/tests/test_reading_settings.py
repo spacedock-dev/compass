@@ -28,13 +28,14 @@ from compass_runtime import (
     claude_settings,
     cli,
     message_events,
-    observer,
+    model_runners,
     press_checks,
     reading,
     reading_route,
     reading_wording,
     settings,
     tool_entries,
+    transcript_lookup,
 )
 
 from . import test_press_message_reach as reach_tests
@@ -57,7 +58,7 @@ class StoreTest(unittest.TestCase):
     def test_no_store_reads_as_the_defaults_and_they_exceed_the_old_constants(self) -> None:
         self.assertEqual(settings.DEFAULTS, self.load())
         self.assertGreater(
-            settings.DEFAULTS.analyze_prompt_bytes, observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
+            settings.DEFAULTS.analyze_prompt_bytes, model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES
         )
         self.assertGreater(
             settings.DEFAULTS.analyze_record_events, message_events.MAX_PROJECT_EVENTS
@@ -71,7 +72,7 @@ class StoreTest(unittest.TestCase):
         floors = {limit.key: limit.minimum for limit in settings.LIMITS}
         self.assertEqual(
             {
-                "analyze_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
+                "analyze_prompt_bytes": model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
                 "analyze_record_events": message_events.MAX_PROJECT_EVENTS,
                 "analyze_listed_checks": tool_entries.TOOL_REPORT_MAX_ENTRIES,
                 # The board's `turn_scan_max_bytes`, in MiB.
@@ -265,7 +266,7 @@ class RoutesTest(unittest.TestCase):
             admission = analyze_capacity.Admission(
                 "claude",
                 self.config.claude_reading_model,
-                observer.CLAUDE_READING_SYSTEM_PROMPT,
+                model_runners.CLAUDE_READING_SYSTEM_PROMPT,
                 requested_maximum=settings.load(self.config).analyze_prompt_bytes,
             )
             self.assertIsNone(admission("small 界🙂"))
@@ -302,7 +303,7 @@ class CapacityPreviewTest(unittest.TestCase):
             hasattr(analyze_capacity, "preview"), "preview must not imply a measured empty prompt"
         )
         return analyze_capacity.preview(
-            "claude", "claude-sonnet-5-5", observer.CLAUDE_READING_SYSTEM_PROMPT, **kwargs
+            "claude", "claude-sonnet-5-5", model_runners.CLAUDE_READING_SYSTEM_PROMPT, **kwargs
         )
 
     def test_preview_publishes_allowance_without_actual_input_or_admission_claims(self) -> None:
@@ -391,7 +392,7 @@ class CapacityPreviewTest(unittest.TestCase):
             admission = analyze_capacity.Admission(
                 "claude",
                 "claude-sonnet-5-5",
-                observer.CLAUDE_READING_SYSTEM_PROMPT,
+                model_runners.CLAUDE_READING_SYSTEM_PROMPT,
                 requested_maximum=2_097_152,
             )
             self.assertIsNone(admission("small 界🙂"))
@@ -433,7 +434,7 @@ class CapacityPreviewTest(unittest.TestCase):
                 mock.patch.object(claude_settings, "resolve", return_value=controls),
             ):
                 preview = analyze_capacity.preview(
-                    "claude", model, observer.CLAUDE_READING_SYSTEM_PROMPT
+                    "claude", model, model_runners.CLAUDE_READING_SYSTEM_PROMPT
                 )
                 self.assertEqual(524_288, preview["maximum_prompt_bytes"])
                 self.assertFalse(preview["fit_verified"])
@@ -515,7 +516,7 @@ class OnePressBuildsOneTally(reach_tests.PressReachTestCase):
         self.session.save(self.path)
         state = SimpleNamespace(ci_remotes=None)
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(press_checks, "claude_check_press") as press,
         ):
             press_checks.press_checks(

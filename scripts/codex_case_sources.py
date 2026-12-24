@@ -95,6 +95,9 @@ def parser_digest() -> str:
             "redaction/view.py",
             "redaction/words.py",
             "observer.py",
+            "model_runners.py",
+            "message_records.py",
+            "transcript_lookup.py",
             "transcripts.py",
             "codex_transcripts.py",
             "prompt_words.py",
@@ -240,7 +243,13 @@ def _refusals(
     since: float,
     timeline_people: set[str],
 ) -> list[dict[str, Any]]:
-    from compass_runtime import frozen_facts, message_events, observer, record_text, records
+    from compass_runtime import (
+        frozen_facts,
+        message_events,
+        message_records,
+        record_text,
+        records,
+    )
 
     result: list[dict[str, Any]] = []
     seen_directions: set[tuple[object, ...]] = set()
@@ -255,7 +264,7 @@ def _refusals(
             )
             if native_user and (
                 not frozen_facts.codex_person_record(record)
-                or observer.parse_reader_record(record, cap=len(raw)) is None
+                or message_records.parse_reader_record(record, cap=len(raw)) is None
             ):
                 result.append(
                     {

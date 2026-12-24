@@ -28,7 +28,6 @@ from compass_runtime import (
     goal_verdict,
     http_api,
     levels,
-    observer,
     project_context,
     reading,
     reading_ledger,
@@ -36,6 +35,7 @@ from compass_runtime import (
     reading_slot,
     reading_wording,
     supervise,
+    transcript_lookup,
 )
 
 from . import test_reading as base
@@ -1020,7 +1020,9 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
                 focused_context, "_read_ci", side_effect=lambda *_a: launched.append(1)
             ),
             mock.patch.object(reading, "produce", side_effect=produce),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value=str(self.transcript)
+            ),
             mock.patch.object(focused_context, "_session_context", return_value={}),
             mock.patch.object(focused_context, "_facts_of", return_value=[]),
             self.boom(),
@@ -1083,7 +1085,9 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             mock.patch.object(focused_context, "_read_ci", return_value={"number": 7}),
             mock.patch.object(ci_read, "facts", return_value=[green]),
             mock.patch.object(reading, "produce", side_effect=produce),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value=str(self.transcript)
+            ),
             mock.patch.object(focused_context, "_session_context", return_value={}),
             mock.patch.object(focused_context, "_facts_of", return_value=[passed, said]),
             self.boom(),

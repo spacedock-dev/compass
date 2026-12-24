@@ -8,9 +8,9 @@ activity still lists what the agent ran and said, because it is what happened.
 A turn runs from the typed command record (`records.compass_command_record`) to the first of: the
 agent's turn stop (`claude_data.is_turn_stop_record`), any other prompt record, harness-injected
 ones such as a finished background task's notice included (`records.claude_prompt_record`), and a
-message the reader sent while the turn ran (`observer._queued_attachment`), measured as times. It
-is never keyed on the `attributionSkill` field the harness stamps on the agent's records: after a
-model-started Skill call that field stays on the agent's later real work in the same turn
+message the reader sent while the turn ran (`message_records._queued_attachment`), measured as
+times. It is never keyed on the `attributionSkill` field the harness stamps on the agent's records:
+after a model-started Skill call that field stays on the agent's later real work in the same turn
 (docs/captures/claude/skill-action-shapes-2.1.318-macos.jsonl), and a model-started call is the
 agent's own work, so it opens no turn here.
 
@@ -29,7 +29,14 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from . import claude_data, harness_prompts, observer, reading_records, records
+from . import (
+    claude_data,
+    harness_prompts,
+    message_records,
+    reading_records,
+    records,
+    transcript_lookup,
+)
 from . import io as runtime_io
 
 if TYPE_CHECKING:
@@ -90,7 +97,7 @@ def _ends(record: dict[str, Any], after: str | None) -> bool:
     return (
         claude_data.is_turn_stop_record(record, after)
         or records.claude_prompt_record(record)
-        or observer._queued_attachment(record) is not None  # noqa: SLF001
+        or message_records._queued_attachment(record) is not None  # noqa: SLF001
     )
 
 
@@ -239,7 +246,7 @@ def mark(
         if row.get("harness") != "claude":
             continue
         sid = str(row.get("sid") or "")
-        path = observer.resolve_transcript(config, state, "claude", sid)
+        path = transcript_lookup.resolve_transcript(config, state, "claude", sid)
         turns = spans(path) if path else ()
         if turns:
             facts = mark_facts(facts, "claude", sid, turns)

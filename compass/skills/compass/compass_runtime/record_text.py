@@ -8,7 +8,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from . import observer, prompt_words, records
+from . import message_records, prompt_words, records
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -56,7 +56,7 @@ def _unstripped_title(
     """
     if not _carries_paste_tag(record):
         return ""
-    held = observer.parse_reader_record(record, paste_tags=True)
+    held = message_records.parse_reader_record(record, paste_tags=True)
     if held is None:
         return ""
     before = _message_title(config, held["text"].strip(), harness)

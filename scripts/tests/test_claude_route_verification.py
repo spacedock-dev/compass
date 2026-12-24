@@ -478,11 +478,11 @@ class RouteSidecarGuards(unittest.TestCase):
         self.assertEqual(self.route.sha(b"native test-only reply"), settlement["output_digest"])
 
     def _assert_analyze_refused_before_native_charge(
-        self, observer: Any, config: Any, current: Any, sent: list[str]
+        self, model_runners: Any, config: Any, current: Any, sent: list[str]
     ) -> None:
         before = self.state.read_bytes()
         with self.assertRaisesRegex(self.route.RefusalError, "analyze=False"):
-            observer.claude_exec(config, "owned prompt", output_cap_bytes=8192, analyze=True)
+            model_runners.claude_exec(config, "owned prompt", output_cap_bytes=8192, analyze=True)
         self.assertEqual(before, self.state.read_bytes())
         self.assertEqual(0, current.budget_view()["route_attempts"])
         self.assertEqual([], sent)
@@ -500,7 +500,7 @@ class RouteSidecarGuards(unittest.TestCase):
     ) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - owned test-only application
 
-        _annotations, observer, reading, policy, _route = self.route._runtime()
+        _annotations, model_runners, reading, policy, _route = self.route._runtime()
         from compass_runtime import (  # noqa: PLC0415 - real runtime seams
             cli,
             guarded_model,
@@ -537,7 +537,7 @@ class RouteSidecarGuards(unittest.TestCase):
             return "native test-only reply", status
 
         with (
-            mock.patch.object(observer, "claude_exec", side_effect=native),
+            mock.patch.object(model_runners, "claude_exec", side_effect=native),
             mock.patch.object(cli, "build_server", return_value=object()),
             mock.patch.object(self.route, "app_binding", return_value=self.context["app_binding"]),
             mock.patch.object(self.route, "transport_binding", return_value=self.body["transport"]),
@@ -549,7 +549,7 @@ class RouteSidecarGuards(unittest.TestCase):
                 ),
             ),
         ):
-            original_exec = observer.claude_exec
+            original_exec = model_runners.claude_exec
             with self.route.install_native_guard() as captured:
                 cli.build_server(
                     ("127.0.0.1", 0),
@@ -566,7 +566,7 @@ class RouteSidecarGuards(unittest.TestCase):
                 current = self.initialize()
                 if check_analyze_refusal:
                     self._assert_analyze_refused_before_native_charge(
-                        observer, config, current, sent
+                        model_runners, config, current, sent
                     )
                 policy.set_consent(
                     config,
@@ -597,7 +597,7 @@ class RouteSidecarGuards(unittest.TestCase):
                     self._assert_native_job_outcome(app, guarded, status)
                 self.assertEqual(["owned prompt"], sent)
                 with self.assertRaises(self.route.RefusalError):
-                    observer.codex_exec(config, "unapproved codex", output_cap_bytes=8192)
+                    model_runners.codex_exec(config, "unapproved codex", output_cap_bytes=8192)
                 with self.assertRaises(self.route.RefusalError):
                     model("owned prompt", output_cap_bytes=8192)
                 if source_changed:
@@ -606,12 +606,12 @@ class RouteSidecarGuards(unittest.TestCase):
                         current.accept_route({})
                 else:
                     self.assertFalse(current.budget_view()["route_accepted"])
-            self.assertIs(original_exec, observer.claude_exec)
+            self.assertIs(original_exec, model_runners.claude_exec)
 
     def test_native_exception_stays_charged_and_unarmed_guard_never_sends(self) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - owned test-only application
 
-        _annotations, observer, reading, _policy, _route = self.route._runtime()
+        _annotations, model_runners, reading, _policy, _route = self.route._runtime()
         from compass_runtime import cli  # noqa: PLC0415 - real runtime seams
         from compass_runtime import (  # noqa: PLC0415 - actual runtime configuration
             config as runtime_config,
@@ -629,7 +629,7 @@ class RouteSidecarGuards(unittest.TestCase):
         (self.context_dir / "startup.json").unlink()
         with (
             mock.patch.object(
-                observer, "claude_exec", side_effect=RuntimeError("test-only native failure")
+                model_runners, "claude_exec", side_effect=RuntimeError("test-only native failure")
             ) as delegate,
             mock.patch.object(cli, "build_server", return_value=object()),
             mock.patch.object(self.route, "app_binding", return_value=self.context["app_binding"]),
@@ -665,7 +665,7 @@ class RouteSidecarGuards(unittest.TestCase):
     def test_actual_app_binding_reads_native_source_saved_intent_and_real_consent(self) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - test-only collected row owner
 
-        annotations, _observer, _reading, policy, _route = self.route._runtime()
+        annotations, _runners, _reading, policy, _route = self.route._runtime()
         from compass_runtime import config as runtime_config  # noqa: PLC0415 - real configuration
         from compass_runtime import state as runtime_state  # noqa: PLC0415 - real state and stores
 

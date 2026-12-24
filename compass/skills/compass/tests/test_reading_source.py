@@ -22,7 +22,6 @@ from compass_runtime import (
     focused_context,
     levels,
     message_events,
-    observer,
     press_checks,
     reading_evidence,
     reading_ledger,
@@ -37,6 +36,7 @@ from compass_runtime import (
     terminal_reading,
     tool_entries,
     tool_tally,
+    transcript_lookup,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -747,9 +747,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         with (
             mock.patch.object(focused_context, "_record_page", return_value={}),
             mock.patch.object(focused_context, "_remember_progress"),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
             mock.patch.object(
-                observer,
+                transcript_lookup,
                 "codex_child_rollouts",
                 return_value=[str(self.root / f"rollout-{cx.CHILD}.jsonl")],
             ),

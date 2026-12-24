@@ -22,6 +22,7 @@ from compass_runtime import (
     lane_permission,
     live_monitor,
     message_events,
+    model_runners,
     press_checks,
     reading_evidence,
     reading_ledger,
@@ -34,11 +35,11 @@ from compass_runtime import (
     reading_wording,
     settings,
     supervise,
+    transcript_lookup,
     transcript_words,
     typed_press,
 )
 from compass_runtime import annotations as annotation_store
-from compass_runtime import observer as runtime_observer
 from compass_runtime import project_context as runtime_project_context
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
@@ -88,7 +89,9 @@ class PressRoutes(http_server.RouteBase):
             return ""
         application = self.server.application
         transcript = (
-            runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
+            transcript_lookup.resolve_transcript(
+                application.config, application.state, harness, sid
+            )
             if harness in ("claude", "codex")
             else None
         )
@@ -596,7 +599,7 @@ class PressRoutes(http_server.RouteBase):
             hooks.admission = analyze_capacity.Admission(
                 route["provider"],
                 route["model"],
-                runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+                model_runners.CLAUDE_READING_SYSTEM_PROMPT
                 if route["provider"] == runtime_reading_route.CLAUDE
                 else "",
                 requested_maximum=limits.analyze_prompt_bytes,
@@ -899,14 +902,14 @@ class PressRoutes(http_server.RouteBase):
                 application.config,
                 runtime_reading.ClaudeReadingModel(
                     application.config,
-                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, hooks.launch),
+                    runner=model_runners.CheckedRunner.for_launch(supervise.run, hooks.launch),
                     on_spawn=hooks.spawned,
                     analyze=True,
                 )
                 if route["provider"] == runtime_reading_route.CLAUDE
                 else runtime_reading.CodexReadingModel(
                     application.config,
-                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, hooks.launch),
+                    runner=model_runners.CheckedRunner.for_launch(supervise.run, hooks.launch),
                     on_spawn=hooks.spawned,
                 ),
                 application.clock,

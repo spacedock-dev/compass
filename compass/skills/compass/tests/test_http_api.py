@@ -46,6 +46,7 @@ from compass_runtime import (
     lane_permission,
     lifecycle,
     live_monitor,
+    model_runners,
     notifications,
     outline_streams,
     press_checks,
@@ -67,6 +68,7 @@ from compass_runtime import (
     terminal_goal,
     terminal_sessions,
     tool_entries,
+    transcript_lookup,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import asks as runtime_asks
@@ -75,7 +77,6 @@ from compass_runtime import config as runtime_config
 from compass_runtime import git_status as runtime_git_status
 from compass_runtime import io as runtime_io
 from compass_runtime import observation as observation_module
-from compass_runtime import observer as runtime_observer
 from compass_runtime import project_context as runtime_project_context
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
@@ -6239,7 +6240,7 @@ class ReadingRouteTest(unittest.TestCase):
         }
         body.update(over)
         if body["provider"] == "claude":
-            body.setdefault("model", runtime_observer.CLAUDE_READING_MODEL)
+            body.setdefault("model", model_runners.CLAUDE_READING_MODEL)
         if "mode" not in body and "consent_token" not in body and self.press_config is not None:
             route = runtime_reading_route.resolve(str(body["harness"]), config=self.press_config)
             if "consent_token" in route:
@@ -6476,7 +6477,7 @@ class ReadingRouteTest(unittest.TestCase):
         with (
             mock.patch.object(runtime_git_status, "executable", which),
             mock.patch.object(
-                runtime_observer,
+                transcript_lookup,
                 "resolve_transcript",
                 return_value="/recorded/session.jsonl" if folder else "",
             ),
@@ -7232,7 +7233,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, body)
         self.assertEqual(1, len(calls))
         self.assertEqual(["claude"], self.providers)
-        self.assertIn(runtime_observer.CLAUDE_READING_MODEL, self._stamp(config, "claude"))
+        self.assertIn(model_runners.CLAUDE_READING_MODEL, self._stamp(config, "claude"))
 
     def test_a_claude_code_session_without_claude_on_path_is_read_by_codex(self) -> None:
         config, state = self._runtime()
@@ -7244,7 +7245,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, body)
         self.assertEqual(1, len(calls))
         self.assertEqual(["codex"], self.providers)
-        self.assertIn(runtime_observer.OBSERVER_MODEL, self._stamp(config, "claude"))
+        self.assertIn(model_runners.OBSERVER_MODEL, self._stamp(config, "claude"))
 
     def test_a_forged_claude_press_on_a_codex_route_spends_nothing_and_saves_nothing(
         self,
@@ -7691,7 +7692,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(["claude", "claude"], self.providers)
         # The legacy `allow` field is a plain press: it records no Claude Code Allow.
         self.assertEqual({"codex": True, "claude": False}, self._consents(config))
-        self.assertIn(runtime_observer.CLAUDE_READING_MODEL, self._stamp(config, "claude"))
+        self.assertIn(model_runners.CLAUDE_READING_MODEL, self._stamp(config, "claude"))
 
     def test_a_claude_code_allow_covers_a_pi_session_that_falls_back_to_it(self) -> None:
         """Per provider, not per harness (owner, 2026-10-02).
@@ -9686,7 +9687,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     ("Legacy", root.name), (row["annotation_goal"], Path(row["project"]).name)
                 )
         self.assertEqual(
-            str(path), runtime_observer.resolve_transcript(app.config, app.state, "codex", "abc")
+            str(path), transcript_lookup.resolve_transcript(app.config, app.state, "codex", "abc")
         )
 
     def test_a_reader_refreshing_a_large_codex_store_rereads_only_changes_and_note_roots(
@@ -12289,9 +12290,9 @@ class SummaryStoreHTTPTest(unittest.TestCase):
         with (
             self.serving() as port,
             mock.patch.object(self.application, "collect_json", side_effect=collection),
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(summary_jobs, "start_source") as start,
-            mock.patch.object(runtime_observer, "prepare_claude_exec") as model,
+            mock.patch.object(model_runners, "prepare_claude_exec") as model,
         ):
             for _ in range(2):
                 status, answer = self.request(port, "GET", "/api/summary?harness=claude&sid=root")
@@ -12350,7 +12351,9 @@ class SummaryStoreHTTPTest(unittest.TestCase):
         idle = dict(self.row, ended_at=None, finished_at=90.0, state="idle")
         handler = self.handler(route)
         stop = handler.server.stopping = threading.Event()
-        with mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             with mock.patch.object(
                 self.application,
                 "collect_json",
@@ -12394,7 +12397,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
 
         with (
             mock.patch.object(focused_context, "assemble_project_drift", side_effect=resume),
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
         ):
             handler._project_context(urlparse(route))
             answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
@@ -12419,7 +12422,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
         route = "/api/project-context?project=synthetic&session=claude:root"
         with (
             self.serving() as port,
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(session_summary, "summarize") as model,
         ):
             first = self.request(port, "GET", route)[1]["sources"]["outline"]
@@ -12443,9 +12446,9 @@ class SummaryStoreHTTPTest(unittest.TestCase):
         """
         with (
             self.serving() as port,
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(runtime_observer, "prepare_claude_exec") as claude,
-            mock.patch.object(runtime_observer, "codex_exec") as codex,
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(model_runners, "prepare_claude_exec") as claude,
+            mock.patch.object(model_runners, "codex_exec") as codex,
             mock.patch.object(session_summary, "summarize") as model_seam,
         ):
             for _ in range(2):
@@ -12511,9 +12514,9 @@ class SummaryStoreHTTPTest(unittest.TestCase):
     def test_focused_handler_serves_second_open_without_a_model(self) -> None:
         handler = self.handler()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(runtime_observer, "prepare_claude_exec") as claude,
-            mock.patch.object(runtime_observer, "codex_exec") as codex,
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(model_runners, "prepare_claude_exec") as claude,
+            mock.patch.object(model_runners, "codex_exec") as codex,
             mock.patch.object(session_summary, "summarize") as model_seam,
         ):
             for _ in range(2):
@@ -12601,7 +12604,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
     def test_second_open_with_models_enabled_makes_no_call_and_no_summary_charge(self) -> None:
         model = Replies()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             first = self.request_summary()
@@ -12648,7 +12651,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         )
         model = Replies()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             handler = self.request_summary()
@@ -12680,7 +12683,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
         model = Replies()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(session_source, "read", side_effect=held_read),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
@@ -12703,7 +12706,9 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
     def test_background_plan_refusal_reports_largest_read_before_first_call(self) -> None:
         self.application.config = dataclasses.replace(self.config, session_summary_max_calls=1)
-        with mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             handler = self.request_summary()
             self.assertEqual(202, handler._send.call_args.args[2])
             wait_job(self.application, "claude", "root", timeout=WAIT_SEC)
@@ -12730,7 +12735,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         )
         model = Replies()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             handler = self.request_summary(action="update", origin="press")
@@ -12759,7 +12764,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             return page
 
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(session_source, "read", side_effect=slow_read),
             mock.patch.object(self.jobs, "_monotonic", side_effect=lambda: now[0]),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
@@ -12795,7 +12800,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
                 with (
                     mock.patch.object(
-                        runtime_observer, "resolve_transcript", return_value=str(self.path)
+                        transcript_lookup, "resolve_transcript", return_value=str(self.path)
                     ),
                     mock.patch.object(session_source, "read", side_effect=read_then_stop),
                     mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
@@ -12826,7 +12831,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             return answer
 
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(session_summary, "plan", side_effect=plan_then_age),
             mock.patch.object(self.jobs, "_monotonic", side_effect=lambda: now[0]),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
@@ -12887,7 +12892,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
     def summarize_to_the_end(self) -> None:
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=Replies()),
         ):
             self.request_summary()
@@ -12911,7 +12916,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             return Replies()(prompt, output_cap_bytes=output_cap_bytes)
 
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             self.request_summary()
@@ -13168,7 +13173,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
         off = json.dumps({"consent": "off", "press": True, "observer_model": 1}).encode()
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             self.request_summary(origin="press")
@@ -13199,7 +13204,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             return replies(prompt, output_cap_bytes=output_cap_bytes)
 
         with (
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.jobs, "ClaudeSummaryModel", return_value=model),
         ):
             self.request_summary(origin="press")

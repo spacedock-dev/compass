@@ -17,6 +17,7 @@ from . import (
     declared_sessions,
     frozen_facts,
     message_events,
+    model_runners,
     observer,
     project_gates,
     project_timeline,
@@ -29,6 +30,7 @@ from . import (
     semantic_history,
     spacedock,
     tool_entries,
+    transcript_lookup,
     transcripts,
 )
 from . import sessions as runtime_sessions
@@ -236,7 +238,7 @@ def focused_transcript(
     config: RuntimeConfig, state: RuntimeState, row: Mapping[str, Any]
 ) -> str | None:
     harness, sid = str(row.get("harness")), str(row.get("sid"))
-    path = observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     if path and harness == "claude":
         native = row.get("resume_id")
         if not native or os.path.basename(path) != f"{native}.jsonl":
@@ -267,7 +269,7 @@ def _project_workflow_discovery(  # noqa: PLR0913 - apply the same focus binding
         transcript_path = (
             focused_transcript(config, state, session)
             if (harness, sid) == focus
-            else observer.resolve_transcript(config, state, harness, sid)
+            else transcript_lookup.resolve_transcript(config, state, harness, sid)
         )
         if transcript_path is None:
             continue
@@ -721,7 +723,7 @@ def _active_child_assignments(
         if not isinstance(child_sid, str) or not child_sid:
             assignments.append({**row, "assignment": None, "confidence": "unavailable"})
             continue
-        transcript_path = observer.resolve_transcript(config, state, "codex", child_sid)
+        transcript_path = transcript_lookup.resolve_transcript(config, state, "codex", child_sid)
         if transcript_path is None:
             assignments.append({**row, "assignment": None, "confidence": "unavailable"})
             continue
@@ -786,10 +788,17 @@ def _collect_without_transcript(
     """
     events, history_events, history_source_scans, unavailable = sinks
     harness, sid = identity["harness"], identity["sid"]
-    path = observer.resolve_directions(config, state, harness, sid)
+    path = transcript_lookup.resolve_directions(config, state, harness, sid)
     if path is None:
-        known = harness in (*observer.TRANSCRIPT_HARNESSES, *observer.DIRECTION_HARNESSES)
-        reason = observer.TRANSCRIPT_NOT_FOUND if known else observer.READER_UNAVAILABLE
+        known = harness in (
+            *transcript_lookup.TRANSCRIPT_HARNESSES,
+            *transcript_lookup.DIRECTION_HARNESSES,
+        )
+        reason = (
+            transcript_lookup.TRANSCRIPT_NOT_FOUND
+            if known
+            else transcript_lookup.READER_UNAVAILABLE
+        )
         unavailable.append({**identity, "reason": reason})
         return
     events.extend(message_events.instruction_events(config, path, harness, sid))
@@ -896,7 +905,7 @@ def observer_disclosure() -> str:
         "A focused refresh sends redacted transcript excerpts and workflow stage through "
         f"Codex to {reading_route.destination('codex') or 'an unnamed destination'} "
         "for a goal summary. Each prompt is capped "
-        f"at {records.size_in_kb(observer.OBSERVER_MODEL_MAX_PROMPT_BYTES)}, with a 60-second "
+        f"at {records.size_in_kb(model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES)}, with a 60-second "
         "timeout "
         "and one call in flight per session. A focused refresh can include up to three "
         "active child sessions. Pause all AI use or --no-observer-model stops these calls."
@@ -1029,11 +1038,11 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 notices=child_notices,
             )
         if (
-            harness in observer.DIRECTION_HARNESSES
+            harness in transcript_lookup.DIRECTION_HARNESSES
             or (
                 transcript_path := focused_transcript(config, state, session)
                 if is_focused
-                else observer.resolve_transcript(config, state, harness, sid)
+                else transcript_lookup.resolve_transcript(config, state, harness, sid)
             )
             is None
         ):
@@ -1101,7 +1110,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 else tool_entries.TOOL_REPORT_MAX_ENTRIES
             ),
             child_paths=(
-                observer.codex_child_rollouts(config, state, transcript_path)
+                transcript_lookup.codex_child_rollouts(config, state, transcript_path)
                 if harness == "codex"
                 else None
             ),
@@ -1187,7 +1196,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 ),
                 {},
             ),
-            "max_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
+            "max_prompt_bytes": model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
             "disclosure": observer_disclosure(),
         },
         "project": published,

@@ -170,7 +170,7 @@ class RuntimeState:
         default_factory=lambda: ExpiringCache(CODEX_CHECK_CACHE_ENTRIES, CODEX_CHECK_CACHE_SEC)
     )
     # (the store directories' mtimes, every child rollout by its root's session id), so a collect
-    # and a press list no store per session. See `observer.codex_child_rollouts`.
+    # and a press list no store per session. See `transcript_lookup.codex_child_rollouts`.
     codex_child_index: tuple[tuple[Any, ...], dict[str, list[str]]] | None = None
     # What each rollout's head said when the index last read it: the root session id a child names,
     # or "" for a root. A head is written once, so a rebuild reads only the heads it has not read.

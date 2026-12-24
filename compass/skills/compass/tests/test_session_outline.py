@@ -27,11 +27,12 @@ from urllib.parse import urlparse
 from compass_runtime import (
     aggregate,
     http_api,
-    observer,
+    model_runners,
     project_scripts,
     reader_checks,
     summary_store,
     tool_tally,
+    transcript_lookup,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -357,7 +358,7 @@ class SessionOutlineTest(unittest.TestCase):
             with (
                 self.subTest(error=error),
                 mock.patch.object(
-                    self.outline.observer, "resolve_transcript", return_value=str(self.path)
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
                 ),
                 mock.patch.object(outline_streams, "_outline_stamps", side_effect=error),
             ):
@@ -564,7 +565,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=2500
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             result, _plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         first = result["blocks"][0]
         self.assertTrue(first["opening"])
@@ -590,7 +593,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1_000_000
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             result, _plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         first = result["blocks"][0]
         self.assertTrue(first["opening"])
@@ -605,7 +610,7 @@ class SessionOutlineTest(unittest.TestCase):
         meter = test_session_source.SessionSourceTest()
         meter.source = self.source
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             meter._meter_source_reads() as reads,
         ):
             for _poll in range(4):
@@ -645,7 +650,9 @@ class SessionOutlineTest(unittest.TestCase):
     ) -> None:
         self._large()
         config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             result, _plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertTrue(result["coverage"]["unread"])
         self.assertGreater(result["coverage"]["unread"][0]["start_offset"], 0)
@@ -669,7 +676,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=4000, session_outline_head_bytes=3000
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             result, _plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         first, second = result["blocks"]
         self.assertEqual(
@@ -695,7 +704,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1000
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             result, _plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertGreater(result["coverage"]["start_offset"], 0)
         self.assertTrue(result["blocks"])
@@ -704,7 +715,7 @@ class SessionOutlineTest(unittest.TestCase):
     def test_a_read_that_starts_at_the_beginning_makes_no_head_read(self) -> None:
         self._large(3)
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(
                 outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read,
@@ -735,7 +746,9 @@ class SessionOutlineTest(unittest.TestCase):
         transcript = Transcript(self.root)
         transcript.prompt("Read the synthetic record.")
         transcript.save(self.path)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first = self.outline.for_session(self.config, self.state, "claude", "root")
             with mock.patch.object(
                 outline_streams, "_read_outline", side_effect=AssertionError("cache must stat only")
@@ -760,7 +773,9 @@ class SessionOutlineTest(unittest.TestCase):
         path = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
         child.save(path)
 
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.outline.for_session(self.config, self.state, "claude", "root")
             first = self.outline.for_session(self.config, self.state, "claude", "root")
             self.assertTrue(first["coverage"]["complete"])
@@ -792,7 +807,9 @@ class SessionOutlineTest(unittest.TestCase):
         transcript.prompt("Original request.")
         transcript.save(self.path)
 
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first = self.outline.for_session(self.config, self.state, "claude", "root")
             self.assertTrue(first["coverage"]["complete"])
 
@@ -826,7 +843,9 @@ class SessionOutlineTest(unittest.TestCase):
         for refusal in ("unreadable_subagent", "outline_dependency_limit"):
             with (
                 self.subTest(refusal=refusal),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
             ):
                 state = build_runtime_state(self.config, started=1)
                 if refusal == "unreadable_subagent":
@@ -869,7 +888,9 @@ class SessionOutlineTest(unittest.TestCase):
             for row in child.rows:
                 row["isSidechain"] = True
             child.save(directory / f"agent-{index:04x}.jsonl")
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(44):
                 answer = self.outline.for_session(self.config, self.state, "claude", "root")
                 if answer["reason"] or answer["coverage"]["complete"]:
@@ -891,7 +912,7 @@ class SessionOutlineTest(unittest.TestCase):
                 row["isSidechain"] = True
             child.save(directory / f"agent-{index:04x}.jsonl")
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline, "_FACT_LIMITS", self.outline._FactLimits(facts=3)),
         ):
             for _poll in range(6):
@@ -930,7 +951,9 @@ class SessionOutlineTest(unittest.TestCase):
         opening_id = expected["blocks"][0]["prompt"]["fact_id"]
         newest_id = expected["blocks"][-1]["prompt"]["fact_id"]
 
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
             self.assertFalse(first["coverage"]["complete"])
             self.assertTrue(first["blocks"][0]["opening"])
@@ -971,7 +994,7 @@ class SessionOutlineTest(unittest.TestCase):
     def test_impossible_retained_metadata_limit_never_retries_source_reads(self) -> None:
         self._large()
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline, "_FACT_LIMITS", self.outline._FactLimits(bytes=1)),
             mock.patch.object(
                 outline_streams, "_read_outline", wraps=outline_streams._read_outline
@@ -990,7 +1013,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1800
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
             graph = next(iter(self.state.session_outlines.values()))
             before = graph.extras.checkpoint
@@ -1024,7 +1049,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=4000
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.outline.for_session_with_plan(config, self.state, "claude", "root")
         graph = next(iter(self.state.session_outlines.values()))
         self.assertIsNotNone(self.outline._measure_facts(graph, self.outline._FACT_LIMITS))
@@ -1078,7 +1105,7 @@ class SessionOutlineTest(unittest.TestCase):
         meter.source = self.source
         answers = []
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             meter._meter_source_reads() as reads,
         ):
             for _poll in range(100):
@@ -1237,7 +1264,9 @@ class SessionOutlineTest(unittest.TestCase):
         transcript.write(str(self.root / "package.json"))
         transcript.prompt("Final. " + "padding " * 200)
         transcript.save(self.path)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.outline.for_session_with_plan(self.config, self.state, "claude", "root")
             pending, _ = self.outline.for_session_with_plan(
                 self.config, self.state, "claude", "root"
@@ -1261,7 +1290,7 @@ class SessionOutlineTest(unittest.TestCase):
         transcript.bash("pnpm typecheck", "1 passed")
         transcript.save(self.path)
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0),
         ):
             answer, _ = self.outline.for_session_with_plan(
@@ -1297,7 +1326,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1800
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(20):
                 answer, plan = self.outline.for_session_with_plan(
                     config, self.state, "claude", "root"
@@ -1325,7 +1356,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1800
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(20):
                 answer, plan = self.outline.for_session_with_plan(
                     config, self.state, "claude", "root"
@@ -1354,7 +1387,7 @@ class SessionOutlineTest(unittest.TestCase):
             return result
 
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(outline_streams, "_read_outline", side_effect=blocked),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
@@ -1391,7 +1424,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=6000, session_outline_head_bytes=1800
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             accepted = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         with self._blocked_poll(config) as (pool, _first, calls):
             second = pool.submit(
@@ -1416,7 +1451,9 @@ class SessionOutlineTest(unittest.TestCase):
             self.assertEqual(["root"], calls)
         self.assertEqual("stale", first.result()[0]["state"])
         self.assertEqual({}, self.state.session_outlines)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             current = self.outline.for_session_with_plan(changed, self.state, "claude", "root")
         self.assertEqual("ok", current[0]["state"])
         self.assertEqual(0, self.state.session_outline_active)
@@ -1439,7 +1476,9 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertIn("unconfirmed", [gap["reason"] for gap in late["coverage"]["unread"]])
         # The bytes it read are not the replacement's: the next poll hashes them, finds the
         # difference and reads the replacement from zero.
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             current = self.outline.for_session(self.config, self.state, "claude", "root")
         self.assertTrue(current["coverage"]["complete"])
         self.assertEqual(
@@ -1459,7 +1498,9 @@ class SessionOutlineTest(unittest.TestCase):
             self.assertEqual("ok", newer[0]["state"])
             self.assertEqual(["root", "root"], calls)
         self.assertEqual("stale", first.result()[0]["state"])
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.assertIs(
                 newer[0],
                 self.outline.for_session_with_plan(self.config, self.state, "claude", "root")[0],
@@ -1484,7 +1525,9 @@ class SessionOutlineTest(unittest.TestCase):
                 self.assertEqual(["root"], calls)
                 self.assertEqual(1, self.state.session_outline_active)
         self.assertEqual(0, self.state.session_outline_active)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.assertEqual(
                 "ok",
                 self.outline.for_session_with_plan(config, self.state, "claude", "after")[0][
@@ -1494,7 +1537,9 @@ class SessionOutlineTest(unittest.TestCase):
 
     def test_source_exception_releases_slot_and_active_permit(self) -> None:
         self._large(2)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             with (
                 mock.patch.object(
                     outline_streams,
@@ -1531,7 +1576,9 @@ class SessionOutlineTest(unittest.TestCase):
         ]
         with ExitStack() as stack:
             stack.enter_context(
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path))
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                )
             )
             for owner, name in owners:
                 real = getattr(owner, name)
@@ -1572,7 +1619,9 @@ class SessionOutlineTest(unittest.TestCase):
             meter.source = self.source
             with (
                 self.subTest(stage=stage),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(
                     self.outline.time, "monotonic", side_effect=lambda now=now: now[0]
                 ),
@@ -1624,7 +1673,7 @@ class SessionOutlineTest(unittest.TestCase):
         meter = test_session_source.SessionSourceTest()
         meter.source = self.source
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             meter._meter_source_reads() as reads,
         ):
             for _poll in range(24):
@@ -1659,7 +1708,7 @@ class SessionOutlineTest(unittest.TestCase):
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(
                 self.outline.session_summary,
                 "plan",
@@ -1729,7 +1778,9 @@ class SessionOutlineTest(unittest.TestCase):
 
             with (
                 self.subTest(finish=finish, changed=changed),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(
                     self.outline.time, "monotonic", side_effect=lambda now=now: now[0]
                 ),
@@ -1787,7 +1838,7 @@ class SessionOutlineTest(unittest.TestCase):
 
         config = dataclasses.replace(self.config, session_outline_max_seconds=10)
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(outline_streams, "_outline_stamps", side_effect=inventory),
             mock.patch.object(outline_streams, "_read_outline", side_effect=read),
@@ -1806,7 +1857,7 @@ class SessionOutlineTest(unittest.TestCase):
             return real(*args, **kwargs)
 
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(outline_streams, "_read_outline", side_effect=spy),
         ):
             real_finish = outline_streams._outline_finish_stamps
@@ -1839,7 +1890,7 @@ class SessionOutlineTest(unittest.TestCase):
             return real(*args, **kwargs)
 
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(outline_streams, "_read_outline", side_effect=spy),
         ):
             real_finish = outline_streams._outline_finish_stamps
@@ -1889,7 +1940,9 @@ class SessionOutlineTest(unittest.TestCase):
 
             self.source_read = outline_streams._read_outline
             with (
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
                 mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
                 mock.patch.object(outline_streams, "_outline_stamps", side_effect=spy),
@@ -1915,7 +1968,7 @@ class SessionOutlineTest(unittest.TestCase):
 
         config = dataclasses.replace(self.config, session_outline_max_seconds=10)
         with (
-            mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
+            mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=resolve),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(outline_streams, "_outline_stamps", side_effect=spy),
         ):
@@ -1939,7 +1992,7 @@ class SessionOutlineTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                observer,
+                transcript_lookup,
                 "resolve_transcript",
                 side_effect=lambda _c, _s, _h, sid: str(self.path if sid == "root" else other),
             ),
@@ -2006,7 +2059,7 @@ class SessionOutlineTest(unittest.TestCase):
         meter = test_session_source.SessionSourceTest()
         meter.source = self.source
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             meter._meter_source_reads() as reads,
         ):
             for _poll in range(30):
@@ -2048,7 +2101,7 @@ class SessionOutlineTest(unittest.TestCase):
             json.dumps(test_record_pages.RecordPagesTest.record(0, harness="codex")) + "\n"
         )
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline, "_FACT_LIMITS", self.outline._FactLimits(bytes=1)),
         ):
             answer, plan = self.outline.for_session_with_plan(
@@ -2073,7 +2126,9 @@ class SessionOutlineTest(unittest.TestCase):
             session_summary_max_calls=3,
             session_summary_call_timeout=61,
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             with mock.patch.object(
                 outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read:
@@ -2107,7 +2162,9 @@ class SessionOutlineTest(unittest.TestCase):
             transcript.prompt(f"Read synthetic record number {n} with some padding words.")
         transcript.save(self.path)
         config = dataclasses.replace(self.config, session_outline_max_bytes=600)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             outline, plan = self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertFalse(outline["coverage"]["complete"])
         assert plan is not None
@@ -2129,7 +2186,9 @@ class SessionOutlineTest(unittest.TestCase):
         transcript.prompt("Read the synthetic record.")
         transcript.save(self.path)
         config = dataclasses.replace(self.config, session_outline_max_seconds=-1.0)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first = self.outline.for_session(config, self.state, "claude", "root")
             second = self.outline.for_session(config, self.state, "claude", "root")
         self.assertEqual("ok", first["state"])
@@ -2156,7 +2215,7 @@ class SessionOutlineTest(unittest.TestCase):
 
     def test_unsupported_does_not_resolve_or_stat(self) -> None:
         with mock.patch.object(
-            observer, "resolve_transcript", side_effect=AssertionError("no disk")
+            transcript_lookup, "resolve_transcript", side_effect=AssertionError("no disk")
         ):
             result = self.outline.for_session(self.config, self.state, "pi", "root")
         self.assertEqual(
@@ -2176,7 +2235,9 @@ class SessionOutlineTest(unittest.TestCase):
             session_outline_head_bytes=1000,
             session_outline_max_blocks=64,
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for expected in (18, 19):
                 for _poll in range(30):
                     answer, _ = self.outline.for_session_with_plan(
@@ -2246,7 +2307,7 @@ class SessionOutlineTest(unittest.TestCase):
         meter = test_session_source.SessionSourceTest()
         meter.source = self.source
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(
                 self.source, "source_stamps", side_effect=AssertionError("unbounded inventory")
             ),
@@ -2292,7 +2353,7 @@ class SessionOutlineTest(unittest.TestCase):
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(
                 self.source,
                 "source_stamps",
@@ -2325,7 +2386,9 @@ class SessionOutlineTest(unittest.TestCase):
 
             with (
                 self.subTest(fail_at=fail_at),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(outline_streams, "_outline_finish_stamps", too_many_helpers),
             ):
                 state = build_runtime_state(self.config, started=1)
@@ -2343,7 +2406,9 @@ class SessionOutlineTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first, _ = self.outline.for_session_with_plan(self.config, self.state, "claude", "root")
             checkpoint = next(iter(self.state.session_outlines.values())).extras.checkpoint
             real = outline_streams._outline_stamps
@@ -2392,7 +2457,9 @@ class SessionOutlineTest(unittest.TestCase):
         path = self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl"
         child.save(path)
         path.write_bytes(path.read_bytes()[:-8])
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(4):
                 answer, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
@@ -2433,7 +2500,9 @@ class SessionOutlineTest(unittest.TestCase):
 
             with (
                 self.subTest(fail_at=fail_at),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(outline_streams, "_outline_stamps", side_effect=deadline),
             ):
                 answer, _ = self.outline.for_session_with_plan(
@@ -2454,7 +2523,9 @@ class SessionOutlineTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(directory / "agent-eeee.jsonl")
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(4):
                 answer, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
@@ -2493,7 +2564,9 @@ class SessionOutlineTest(unittest.TestCase):
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
         config = dataclasses.replace(self.config, session_outline_max_blocks=1)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(4):
                 answer, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
                 if answer["coverage"]["complete"]:
@@ -2517,7 +2590,9 @@ class SessionOutlineTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first, _ = self.outline.for_session_with_plan(self.config, self.state, "claude", "root")
             previous = next(iter(self.state.session_outlines.values())).extras.checkpoint
             with mock.patch.object(outline_scan, "_OUTLINE_CHECKPOINT_BYTES", 1):
@@ -2551,7 +2626,9 @@ class SessionOutlineTest(unittest.TestCase):
         config = dataclasses.replace(
             self.config, session_outline_max_bytes=2000, session_outline_head_bytes=500
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(10):
                 answer, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
                 if answer["blocks"]:
@@ -2570,7 +2647,9 @@ class SessionOutlineTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(path)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(4):
                 first = self.outline.for_session(self.config, self.state, "claude", "root")
                 if first["coverage"]["complete"]:
@@ -2592,7 +2671,9 @@ class SessionOutlineTest(unittest.TestCase):
         for row in rewritten.rows:
             row["isSidechain"] = True
         rewritten.save(path)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             for _poll in range(4):
                 updated = self.outline.for_session(self.config, self.state, "claude", "root")
                 if updated["coverage"]["complete"]:
@@ -2614,12 +2695,14 @@ class SessionOutlineTest(unittest.TestCase):
                 json.dumps(test_record_pages.RecordPagesTest.record(1, harness=harness)) + "\n"
             )
             with (
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
                 mock.patch.object(
-                    observer, "prepare_claude_exec", side_effect=AssertionError("no model")
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
+                mock.patch.object(
+                    model_runners, "prepare_claude_exec", side_effect=AssertionError("no model")
                 ) as claude,
                 mock.patch.object(
-                    observer, "codex_exec", side_effect=AssertionError("no model")
+                    model_runners, "codex_exec", side_effect=AssertionError("no model")
                 ) as codex,
             ):
                 with mock.patch.object(
@@ -2680,7 +2763,9 @@ class SessionOutlineTest(unittest.TestCase):
         for state, exists in (("ok", True), ("unavailable", False)):
             with (
                 self.subTest(state=state),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 mock.patch.object(
                     summary_store,
                     "for_session",
@@ -2762,7 +2847,9 @@ class OutlineResumeTest(unittest.TestCase):
         self.state = build_runtime_state(self.config, started=1)
         self.outline = importlib.import_module("compass_runtime.session_outline")
         self.source = importlib.import_module("compass_runtime.session_source")
-        patcher = mock.patch.object(observer, "resolve_transcript", return_value=str(self.path))
+        patcher = mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -2877,7 +2964,7 @@ class OutlineResumeTest(unittest.TestCase):
                 self.observe(decision)
                 return str(self.path)
 
-            with mock.patch.object(observer, "resolve_transcript", side_effect=resolve):
+            with mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=resolve):
                 self.assertFalse(self.focus(ended=not ended)["coverage"]["complete"])
             self.wait_for_outline(timeout=WAIT_SEC if ended else 5)
             with mock.patch.object(
@@ -2891,7 +2978,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.focus(ended=False)
         other = self.path.with_name("other.jsonl")
         shutil.copyfile(self.path, other)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(other)):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(other)):
             self.focus(ended=False)
         self.focus(ended=False)
 
@@ -3030,7 +3117,7 @@ class OutlineResumeTest(unittest.TestCase):
             return str(self.path)
 
         caller = threading.current_thread()
-        with mock.patch.object(observer, "resolve_transcript", side_effect=resolve):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=resolve):
             self.focus(ended=True)
             try:
                 self.assertTrue(entered.wait(WAIT_SEC))
@@ -3055,7 +3142,7 @@ class OutlineResumeTest(unittest.TestCase):
         with mock.patch.object(
             outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
-            with mock.patch.object(observer, "resolve_transcript", side_effect=resume):
+            with mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=resume):
                 self.focus(ended=True)
                 self.wait_for_outline(timeout=5)
             self.assertEqual(1, reads.call_count)
@@ -3063,7 +3150,7 @@ class OutlineResumeTest(unittest.TestCase):
 
         key, slot = next(iter(self.state.session_outline_slots.items()))
         focus = slot.focus
-        with mock.patch.object(observer, "resolve_transcript") as lookup:
+        with mock.patch.object(transcript_lookup, "resolve_transcript") as lookup:
             self.outline._take_turn(self.small, self.state, key, focus)
             focus.ended = True
             slot.focus = None
@@ -3076,7 +3163,9 @@ class OutlineResumeTest(unittest.TestCase):
         other = self.path.with_name("other.jsonl")
         shutil.copyfile(self.path, other)
         with mock.patch.object(
-            observer, "resolve_transcript", side_effect=[str(self.path), *([str(other)] * 4)]
+            transcript_lookup,
+            "resolve_transcript",
+            side_effect=[str(self.path), *([str(other)] * 4)],
         ):
             self.focus(ended=True)
             self.wait_for_outline()
@@ -3107,7 +3196,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(self.outline, "_FINISH_PASSES", 2),
             mock.patch.object(
-                observer,
+                transcript_lookup,
                 "resolve_transcript",
                 side_effect=[str(self.path), OSError(), str(self.path)],
             ) as lookup,
@@ -3131,7 +3220,7 @@ class OutlineResumeTest(unittest.TestCase):
             return str(self.path)
 
         with (
-            mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
+            mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=resolve),
             mock.patch.object(
                 outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as reads,
@@ -3152,7 +3241,7 @@ class OutlineResumeTest(unittest.TestCase):
 
         with (
             mock.patch.object(stop, "wait", side_effect=cancel),
-            mock.patch.object(observer, "resolve_transcript") as lookup,
+            mock.patch.object(transcript_lookup, "resolve_transcript") as lookup,
         ):
             self.outline._finish(self.small, self.state)
             lookup.assert_not_called()

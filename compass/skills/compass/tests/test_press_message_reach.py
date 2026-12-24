@@ -32,6 +32,7 @@ from compass_runtime import (
     reading_records,
     reading_wording,
     record_text,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime.state import build_runtime_state
@@ -612,7 +613,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
 
         with (
             mock.patch.object(focused_context, "_session_context", side_effect=collected),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             # The window is what is under test; the press-time CI read has its own suite and
             # needs an application this stand-in does not carry.
             mock.patch.object(focused_context, "_read_ci", return_value=None),

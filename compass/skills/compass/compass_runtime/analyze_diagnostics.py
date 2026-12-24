@@ -86,7 +86,7 @@ _SELECTION_COUNTS = (
 _SELECTION_NULLABLE = ("expanded_message_characters", "selected_source_characters")
 
 
-# `observer._claude_failure_reason`'s closed labels for a nonzero exit.
+# `model_runners._claude_failure_reason`'s closed labels for a nonzero exit.
 CLI_FAILURE_REASONS = frozenset(
     {
         "unknown",

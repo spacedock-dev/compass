@@ -54,6 +54,7 @@ from compass_runtime import (
     terminal_footer,
     terminal_intent,
     terminal_reading,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import annotations as annotation_store
@@ -2413,7 +2414,7 @@ class TheRowGateReadsMetadataTest(_RowProgress):
                 patch.object(reading_evidence, "held", wraps=reading_evidence.held) as held,
                 patch.object(semantic_history, "mark_for", wraps=semantic_history.mark_for) as mark,
                 patch.object(transcript_words, "transcript_stamp", side_effect=boom),
-                patch.object(observer, "resolve_transcript", side_effect=boom),
+                patch.object(transcript_lookup, "resolve_transcript", side_effect=boom),
                 patch.object(builtins, "open", wraps=builtins.open) as opened,
             ):
                 self.assertEqual(levels.MEDIUM, self.poll(port))

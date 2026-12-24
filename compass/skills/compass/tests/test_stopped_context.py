@@ -26,6 +26,7 @@ from compass_runtime import (
     reading,
     reading_records,
     reading_wording,
+    transcript_lookup,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -187,7 +188,7 @@ class EveryProjectContextGateKeepsTheStoppedSessionTest(_StoppedSessionCase):
             asked.append(sid)
 
         state = build_runtime_state(self.config, started=NOW)
-        with mock.patch.object(observer, "resolve_transcript", resolve):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", resolve):
             project_gates._project_peer_gate_context(
                 self.config,
                 state,

@@ -41,6 +41,7 @@ from compass_runtime import (
     semantic_history,
     shell_checks,
     tool_entries,
+    transcript_lookup,
     value_scrub,
     work_evidence,
 )
@@ -1004,7 +1005,9 @@ class WhereTheChecksGoOnceCollected(ClaudeChecksTestCase):
 
     def test_a_session_on_another_harness_gains_nothing(self) -> None:
         self.session.bash("pytest", "5 passed", is_error=False)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             context = self.collect(harness="pi")
         self.assertEqual([], context["sources"]["work"]["tool_reports"])
         self.assertFalse(

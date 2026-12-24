@@ -1634,7 +1634,7 @@ class TheGuardedReadingCallersKnowTheClaudeCodeProducerTest(unittest.TestCase):
     def test_only_the_claude_code_model_calls_the_claude_code_subprocess(self) -> None:
         self.assertEqual(
             {
-                "compass/skills/compass/compass_runtime/observer.py",
+                "compass/skills/compass/compass_runtime/model_runners.py",
                 "compass/skills/compass/compass_runtime/reading.py",
                 # A reader-requested session summary job runs its own multi-part
                 # calls through the same exec under its own grant and ledger.

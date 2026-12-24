@@ -23,7 +23,7 @@ from . import (
     declared_scripts,
     harness_prompts,
     message_events,
-    observer,
+    message_records,
     project_scripts,
     prompt_words,
     record_pages,
@@ -400,10 +400,12 @@ def _relayed(raw: bytes, record: dict[str, Any], harness: str, sid: str) -> Sour
         return None
     message = records.message_dict(record)
     content = message.get("content")
-    if (message.get("role") or "user") != "user" or observer._blocks_carry_tool_result(content):  # noqa: SLF001
+    if (message.get("role") or "user") != "user" or message_records._blocks_carry_tool_result(  # noqa: SLF001
+        content
+    ):
         return None
     text = records.extract_text(
-        observer._redacted_message_content(content),  # noqa: SLF001
+        message_records._redacted_message_content(content),  # noqa: SLF001
         cap=len(raw),
     ).strip()
     at = records.parse_ts(record.get("timestamp") or "")

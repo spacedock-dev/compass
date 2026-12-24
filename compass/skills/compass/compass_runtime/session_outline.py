@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from . import observer, outline_scan, outline_streams, session_source, session_summary
+from . import outline_scan, outline_streams, session_source, session_summary, transcript_lookup
 
 if TYPE_CHECKING:
     from _thread import LockType
@@ -1374,7 +1374,7 @@ def _poll(
     expected: _Focus | None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     supported = harness in session_source.HARNESSES
-    path = observer.resolve_transcript(config, state, harness, sid) if supported else None
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid) if supported else None
     if path is None:
         return _status(config, harness, sid, "unavailable" if supported else "unsupported")
     # After the lookup: it globs thousands of transcripts (26 ms measured on 9,642 files) and

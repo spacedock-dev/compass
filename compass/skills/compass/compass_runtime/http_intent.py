@@ -33,10 +33,10 @@ from compass_runtime import (
     reading_records,
     records,
     summary_jobs,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import config as runtime_config
-from compass_runtime import observer as runtime_observer
 from compass_runtime import reading_route as runtime_reading_route
 from compass_runtime.collectors import codex
 
@@ -646,7 +646,7 @@ class IntentRoutes(http_server.RouteBase):
         self, sid: str, *, review: codex_holds.NativeReference | None = None
     ) -> list[dict[str, Any]]:
         application = self.server.application
-        path = runtime_observer.resolve_transcript(
+        path = transcript_lookup.resolve_transcript(
             application.config, application.state, "codex", sid
         )
         if path is None:
@@ -1225,7 +1225,7 @@ class IntentRoutes(http_server.RouteBase):
             self._send(b'{"ok":false}', "application/json")
             return
         application = self.server.application
-        path = runtime_observer.resolve_transcript(
+        path = transcript_lookup.resolve_transcript(
             application.config, application.state, "codex", sid
         )
         if self._session_row("codex", sid) is None or not path or not os.path.isfile(path):

@@ -13,12 +13,12 @@ from . import annotations as annotation_store
 from . import (
     events,
     live_monitor,
-    observer,
     reading_ledger,
     reading_route,
     reading_slot,
     settings,
     supervise,
+    transcript_lookup,
 )
 from . import reading_long_context as context
 from . import reading_long_control as control
@@ -293,7 +293,7 @@ def admit(
         captured = _capture(application, row, payload)
         if reason := _current(application, captured):
             return Admission(reason=reason)
-        path = observer.resolve_transcript(
+        path = transcript_lookup.resolve_transcript(
             application.config, application.state, "claude", payload["sid"]
         )
         if not path:

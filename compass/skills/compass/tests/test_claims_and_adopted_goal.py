@@ -29,7 +29,7 @@ from compass_runtime import (
     check_scopes,
     correction,
     levels,
-    observer,
+    model_runners,
     reading,
     reading_ledger,
     reading_prompt,
@@ -313,7 +313,7 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
     def test_with_no_room_the_clip_is_read_and_the_cutoff_says_so(self) -> None:
         facts = [_person("p1", 60.0, WHOLE), _agent("a1", 90.0, "I wired it.")]
         # 100 bytes more than before: the header's lean rule (owner, 2026-12-01; 2026-11-17 precedent).
-        with mock.patch.object(observer, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 3_000):
+        with mock.patch.object(model_runners, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 3_000):
             assessment, why, _ = self.produce(facts, revision=ADOPTED)
         self.assertEqual("", why)
         self.assertEqual(CLIP, self.goal_block())

@@ -29,7 +29,7 @@ from compass_runtime import (
     correction,
     focused_context,
     http_api,
-    observer,
+    message_records,
     press_checks,
     reading_records,
     reading_route,
@@ -322,7 +322,7 @@ class TemplateTest(unittest.TestCase):
             104,
             "user_message",
             summary="INJECTED-DIRECTION",
-            evidence={"source": observer.ANSWER_SOURCE, "confidence": "exact"},
+            evidence={"source": message_records.ANSWER_SOURCE, "confidence": "exact"},
         )
         unsettled = session_row(annotation_settled_through=None)
         settled = compose()

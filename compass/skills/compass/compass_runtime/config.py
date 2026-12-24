@@ -68,7 +68,7 @@ SESSION_SUMMARY_MAX_WINDOWS = 32
 SESSION_SUMMARY_MAX_CALLS = 37
 SESSION_SUMMARY_MAX_BYTES_SENT = 786_432
 SESSION_SUMMARY_MAX_SECONDS = 600.0
-# Equal to observer.OBSERVER_READING_TIMEOUT_SEC. The job lane wires the timeout; this
+# Equal to model_runners.OBSERVER_READING_TIMEOUT_SEC. The job lane wires the timeout; this
 # producer passes none to the subprocess path. The slowest measured call took 12.3 seconds.
 SESSION_SUMMARY_CALL_TIMEOUT = 180.0
 # Separate from Analyze's budget; enforced by the job lane, not the pure producer.

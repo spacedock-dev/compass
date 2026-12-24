@@ -1202,13 +1202,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.correction",
             "compass_runtime.entry_numbers",
             "compass_runtime.levels",
-            "compass_runtime.observer",
             "compass_runtime.record_pages",
             "compass_runtime.press_checks",
             "compass_runtime.transcript_words",
             "compass_runtime.reading_ledger",
             "compass_runtime.reading_records",
             "compass_runtime.reading_wording",
+            "compass_runtime.transcript_lookup",
         },
         # The turn detector also identifies launcher calls for check accounting; its source is
         # included in the qualification parser stamp.
@@ -1216,11 +1216,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.claude_data",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.state",
             "compass_runtime.reading_records",
             "compass_runtime.harness_prompts",
+            "compass_runtime.message_records",
+            "compass_runtime.transcript_lookup",
         },
         "compass_runtime.codex_holds": {
             # A missed close reads the latest assessment from its store.
@@ -1248,7 +1249,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.state",
             "compass_runtime.redaction",
@@ -1258,6 +1258,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.harness_prompts",
             "compass_runtime.prompt_words",
+            "compass_runtime.transcript_lookup",
         },
         # A leaf over the same four as `dismissals`, for the same reason: the
         # lane writes it, the application publishes it and a review surface
@@ -1291,8 +1292,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.departures",
             "compass_runtime.io",
             "compass_runtime.notifications",
-            # Resolves a session's transcript path to find where a failed check's output sits.
-            "compass_runtime.observer",
             "compass_runtime.project_context",
             "compass_runtime.reading",
             # The Allow binding a press reads, asked before each send, so the
@@ -1314,15 +1313,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
             "compass_runtime.guarded_model",
+            "compass_runtime.model_runners",
+            # Resolves a session's transcript path to find where a failed check's output sits.
+            "compass_runtime.transcript_lookup",
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
             "compass_runtime.context_windows",
             "compass_runtime.declared_parent_store",
             "compass_runtime.update_check",
-            # A starting run removes Claude reading output and stderr files that a
-            # hard kill left in the state directory.
-            "compass_runtime.observer",
             # `--forget` deletes the summary store.
             "compass_runtime.summary_store",
             # Startup-only development admission and inert fixture notifiers.
@@ -1369,6 +1368,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.frozen_facts",
             "compass_runtime.harness_registry",
             "compass_runtime.lane_permission",
+            # A starting run removes Claude reading output and stderr files that a
+            # hard kill left in the state directory.
+            "compass_runtime.model_runners",
         },
         # What `server.py` runs. `cli` is a function-local import by design: a short operation
         # must not load it (R-1). The walk counts that edge, so it is listed.
@@ -1465,7 +1467,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.config",
             "compass_runtime.declared_sessions",
-            "compass_runtime.observer",
             "compass_runtime.reading",
             "compass_runtime.reading_goal_proof",
             "compass_runtime.records",
@@ -1477,6 +1478,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_prompt",
             "compass_runtime.reading_verdict",
+            "compass_runtime.model_runners",
         },
         "compass_runtime.collectors": set(),
         # `sessions` arrived with the event envelope: an event timestamp passes
@@ -1723,7 +1725,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `codex_transcripts` provides the first-line metadata reader the path
         # resolver uses. Both are lower-level modules that do not import back.
         # A leaf. It reads the reader's words and the observed facts the caller
-        # hands it, and calls one sandboxed subprocess through `observer` --
+        # hands it, and calls one sandboxed subprocess through `model_runners` --
         # deliberately through it rather than beside it, so a second model lane
         # cannot drift from the first one's flags.
         # Off-machine delivery uses the transport leaf to bound the entire HTTPS exchange.
@@ -1893,7 +1895,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.annotations",
             "compass_runtime.claude_settings",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.reading_long_control",
             "compass_runtime.reading_long_jobs",
             "compass_runtime.reading_long_markers",
@@ -1902,11 +1903,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.settings",
             "compass_runtime.supervise",
             "compass_runtime.reading_slot",
+            "compass_runtime.model_runners",
         },
         "compass_runtime.reading_long_execution": {
             "compass_runtime.analyze_capacity",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.reading",
             "compass_runtime.reading_long_context",
             "compass_runtime.reading_long_jobs",
@@ -1916,6 +1917,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             "compass_runtime.reading_slot",
             "compass_runtime.guarded_model",
+            "compass_runtime.model_runners",
         },
         "compass_runtime.reading_long_history": {
             "compass_runtime.config",
@@ -2009,7 +2011,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.events",
             "compass_runtime.live_monitor",
-            "compass_runtime.observer",
             "compass_runtime.reading_long_context",
             "compass_runtime.reading_long_control",
             "compass_runtime.reading_long_jobs",
@@ -2023,6 +2024,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             "compass_runtime.reading_ledger",
             "compass_runtime.reading_slot",
+            "compass_runtime.transcript_lookup",
         },
         "compass_runtime.reading_long_worker": {
             "compass_runtime.annotations",
@@ -2063,10 +2065,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.reading_long_preview": {
             "compass_runtime.aggregate",
             "compass_runtime.annotations",
-            "compass_runtime.observer",
             "compass_runtime.reading_long_plan",
             "compass_runtime.reading_route",
             "compass_runtime.settings",
+            "compass_runtime.transcript_lookup",
         },
         "compass_runtime.reading_long_plan": {
             "compass_runtime.ci_read",
@@ -2161,7 +2163,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.declared_sessions",
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.records",
             # `claude` is found by the rule every other started program is.
             "compass_runtime.rooted_path",
@@ -2177,6 +2178,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_prompt",
             "compass_runtime.reading_verdict",
+            "compass_runtime.message_records",
+            "compass_runtime.model_runners",
+            "compass_runtime.transcript_lookup",
         },
         # The drift levels (DEC-26) read the producer's closed vocabulary: its
         # result sentences, `why` tokens and outcome-line names, spelt once
@@ -2224,12 +2228,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
+            "compass_runtime.model_runners",  # The suite-only prompt assertion.
         },
         # The supervised runner every model call uses: a leaf on purpose, so
         # the kill guard it holds depends on nothing in the runtime.
         "compass_runtime.supervise": set(),
         # Who reads a session: each provider's gate, then its CLI on PATH. It
-        # validates the model floor in `config`, reaches ids in `observer` and never
+        # validates the model floor in `config`, reaches ids in `model_runners` and never
         # a producer, and uses credential shapes in `redaction` so no key names a host.
         "compass_runtime.claude_settings": set(),
         "compass_runtime.reading_route": {
@@ -2241,21 +2246,17 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.claude_settings",
             "compass_runtime.config",
             "compass_runtime.annotations",
-            "compass_runtime.observer",
             "compass_runtime.ci_read",
             "compass_runtime.redaction",
             "compass_runtime.link_hosts",
+            "compass_runtime.model_runners",
+            "compass_runtime.transcript_lookup",
         },
         "compass_runtime.observer": {
-            "compass_runtime.claude_settings",
-            # A press must select the same Pi copy as the board when two stores share an ID.
-            "compass_runtime.collectors",
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.reading_capacity",
             "compass_runtime.reading_policy",
             "compass_runtime.records",
-            "compass_runtime.rooted_path",
             "compass_runtime.spacedock",
             "compass_runtime.state",
             "compass_runtime.supervise",
@@ -2265,6 +2266,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.lane_permission",
             "compass_runtime.codex_transcripts",
             "compass_runtime.prompt_words",
+            "compass_runtime.message_records",
+            "compass_runtime.model_runners",
+            "compass_runtime.transcript_lookup",
         },
         # The quota fetch: the whole outbound network surface, kept below the
         # collectors so the one provider that fetches shares nothing with the
@@ -2374,7 +2378,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The focused project context's live drift estimate (DRC-4696).
             "compass_runtime.live_estimate",
             "compass_runtime.live_lease",
-            "compass_runtime.observer",
             "compass_runtime.project_context",
             "compass_runtime.reading_jobs",
             "compass_runtime.reading_policy",
@@ -2383,6 +2386,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.row_progress",
             # Per-application focused views use the state owner's bounded cache insertion.
             "compass_runtime.state",
+            "compass_runtime.transcript_lookup",
         },
         # Admission, framing and dispatch. It imports every route group and no group imports it.
         # `events` arrived with the ingress route, which reads the registered-harness set to
@@ -2725,6 +2729,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_timeline",
             "compass_runtime.semantic_graph",
             "compass_runtime.codex_transcripts",
+            "compass_runtime.message_records",
+            "compass_runtime.model_runners",
+            "compass_runtime.transcript_lookup",
         },
         # The message index, a small cache keyed by transcript. It reads messages through the record pages'
         # own reader, imported locally.
@@ -2760,7 +2767,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.levels",
             "compass_runtime.live_estimate",
-            "compass_runtime.observer",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
             "compass_runtime.records",
@@ -2787,7 +2793,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.session_source": {
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.project_scripts",
             "compass_runtime.record_pages",
             "compass_runtime.records",
@@ -2803,6 +2808,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.harness_prompts",
             # Cuts a bounded prompt title back to a whole word for the outline (`prompt_words.clip`).
             "compass_runtime.prompt_words",
+            "compass_runtime.message_records",
         },
         "compass_runtime.settings": {"compass_runtime.config", "compass_runtime.io"},
         "compass_runtime.update_check": {
@@ -2817,11 +2823,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.summary_store": {
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.session_source",
             "compass_runtime.session_summary",
             "compass_runtime.state",
             "compass_runtime.redaction",
+            "compass_runtime.transcript_lookup",
         },
         # Summary jobs run the producer part by part under reading_policy's grant and ledger,
         # reuse the reading lane's process supervision, and write through the summary store.
@@ -2829,7 +2835,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.summary_jobs": {
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.reading_jobs",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
@@ -2842,6 +2847,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.summary_store",
             "compass_runtime.supervise",
             "compass_runtime.lane_permission",
+            "compass_runtime.model_runners",
         },
         # A summary job's bounded collector owns no store or model. Its inputs and
         # cancellation/publication callbacks come from the job that runs it.
@@ -2853,12 +2859,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # calls the producer's pure plan for the focused plan, never its model seam.
         "compass_runtime.session_outline": {
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.session_source",
             "compass_runtime.session_summary",
             "compass_runtime.state",
             "compass_runtime.outline_scan",
             "compass_runtime.outline_streams",
+            "compass_runtime.transcript_lookup",
         },
         # The summary producer is a pure function of source facts and a model seam:
         # no store, thread or subprocess. Policy is imported only for a guarded refusal.
@@ -3064,7 +3070,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.drift_view",
             "compass_runtime.levels",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.reading_evidence",
             "compass_runtime.reading_long_preview",
             "compass_runtime.record_pages",
@@ -3084,6 +3089,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_wording",
             "compass_runtime.prompt_words",  # Recognize harness commands in Keep reviews.
+            "compass_runtime.message_records",
+            "compass_runtime.transcript_lookup",
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": {
@@ -3646,6 +3653,32 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.reading_policy",
             "compass_runtime.supervise",
+        },
+        # Every Codex and Claude launch for one answer. It reads no transcript and derives nothing.
+        "compass_runtime.model_runners": {
+            "compass_runtime.claude_settings",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.reading_capacity",
+            "compass_runtime.redaction",
+            "compass_runtime.rooted_path",
+            "compass_runtime.supervise",
+        },
+        # One transcript record read as a message; the head and tail lines it is read from.
+        "compass_runtime.message_records": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.records",
+            "compass_runtime.transcripts",
+        },
+        # A session id resolved to its transcript file, under each harness's store roots.
+        "compass_runtime.transcript_lookup": {
+            # A press must select the same Pi copy as the board when two stores share an ID.
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.state",
+            "compass_runtime.transcripts",
         },
     }
 

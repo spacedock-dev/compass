@@ -29,7 +29,7 @@ from compass_runtime import (
     correction,
     harness_registry,
     message_events,
-    observer,
+    message_records,
     reading_evidence,
     reading_ledger,
     reading_prompt,
@@ -180,7 +180,7 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
         # Typed at 100 s and absorbed at 160 s: the reader's own time is the first.
         self.assertEqual(START.timestamp() + 100, event["at"])
         self.assertEqual(MID_TURN, event[record_text.READER_WORDS_FIELD])
-        self.assertEqual(observer.MID_TURN_SOURCE, event["source"])
+        self.assertEqual(message_records.MID_TURN_SOURCE, event["source"])
 
     def test_the_collected_fact_is_the_readers_and_counts_as_a_later_direction(self) -> None:
         self.session.queued(MID_TURN, typed=100, absorbed=160)
@@ -274,7 +274,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         events = [e for e in self.events() if e["title"] != FIRST]
         (event,) = events
         self.assertEqual(f"Provenance: {ANSWER}", event[record_text.READER_WORDS_FIELD])
-        self.assertEqual(observer.ANSWER_SOURCE, event["source"])
+        self.assertEqual(message_records.ANSWER_SOURCE, event["source"])
         self.assertGreater(event["at"], START.timestamp())
 
     def test_it_opens_an_outline_phase_titled_with_the_answer_and_not_the_question(self) -> None:
@@ -374,11 +374,11 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
     def test_a_marker_before_a_comma_is_the_agents_but_the_same_word_in_a_sentence_is_not(
         self,
     ) -> None:
-        self.assertEqual("A, B", observer._answer_text("A (Recommended), B"))
-        self.assertEqual("", observer._answer_text("(Recommended)"))
+        self.assertEqual("A, B", message_records._answer_text("A (Recommended), B"))
+        self.assertEqual("", message_records._answer_text("(Recommended)"))
         self.assertEqual(
             "Recommended reading first, then",
-            observer._answer_text("Recommended reading first, then"),
+            message_records._answer_text("Recommended reading first, then"),
         )
 
     def test_only_the_trailing_marker_is_the_agents_and_a_reader_who_typed_it_keeps_the_word(
@@ -409,8 +409,8 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         self.session.queued(MID_TURN, typed=100, absorbed=160)
         self.answer({QUESTION: ANSWER})
         facts = {f["evidence"]["source"]: f for f in self.person_facts() if f["summary"] != FIRST}
-        self.assertIs(False, facts[observer.ANSWER_SOURCE]["intent_promoted"])
-        self.assertIs(True, facts[observer.MID_TURN_SOURCE]["intent_promoted"])
+        self.assertIs(False, facts[message_records.ANSWER_SOURCE]["intent_promoted"])
+        self.assertIs(True, facts[message_records.MID_TURN_SOURCE]["intent_promoted"])
 
     def test_the_answer_fact_says_what_it_is_not_that_it_was_a_typed_turn(self) -> None:
         self.answer({QUESTION: ANSWER})
@@ -452,7 +452,7 @@ class OnlyTheQuestionToolsOwnResultIsAnAnswerTest(_Case):
         self.session.prompt("Run the migration tests next.")
         self.session.rows[-1]["toolUseResult"] = self.qa()
         row = self.session.rows[-1]
-        message = observer.parse_reader_record(row)
+        message = message_records.parse_reader_record(row)
         assert message is not None
         self.assertEqual("Run the migration tests next.", message["text"])
         self.assertNotIn("source", message)
@@ -465,7 +465,7 @@ class OnlyTheQuestionToolsOwnResultIsAnAnswerTest(_Case):
         result = self.qa()
         result["answers"] = {"A question nobody asked": ANSWER}
         self.session.result(call, "done", tool_use_result=result)
-        self.assertIsNone(observer.parse_reader_record(self.session.rows[-1]))
+        self.assertIsNone(message_records.parse_reader_record(self.session.rows[-1]))
         self.assertEqual([FIRST], [e["title"] for e in self.events()])
 
     def test_a_tool_result_whose_questions_offer_no_options_is_no_direction(self) -> None:
@@ -483,7 +483,7 @@ class OnlyTheQuestionToolsOwnResultIsAnAnswerTest(_Case):
             "message": {"role": "user", "content": []},
             "toolUseResult": self.qa(),
         }
-        self.assertIsNone(observer.parse_reader_record(row))
+        self.assertIsNone(message_records.parse_reader_record(row))
 
     def test_an_errored_tool_result_is_no_direction(self) -> None:
         call = self.session.call("AskUserQuestion", {"questions": []})
@@ -503,7 +503,7 @@ class AMessageFromAnOlderClaudeCodeIsNotTheReadersTest(_Case):
     def test_an_attachment_with_no_origin_is_not_read_as_the_reader(self) -> None:
         self.session.queued(MID_TURN, typed=100, absorbed=160)
         del self.session.rows[-1]["attachment"]["origin"]
-        self.assertIsNone(observer.parse_reader_record(self.session.rows[-1]))
+        self.assertIsNone(message_records.parse_reader_record(self.session.rows[-1]))
         self.assertEqual([FIRST], [e["title"] for e in self.events()])
 
     def test_the_same_message_with_the_field_is_read(self) -> None:
@@ -551,7 +551,7 @@ class AnAnswerIsNotALaterDirectionTest(_Case):
         facts = self.person_facts()
         (typed,) = correction.unsettled_direction_facts(_row(), facts, floor=self.floor())
         self.assertEqual(MID_TURN, typed["summary"])
-        (answer,) = [f for f in facts if f["evidence"]["source"] == observer.ANSWER_SOURCE]
+        (answer,) = [f for f in facts if f["evidence"]["source"] == message_records.ANSWER_SOURCE]
         # The answer came after the typed message, and the check records the typed one.
         self.assertGreater(answer["at"], typed["at"])
         self.assertEqual(
@@ -581,7 +581,9 @@ class AnAnswerIsNotALaterDirectionTest(_Case):
     def test_the_direction_route_still_opens_an_answer_for_a_goal(self) -> None:
         self.answer({QUESTION: ANSWER})
         (fact,) = [
-            f for f in self.person_facts() if f["evidence"]["source"] == observer.ANSWER_SOURCE
+            f
+            for f in self.person_facts()
+            if f["evidence"]["source"] == message_records.ANSWER_SOURCE
         ]
         application = aggregate.Application(
             self.config,
@@ -640,8 +642,8 @@ class TheStoryReadsWhatTheCollectorPublishesTest(_Case):
             if f["summary"] != FIRST
         }
         return {
-            "mid_turn": facts[observer.MID_TURN_SOURCE],
-            "answer": facts[observer.ANSWER_SOURCE],
+            "mid_turn": facts[message_records.MID_TURN_SOURCE],
+            "answer": facts[message_records.ANSWER_SOURCE],
         }
 
     def test_the_committed_facts_are_what_the_collector_publishes_now(self) -> None:
@@ -661,8 +663,8 @@ class AMidTurnMessageNeverMovesTheGoalTest(_Case):
         self.session.queued(MID_TURN, typed=100, absorbed=160)
         call = self.session.asked([question(QUESTION, "Provenance", ANSWER, "Other")])
         self.session.answered(call, [question(QUESTION, "Provenance", ANSWER)], {QUESTION: ANSWER})
-        taken = [r for r in self.session.rows if observer.parse_reader_record(r) is not None]
-        goal = [r for r in self.session.rows if observer.parse_message_record(r) is not None]
+        taken = [r for r in self.session.rows if message_records.parse_reader_record(r) is not None]
+        goal = [r for r in self.session.rows if message_records.parse_message_record(r) is not None]
         self.assertEqual(2, len(taken) - len(goal))
         self.assertTrue(all(r["type"] in {"attachment", "user"} for r in taken))
 

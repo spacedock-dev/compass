@@ -22,7 +22,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import event_hook
 import statusline_hook
 from compass_runtime import collectors as collector_package
-from compass_runtime import harness_registry, observer, reading_route, terminal_sessions
+from compass_runtime import (
+    harness_registry,
+    reading_route,
+    terminal_sessions,
+    transcript_lookup,
+)
 
 from .fixtures import _iso, _jsonl, build_codex, build_copilot, build_pi
 from .support import SERVER_PATH, HarnessContractTestCase
@@ -135,7 +140,7 @@ class HarnessMatrixTest(unittest.TestCase):
     def test_a_reader_is_told_a_harness_has_a_progress_check_reader_exactly_where_one_exists(
         self,
     ) -> None:
-        readable = {*observer.TRANSCRIPT_HARNESSES, *observer.DIRECTION_HARNESSES}
+        readable = {*transcript_lookup.TRANSCRIPT_HARNESSES, *transcript_lookup.DIRECTION_HARNESSES}
         rows = matrix()
         for key, name in NAMES.items():
             cell = rows[name]["Progress-check reader"]
@@ -164,14 +169,14 @@ class HarnessMatrixTest(unittest.TestCase):
 
     def test_a_reader_is_told_antigravity_is_read_by_its_typed_directions_only(self) -> None:
         rows = matrix()
-        for key in observer.DIRECTION_HARNESSES:
+        for key in transcript_lookup.DIRECTION_HARNESSES:
             with self.subTest(harness=key):
                 self.assertTrue(
                     rows[NAMES[key]]["Progress-check reader"].startswith(
                         "Reads your typed directions only, never its work"
                     )
                 )
-        for key in observer.TRANSCRIPT_HARNESSES:
+        for key in transcript_lookup.TRANSCRIPT_HARNESSES:
             with self.subTest(harness=key):
                 self.assertNotIn("typed directions", rows[NAMES[key]]["Progress-check reader"])
 

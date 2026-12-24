@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import notify_hook
-from compass_runtime import ci_read, observer, quota
+from compass_runtime import ci_read, message_records, quota
 from compass_runtime import io as runtime_io
 
 from .support import make_config
@@ -91,11 +91,11 @@ class OwnerIoRound2Test(unittest.TestCase):
         linked = self.root / "linked"
         linked.symlink_to(real, target_is_directory=True)
         config = dataclasses.replace(make_config(home=str(self.root)), tail_bytes=100)
-        expected = observer._window_lines(config, str(path))
+        expected = message_records._window_lines(config, str(path))
         self.assertIn("opening prompt", expected)
         for name in (leaf, linked / "session"):
             with self.subTest(path=name):
-                self.assertEqual(expected, observer._window_lines(config, str(name)))
+                self.assertEqual(expected, message_records._window_lines(config, str(name)))
 
     def test_linux_quota_owned_linked_credentials(self) -> None:
         real = self.root / "real"

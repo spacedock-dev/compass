@@ -16,7 +16,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     claude_settings,
-    observer,
+    model_runners,
     reading_route,
     reading_slot,
     settings,
@@ -111,7 +111,7 @@ class ActiveContextTest(unittest.TestCase):
         prepared = policy.prepare_long_job(
             permission=self.permission,
             binding=declared,
-            call_timeout_ms=observer.OBSERVER_READING_TIMEOUT_SEC * 1000,
+            call_timeout_ms=model_runners.OBSERVER_READING_TIMEOUT_SEC * 1000,
             clock=lambda: self.clock[0],
         )
         assert prepared is not None

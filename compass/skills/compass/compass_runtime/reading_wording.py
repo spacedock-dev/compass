@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import observer
+from . import model_runners
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -428,7 +428,7 @@ WITHHELD = {
     ),
     WITHHELD_CLAUDE_TIMED_OUT: (
         "The progress check failed: Claude Code did not answer within "
-        f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. No new reading was saved; press "
+        f"{model_runners.OBSERVER_READING_TIMEOUT_SEC} seconds. No new reading was saved; press "
         "Check progress to try again."
     ),
     WITHHELD_CLAUDE_LOGIN: (
@@ -638,7 +638,7 @@ LEGACY_WITHHELD = {
     "Analyze failed: Codex returned an error. Nothing was saved; press Analyze drift to try "
     "again.": WITHHELD_CODEX_FAILED,
     "Analyze failed: Claude Code did not answer within "
-    f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. Nothing was saved; press Analyze drift "
+    f"{model_runners.OBSERVER_READING_TIMEOUT_SEC} seconds. Nothing was saved; press Analyze drift "
     "to try again.": WITHHELD_CLAUDE_TIMED_OUT,
     "Analyze failed: Claude Code said it is not logged in. Nothing was saved. Fix that, then "
     "press Analyze drift again.": WITHHELD_CLAUDE_LOGIN,

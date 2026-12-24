@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, reading_route, typed_press
+from compass_runtime import http_api, reading_route, transcript_lookup, typed_press
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -269,7 +269,7 @@ class ACodexPressRouteTest(CodexTypedPressCase):
         handler = self.handler(starts=starts)
         body = {"harness": "codex", "sid": "abc", "press": True, "observer_model": 1, **fields}
         with mock.patch.object(
-            observer, "resolve_transcript", return_value=str(self.path)
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
         ) as found:
             handler._reading_dispatch(body)
         found.assert_called_once()
@@ -291,7 +291,7 @@ class ACodexPressRouteTest(CodexTypedPressCase):
         handler._reading_permission_reply = mock.Mock()
         route = {"provider": "codex", "model": "test", "consent_token": "1" * 64}
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(reading_route, "resolve", return_value=route),
         ):
             handler._reading_dispatch(

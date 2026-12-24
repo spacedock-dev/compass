@@ -51,6 +51,7 @@ from . import (
     departures,
     frozen_facts,
     guarded_model,
+    model_runners,
     notifications,
     press_checks,
     reading_ledger,
@@ -61,10 +62,10 @@ from . import (
     reading_wording,
     supervise,
     tool_entries,
+    transcript_lookup,
     transcript_words,
 )
 from . import io as runtime_io
-from . import observer as runtime_observer
 from . import project_context as runtime_project_context
 from . import reading as runtime_reading
 from . import state as runtime_state
@@ -329,7 +330,7 @@ class Lane:
         """The observed record this reading reads, the way `/api/reading` gets it."""
         key = (str(row.get("harness") or ""), str(row.get("sid") or ""))
         self._stamps[key] = transcript_words.transcript_stamp(
-            runtime_observer.resolve_transcript(self.config, state, *key) or ""
+            transcript_lookup.resolve_transcript(self.config, state, *key) or ""
         )
         context = runtime_project_context.collect(
             self.config,
@@ -420,7 +421,7 @@ class Lane:
         # Coverage becoming partial adds no project work. Normalize it before summary wording is
         # composed; the producer below still receives the original facts, including that warning.
         path = (
-            runtime_observer.resolve_transcript(
+            transcript_lookup.resolve_transcript(
                 self.config, state, str(row.get("harness") or ""), str(row.get("sid") or "")
             )
             if row.get("harness") == "claude"
@@ -454,7 +455,7 @@ class Lane:
         )
         model = model_type(
             self.config,
-            runner=runtime_observer.CheckedRunner.for_launch(supervise.run, launch),
+            runner=model_runners.CheckedRunner.for_launch(supervise.run, launch),
             on_spawn=launch.on_spawn,
         )
         assessment, _why, _spent = self.produce(

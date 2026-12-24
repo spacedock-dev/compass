@@ -19,7 +19,7 @@ from . import (
     declared_scripts,
     entry_numbers,
     message_events,
-    observer,
+    message_records,
     record_text,
     records,
     semantic_facts,
@@ -338,7 +338,7 @@ def codex_person_record(record: dict[str, Any]) -> bool:
             return False
         if body.startswith("Another language model started to solve this problem"):
             return False
-        return observer.parse_reader_record(record, cap=len(json.dumps(record))) is not None
+        return message_records.parse_reader_record(record, cap=len(json.dumps(record))) is not None
     items = records.as_dict(metadata).get("content_item_metadata")
     content = payload.get("content")
     return (

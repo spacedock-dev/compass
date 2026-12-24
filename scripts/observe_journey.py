@@ -431,10 +431,10 @@ def _runtime() -> None:
 def prompts() -> dict[str, str]:
     """The system prompts of this checkout's Claude callers, by caller."""
     _runtime()
-    from compass_runtime import live_monitor, observer, session_summary  # noqa: PLC0415
+    from compass_runtime import live_monitor, model_runners, session_summary  # noqa: PLC0415
 
     return {
-        "reading": observer.CLAUDE_READING_SYSTEM_PROMPT,
+        "reading": model_runners.CLAUDE_READING_SYSTEM_PROMPT,
         "summary": session_summary.SYSTEM_PROMPT,
         "monitor": live_monitor.MONITOR_SYSTEM_PROMPT,
     }

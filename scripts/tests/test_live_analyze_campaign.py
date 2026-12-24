@@ -26,9 +26,9 @@ else:
 class LiveInvocationBinding(unittest.TestCase):
     def setUp(self) -> None:
         config, _, _ = score_abstention._runtime()
-        self.observer = importlib.import_module("compass_runtime.observer")
-        assert self.observer.__file__ is not None
-        self.source = Path(self.observer.__file__).parent
+        self.runners = importlib.import_module("compass_runtime.model_runners")
+        assert self.runners.__file__ is not None
+        self.source = Path(self.runners.__file__).parent
         controls = importlib.import_module("compass_runtime.claude_settings")
         route = importlib.import_module("compass_runtime.reading_route")
         self.supervise = importlib.import_module("compass_runtime.supervise")
@@ -63,8 +63,8 @@ class LiveInvocationBinding(unittest.TestCase):
         return analyze_campaign.verified_transport_binding(
             self.config,
             self.verified,
-            self.observer,
-            claude_executor=self.observer.claude_exec,
+            self.runners,
+            claude_executor=self.runners.claude_exec,
             analyze=analyze,
         )
 
@@ -72,17 +72,17 @@ class LiveInvocationBinding(unittest.TestCase):
         baseline = analyze_campaign.verified_transport_binding(
             self.config,
             self.verified,
-            self.observer,
-            claude_executor=self.observer.claude_exec,
+            self.runners,
+            claude_executor=self.runners.claude_exec,
         )
         self.assertEqual(baseline, self.binding(analyze=False))
-        self.assertEqual(self.observer.claude_reading_provenance(self.config), baseline["reading"])
+        self.assertEqual(self.runners.claude_reading_provenance(self.config), baseline["reading"])
         self.assertEqual(
             score_abstention.argv_digest("claude", self.config), baseline["argv_digest"]
         )
         changed = self.binding(analyze=True)
         self.assertEqual(
-            self.observer.claude_reading_provenance(self.config, analyze=True), changed["reading"]
+            self.runners.claude_reading_provenance(self.config, analyze=True), changed["reading"]
         )
         self.assertNotEqual(
             baseline["reading"]["envelope_digest"], changed["reading"]["envelope_digest"]
@@ -108,20 +108,20 @@ class LiveInvocationBinding(unittest.TestCase):
                     if kwargs["runner"] is self.supervise.run:
                         kwargs["runner"] = runner
                     return cast(
-                        "tuple[str, str]", self.observer.claude_exec(config, prompt, **kwargs)
+                        "tuple[str, str]", self.runners.claude_exec(config, prompt, **kwargs)
                     )
 
-                observer = SimpleNamespace(
-                    __file__=self.observer.__file__,
+                runners = SimpleNamespace(
+                    __file__=self.runners.__file__,
                     claude_exec=inner,
-                    claude_reading_provenance=self.observer.claude_reading_provenance,
+                    claude_reading_provenance=self.runners.claude_reading_provenance,
                 )
                 campaign = mock.Mock()
                 campaign.request_slot.return_value = "live000"
                 campaign.reserve.return_value = "synthetic-charge"
                 with mock.patch.object(analyze_campaign, "Campaign", return_value=campaign):
-                    wrapper = live_analyze_campaign.LiveTransport(observer, verified=self.verified)
-                observer.claude_exec = wrapper
+                    wrapper = live_analyze_campaign.LiveTransport(runners, verified=self.verified)
+                runners.claude_exec = wrapper
                 expected = analyze_campaign.request_digest(
                     "local prompt",
                     self.binding(analyze=analyze),
@@ -162,14 +162,14 @@ class LiveInvocationBinding(unittest.TestCase):
         campaign_cases.seed_predecessor(campaign, "replay")
         campaign_cases.seed_predecessor(campaign, "qualification")
         before = fixture.state.read_bytes()
-        observer = SimpleNamespace(
-            __file__=self.observer.__file__,
-            claude_exec=self.observer.claude_exec,
-            claude_reading_provenance=self.observer.claude_reading_provenance,
+        runners = SimpleNamespace(
+            __file__=self.runners.__file__,
+            claude_exec=self.runners.claude_exec,
+            claude_reading_provenance=self.runners.claude_reading_provenance,
         )
         with mock.patch.object(analyze_campaign, "Campaign", return_value=campaign):
-            wrapper = live_analyze_campaign.LiveTransport(observer, verified=self.verified)
-        observer.claude_exec = wrapper
+            wrapper = live_analyze_campaign.LiveTransport(runners, verified=self.verified)
+        runners.claude_exec = wrapper
         with (
             mock.patch.object(
                 self.supervise, "run", side_effect=AssertionError("no process may start")

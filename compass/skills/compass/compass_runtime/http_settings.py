@@ -11,13 +11,13 @@ from compass_runtime import (
     context_windows,
     dismissals,
     http_server,
+    model_runners,
     notifications,
     quota,
     settings,
     tripwires,
 )
 from compass_runtime import config as runtime_config
-from compass_runtime import observer as runtime_observer
 from compass_runtime import reading_route as runtime_reading_route
 
 if TYPE_CHECKING:
@@ -51,9 +51,9 @@ def published_settings(config: RuntimeConfig) -> dict[str, Any]:
         },
         "capacities": {
             "claude": analyze_capacity.preview(
-                "claude", model, runtime_observer.CLAUDE_READING_SYSTEM_PROMPT, learned=learned
+                "claude", model, model_runners.CLAUDE_READING_SYSTEM_PROMPT, learned=learned
             ),
-            "codex": analyze_capacity.preview("codex", runtime_observer.OBSERVER_MODEL, ""),
+            "codex": analyze_capacity.preview("codex", model_runners.OBSERVER_MODEL, ""),
         },
     }
 

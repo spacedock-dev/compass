@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import observer, record_text, semantic_history
+from . import message_records, record_text, semantic_history
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -84,8 +84,8 @@ def _semantic_work_identity(
 
 
 _STEER_ACTOR_CLAIMS = {
-    observer.MID_TURN_SOURCE: "queued-command attachment with a human origin",
-    observer.ANSWER_SOURCE: "question tool result holding the reader's answers",
+    message_records.MID_TURN_SOURCE: "queued-command attachment with a human origin",
+    message_records.ANSWER_SOURCE: "question tool result holding the reader's answers",
 }
 
 

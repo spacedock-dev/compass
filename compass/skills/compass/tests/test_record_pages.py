@@ -115,7 +115,7 @@ class RecordPagesTest(unittest.TestCase):
         index = entry_numbers.message_index(self.config, state, path, "claude", "root")
         assert index is not None
         self.assertEqual({1, 2}, {index.ordinal(key) for key in ids.values()})
-        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=path):
+        with mock.patch("compass_runtime.transcript_lookup.resolve_transcript", return_value=path):
             matches = transcript_words.direction_lookups(
                 self.config, state, "claude", "root", [ids["u0"], ids["u1"]]
             )
@@ -137,7 +137,9 @@ class RecordPagesTest(unittest.TestCase):
         self.assertIn(before[0], fresh)
         self.assertEqual(2, len({row["fact_id"] for row in fresh}))
         state = build_runtime_state(self.config, started=1)
-        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+        with mock.patch(
+            "compass_runtime.transcript_lookup.resolve_transcript", return_value=str(self.path)
+        ):
             matches = transcript_words.direction_lookups(
                 self.config, state, "claude", "root", [row["fact_id"] for row in fresh]
             )
@@ -266,7 +268,9 @@ class RecordPagesTest(unittest.TestCase):
             "state": "idle",
             "active": True,
         }
-        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+        with mock.patch(
+            "compass_runtime.transcript_lookup.resolve_transcript", return_value=str(self.path)
+        ):
             context = project_context.collect(
                 self.config,
                 build_runtime_state(self.config, started=1),
@@ -1518,7 +1522,9 @@ class RecordPagesTest(unittest.TestCase):
             connection.close()
             return response.status, json.loads(body) if response.status == 200 else None
 
-        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+        with mock.patch(
+            "compass_runtime.transcript_lookup.resolve_transcript", return_value=str(self.path)
+        ):
             status, page = request("?project=git:example&session=claude:root")
             self.assertEqual(200, status)
             self.assertEqual(50, len(page["entries"]))

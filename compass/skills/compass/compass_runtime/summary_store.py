@@ -644,12 +644,12 @@ def for_session(
     config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
 ) -> dict[str, Any]:
     """Resolve and read only an opened session, under the source's bounded read allowance."""
-    from . import observer  # noqa: PLC0415 (observer and project context share source dependencies)
+    from . import transcript_lookup  # noqa: PLC0415 (observer and project context share source dependencies)
 
     entry = get(config, harness, sid)
     if entry is None:
         return _absent(config)
-    path = observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     if path is None:
         return _answer(entry, _report(entry, None))
     try:

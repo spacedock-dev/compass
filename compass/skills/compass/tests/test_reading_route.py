@@ -28,7 +28,7 @@ from compass_runtime import (
     claude_settings,
     harness_registry,
     message_events,
-    observer,
+    model_runners,
     reading_records,
     reading_route,
     sessions,
@@ -209,7 +209,7 @@ class WhoReadsAClaudeCodeSessionOnThisBuild(unittest.TestCase):
                 self.assertIn("Anthropic", route["disclosure"])
                 self.assertNotIn("OpenAI", route["disclosure"])
                 self.assertNotIn("qualified", route["disclosure"])
-                self.assertEqual(observer.CLAUDE_READING_MODEL, route["model"])
+                self.assertEqual(model_runners.CLAUDE_READING_MODEL, route["model"])
 
     def test_without_claude_on_path_codex_reads_it_and_says_why_before_the_press(self) -> None:
         route = reading_route.resolve("claude", binary_resolver=_resolver({"codex"}))
@@ -220,7 +220,7 @@ class WhoReadsAClaudeCodeSessionOnThisBuild(unittest.TestCase):
         self.assertIn("OpenAI", route["disclosure"])
         self.assertNotIn("Anthropic", route["disclosure"])
         self.assertNotIn("qualified", route["note"])
-        self.assertEqual(observer.OBSERVER_MODEL, route["model"])
+        self.assertEqual(model_runners.OBSERVER_MODEL, route["model"])
 
     def test_with_neither_on_path_nothing_reads_it_and_it_says_not_installed(self) -> None:
         route = reading_route.resolve("claude", binary_resolver=_resolver(set()))
@@ -311,7 +311,7 @@ class WhoReadsASessionOnceClaudeCodeIsQualified(unittest.TestCase):
             route = reading_route.resolve("claude", binary_resolver=which)
         self.assertEqual(("claude", False), (route["provider"], route["fallback"]))
         self.assertEqual("Claude Code", route["label"])
-        self.assertEqual(observer.CLAUDE_READING_MODEL, route["model"])
+        self.assertEqual(model_runners.CLAUDE_READING_MODEL, route["model"])
         self.assertIn("Anthropic", route["disclosure"])
         self.assertIn("your Claude Code CLI and its sign-in", route["disclosure"])
         self.assertNotIn("OpenAI", route["disclosure"])
@@ -792,7 +792,10 @@ class WhereToolOutputWouldGoIsNamedOrItIsNotSent(unittest.TestCase):
         }
         self.assertEqual("Anthropic", self._claude(environ))
         self.assertEqual("OpenAI", self._codex(environ))
-        for child in (observer.claude_environment(environ), observer.codex_environment(environ)):
+        for child in (
+            model_runners.claude_environment(environ),
+            model_runners.codex_environment(environ),
+        ):
             self.assertEqual(set(), set(child) & set(environ))
 
     def test_under_wsl_claude_codes_destination_is_not_named(self) -> None:

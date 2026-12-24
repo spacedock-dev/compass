@@ -15,13 +15,13 @@ from compass_runtime import (
     focused_context,
     http_api,
     message_events,
-    observer,
     project_context,
     reading,
     reading_ledger,
     reading_prompt,
     records,
     semantic_facts,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import io as runtime_io
@@ -191,7 +191,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
             mock.patch.object(
                 focused_context, "_session_context", return_value={"semantic": {"facts": facts}}
             ),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
         ):
             compose: Any = http_api._RequestHandler._compose_reading
             compose(

@@ -10,10 +10,10 @@ from . import (
     claude_checks,
     codex_checks,
     frozen_facts,
-    observer,
     records,
     tool_entries,
     tool_tally,
+    transcript_lookup,
     transcript_words,
 )
 from . import sessions as runtime_sessions
@@ -127,7 +127,7 @@ def session_tail_coverage(
     since then is not the file the facts and counts came from, so its coverage is unknown. With no
     stamp given, the file's own is used, which only guards a change during this one read.
     """
-    transcript = observer.resolve_transcript(config, state, harness, sid) or ""
+    transcript = transcript_lookup.resolve_transcript(config, state, harness, sid) or ""
     stamp = expected_stamp or transcript_words.transcript_stamp(transcript)
     return (
         transcript_words.transcript_tail_coverage(config, transcript, expected_stamp=stamp)
@@ -157,7 +157,7 @@ def press_checks(
         (
             bound_path
             if bound_path is not None
-            else observer.resolve_transcript(config, state, harness, sid)
+            else transcript_lookup.resolve_transcript(config, state, harness, sid)
         )
         if harness in ("claude", "codex")
         else None
@@ -173,7 +173,7 @@ def press_checks(
             transcript_path,
             goal_texts=goal_texts,
             remotes=state.ci_remotes,
-            child_paths=observer.codex_child_rollouts(config, state, transcript_path),
+            child_paths=transcript_lookup.codex_child_rollouts(config, state, transcript_path),
             cache=state.codex_check_cache,
         )
     return claude_check_press(
@@ -198,7 +198,7 @@ def local_helpers(
         or not any(isinstance(f, dict) and f.get("subject") == "helper" for f in facts)
     ):
         return {}
-    path = path or observer.resolve_transcript(config, state, harness, sid)
+    path = path or transcript_lookup.resolve_transcript(config, state, harness, sid)
     if not path:
         return {}
     if scan_bytes:
@@ -212,7 +212,7 @@ def local_helpers(
             path,
             goal_texts=goals,
             remotes=state.ci_remotes,
-            child_paths=observer.codex_child_rollouts(config, state, path),
+            child_paths=transcript_lookup.codex_child_rollouts(config, state, path),
         )
     )
     return claude_checks.helper_matches(tally, sid, lines, facts) if tally else {}

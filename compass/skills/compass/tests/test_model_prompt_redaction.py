@@ -8,6 +8,7 @@ from compass_runtime import (
     goal_find,
     live_monitor,
     message_events,
+    model_runners,
     observer,
     reading,
     reading_ledger,
@@ -37,21 +38,21 @@ class ModelPrivacyTest(unittest.TestCase):
 
     def test_a_reader_can_never_launch_a_marked_prompt_in_tests(self) -> None:
         runner = mock.Mock()
-        prepared = observer.PreparedClaude("/unused", "", "", None, runner, None, "unused")
+        prepared = model_runners.PreparedClaude("/unused", "", "", None, runner, None, "unused")
         with (
             mock.patch.object(
-                observer,
+                model_runners,
                 "prepare_claude_exec",
                 side_effect=lambda *_a, **_kw: contextlib.nullcontext(prepared),
             ),
-            mock.patch.object(observer, "claude_lane_refusal", return_value="refused"),
+            mock.patch.object(model_runners, "claude_lane_refusal", return_value="refused"),
         ):
             with self.assertRaisesRegex(AssertionError, "unredacted"):
-                observer.codex_exec(
+                model_runners.codex_exec(
                     self.config, self.raw, output_cap_bytes=64, binary_resolver=lambda _: None
                 )
             with self.assertRaisesRegex(AssertionError, "unredacted"):
-                observer.claude_exec(self.config, self.raw, output_cap_bytes=64)
+                model_runners.claude_exec(self.config, self.raw, output_cap_bytes=64)
             with self.assertRaisesRegex(AssertionError, "unredacted"):
                 prepared(self.raw, output_cap_bytes=64)
             prepared.system_prompt = self.raw
@@ -61,8 +62,8 @@ class ModelPrivacyTest(unittest.TestCase):
 
     def test_a_reader_can_summarize_parent_and_child_goals_privately(self) -> None:
         with (
-            mock.patch.object(observer, "codex_refusal", return_value=("", "")),
-            mock.patch.object(observer, "codex_exec", return_value=("goal", "ok")) as send,
+            mock.patch.object(model_runners, "codex_refusal", return_value=("", "")),
+            mock.patch.object(model_runners, "codex_exec", return_value=("goal", "ok")) as send,
         ):
             for child in (False, True):
                 model = observer.CodexGoalModel(self.config, child_assignment=child)
@@ -79,7 +80,7 @@ class ModelPrivacyTest(unittest.TestCase):
         earlier = session_summary._earlier([mock.Mock(phases=[phase])], self.config)
         self.check_prompt(earlier)
         summary = summary_jobs.ClaudeSummaryModel(mock.Mock(config=self.config), mock.Mock())
-        with mock.patch.object(observer, "claude_exec", return_value=("", "failed")) as send:
+        with mock.patch.object(model_runners, "claude_exec", return_value=("", "failed")) as send:
             goal_find.find([prompt], reading.ClaudeReadingModel(self.config), goal_cap=256)
             summary(
                 session_summary._prompt([line], 2, 2, earlier, self.config), output_cap_bytes=64
@@ -92,7 +93,7 @@ class ModelPrivacyTest(unittest.TestCase):
         with (
             mock.patch.object(live_monitor, "settings_refusal", return_value=""),
             mock.patch.object(
-                observer, "prepare_claude_exec", return_value=contextlib.nullcontext(prepared)
+                model_runners, "prepare_claude_exec", return_value=contextlib.nullcontext(prepared)
             ),
             live_monitor.prepare(self.config) as monitor,
         ):
@@ -110,7 +111,7 @@ class ModelPrivacyTest(unittest.TestCase):
                 ("claude_exec", reading.ClaudeReadingModel),
                 ("codex_exec", reading.CodexReadingModel),
             ):
-                with mock.patch.object(observer, name, return_value=("", "ok")) as send:
+                with mock.patch.object(model_runners, name, return_value=("", "ok")) as send:
                     model(self.config)(prompt, output_cap_bytes=64)
                     self.check_prompt(send.call_args.args[1])
 

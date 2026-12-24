@@ -26,8 +26,8 @@ from compass_runtime import (
     aggregate,
     departures,
     http_api,
+    model_runners,
     notifications,
-    observer,
     reading,
     reading_policy,
     reading_wording,
@@ -135,7 +135,7 @@ class _Scenario:
             mock.patch.object(supervise, "_SHUTDOWN", Event()),
             mock.patch.object(reading.CodexReadingModel, "__call__", fake),
             mock.patch.object(reading.ClaudeReadingModel, "__call__", fake),
-            mock.patch.object(observer, "reading_workdir_root", return_value=str(self.root)),
+            mock.patch.object(model_runners, "reading_workdir_root", return_value=str(self.root)),
         ):
             yield
 

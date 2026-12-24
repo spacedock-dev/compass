@@ -689,12 +689,14 @@ class SummaryStoreCostTest(_StoreCase):
         self.assertEqual(later, record.accessed_at)
 
     def test_a_time_clipped_freshness_read_is_reused_only_for_its_retry_interval(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415
+        from compass_runtime import transcript_lookup  # noqa: PLC0415
 
         self.transcript.prompt("Inspect")
         self.save(self.read())
         rushed = dataclasses.replace(self.config, session_source_page_max_seconds=0.0)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             clipped = self.store.for_session(rushed, self.state, "claude", "root")
             self.assertEqual("source_incomplete", clipped["out_of_date"]["reason"])
             # A finished large session is polled once per board revision; within the interval
@@ -734,13 +736,15 @@ class SummaryStoreCostTest(_StoreCase):
         self.assertEqual(entry.summary.as_dict()["coverage"], row["summary"]["coverage"])
 
     def test_the_board_row_carries_the_last_focused_report_without_a_read(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415
+        from compass_runtime import transcript_lookup  # noqa: PLC0415
 
         self.transcript.prompt("Inspect")
         self.save(self.read())
         entry = self.store.load(self.config).entries[0]
         self.assertIsNone(self.store.last_checked(self.state, entry))
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             self.store.for_session(self.config, self.state, "claude", "root")
         with mock.patch.object(session_source, "read", side_effect=AssertionError("board read")):
             checked = self.store.last_checked(self.state, entry)
@@ -750,11 +754,13 @@ class SummaryStoreCostTest(_StoreCase):
         self.assertIsNone(self.store.last_checked(self.state, resummarized))
 
     def test_reopening_an_unchanged_session_reads_no_transcript(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415
+        from compass_runtime import transcript_lookup  # noqa: PLC0415
 
         self.transcript.prompt("Inspect")
         self.save(self.read())
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             first = self.store.for_session(self.config, self.state, "claude", "root")
             with mock.patch.object(session_source, "read", side_effect=AssertionError("reread")):
                 second = self.store.for_session(self.config, self.state, "claude", "root")

@@ -21,6 +21,7 @@ from compass_runtime import (
     reading_ledger,
     reading_wording,
     records,
+    transcript_lookup,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import events as runtime_events
@@ -1881,9 +1882,14 @@ class PublishedSessionFieldSetTest(HarnessContractTestCase):
         assert path is not None
         self.addCleanup(Path(path).unlink, missing_ok=True)
         with contextlib.ExitStack() as stack:
-            for name in ("analyze", "CodexGoalModel", "write_sidecar", "resolve_transcript"):
+            for owner, name in (
+                (observer, "analyze"),
+                (observer, "CodexGoalModel"),
+                (observer, "write_sidecar"),
+                (transcript_lookup, "resolve_transcript"),
+            ):
                 stack.enter_context(
-                    mock.patch.object(observer, name, side_effect=AssertionError(name))
+                    mock.patch.object(owner, name, side_effect=AssertionError(name))
                 )
             read = stack.enter_context(
                 mock.patch.object(observer, "read_sidecar", wraps=observer.read_sidecar)

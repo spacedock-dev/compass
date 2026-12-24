@@ -28,9 +28,9 @@ from compass_runtime import (
     reading_slot,
     reading_verdict,
     reading_wording,
+    transcript_lookup,
     unasked,
 )
-from compass_runtime import observer as runtime_observer
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 from compass_runtime.tool_entries import PressChecks
@@ -579,7 +579,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         }
         with (
             mock.patch.object(project_context, "collect", return_value=context),
-            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
         ):
             self.assertEqual(facts, list(lane._facts(self.state, row, NOW)))
             counts = lane._command_counts(self.state, row)

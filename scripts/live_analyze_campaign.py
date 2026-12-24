@@ -22,10 +22,10 @@ import score_abstention
 class LiveTransport:
     """Reserve immediately before the actual executor, never on a declined UI press."""
 
-    def __init__(self, observer: Any, *, verified: Any, retry_slot: str = "") -> None:
-        self.observer = observer
-        self.inner = observer.claude_exec
-        self.source = Path(observer.__file__).parent
+    def __init__(self, runners: Any, *, verified: Any, retry_slot: str = "") -> None:
+        self.runners = runners
+        self.inner = runners.claude_exec
+        self.source = Path(runners.__file__).parent
         self.retry_slot = retry_slot
         self.campaign = analyze_campaign.Campaign()
         self.verified = verified
@@ -60,14 +60,14 @@ class LiveTransport:
             or timeout is not None
         ):
             raise abstention_ledger.LedgerError("the live wrapper refuses a substituted executor")
-        if self.observer.claude_exec is not self:
+        if self.runners.claude_exec is not self:
             raise abstention_ledger.LedgerError(
                 "the live production transport seam is not installed"
             )
         if not self.pinned_binary("claude"):
             raise abstention_ledger.LedgerError("the verified live binary changed before reserve")
         producer = analyze_campaign.verified_transport_binding(
-            config, self.verified, self.observer, claude_executor=self.inner, analyze=analyze
+            config, self.verified, self.runners, claude_executor=self.inner, analyze=analyze
         )
         source = analyze_campaign.runtime_source_digest(self.source)
         request = analyze_campaign.request_digest(prompt, producer, source, output_cap_bytes)
@@ -96,7 +96,7 @@ def _refuse_unmetered_codex(*_args: Any, **_kwargs: Any) -> tuple[str, str]:
 def main(argv: list[str] | None = None) -> int:
     """Launch the shipped server with guarded Claude calls and no alternate executor."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compass/skills/compass"))
-    from compass_runtime import cli, observer  # noqa: PLC0415 - runtime path installed here
+    from compass_runtime import cli, model_runners  # noqa: PLC0415 - runtime path installed here
 
     args = list(sys.argv[1:] if argv is None else argv)
     retry = ""
@@ -110,16 +110,18 @@ def main(argv: list[str] | None = None) -> int:
         raise abstention_ledger.LedgerError(
             "the instrumented server must stay in the pinned foreground process"
         )
-    actual = observer.claude_exec
-    actual_codex = observer.codex_exec
+    actual = model_runners.claude_exec
+    actual_codex = model_runners.codex_exec
     with score_abstention.verify_claude_binary() as verified:
-        observer.claude_exec = LiveTransport(observer, verified=verified, retry_slot=retry)
-        observer.codex_exec = _refuse_unmetered_codex
+        model_runners.claude_exec = LiveTransport(
+            model_runners, verified=verified, retry_slot=retry
+        )
+        model_runners.codex_exec = _refuse_unmetered_codex
         try:
             return cli.main(args)
         finally:
-            observer.claude_exec = actual
-            observer.codex_exec = actual_codex
+            model_runners.claude_exec = actual
+            model_runners.codex_exec = actual_codex
 
 
 if __name__ == "__main__":

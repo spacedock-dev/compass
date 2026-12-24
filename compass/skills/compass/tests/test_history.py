@@ -29,9 +29,9 @@ from urllib.parse import urlencode
 from compass_runtime import (
     history,
     notifications,
-    observer,
     project_context,
     terminal_client,
+    transcript_lookup,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
@@ -2639,7 +2639,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             with (
                 self.subTest(folder=folder, pair=pair),
                 tempfile.TemporaryDirectory() as home,
-                mock.patch.object(observer, "resolve_transcript", return_value=None),
+                mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None),
             ):
                 config = self.config(home=home, state_home=home, state_dir=Path(home))
                 rows = []

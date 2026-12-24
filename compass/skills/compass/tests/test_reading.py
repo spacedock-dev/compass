@@ -38,7 +38,7 @@ from compass_runtime import (
     drift_view,
     events,
     focused_reading,
-    observer,
+    model_runners,
     reading,
     reading_ledger,
     reading_prompt,
@@ -2394,7 +2394,7 @@ class WhatAClaudeCodeReadingCostsAndProduces(unittest.TestCase):
         model = reading.ClaudeReadingModel(
             cast("Any", self.config), runner=run, binary_resolver=lambda _name: "/bin/claude"
         )
-        with mock.patch.object(observer, "reading_workdir_root", return_value=None):
+        with mock.patch.object(model_runners, "reading_workdir_root", return_value=None):
             self.assertEqual(("", "failed"), model("p", output_cap_bytes=10))
         run.assert_not_called()
         self.assertEqual(reading_wording.WITHHELD_MODEL_FAILED, model.failure_reason())
@@ -2709,7 +2709,7 @@ class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer)
     def test_a_reader_is_not_charged_when_the_budget_cannot_fit_the_trusted_instructions(
         self,
     ) -> None:
-        with mock.patch.object(observer, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 900):
+        with mock.patch.object(model_runners, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 900):
             assessment, why, spent = self._produce(
                 [WORDS_FACT, check_fact(result="passed")], tool_output=ADMITTED
             )

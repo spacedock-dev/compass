@@ -17,7 +17,7 @@ from unittest import mock
 from compass_runtime import (
     guarded_model,
     lane_permission,
-    observer,
+    model_runners,
     reading_jobs,
     reading_policy,
     reading_route,
@@ -783,7 +783,7 @@ class SummaryJobTest(_SummaryCase):
             kwargs["stdout"].write(b'{"lede":"A recorded answer","cites":[1]}')
             return SimpleNamespace(returncode=0)
 
-        text, status = observer.claude_exec(
+        text, status = model_runners.claude_exec(
             self.config,
             "synthetic prompt",
             output_cap_bytes=1000,
@@ -831,7 +831,7 @@ class SummaryJobTest(_SummaryCase):
             return str(text), str(status)
 
         with (
-            mock.patch.object(observer, "claude_exec", side_effect=claude_exec),
+            mock.patch.object(model_runners, "claude_exec", side_effect=claude_exec),
             mock.patch.object(summary_jobs.ClaudeSummaryModel, "available", return_value=True),
             mock.patch.object(summary_jobs, "_monotonic", clock),
         ):
@@ -1206,10 +1206,10 @@ class SummaryJobTest(_SummaryCase):
             mock.patch.object(supervise, "_spawn", spawn),
             mock.patch.object(summary_jobs.ClaudeSummaryModel, "available", return_value=True),
             mock.patch.object(
-                observer, "reading_workdir_root", return_value=str(self.config.state_dir)
+                model_runners, "reading_workdir_root", return_value=str(self.config.state_dir)
             ),
             mock.patch("shutil.which", return_value=sys.executable),
-            mock.patch.object(observer, "claude_lane_refusal", return_value=""),
+            mock.patch.object(model_runners, "claude_lane_refusal", return_value=""),
         ):
             self.jobs.start(self.application, self.page, action="start", destination="Anthropic")
             wait_job(self.application, "claude", "s1", timeout=WAIT_SEC)

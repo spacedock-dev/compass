@@ -20,7 +20,17 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import claude_settings, cli, observer, project_context, records, supervise
+from compass_runtime import (
+    claude_settings,
+    cli,
+    message_records,
+    model_runners,
+    observer,
+    project_context,
+    records,
+    supervise,
+    transcript_lookup,
+)
 from compass_runtime import io as runtime_io
 
 from .supervise_support import controlled_reap
@@ -1362,9 +1372,9 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             wanted.write_text("{}\n", encoding="utf-8")
             with store_patch(PROJECTS_DIR=str(projects)):
                 config, state = runtime()
-                found = observer.resolve_transcript(config, state, "claude", sid)
+                found = transcript_lookup.resolve_transcript(config, state, "claude", sid)
                 # The dashboard shortens an id for display, so a prefix resolves.
-                short = observer.resolve_transcript(config, state, "claude", sid[:8])
+                short = transcript_lookup.resolve_transcript(config, state, "claude", sid[:8])
         self.assertEqual(str(wanted), found)
         self.assertEqual(str(wanted), short)
 
@@ -1379,7 +1389,9 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
                 (projects / "-home-me-repo" / f"sess-{suffix}.jsonl").write_text("{}\n")
             with store_patch(PROJECTS_DIR=str(projects)):
                 config, state = runtime()
-                self.assertIsNone(observer.resolve_transcript(config, state, "claude", "sess-"))
+                self.assertIsNone(
+                    transcript_lookup.resolve_transcript(config, state, "claude", "sess-")
+                )
 
     def test_a_codex_rollout_resolves_by_session_meta_and_newest_wins(self) -> None:
         # A rollout's uuid sits at the END of `rollout-<timestamp>-<uuid>.jsonl`,
@@ -1404,7 +1416,7 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             os.utime(str(newer), (1_700_000_900, 1_700_000_900))
             with store_patch(CODEX_SESSIONS_DIR=str(tmp)):
                 config, state = runtime()
-                found = observer.resolve_transcript(config, state, "codex", sid)
+                found = transcript_lookup.resolve_transcript(config, state, "codex", sid)
         self.assertEqual(str(newer), found)
 
     def test_a_subagent_rollout_never_stands_in_for_its_parent(self) -> None:
@@ -1433,7 +1445,7 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             os.utime(str(child), (1_700_000_900, 1_700_000_900))
             with store_patch(CODEX_SESSIONS_DIR=str(tmp)):
                 config, state = runtime()
-                found = observer.resolve_transcript(config, state, "codex", sid)
+                found = transcript_lookup.resolve_transcript(config, state, "codex", sid)
         self.assertEqual(str(parent), found)
 
     def test_a_session_that_is_only_a_subagent_thread_resolves_to_nothing(self) -> None:
@@ -1447,7 +1459,7 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             child.write_text(_codex_session_meta(sid, subagent=True) + "\n", encoding="utf-8")
             with store_patch(CODEX_SESSIONS_DIR=str(tmp)):
                 config, state = runtime()
-                self.assertIsNone(observer.resolve_transcript(config, state, "codex", sid))
+                self.assertIsNone(transcript_lookup.resolve_transcript(config, state, "codex", sid))
 
     def test_an_unregistered_harness_and_an_unnamed_id_resolve_to_nothing(self) -> None:
         # The Codex store is patched to an empty directory on purpose: without
@@ -1455,9 +1467,9 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
         # this assertion passed vacuously on a machine with no rollouts.
         with tempfile.TemporaryDirectory() as tmp, store_patch(CODEX_SESSIONS_DIR=tmp):
             config, state = runtime()
-            self.assertIsNone(observer.resolve_transcript(config, state, "codex", "abc"))
-            self.assertIsNone(observer.resolve_transcript(config, state, "gemini", "abc"))
-            self.assertIsNone(observer.resolve_transcript(config, state, "pi", "a/../b"))
+            self.assertIsNone(transcript_lookup.resolve_transcript(config, state, "codex", "abc"))
+            self.assertIsNone(transcript_lookup.resolve_transcript(config, state, "gemini", "abc"))
+            self.assertIsNone(transcript_lookup.resolve_transcript(config, state, "pi", "a/../b"))
 
     def test_a_codex_session_id_resolves_through_first_line_metadata(self) -> None:
         sid = "01a035ee-2a7b-76f0-873f-eaddc97860c3"
@@ -1477,7 +1489,7 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             )
             with store_patch(CODEX_SESSIONS_DIR=str(sessions)):
                 config, state = runtime()
-                found = observer.resolve_transcript(config, state, "codex", sid)
+                found = transcript_lookup.resolve_transcript(config, state, "codex", sid)
 
         self.assertEqual(str(rollout), found)
 
@@ -1507,7 +1519,7 @@ class ObserverTranscriptResolutionTest(RuntimeTestCase):
             )
             with store_patch(CODEX_SESSIONS_DIR=str(sessions)):
                 config, state = runtime()
-                found = observer.resolve_transcript(config, state, "codex", child_sid)
+                found = transcript_lookup.resolve_transcript(config, state, "codex", child_sid)
 
         self.assertEqual(str(rollout), found)
 
@@ -1737,11 +1749,11 @@ class CodexExecArgvTest(unittest.TestCase):
 
         for pair in (
             ("--sandbox", "read-only"),
-            ("--model", observer.OBSERVER_MODEL),
+            ("--model", model_runners.OBSERVER_MODEL),
             ("--config", 'web_search="disabled"'),
             ("--config", "project_doc_max_bytes=0"),
             ("--config", "skills.include_instructions=false"),
-            ("--config", f"model_reasoning_effort={observer.OBSERVER_MODEL_REASONING_EFFORT}"),
+            ("--config", f"model_reasoning_effort={model_runners.OBSERVER_MODEL_REASONING_EFFORT}"),
         ):
             with self.subTest(pair=pair):
                 # The VALUE that follows this flag, not merely the flag's
@@ -1751,7 +1763,7 @@ class CodexExecArgvTest(unittest.TestCase):
 
         self.assertEqual(subprocess.DEVNULL, kwargs["stdout"])
         self.assertEqual(subprocess.DEVNULL, kwargs["stderr"])
-        self.assertEqual(observer.OBSERVER_MODEL_TIMEOUT_SEC, kwargs["timeout"])
+        self.assertEqual(model_runners.OBSERVER_MODEL_TIMEOUT_SEC, kwargs["timeout"])
         self.assertFalse(kwargs["check"], "a raising subprocess would crash a collection")
         # Never the state directory, which names the account and holds the board's files; the
         # folder it runs in is pinned in `test_model_lane_boundaries`.
@@ -1766,11 +1778,11 @@ class CodexExecArgvTest(unittest.TestCase):
         # Read-only sandboxing still permits reading files, and ignoring user
         # config still leaves default-on hooks and plugin discovery available.
         self.assertGreaterEqual(
-            len(observer._MODEL_DISABLED_FEATURES),
+            len(model_runners._MODEL_DISABLED_FEATURES),
             14,
             "a feature was removed from the disable list rather than from Codex",
         )
-        for feature in observer._MODEL_DISABLED_FEATURES:
+        for feature in model_runners._MODEL_DISABLED_FEATURES:
             with self.subTest(feature=feature):
                 self.assertIn(f"features.{feature}=false", command)
 
@@ -1819,7 +1831,7 @@ class ClaudeExecTest(unittest.TestCase):
         folder = state / "reading-claude-dir.txt"
         folder.mkdir()
         os.utime(folder, (stale, stale))
-        self.assertEqual(2, observer.sweep_claude_scratch(config, now=now))
+        self.assertEqual(2, model_runners.sweep_claude_scratch(config, now=now))
         self.assertEqual(
             {
                 "reading-claude-live.txt",
@@ -1831,11 +1843,11 @@ class ClaudeExecTest(unittest.TestCase):
             set(os.listdir(state)),
         )
         missing = dataclasses.replace(config, state_dir=state / "absent")
-        self.assertEqual(0, observer.sweep_claude_scratch(missing))
+        self.assertEqual(0, model_runners.sweep_claude_scratch(missing))
 
     def test_the_server_sweeps_reading_scratch_before_it_serves(self) -> None:
         source = inspect.getsource(cli)
-        self.assertIn("observer.sweep_claude_scratch(config)", source)
+        self.assertIn("model_runners.sweep_claude_scratch(config)", source)
 
     def _run(
         self,
@@ -1862,7 +1874,7 @@ class ClaudeExecTest(unittest.TestCase):
             kwargs["stdout"].write(reply)
             return subprocess.CompletedProcess(command, returncode)
 
-        text, status = observer.claude_exec(
+        text, status = model_runners.claude_exec(
             config,
             self.PROMPT,
             output_cap_bytes=cap,
@@ -1894,12 +1906,12 @@ class ClaudeExecTest(unittest.TestCase):
                 self.assertIn(flag, command)
         for flag, value in (
             ("--tools", ""),
-            ("--mcp-config", observer.CLAUDE_EMPTY_MCP_CONFIG),
+            ("--mcp-config", model_runners.CLAUDE_EMPTY_MCP_CONFIG),
             ("--permission-mode", "dontAsk"),
             ("--permission-prompts", "none"),
             ("--output-format", "text"),
-            ("--model", observer.CLAUDE_READING_MODEL),
-            ("--effort", observer.CLAUDE_READING_EFFORT),
+            ("--model", model_runners.CLAUDE_READING_MODEL),
+            ("--effort", model_runners.CLAUDE_READING_EFFORT),
         ):
             with self.subTest(flag=flag):
                 # The value after the flag, not the flag's presence: an empty
@@ -1913,13 +1925,13 @@ class ClaudeExecTest(unittest.TestCase):
         seen, _text, _status, _config = self._run()
         command = seen[0][0]
         self.assertEqual(
-            [observer.CLAUDE_READING_SYSTEM_PROMPT], self._values(command, "--system-prompt")
+            [model_runners.CLAUDE_READING_SYSTEM_PROMPT], self._values(command, "--system-prompt")
         )
         self.assertNotIn("--append-system-prompt", command)
         self.assertNotIn("--system-prompt-file", command)
 
     def test_the_fixed_system_prompt_names_nothing_of_this_machine(self) -> None:
-        text = observer.CLAUDE_READING_SYSTEM_PROMPT
+        text = model_runners.CLAUDE_READING_SYSTEM_PROMPT
         self.assertTrue(text.strip())
         self.assertEqual(text, " ".join(text.split()), "one line, no layout to carry anything")
         home = str(Path.home())
@@ -1929,11 +1941,11 @@ class ClaudeExecTest(unittest.TestCase):
         self.assertFalse(text.startswith("-"), "a value, never read as a flag")
 
     def test_the_empty_mcp_config_names_no_server(self) -> None:
-        self.assertEqual({"mcpServers": {}}, json.loads(observer.CLAUDE_EMPTY_MCP_CONFIG))
+        self.assertEqual({"mcpServers": {}}, json.loads(model_runners.CLAUDE_EMPTY_MCP_CONFIG))
 
     def test_the_default_reading_model_is_explicit_and_the_effort_is_bounded(self) -> None:
-        self.assertTrue(observer.CLAUDE_READING_MODEL.startswith("claude-"))
-        self.assertIn(observer.CLAUDE_READING_EFFORT, ("low", "medium", "high"))
+        self.assertTrue(model_runners.CLAUDE_READING_MODEL.startswith("claude-"))
+        self.assertIn(model_runners.CLAUDE_READING_EFFORT, ("low", "medium", "high"))
 
     def test_nothing_that_widens_the_call_is_ever_on_the_command(self) -> None:
         seen, _text, _status, _config = self._run()
@@ -1991,7 +2003,7 @@ class ClaudeExecTest(unittest.TestCase):
         self.assertNotIn("shell", kwargs)
         self.assertNotIn("capture_output", kwargs)
         self.assertEqual(subprocess.DEVNULL, kwargs["stderr"])
-        self.assertEqual(observer.OBSERVER_READING_TIMEOUT_SEC, kwargs["timeout"])
+        self.assertEqual(model_runners.OBSERVER_READING_TIMEOUT_SEC, kwargs["timeout"])
         self.assertFalse(kwargs["check"])
 
     def test_the_model_runs_in_a_fresh_owner_only_empty_directory(self) -> None:
@@ -1999,7 +2011,7 @@ class ClaudeExecTest(unittest.TestCase):
         _command, kwargs, observed = seen[0]
         cwd = Path(kwargs["cwd"])
         self.assertNotEqual(config.state_dir, cwd, "the store directory is not a scratch cwd")
-        root = observer.reading_workdir_root(config.state_dir)
+        root = model_runners.reading_workdir_root(config.state_dir)
         self.assertIsNotNone(root)
         self.assertEqual(Path(str(root)).resolve(), cwd.parent.resolve())
         self.assertTrue(observed["cwd_exists"])
@@ -2028,7 +2040,9 @@ class ClaudeExecTest(unittest.TestCase):
         under = fake_home / "tmp"
         under.mkdir(parents=True)
         with (
-            mock.patch.object(observer, "_account", return_value=(str(fake_home), "alicequux")),
+            mock.patch.object(
+                model_runners, "_account", return_value=(str(fake_home), "alicequux")
+            ),
             mock.patch.object(platform, "system", return_value="Darwin"),
             mock.patch.object(tempfile, "tempdir", str(under)),
         ):
@@ -2042,7 +2056,7 @@ class ClaudeExecTest(unittest.TestCase):
         named.mkdir()
         with (
             mock.patch.object(
-                observer, "_account", return_value=("/nonexistent-home", "alicequux")
+                model_runners, "_account", return_value=("/nonexistent-home", "alicequux")
             ),
             mock.patch.object(platform, "system", return_value="Darwin"),
             mock.patch.object(tempfile, "tempdir", str(named)),
@@ -2062,7 +2076,7 @@ class ClaudeExecTest(unittest.TestCase):
         if not upper.is_dir():
             self.skipTest("this volume is case-sensitive")
         with (
-            mock.patch.object(observer, "_account", return_value=(str(fake_home), "q")),
+            mock.patch.object(model_runners, "_account", return_value=(str(fake_home), "q")),
             mock.patch.object(platform, "system", return_value="Darwin"),
             mock.patch.object(tempfile, "tempdir", str(upper)),
         ):
@@ -2078,7 +2092,7 @@ class ClaudeExecTest(unittest.TestCase):
         named.mkdir()
         with (
             mock.patch.object(
-                observer, "_account", return_value=("/nonexistent-home", "alicequux")
+                model_runners, "_account", return_value=("/nonexistent-home", "alicequux")
             ),
             mock.patch.object(platform, "system", return_value="Darwin"),
             mock.patch.object(tempfile, "tempdir", str(named)),
@@ -2091,7 +2105,9 @@ class ClaudeExecTest(unittest.TestCase):
         fake_home = Path(tempfile.mkdtemp(), "home", "alicequux")
         (fake_home / "tmp").mkdir(parents=True)
         with (
-            mock.patch.object(observer, "_account", return_value=(str(fake_home), "alicequux")),
+            mock.patch.object(
+                model_runners, "_account", return_value=(str(fake_home), "alicequux")
+            ),
             mock.patch.object(platform, "system", return_value="Darwin"),
             mock.patch.object(tempfile, "tempdir", str(fake_home / "tmp")),
         ):
@@ -2112,7 +2128,7 @@ class ClaudeExecTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         config = self._config()
-        observer.claude_exec(
+        model_runners.claude_exec(
             config,
             "p",
             output_cap_bytes=10,
@@ -2181,7 +2197,7 @@ class ClaudeExecTest(unittest.TestCase):
         its peer-messaging socket.
         """
         environ = dict.fromkeys((*self.MARKERS, *self.KEPT), "x")
-        scrubbed = observer.claude_environment(environ)
+        scrubbed = model_runners.claude_environment(environ)
         for name in self.MARKERS:
             with self.subTest(dropped=name):
                 self.assertNotIn(name, scrubbed)
@@ -2195,7 +2211,7 @@ class ClaudeExecTest(unittest.TestCase):
         # other hosts per reading, and none with this variable set.
         for environ in ({}, {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0"}):
             with self.subTest(environ=environ):
-                scrubbed = observer.claude_environment(environ)
+                scrubbed = model_runners.claude_environment(environ)
                 self.assertEqual("1", scrubbed["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
         seen, _text, _status, _config = self._run()
         self.assertEqual("1", seen[0][1]["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
@@ -2203,7 +2219,7 @@ class ClaudeExecTest(unittest.TestCase):
     def test_the_call_runs_with_the_scrubbed_environment(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s"}):
             seen, _text, _status, _config = self._run()
-            expected = observer.claude_environment(os.environ)
+            expected = model_runners.claude_environment(os.environ)
         env = seen[0][1]["env"]
         self.assertEqual(expected, env)
         self.assertNotIn("CLAUDECODE", env)
@@ -2211,7 +2227,7 @@ class ClaudeExecTest(unittest.TestCase):
 
     def test_the_resolver_is_asked_for_claude_and_never_for_codex(self) -> None:
         resolver = mock.Mock(return_value=None)
-        observer.claude_exec(
+        model_runners.claude_exec(
             self._config(), "p", output_cap_bytes=1, runner=mock.Mock(), binary_resolver=resolver
         )
         resolver.assert_called_once_with("claude")
@@ -2241,8 +2257,8 @@ class ReadingTimeoutTest(unittest.TestCase):
         return runner
 
     def test_the_two_figures(self) -> None:
-        self.assertEqual(180, observer.OBSERVER_READING_TIMEOUT_SEC)
-        self.assertEqual(60, observer.OBSERVER_MODEL_TIMEOUT_SEC)
+        self.assertEqual(180, model_runners.OBSERVER_READING_TIMEOUT_SEC)
+        self.assertEqual(60, model_runners.OBSERVER_MODEL_TIMEOUT_SEC)
 
     def test_a_codex_reading_is_handed_the_reading_timeout(self) -> None:
         from compass_runtime import reading  # noqa: PLC0415
@@ -2272,7 +2288,7 @@ class ReadingTimeoutTest(unittest.TestCase):
     def test_a_prepared_claude_call_is_handed_the_reading_timeout(self) -> None:
         # The charged qualification path enters `prepare_claude_exec` itself.
         seen: list[float] = []
-        with observer.prepare_claude_exec(
+        with model_runners.prepare_claude_exec(
             self._config(),
             runner=self._runner(seen),
             binary_resolver=mock.Mock(return_value="/usr/local/bin/claude"),
@@ -2384,7 +2400,7 @@ class ObserverModelSecurityTest(unittest.TestCase):
                 kwargs["before_call"]()
                 return "ship parser", "ok"
 
-            with mock.patch.object(observer, "codex_exec", side_effect=execute):
+            with mock.patch.object(model_runners, "codex_exec", side_effect=execute):
                 caller(sent, "stage")
             assert caller.notice is not None
             self.assertEqual(reading_policy.CONTENT_VERSION, caller.notice["content"])
@@ -2408,7 +2424,7 @@ class ObserverModelSecurityTest(unittest.TestCase):
                 kwargs["before_call"]()
                 return "ship parser", "ok"
 
-            with mock.patch.object(observer, "codex_exec", side_effect=execute):
+            with mock.patch.object(model_runners, "codex_exec", side_effect=execute):
                 self.assertIsNone(caller("private transcript", "stage"))
             self.assertEqual("model-calls-paused", caller.status)
 
@@ -2433,7 +2449,7 @@ class ObserverModelSecurityTest(unittest.TestCase):
             text = "Fix the observer. " + "x" * (cap - 37) + " " + secret
             for content in (text, [{"type": "text", "text": text}], {"content": text}):
                 with self.subTest(cap=cap, content_type=type(content).__name__):
-                    parsed = observer._message_from("user", content, "pi", cap)
+                    parsed = message_records._message_from("user", content, "pi", cap)
                     assert parsed is not None
                     self.assertNotIn(secret[:-1], parsed["text"])
                     self.assertIn("REDACTED", parsed["text"])
@@ -2499,7 +2515,9 @@ class ObserverModelSecurityTest(unittest.TestCase):
         prompt = recorded["input"]
         self.assertNotIn(secret, prompt)
         self.assertIn("cfg_ghp_…REDACTED", prompt)
-        self.assertLessEqual(len(prompt.encode("utf-8")), observer.OBSERVER_MODEL_MAX_PROMPT_BYTES)
+        self.assertLessEqual(
+            len(prompt.encode("utf-8")), model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES
+        )
         self.assertEqual(60, recorded["timeout"])
 
     def test_one_in_flight_per_session_and_failure_releases_slot(self) -> None:
@@ -2630,7 +2648,7 @@ class SupervisedModelCallTest(unittest.TestCase):
             raise supervise.UnstoppedError(4242)
 
         config = self._config()
-        for call in (observer.codex_exec, observer.claude_exec):
+        for call in (model_runners.codex_exec, model_runners.claude_exec):
             with self.subTest(call=call.__name__):
                 _, status = call(
                     config,
@@ -2647,8 +2665,8 @@ class SupervisedModelCallTest(unittest.TestCase):
         from compass_runtime import reading, supervise  # noqa: PLC0415
 
         for caller in (
-            observer.codex_exec,
-            observer.claude_exec,
+            model_runners.codex_exec,
+            model_runners.claude_exec,
             observer.CodexGoalModel,
             reading.CodexReadingModel,
             reading.ClaudeReadingModel,
@@ -2695,7 +2713,10 @@ class SupervisedModelCallTest(unittest.TestCase):
             "claude": "sys.stdout.buffer",
             "codex": "open(sys.argv[sys.argv.index('--output-last-message') + 1], 'wb')",
         }
-        for name, call in (("claude", observer.claude_exec), ("codex", observer.codex_exec)):
+        for name, call in (
+            ("claude", model_runners.claude_exec),
+            ("codex", model_runners.codex_exec),
+        ):
             with self.subTest(cli=name):
                 config = self._config()
                 bin_dir = Path(tempfile.mkdtemp())
@@ -2745,7 +2766,7 @@ class SupervisedModelCallTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         config = self._config()
-        for call in (observer.codex_exec, observer.claude_exec):
+        for call in (model_runners.codex_exec, model_runners.claude_exec):
             with self.subTest(call=call.__name__):
                 seen.clear()
                 call(
@@ -2756,7 +2777,7 @@ class SupervisedModelCallTest(unittest.TestCase):
                     binary_resolver=lambda name: f"/usr/local/bin/{name}",
                 )
                 self.assertNotIn("output_limit", seen[0])
-                self.assertEqual(1 << 20, observer.OUTPUT_FILE_LIMIT_BYTES)
+                self.assertEqual(1 << 20, model_runners.OUTPUT_FILE_LIMIT_BYTES)
 
     @unittest.skipIf(os.name == "nt", "a shebang script stands in for the CLI")
     def test_a_claude_call_past_its_timeout_takes_its_tree_and_its_files_with_it(self) -> None:
@@ -2776,8 +2797,8 @@ class SupervisedModelCallTest(unittest.TestCase):
             "time.sleep(60)\n"
         )
         fake.chmod(0o700)
-        with mock.patch.object(observer, "OBSERVER_READING_TIMEOUT_SEC", 3):
-            _, status = observer.claude_exec(
+        with mock.patch.object(model_runners, "OBSERVER_READING_TIMEOUT_SEC", 3):
+            _, status = model_runners.claude_exec(
                 config, "prompt", output_cap_bytes=64, binary_resolver=lambda _n: str(fake)
             )
         self.assertEqual("failed", status)
@@ -2801,7 +2822,7 @@ class ClaudeDiagnosticTest(unittest.TestCase):
         raises: BaseException | None = None,
         analyze: bool = False,
     ) -> tuple[str, str, dict[str, Any]]:
-        self.assertIn("on_diagnostic", inspect.signature(observer.claude_exec).parameters)
+        self.assertIn("on_diagnostic", inspect.signature(model_runners.claude_exec).parameters)
         events: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory() as root:
             config = dataclasses.replace(make_config(), state_dir=Path(root))
@@ -2823,7 +2844,7 @@ class ClaudeDiagnosticTest(unittest.TestCase):
                     return_value=claude_settings.Controls(deployment="direct"),
                 ),
             ):
-                text, status = observer.claude_exec(
+                text, status = model_runners.claude_exec(
                     config,
                     "PRIVATE PROMPT",
                     output_cap_bytes=32,
@@ -3147,7 +3168,7 @@ class ClaudeDiagnosticTest(unittest.TestCase):
                 raise OSError("private receipt write failed")
 
             with self.assertRaisesRegex(OSError, "receipt write failed"):
-                observer.claude_exec(
+                model_runners.claude_exec(
                     config,
                     "PRIVATE",
                     output_cap_bytes=32,
@@ -3172,8 +3193,8 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             state = base / "state"
             config = dataclasses.replace(make_config(), state_dir=state)
             events: list[dict[str, Any]] = []
-            with mock.patch.object(observer, "OUTPUT_FILE_LIMIT_BYTES", 4096):
-                text, status = observer.claude_exec(
+            with mock.patch.object(model_runners, "OUTPUT_FILE_LIMIT_BYTES", 4096):
+                text, status = model_runners.claude_exec(
                     config,
                     "PRIVATE",
                     output_cap_bytes=32,
@@ -3206,7 +3227,7 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             events: list[dict[str, Any]] = []
             with (
                 self.assertRaises(KeyboardInterrupt),
-                observer.prepare_claude_exec(
+                model_runners.prepare_claude_exec(
                     config,
                     on_diagnostic=events.append,
                     binary_resolver=lambda _name: "/usr/local/bin/claude",
@@ -3234,7 +3255,7 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             with mock.patch.object(tempfile, "mkstemp", side_effect=allocator):
                 self.assertEqual(
                     ("", "failed"),
-                    observer.claude_exec(
+                    model_runners.claude_exec(
                         config,
                         "PRIVATE",
                         output_cap_bytes=32,

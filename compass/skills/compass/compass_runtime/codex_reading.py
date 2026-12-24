@@ -13,7 +13,7 @@ from . import (
     analyze_diagnostics,
     codex_holds,
     declared_sessions,
-    observer,
+    model_runners,
     reading,
     reading_goal_proof,
     reading_records,
@@ -200,7 +200,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         lines=lines,
         # The press passes the reader's `settings.analyze_prompt_bytes`; the unasked lane keeps
         # the original bound.
-        max_bytes=max_prompt_bytes or observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
+        max_bytes=max_prompt_bytes or model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
         goal_words=source[1] if source else "",
         goal_fact=source[0] if source else "",
         scope=scope,

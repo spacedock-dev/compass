@@ -205,7 +205,7 @@ both return 404 unless the interaction feature is enabled. Serving an asset star
 
 The directions reader reads one more file: Antigravity's
 `<antigravity.root>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`, found by
-`observer.resolve_directions`. Only records whose `type` is `USER_INPUT` and whose `source` is
+`resolve_directions`. Only records whose `type` is `USER_INPUT` and whose `source` is
 `USER_EXPLICIT` are read, and of those only `content`, `created_at`, `step_index` and
 `truncated_fields` (`transcripts.antigravity_direction`). The planner's responses and thinking,
 tool calls, command records and their exit codes, system messages and conversation history are
@@ -228,7 +228,7 @@ cut to 112 characters, like every harness's directives, and `--forget` does not 
 After a reader allows a reading, those directions may be sent to the reading model with the rest of
 the record, whole up to 1,000 characters where the prompt has room, as every harness's user
 messages are, and the opt-in unasked checks, when switched on, may send them without a press, exactly
-as it sends a Claude Code, Codex or Pi session's user messages. The file is kept apart from `observer.resolve_transcript` on purpose:
+as it sends a Claude Code, Codex or Pi session's user messages. The file is kept apart from `transcript_lookup.resolve_transcript` on purpose:
 every caller of that one reads work or tool output (the observer, the gate and Spacedock boot
 scans, the working-directory read, workflow discovery), and none of them is handed this path, so
 "Compass can't read work from this harness" stays true. A direction the harness truncated is
