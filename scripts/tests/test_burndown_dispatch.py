@@ -262,6 +262,33 @@ class EnvironmentTest(TempDirTest):
         out = done.stdout.strip()
         self.assertTrue(out.startswith("https://push-disabled.invalid/"), out)
 
+    def parent_of(self, **ids: str) -> str | None:
+        """The parent a job is told, when the coordinator's shell holds only these variables."""
+        cleared = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "COMPASS_PARENT_SESSION")
+        kept = {k: v for k, v in os.environ.items() if k not in cleared}
+        with mock.patch.dict(os.environ, {**kept, **ids}, clear=True):
+            env = dispatch.delegate_env(self.root / "run", "build-g1", PROFILE)
+        return env.get("COMPASS_PARENT_SESSION")
+
+    def test_a_worker_names_the_session_that_launched_it(self) -> None:
+        claude = "abcdef12-3456-7890-abcd-ef1234567890"
+        codex = "fedcba98-3456-7890-abcd-ef1234567890"
+        self.assertEqual(self.parent_of(CLAUDE_CODE_SESSION_ID=claude), f"claude:{claude}")
+        self.assertEqual(self.parent_of(CODEX_THREAD_ID=codex), f"codex:{codex}")
+        inherited = {"COMPASS_PARENT_SESSION": f"codex:{codex}"}
+        self.assertEqual(
+            self.parent_of(CLAUDE_CODE_SESSION_ID=claude, **inherited),
+            f"claude:{claude}",
+            "the coordinator's own parent is not the worker's",
+        )
+
+    def test_a_worker_names_no_parent_when_the_launcher_is_not_certain(self) -> None:
+        inherited = {"COMPASS_PARENT_SESSION": "claude:abcdef12"}
+        self.assertIsNone(self.parent_of(**inherited))
+        self.assertIsNone(
+            self.parent_of(CLAUDE_CODE_SESSION_ID="a", CODEX_THREAD_ID="b", **inherited)
+        )
+
 
 class FreshBaseTest(TempDirTest):
     def test_a_lens_on_a_head_behind_main_is_refused(self) -> None:
@@ -408,6 +435,39 @@ class LaunchTest(LaunchFixture):
             dispatch.launch(self.run_dir, self.args("bad", "true", worktree=missing), PROFILE)
         self.assertIn("git worktree list", str(raised.exception))
         self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
+
+    def builder(self, label: str, worktree: Path, **values: Any) -> argparse.Namespace:
+        write_exe(self.bin / "claude", "cat >/dev/null; sleep 1\n")
+        base = {"kind": "build", "cli": "claude", "model": "m", "effort": "medium"}
+        return self.args(label, worktree=str(worktree), **{**base, **values})
+
+    def test_a_builder_is_not_started_on_files_the_coordinator_left_behind(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "g1", "feat/g1")
+        copied = worktree / "tools" / "check it.py"
+        copied.parent.mkdir()
+        copied.write_text("x\n", encoding="utf-8")
+        with self.assertRaises(bdlib.BurndownError) as raised:
+            dispatch.launch(self.run_dir, self.builder("build-g1", worktree), PROFILE)
+        self.assertIn("tools/check it.py", str(raised.exception))
+        self.assertIn(str(self.run_dir / "tools"), str(raised.exception))
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
+        copied.unlink()
+        job = dispatch.launch(self.run_dir, self.builder("build-g1", worktree), PROFILE)
+        wait_for(Path(job["exit_file"]))
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["build-g1"]["state"] = "exited"
+        # A second job of the same group carries on from what a stopped builder left.
+        copied.write_text("half done\n", encoding="utf-8")
+        again = dispatch.launch(self.run_dir, self.builder("build-g1-r1", worktree), PROFILE)
+        wait_for(Path(again["exit_file"]))
+
+    def test_a_reviewer_may_start_beside_untracked_files(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "rv", "feat/rv")
+        (worktree / "probe.py").write_text("x\n", encoding="utf-8")
+        args = self.builder("rv-g1-a", worktree, kind="other")
+        wait_for(Path(dispatch.launch(self.run_dir, args, PROFILE)["exit_file"]))
 
     def test_a_codex_launch_without_an_effort_is_refused_before_admission(self) -> None:
         args = self.args("build-g1", kind="build", cli="codex", model="m")

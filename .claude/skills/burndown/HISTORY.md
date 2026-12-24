@@ -678,3 +678,13 @@ A 24-issue board of module splits took 17.2 hours against an estimate of 27.
   LANDED or RECONCILED, and closeout had moved every group on to CLOSEOUT. It now goes by
   `landed_at`, for every job that used the checkout: groups can share one, and one can be reopened.
   Eight were base checkouts in a lens's probe directory, which no job named as its worktree.
+
+## [Worktree](cards/build.md#worktree) and [dispatch](cards/delegate.md#dispatch): what the board showed, 2026-12-24
+
+After the module split run, Compass's Needs you page listed 17 of its workers. None needed anyone.
+
+- Six said "Ended with uncommitted work". The coordinator had copied a checking script from an unlanded
+  pull request into each worktree and told the builder never to commit it, so no hand-back could be
+  clean. `dispatch.py` now refuses a group's first builder beside untracked files.
+- None was linked to the session that launched it, though Compass reads `COMPASS_PARENT_SESSION`.
+  `dispatch.py` now sets it. It names no parent when both harnesses' session variables are present.
