@@ -528,8 +528,9 @@ others resolve against it once instead of twice. Never run `gh pr update-branch`
 on a stacked branch; the `burndown` skill owns the procedure.
 
 **A stale green will mislead you.** A CI run that finished before a branch update is still reported
-green. Check `mergeStateStatus` is `CLEAN` and that the checks belong to the current head before
-merging. Do not trust `git merge-tree`'s three-argument form to reveal conflicts; it did not, and a
+green. Check `mergeStateStatus` is `CLEAN` (or `UNSTABLE` with only
+[optional macOS jobs](#optional-macos-jobs) left) and that the checks belong to the current head
+before merging. Do not trust `git merge-tree`'s three-argument form to reveal conflicts; it did not, and a
 real conflict followed.
 
 **Clean up worktrees before deleting branches.** `gh pr merge --delete-branch` fails while a

@@ -351,7 +351,10 @@ class Watcher:
         checked_head, rollup = rollup_for(self.args.repo, self.args.pr)
         if checked_head != head:
             return None
-        result = self.assessed.get(head)
+        # The checks are part of the key: an optional macOS job can finish, and fail, after this
+        # head was first found green.
+        key = " ".join([head, *sorted(f"{run_key(i)}:{check_state(i)}" for i in rollup)])
+        result = self.assessed.get(key)
         if result is None or not result.complete:
             touched = gh(
                 "pr", "diff", str(self.args.pr), "-R", self.args.repo, "--name-only"
@@ -370,7 +373,7 @@ class Watcher:
                 ledger_text,
                 required=required,
             )
-            self.assessed[head] = result
+            self.assessed[key] = result
             if result.complete:
                 fields = {
                     "head": head,

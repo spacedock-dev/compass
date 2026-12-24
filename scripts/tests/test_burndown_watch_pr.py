@@ -196,6 +196,7 @@ class WatcherTest(TempDirTest):
         rollup_head: str | None = None,
         required: list[str] | None = None,
         checks_exit: int = 0,
+        touched: list[str] | None = None,
         **snap: Any,
     ) -> None:
         snapshot = {
@@ -209,7 +210,7 @@ class WatcherTest(TempDirTest):
         scenario: dict[str, Any] = {
             "snapshot": snapshot,
             "rollup": rollup,
-            "touched": ["docs/x.md"],
+            "touched": touched or ["docs/x.md"],
             "logs": {"1": PASSING_LOG, "2": FAILED_LOG, **(logs or {})},
         }
         if rollup_head:
@@ -330,6 +331,30 @@ class WatcherTest(TempDirTest):
         self.assertEqual(self.merges(), [])
         self.assertIn("ci_held", self.events())
         self.assertNotIn("ci_red", self.events())
+
+    def test_a_macos_job_that_finishes_badly_after_a_green_read_holds_the_merge(self) -> None:
+        name, gate = "Tests (macos-latest)", check("quality-gate", "SUCCESS")
+        touched_retry = f"FLAKY-RETRY-PASSED: {FLAKE}\n"
+        for conclusion, log, outcome in (
+            ("FAILURE", FAILED_LOG, None),
+            ("SUCCESS", touched_retry, "RED"),
+        ):
+            with self.subTest(conclusion=conclusion):
+                self.watcher.assessed.clear()
+                self.scene([gate, check(name, None, 8)], required=["quality-gate"], isDraft=True)
+                self.assertIsNone(self.watcher.step())
+                # Ready now, and armed by the time the job ends.
+                self.scene(
+                    [gate, check(name, conclusion, 8)],
+                    required=["quality-gate"],
+                    logs={"8": log},
+                    touched=["compass/skills/compass/tests/test_fixture_flake.py"],
+                    autoMergeRequest={"enabledAt": "now"},
+                )
+                before = len(self.merges())
+                self.assertEqual(self.watcher.step(), outcome)
+                (disarm,) = self.merges()[before:]
+                self.assertIn("--disable-auto", disarm)
 
     def test_a_macos_job_the_rules_require_is_waited_for(self) -> None:
         mac = check("Tests (macos-latest)", None, 8)
