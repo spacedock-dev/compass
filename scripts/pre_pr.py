@@ -600,7 +600,8 @@ def _ci_only(lanes: Lanes) -> list[str]:
     lines = []
     if lanes.platform or lanes.python:
         lines.append(
-            "CI runs the macOS legs (platform-tests, platform-tests-current); not run here."
+            "CI runs the optional macOS jobs (platform-tests, frontend-macos) when `platform` is"
+            " on, and the dashboard suite on Python 3.15 (platform-tests-current); not run here."
         )
     if lanes.suites:
         lines.append(

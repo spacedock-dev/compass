@@ -665,7 +665,7 @@ is Sonnet 5.5. Reviewer acceptance and scored producer results retain their sepa
 
 ## Quality Gate
 
-Every PR must pass the `quality-gate` required check (`.github/workflows/quality-gate.yml`): ruff with `select = ALL` (curated ignores documented in `pyproject.toml`), `ruff format --check`, `mypy --strict`, a direct-launch smoke test on the Python 3.12 runtime floor (once) beside the whole suite there, run as parallel legs (`runtime-floor`: the dashboard suite in two shards and the script suite in three, one runner each), the same suite under `coverage` on 3.14 (for its `sysmon` tracer), run as the same parallel legs (`test`), whose data files one job (`coverage`, `Tests + coverage threshold`) combines and holds to the `fail_under` threshold from `pyproject.toml` once, `platform-tests-current`, the dashboard suite on Python 3.15, which no other job runs, on every Python change, and, when the change can behave differently on macOS, `platform-tests`, the same unit suite re-run natively on macOS on 3.12 with two dashboard shards and three script shards, with `platform-tests-current` moved to macOS beside it (macOS takes the kqueue exit watch on 3.12 and `os.waitid` on 3.13 or newer, so each branch runs on its own OS) (Ubuntu is already covered by the jobs before it). Python suite jobs use `scripts/run_tests.py`, one worker per core. The frontend suite has its own coverage threshold, 80% of statements, branches, functions and lines, set in `vitest.config.mts` and enforced by `Frontend tests + coverage threshold`. Each threshold only ratchets up; never lower one in a PR. A PR that must merge below either needs the `coverage-exception` label, which is visible in the PR timeline. Every pip install in every workflow passes `--require-hashes` and names only hashed files, wheels-only (`--only-binary=:all:`) everywhere but the Python 3.15 leg's PyYAML install. PyYAML published no 3.15 wheel before 6.0.4 (6.0.4 ships them, and pip prefers a wheel), so that leg first installs the build tools (setuptools, Cython) wheels-only from `requirements-build.txt`, then builds PyYAML's hashed sdist with `--no-build-isolation`, because an isolated build would fetch its build tools unhashed. A job that holds a write token or a secret, in any workflow, also runs no other installer (`uv sync`, `uvx`, `pipx` and the like). `HashPinnedInstallTest` in `test_release_workflow.py` fails any pip install that does not, judging each command on a line on its own. The hashed files are each generated from a source of direct pins, say in their headers how, and fail the test while a pin differs from its source's: `requirements-release.txt` from `requirements-validation.txt`, `requirements-dev.txt` from `requirements-dev.in`, `requirements-build.txt` from `requirements-build.in`, and `requirements-cli.txt` from `requirements-cli.in`, which the binary build installs with `--no-deps`. Every file PyPI listed for a pinned version is hashed, so each runner Python and OS finds its wheel, and a dependency the generator adds is held two weeks old with `--exclude-newer`. Hash checking is all-or-nothing per pip command, so the dev file is always installed beside `requirements-release.txt`, never beside the unhashed source. `validate` installs `requirements-release.txt` the same way on every pull request, so a hash that no longer matches its pin fails in review rather than at the next release. No gate job restores a pip cache: actions/cache extracts with `tar -P`, so an entry saved on main could write outside its path before any hash was checked, and the uncached install measured 7 seconds.
+Every PR must pass the `quality-gate` required check (`.github/workflows/quality-gate.yml`): ruff with `select = ALL` (curated ignores documented in `pyproject.toml`), `ruff format --check`, `mypy --strict`, a direct-launch smoke test on the Python 3.12 runtime floor (once) beside the whole suite there, run as parallel legs (`runtime-floor`: the dashboard suite in two shards and the script suite in three, one runner each), the same suite under `coverage` on 3.14 (for its `sysmon` tracer), run as the same parallel legs (`test`), whose data files one job (`coverage`, `Tests + coverage threshold`) combines and holds to the `fail_under` threshold from `pyproject.toml` once, and `platform-tests-current`, the dashboard suite on Python 3.15, which no other required job runs, on every Python change. Every job the check waits for runs on Linux. [The macOS jobs are optional](#optional-macos-jobs). Python suite jobs use `scripts/run_tests.py`, one worker per core. The frontend suite has its own coverage threshold, 80% of statements, branches, functions and lines, set in `vitest.config.mts` and enforced by `Frontend tests + coverage threshold`. Each threshold only ratchets up; never lower one in a PR. A PR that must merge below either needs the `coverage-exception` label, which is visible in the PR timeline. Every pip install in every workflow passes `--require-hashes` and names only hashed files, wheels-only (`--only-binary=:all:`) everywhere but the Python 3.15 leg's PyYAML install. PyYAML published no 3.15 wheel before 6.0.4 (6.0.4 ships them, and pip prefers a wheel), so that leg first installs the build tools (setuptools, Cython) wheels-only from `requirements-build.txt`, then builds PyYAML's hashed sdist with `--no-build-isolation`, because an isolated build would fetch its build tools unhashed. A job that holds a write token or a secret, in any workflow, also runs no other installer (`uv sync`, `uvx`, `pipx` and the like). `HashPinnedInstallTest` in `test_release_workflow.py` fails any pip install that does not, judging each command on a line on its own. The hashed files are each generated from a source of direct pins, say in their headers how, and fail the test while a pin differs from its source's: `requirements-release.txt` from `requirements-validation.txt`, `requirements-dev.txt` from `requirements-dev.in`, `requirements-build.txt` from `requirements-build.in`, and `requirements-cli.txt` from `requirements-cli.in`, which the binary build installs with `--no-deps`. Every file PyPI listed for a pinned version is hashed, so each runner Python and OS finds its wheel, and a dependency the generator adds is held two weeks old with `--exclude-newer`. Hash checking is all-or-nothing per pip command, so the dev file is always installed beside `requirements-release.txt`, never beside the unhashed source. `validate` installs `requirements-release.txt` the same way on every pull request, so a hash that no longer matches its pin fails in review rather than at the next release. No gate job restores a pip cache: actions/cache extracts with `tar -P`, so an entry saved on main could write outside its path before any hash was checked, and the uncached install measured 7 seconds.
 
 **The required context always reports; its constituent jobs run by lane.** A `changes` job runs
 `scripts/ci_scope.py`, which decides which lanes the diff can affect, and each measurable job is
@@ -723,15 +723,15 @@ configuration is an unknown path to `ci_scope.py`, so changing it conservatively
 
 | Lane | Jobs | Turned on by |
 |---|---|---|
-| `python` | lint, typecheck, `test` (coverage legs), `coverage` (combines them, enforces the threshold), `platform-tests-current` (3.15: macOS with `platform`, Linux otherwise); with `platform`, `platform-tests` (macOS, 3.12) | any `.py` file, other code in the plugin roots and `scripts/`, `pyproject.toml`, the requirements files |
+| `python` | lint, typecheck, `test` (coverage legs), `coverage` (combines them, enforces the threshold), `platform-tests-current` (3.15, Linux); with `platform`, the optional `platform-tests` (macOS, 3.12 and 3.15) | any `.py` file, other code in the plugin roots and `scripts/`, `pyproject.toml`, the requirements files |
 | `lint` | lint alone | the `python` lane, or a Markdown file holding a Python block, which `ruff format` checks everywhere but `docs/plans/` |
-| `frontend` | `frontend` (Linux), `frontend-coverage`, `frontend-production`, `storybook`; with `platform`, `frontend-macos` | `frontend/`, the JS toolchain files, the built page under `web/`, every file `pnpm build` hashes into `react.integrity.json` (read from `package.mjs`, so `.gitattributes` too), docs a frontend file other than a Vitest test reads |
-| `contract` | `frontend-contract` runs `pnpm test:dev`, the build tests and the Vitest files that name the runtime, on macOS with `platform` and on Linux otherwise. `storybook` runs the two release browser checks on Linux. | `server.py` or `compass_runtime/` outside `web/`, when the frontend lane is off |
+| `frontend` | `frontend` (Linux), `frontend-coverage`, `frontend-production`, `storybook`; with `platform`, the optional `frontend-macos` | `frontend/`, the JS toolchain files, the built page under `web/`, every file `pnpm build` hashes into `react.integrity.json` (read from `package.mjs`, so `.gitattributes` too), docs a frontend file other than a Vitest test reads |
+| `contract` | `frontend-contract` runs `pnpm test:dev`, the build tests and the Vitest files that name the runtime, on Linux; with `platform`, the optional `frontend-macos` runs too. `storybook` runs the two release browser checks on Linux. | `server.py` or `compass_runtime/` outside `web/`, when the frontend lane is off |
 | `frontend_docs` | `frontend-docs` (Linux): `pnpm exec vitest run` on exactly the files the detector names in `frontend_docs_tests` | a document only Vitest files read, when the frontend lane is off. A citation in any frontend file counts as read by `frontend/test/docCitations.test.ts`, which resolves every frontend citation against the cited document's headings |
 | `python_suites` | `runtime-floor`: both Python suites once, on 3.12, as parallel legs (dashboard; scripts in three shards) | data the Python tests read and nothing executes (docs a test or the runtime citation checker reads, Markdown in the plugin roots, `tests/`, `sample-session/`, `.claude/`, `.agents/`); any workflow under `.github/workflows/`, whose shape tests and release rehearsals the suites hold; and either full lane, because the Python suites read nearly every file under `frontend/` (measured 2026-11-01 with an audit hook) |
 | `workflows` | `actionlint`: a pinned, checksummed actionlint over every workflow | any file under `.github/workflows/` or `.github/actions/`. It replaced a path-filtered `Lint Workflows` workflow no ruleset required |
 
-`platform` is not a lane but a switch on two of them: a macOS job runs only when its lane and
+`platform` is not a lane but a switch on three of them: a macOS job runs only when its lane and
 `platform` are both on. It is on for the reviewed `PLATFORM_PATHS` in `scripts/ci_scope.py` (the
 launchers, the exit watch, the daemon, file locks, osascript notifications, the development server
 `pnpm test:dev` drives, Terminal automation and the harness drivers, and their tests; the scrub and
@@ -745,7 +745,7 @@ event's mode, in `scripts/ci_scope.py`, says which of those jobs run:
 
 | Event | Runs | Skips |
 |---|---|---|
-| Pull request | every job its lanes turn on, with the macOS legs when `platform` is on | nothing its lanes need |
+| Pull request | every job its lanes turn on, with the optional macOS jobs when `platform` is on | nothing its lanes need |
 | Merge queue entry | its lanes once on Linux: lint, types, the coverage run, the frontend jobs, Storybook, actionlint, and the 3.12 floor only when it is the entry's one suite run | the 3.15 and macOS portability legs. `platform` stays off even when the detector fails open |
 | Push to main | the portability legs for every lane, macOS included | the jobs the queue just ran on the same commit, which is the commit that lands |
 | Nightly schedule, manual dispatch | every job | nothing |
@@ -763,7 +763,7 @@ as the `jobs` output. Each job's `if:` is `fromJSON(needs.changes.outputs.jobs)[
 aggregator reads the same answer, so the two cannot disagree.
 
 The gate's own wiring (`quality-gate.yml`, `validate.yml`, `release.yml`, `scripts/ci_scope.py`,
-`scripts/coverage_exception.py`, `scripts/runner_shortage.py`) turns on both full lanes, and so does any path the script does not
+`scripts/coverage_exception.py`) turns on both full lanes, and so does any path the script does not
 recognise. A move counts at both
 its old and its new path (`git diff --no-renames`), because something may still read the file where
 it was. The `quality-gate`
@@ -796,22 +796,28 @@ before the queue once the labelled one landed. That check fails closed and warns
 cannot read leaves the threshold in force and says why in the log.
 
 **CI exercises macOS and Linux.** Windows is no longer exercised by CI for the dashboard unit
-suite or the frontend. When `platform` is on, `platform-tests` keeps the macOS dashboard shards on 3.12 and three script shards, and
-`platform-tests-current` runs its two 3.15 dashboard shards on macOS (macOS takes the kqueue exit watch on 3.12 and `os.waitid` on 3.13 or newer, so each branch runs on its own OS);
-otherwise that leg runs on Linux, and the Linux coverage and runtime-floor jobs run both Python suites on every Python change.
+suite or the frontend. The Linux coverage and runtime-floor jobs run both Python suites on every Python
+change, and `platform-tests-current` runs the dashboard suite there on 3.15. When `platform` is on,
+`platform-tests` runs the script suite on macOS on 3.12 and the dashboard suite on 3.12 and 3.15: the
+exit watch takes kqueue there on 3.12 and `os.waitid` on 3.13 or newer.
 
-**A macOS job that never gets a runner is a warning even on the first attempt.** In December
-2026 GitHub cancelled queued macOS jobs on 7 of 30 pushes to main without assigning a runner.
-The aggregator now names each affected job and leg in a warning and the run summary. There is
-no automatic retry. A pull request can merge without those checks. The push to main and the
-nightly run still queue every macOS leg.
+<a id="optional-macos-jobs"></a>
 
-For a job to qualify, every leg that did not pass must be on macOS and must have gone without
-a runner on every attempt. `scripts/runner_shortage.py` checks both the job fields and GitHub's
-"not acquired by Runner" annotation. A newer push can cancel a job with the same fields but a
-different annotation. That cancellation, a Linux shortage, a failure on a runner and a timeout
-all fail the gate. [The security page](docs/security/repository-ci.md#no-runner-re-runs)
-covers the aggregator's permissions.
+**The macOS jobs are optional** (owner ruling, 2026-12-24). `platform-tests` and `frontend-macos` run
+and report on the pull request, and `quality-gate` neither waits for them nor reads their result. GitHub's
+macOS runners had held one stack for over an hour with every Linux check green, and the builders
+already run the suites on a Mac. That leaves the rest to whoever lands the change:
+
+- **Run it on a Mac first.** For a change that turns `platform` on, run its focused tests on macOS
+  before it lands. No required check does.
+- **A red macOS job is a real failure.** If one shows before the merge, fix it there. If it shows
+  after, on the pull request, the push to main or the nightly run, fix it in the next pull request, or
+  record a flake as [Flaky tests](#flaky-tests) says.
+- **A cancelled macOS job checked nothing.** GitHub cancels one that never gets a runner. Say it did
+  not run, never that it passed.
+
+A new job that can run on macOS goes in the aggregator's `optional` set, never in its `needs`;
+`test_the_gate_waits_for_no_job_that_can_run_on_macos` holds that.
 
 `Frontend (ubuntu-latest)` runs on every frontend change. It uses pinned Node and pnpm for lint,
 strict types, the Node build tests and a clean preview build, checks the hand-written CSS record
@@ -879,8 +885,8 @@ canonical pre-PR checks. See [frontend development](CONTRIBUTING.md#frontend-dev
 contributors' toolchain setup.
 
 Every frontend job, `frontend-contract`, `frontend-docs` and
-`actionlint` are in the aggregator's `needs` (the comment job is not), and a skipped result passes
-only when its lane is off; for a macOS job, only when its lane and `platform` are not both on. The required status
+`actionlint` are in the aggregator's `needs` (the comment job and `frontend-macos` are not), and a
+skipped result passes only when its lane is off. The required status
 checks on main remain `validate`, `version-guard` and `quality-gate`. Native harness canary Node
 requirements remain independent of this build toolchain.
 
