@@ -112,7 +112,7 @@ and `.gitignore` refuses a mapping file kept in `sample-session/`. [The design r
 
 ### Claude Code reading calls
 
-`reading.ClaudeReadingModel` calls `observer.claude_exec`, one bounded `claude --print` call
+`reading.ClaudeReadingModel` calls `model_runners.claude_exec`, one bounded `claude --print` call
 through the Claude Code CLI the operator has already signed in to. It reaches Anthropic on the
 operator's own authentication and spends their Claude Code capacity. **It is gated, and the
 owner's acceptance opened the gate on 2026-10-02.** `annotations.CLAUDE_ABSTENTION_CHECK` is
@@ -158,7 +158,7 @@ The argv, every flag checked against `claude --help` on 2.1.280, run without a s
   nobody is asked. `bypassPermissions` and the `--dangerously-*` flags never appear.
 - `--output-format text`, `--model` with the explicitly selected admitted model, and `--effort high`.
   The [model admission amendment](#amended-2026-10-05-claude-reading-model-baseline) owns the selection.
-- `--system-prompt` with one fixed sentence, `observer.CLAUDE_READING_SYSTEM_PROMPT`, in place of
+- `--system-prompt` with one fixed sentence, `model_runners.CLAUDE_READING_SYSTEM_PROMPT`, in place of
   Claude Code's default system prompt (owner ruling, 2026-09-27). Checked on 2.1.283.
   `--append-system-prompt`, which would keep the default, never appears.
 
@@ -205,7 +205,7 @@ cannot be extended. Qualification results bind their selected model too. Histori
 or replay results do not qualify another selection. The text-only CLI reply supplies no resolved
 model receipt, so the served snapshot is unknown rather than inferred from the requested ID.
 
-The process runs with an allowlist of the daemon's environment (`observer.claude_environment`).
+The process runs with an allowlist of the daemon's environment (`model_runners.claude_environment`).
 It keeps what sign-in and the endpoint need: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, the
 temp folders, `LANG`, `LC_*`, `TZ`, `TERM`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, the Windows profile
 and system folders, the proxy variables, `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` and the other
@@ -260,8 +260,8 @@ lane refuses before it starts the CLI, on every system, so a reading never runs 
 another account.
 
 Every Claude Code lane (Check progress, Find goal, unasked checks, session summaries and the Live monitor)
-runs one settings check before it starts the CLI (`observer.claude_lane_refusal`, called from
-`observer.prepare_claude_exec`, which every lane enters, and again just before the launch). Find
+runs one settings check before it starts the CLI (`model_runners.claude_lane_refusal`, called from
+`model_runners.prepare_claude_exec`, which every lane enters, and again just before the launch). Find
 goal, unasked checks and summaries also ask it before their charge, so a refused press costs
 nothing; the Live monitor's preparation runs before its charge already. Check progress refuses on
 everything `claude_settings.resolve` refuses. The other lanes refuse where an applicable managed
@@ -349,7 +349,7 @@ or printed, so that information can reach Anthropic.
 
 Because the working directory is sent, the process runs in a fresh owner-only (0700) empty
 directory whose canonical path names neither the account's home nor its user name
-(`observer.reading_workdir_root`). On Linux its parent is `$XDG_RUNTIME_DIR` when that is an
+(`model_runners.reading_workdir_root`). On Linux its parent is `$XDG_RUNTIME_DIR` when that is an
 existing user-owned 0700 folder. Otherwise Compass uses a 0700 `reading-workdirs` folder under
 its state directory, only when that path also passes the account-name rule; a state directory
 that does not exist yet is created owner-only first, and the checks below then run on it. A state directory
@@ -381,7 +381,7 @@ it are read. The file's 1 MiB bound allows one 0.01 s slice of writes and a writ
 2026-10-20 stderr goes to a second owner-only temp file beside it, under its own file-size bound,
 so a failed call can name its cause: after a nonzero exit at most the first 8 KiB of each stream is
 matched against a fixed list and only the closed label survives (`login-required`, `rate-limited`
-and the others `observer._claude_failure_reason` names, or the `timeout` category). Beside the
+and the others `model_runners._claude_failure_reason` names, or the `timeout` category). Beside the
 label, a reader-requested progress check keeps the `cli_failure` fields `reading_diagnostic`
 lists above: which stream named it, the exit code, an HTTP status read only from a leading
 `API Error: <three digits>`, and Claude Code's reported token count and limit read only from its
@@ -398,7 +398,7 @@ A hard kill of Compass (SIGKILL, a power loss) runs no cleanup and can leave bot
 owner-only; the next start removes any such file in `state_dir` older than a day, which no live
 call reaches, so a second instance's call in flight keeps its own. It can leave the empty working
 folders too, of both lanes, under the selected private parent; the next start removes those
-(`observer.sweep_reading_workdirs`): a real directory, never a link, named with the
+(`model_runners.sweep_reading_workdirs`): a real directory, never a link, named with the
 `reading-claude-cwd-` or `reading-codex-cwd-` prefix, owned by this account with mode 0700, empty,
 and older than twice the longest call any lane allows (six minutes with the defaults), so a call
 in flight in another instance keeps its folder. A restart sooner than that leaves a folder for the
@@ -868,7 +868,7 @@ exists. Session identities remain the same loopback data already published by
 owns its 64 MiB and two-second limits and the bounded ambiguity guarantee.
 Prose shapes outside those named forms come back as typed: a password written into a sentence,
 `token: value`, a JSON field and a `?token=` query are not masked, and only a value with a
-credential's own shape is redacted there. The text is read again from the bounded native transcript source, found by `observer.resolve_transcript`
+credential's own shape is redacted there. The text is read again from the bounded native transcript source, found by `transcript_lookup.resolve_transcript`
 from the session's harness and id, and never from a path a client names. It is served to the same
 callers as `/api/data`: loopback only (or a reader signed in under `--login-proxy`, in [Known and accepted](../../SECURITY.md#known-and-accepted)),
 same-origin, and refused to a document navigation and to a

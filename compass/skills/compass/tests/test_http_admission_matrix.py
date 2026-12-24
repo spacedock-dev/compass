@@ -27,8 +27,8 @@ from compass_runtime import (
     http_intent,
     interaction_prototype,
     observation,
-    observer,
     project_context,
+    transcript_lookup,
 )
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
 from compass_runtime.redaction import patterns, rows
@@ -838,7 +838,9 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             mock.patch.object(
                 type(self.httpd.application), "collect_json", return_value=(1, board)
             ),
-            mock.patch.object(observer, "resolve_transcript", return_value=None) as resolve,
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value=None
+            ) as resolve,
         ):
             self.assertEqual(200, self.request("GET", path, "direct"))
         self.assertTrue(resolve.called)
@@ -879,7 +881,9 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 mock.patch.object(
                     type(self.httpd.application), "collect_json", return_value=(1, board)
                 ),
-                mock.patch.object(observer, "resolve_transcript", return_value=None) as resolve,
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=None
+                ) as resolve,
             ):
                 self.assertEqual(200, self.request("GET", path, "direct"))
                 self.assertEqual(opened, resolve.called)

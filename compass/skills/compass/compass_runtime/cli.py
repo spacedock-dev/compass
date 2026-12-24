@@ -35,9 +35,9 @@ from compass_runtime import (
     http_server,
     lane_permission,
     lifecycle,
+    model_runners,
     notifications,
     observation,
-    observer,
     reading_policy,
     summary_store,
     terminal_client,
@@ -150,8 +150,8 @@ def prepare_serving(
         # Detached runs leave their launching parent to print the hint after readiness.
         update_check.print_startup_hint(application.config)
     config = application.config
-    observer.sweep_claude_scratch(config)
-    observer.sweep_reading_workdirs(config)
+    model_runners.sweep_claude_scratch(config)
+    model_runners.sweep_reading_workdirs(config)
     frozen_facts.sweep_codex_cuts(config)
     if args.interaction_origin_session is not None:
         prepare_interaction(

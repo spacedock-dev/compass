@@ -1212,7 +1212,7 @@ All tunable bounds are declared once in `config.py` and carried by `RuntimeConfi
 | `session_summary_max_calls` | 37 | 32 windows, one lede, four retries; largest measured job used 36. |
 | `session_summary_max_bytes_sent` | 786,432 | 768 KiB covers the measured maximum prompt across 37 calls. |
 | `session_summary_max_seconds` | 600 | Headroom over the measured 307-second job. |
-| `session_summary_call_timeout` | 180 seconds | Equal to `observer.OBSERVER_READING_TIMEOUT_SEC`; the job lane wires it. Slowest measured call was 12.3 seconds. |
+| `session_summary_call_timeout` | 180 seconds | Equal to `model_runners.OBSERVER_READING_TIMEOUT_SEC`; the job lane wires it. Slowest measured call was 12.3 seconds. |
 | `session_summary_rolling_cap` | 200 calls per 24 hours | Separate summary admission, enforced by the job lane. |
 | `session_summary_output_cap_bytes` | 65,536 | The measurement's per-call output allowance, passed to the model seam. |
 | `session_summary_max_phases` | 4 | The measured window prompt's phase bound. |

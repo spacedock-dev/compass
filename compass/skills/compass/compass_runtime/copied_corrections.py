@@ -32,11 +32,11 @@ from . import (
     codex_holds,
     harness_prompts,
     message_events,
-    observer,
     prompt_words,
     reading_records,
     records,
     semantic_facts,
+    transcript_lookup,
     transcript_words,
 )
 from . import io as runtime_io
@@ -290,7 +290,7 @@ def transcript_position(
     config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
 ) -> tuple[int, int] | None:
     """Where this session's transcript ends now, as (inode, size), or None with no transcript."""
-    path = observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     if not path:
         return None
     try:
@@ -644,7 +644,7 @@ def _recognise(
     harness, sid = key
     if harness not in HARNESSES:
         return (), []
-    path = observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     if not path:
         return held.matches, []
     held = _resolve_saved(config, path, sid, held, row if row is not None else {})

@@ -1200,13 +1200,13 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         self.assertTrue(frozen_facts.codex_person_record(row))
 
     def test_a_person_gets_redaction_before_message_clipping(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415
+        from compass_runtime import message_records  # noqa: PLC0415
 
         secret = "AKIA" + "A" * 16
         for cap in (112, record_text.READER_WORDS_CAP_CHARS, 2000):
             text = "Fix the observer. " + "x" * (cap - 37) + " " + secret
             row = message(text)
-            parsed = observer.parse_reader_record(row, cap=cap)
+            parsed = message_records.parse_reader_record(row, cap=cap)
             assert parsed is not None
             self.assertNotIn(secret[:-2], parsed["text"])
             self.assertIn("REDACTED", parsed["text"])

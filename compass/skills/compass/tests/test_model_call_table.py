@@ -14,7 +14,7 @@ from compass_runtime import (
 )
 from compass_runtime import (
     goal_find,
-    observer,
+    model_runners,
     project_context,
     reading_long_plan,
     reading_policy,
@@ -102,7 +102,7 @@ class ModelCallTableTest(unittest.TestCase):
         rows = {row[0].split("**")[1]: row for row in table_rows()}
         sends, limit = rows["Check progress"][1], rows["Check progress"][3]
         self.assertIn(f"{reading_policy.DAILY_CAP} attempts per rolling 24 hours", limit)
-        self.assertIn(f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds", limit)
+        self.assertIn(f"{model_runners.OBSERVER_READING_TIMEOUT_SEC} seconds", limit)
         self.assertIn(f"up to {reading_route._WORDS_CAP:,} characters", sends)
         self.assertIn(f"up to {reading_route._FINAL_REPLY_CHARS:,}", sends)
         self.assertIn(f"last {reading_route.TOOL_OUTPUT_TAIL_CHARS} characters", sends)
@@ -148,8 +148,10 @@ class ModelCallTableTest(unittest.TestCase):
         goal_sends, goal_limit = rows["Goal summary"][1], rows["Goal summary"][3]
         children = {3: "three"}[project_context.MAX_ACTIVE_CHILD_OBSERVERS]
         self.assertIn(f"up to {children} active child sessions", goal_sends)
-        self.assertIn(f"at most {observer.OBSERVER_MODEL_MAX_PROMPT_BYTES // 1024} KiB", goal_sends)
-        self.assertIn(f"{observer.OBSERVER_MODEL_TIMEOUT_SEC} seconds", goal_limit)
+        self.assertIn(
+            f"at most {model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES // 1024} KiB", goal_sends
+        )
+        self.assertIn(f"{model_runners.OBSERVER_MODEL_TIMEOUT_SEC} seconds", goal_limit)
         summary = rows["Session summary"][3]
         self.assertIn(f"{runtime_config.SESSION_SUMMARY_MAX_CALLS} calls", summary)
         self.assertIn(f"{runtime_config.SESSION_SUMMARY_MAX_BYTES_SENT // 1024} KiB", summary)

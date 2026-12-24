@@ -18,7 +18,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     drift_view,
-    observer,
+    model_runners,
     reading,
     reading_evidence,
     reading_final_call,
@@ -203,7 +203,7 @@ class LongCoordinatorTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                observer, "reading_workdir_root", return_value=str(self.config.state_dir)
+                model_runners, "reading_workdir_root", return_value=str(self.config.state_dir)
             ),
             mock.patch.object(reading_slot, "hand_over", side_effect=parked),
             mock.patch.object(subprocess, "Popen", side_effect=spawn),

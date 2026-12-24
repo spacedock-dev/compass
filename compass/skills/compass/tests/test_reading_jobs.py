@@ -28,7 +28,7 @@ from compass_runtime import (
     context_windows,
     guarded_model,
     http_api,
-    observer,
+    model_runners,
     reading,
     reading_jobs,
     reading_policy,
@@ -335,7 +335,7 @@ class ReadingJobTest(unittest.TestCase):
         resolver = mock.Mock(return_value=None)
 
         def compose(_hooks: reading_jobs.Hooks) -> Any:
-            observer.codex_exec(
+            model_runners.codex_exec(
                 self.config,
                 "password=" + "violet" + str(73291),
                 output_cap_bytes=32,
@@ -354,7 +354,7 @@ class ReadingJobTest(unittest.TestCase):
         resolver = mock.Mock(return_value=None)
 
         def compose(_hooks: reading_jobs.Hooks) -> Any:
-            observer.codex_exec(
+            model_runners.codex_exec(
                 self.config,
                 "password=" + "violet" + str(73291),
                 output_cap_bytes=32,
@@ -370,7 +370,7 @@ class ReadingJobTest(unittest.TestCase):
             reading_jobs._run(self.application, job, compose)
         resolver.assert_not_called()
         self.assertIsNone(reading_slot.job(self.config, KEY))
-        with mock.patch.object(observer, "_CHECK_PROMPTS", False):
+        with mock.patch.object(model_runners, "_CHECK_PROMPTS", False):
             self._run(compose)
             self.assertEqual(resolver.call_count, 1)
         self.events.clear()

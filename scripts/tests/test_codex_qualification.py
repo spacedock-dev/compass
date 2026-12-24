@@ -1189,7 +1189,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_interrupted_protection_failure_can_be_retained_without_retry(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415 - deferred runtime
+        from compass_runtime import model_runners  # noqa: PLC0415 - deferred runtime
 
         checkpoint = scorer._codex_checkpoint
 
@@ -1212,7 +1212,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     )
                 )
                 with (
-                    mock.patch.object(observer, "OUTPUT_FILE_LIMIT_BYTES", 100),
+                    mock.patch.object(model_runners, "OUTPUT_FILE_LIMIT_BYTES", 100),
                     interrupt,
                     self.assertRaises(KeyboardInterrupt),
                 ):
@@ -2890,7 +2890,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual([], self.launches)
 
     def test_a_person_keeps_the_production_output_and_spawn_guards(self) -> None:
-        from compass_runtime import observer, supervise  # noqa: PLC0415 - deferred runtime
+        from compass_runtime import model_runners, supervise  # noqa: PLC0415 - deferred runtime
 
         def supervised(argv: list[str], **kwargs: Any) -> Any:
             self.assertEqual(
@@ -2898,7 +2898,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     self.transport["argv"][
                         self.transport["argv"].index("--output-last-message") + 1
                     ],
-                    observer.OUTPUT_FILE_LIMIT_BYTES,
+                    model_runners.OUTPUT_FILE_LIMIT_BYTES,
                 ),
                 kwargs["output_limit"],
             )
@@ -3013,9 +3013,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual([], self.launches)
 
     def test_a_person_retains_a_charged_protection_failure_without_retrying(self) -> None:
-        from compass_runtime import observer  # noqa: PLC0415 - deferred runtime
+        from compass_runtime import model_runners  # noqa: PLC0415 - deferred runtime
 
-        with mock.patch.object(observer, "OUTPUT_FILE_LIMIT_BYTES", 100):
+        with mock.patch.object(model_runners, "OUTPUT_FILE_LIMIT_BYTES", 100):
             self.assertEqual(2, self.run_one())
             self.assertEqual("protection-failed", self.study()._state()[2][0]["status"])
             self.assertEqual(2, self.run_one(resume=True))

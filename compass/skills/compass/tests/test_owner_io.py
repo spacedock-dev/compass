@@ -34,6 +34,7 @@ from compass_runtime import (
     ends,
     entry_numbers,
     frozen_facts,
+    model_runners,
     observer,
     reading_policy,
     reading_source_stream,
@@ -602,7 +603,7 @@ class OwnerIoTest(unittest.TestCase):
 
         self.assertEqual(
             ("owned answer", "ok"),
-            observer.codex_exec(
+            model_runners.codex_exec(
                 config,
                 "test prompt",
                 output_cap_bytes=128,
@@ -610,7 +611,7 @@ class OwnerIoTest(unittest.TestCase):
                 binary_resolver=lambda _: "/usr/bin/codex",
             ),
         )
-        with observer.prepare_claude_exec(
+        with model_runners.prepare_claude_exec(
             config, runner=claude, binary_resolver=lambda _: "/usr/bin/claude"
         ) as prepared:
             self.assertEqual(("owned answer", "ok"), prepared("test prompt", output_cap_bytes=128))

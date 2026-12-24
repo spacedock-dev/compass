@@ -1,6 +1,6 @@
 """One reader-requested reading of a session against the words they typed.
 
-Over `config`, `records` and `observer`. Nothing here reaches a store, a
+Over `config`, `records` and `model_runners`. Nothing here reaches a store, a
 route or a collection: the caller hands in a published row, an annotation and
 the observed facts, and gets back an assessment or a reason there is none.
 This module runs one reading and calls the model. Its parts are beside it: the
@@ -55,7 +55,7 @@ from . import (
     claude_settings,
     declared_sessions,
     goal_verdict,
-    observer,
+    model_runners,
     reading_ledger,
     reading_prompt,
     reading_records,
@@ -67,6 +67,7 @@ from . import (
     records,
     rooted_path,
     supervise,
+    transcript_lookup,
 )
 from .config import validate_claude_reading_model
 from .redaction import rows as redaction_rows
@@ -141,7 +142,7 @@ def record_withheld(context: Mapping[str, Any], harness: str, sid: str) -> str:
     for row in unavailable if isinstance(unavailable, list) else ():
         if not isinstance(row, dict) or (row.get("harness"), row.get("sid")) != (harness, sid):
             continue
-        if row.get("reason") == observer.READER_UNAVAILABLE:
+        if row.get("reason") == transcript_lookup.READER_UNAVAILABLE:
             return reading_wording.WITHHELD_NO_RECORD_READER
         return reading_wording.WITHHELD_RECORD_UNREAD
     return ""
@@ -303,7 +304,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
         lines=lines,
         # The press passes the reader's `settings.analyze_prompt_bytes`; the unasked lane keeps
         # the original bound.
-        max_bytes=max_prompt_bytes or observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
+        max_bytes=max_prompt_bytes or model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
         goal_words=source[1] if source else "",
         goal_fact=source[0] if source else "",
         scope=scope,
@@ -928,7 +929,7 @@ class CodexReadingModel:
     """One bounded Codex call for a reading, over the shared sandboxed exec.
 
     Deliberately thin. Everything that makes the subprocess safe lives in
-    `observer.codex_exec`, so a second lane cannot drift from the first one's
+    `model_runners.codex_exec`, so a second lane cannot drift from the first one's
     sandboxing, and `CodexExecArgvTest` pins it for both.
     """
 
@@ -943,7 +944,7 @@ class CodexReadingModel:
         config: RuntimeConfig,
         *,
         runner: Any = supervise.run,
-        binary_resolver: Any = observer.codex_binary,
+        binary_resolver: Any = model_runners.codex_binary,
         on_spawn: Callable[[supervise.Group], None] | None = None,
     ) -> None:
         self.config = config
@@ -955,7 +956,7 @@ class CodexReadingModel:
 
     def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
         """The model's reply and a status of `ok`, `unavailable` or `failed`."""
-        return observer.codex_exec(
+        return model_runners.codex_exec(
             self.config,
             prompt,
             output_cap_bytes=output_cap_bytes,
@@ -967,22 +968,26 @@ class CodexReadingModel:
     def available(self) -> bool:
         """A missing executable is known before reserving a reading attempt."""
         binary = self.binary_resolver("codex")
-        return bool(binary and observer.rooted(binary))
+        return bool(binary and model_runners.rooted(binary))
 
     def settings_refusal(self) -> str:
-        """`observer.SETTINGS_REFUSED` when this machine's set-up stops the call, or "".
+        """`model_runners.SETTINGS_REFUSED` when this machine's set-up stops the call, or "".
 
         An unverified `CODEX_HOME`, or no owner-only folder to run in: asked before the charge,
         and said as its own reason, because Codex is installed and "not found" would be false.
         """
-        return observer.SETTINGS_REFUSED if observer.codex_refusal(self.config.state_dir)[0] else ""
+        return (
+            model_runners.SETTINGS_REFUSED
+            if model_runners.codex_refusal(self.config.state_dir)[0]
+            else ""
+        )
 
 
 class ClaudeReadingModel:
     """One bounded Claude Code call for a reading (DRC-4650).
 
     As thin as `CodexReadingModel`, for its reason: everything that restricts
-    the subprocess lives in `observer.claude_exec`, where `ClaudeExecTest`
+    the subprocess lives in `model_runners.claude_exec`, where `ClaudeExecTest`
     pins it. Whether this model may be offered at all is not its question;
     `reading_route` answers that from the gate before one is built.
     """
@@ -1013,7 +1018,7 @@ class ClaudeReadingModel:
         """The reply/status, including an Analyze-only failed-CLI context hint."""
         self.diagnostic = None
         self._prompt_bytes = len(prompt.encode("utf-8", "replace"))
-        raw, status = observer.claude_exec(
+        raw, status = model_runners.claude_exec(
             self.config,
             prompt,
             output_cap_bytes=output_cap_bytes,
@@ -1028,7 +1033,7 @@ class ClaudeReadingModel:
         return raw, status
 
     def settings_refusal(self) -> str:
-        """`observer.SETTINGS_REFUSED` when the shared settings check refuses this lane, or "".
+        """`model_runners.SETTINGS_REFUSED` when the shared settings check refuses this lane, or "".
 
         Asked by `GuardedModel` before its charge, for goal find and the unasked lane. Analyze
         normally answers "" here: its admission names its own reason. Managed MCP refuses
@@ -1036,8 +1041,8 @@ class ClaudeReadingModel:
         """
         if self.analyze and not claude_settings.managed_mcp_present():
             return ""
-        refused = observer.claude_lane_refusal(self.config.claude_reading_model)
-        return observer.SETTINGS_REFUSED if refused else ""
+        refused = model_runners.claude_lane_refusal(self.config.claude_reading_model)
+        return model_runners.SETTINGS_REFUSED if refused else ""
 
     def _reported_context_limit(self) -> bool:
         diagnostic = self.diagnostic or {}
@@ -1051,7 +1056,7 @@ class ClaudeReadingModel:
 
     def provenance(self) -> dict[str, Any]:
         """Describe this invocation's requested envelope, not a remote receipt."""
-        return observer.claude_reading_provenance(self.config, analyze=self.analyze)
+        return model_runners.claude_reading_provenance(self.config, analyze=self.analyze)
 
     def _diagnosed(self, diagnostic: dict[str, Any]) -> None:
         self.diagnostic = diagnostic
@@ -1097,7 +1102,7 @@ class ClaudeReadingModel:
         except ValueError:
             return False
         binary = self.binary_resolver("claude")
-        return bool(binary and observer.rooted(binary))
+        return bool(binary and model_runners.rooted(binary))
 
 
 def prompt_copied(row: Mapping[str, Any], field: str) -> bool:

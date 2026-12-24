@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import cli, config, daemon_start, observer, reading, reading_route
+from compass_runtime import cli, config, daemon_start, model_runners, reading, reading_route
 
 from .support import make_config
 
@@ -86,7 +86,7 @@ class ASelectedModelReachesTheBoundedCall(unittest.TestCase):
                 kwargs["stdout"].write(b"{}")
                 return subprocess.CompletedProcess(argv, int(failure))
 
-            result = observer.claude_exec(
+            result = model_runners.claude_exec(
                 cfg,
                 "synthetic evidence",
                 output_cap_bytes=64,
@@ -105,7 +105,7 @@ class ASelectedModelReachesTheBoundedCall(unittest.TestCase):
         self.assertEqual("", argv[argv.index("--tools") + 1])
         self.assertIn("--safe-mode", argv)
         self.assertIn("--restricted", argv)
-        self.assertEqual(observer.OBSERVER_READING_TIMEOUT_SEC, kwargs["timeout"])
+        self.assertEqual(model_runners.OBSERVER_READING_TIMEOUT_SEC, kwargs["timeout"])
 
     def test_unavailable_selected_model_never_retries_on_the_baseline(self) -> None:
         result, seen = self._call("claude-sonnet-5-5", failure=True)
@@ -127,8 +127,8 @@ class ASelectedModelReachesTheBoundedCall(unittest.TestCase):
 
     def test_provenance_binds_selection_without_inventing_a_served_snapshot(self) -> None:
         cfg = dataclasses.replace(make_config(), claude_reading_model="claude-sonnet-5")
-        old = observer.claude_reading_provenance(cfg)
-        new = observer.claude_reading_provenance(
+        old = model_runners.claude_reading_provenance(cfg)
+        new = model_runners.claude_reading_provenance(
             dataclasses.replace(cfg, claude_reading_model="claude-sonnet-5-5")
         )
         self.assertEqual("claude-sonnet-5", old["selected_model"])

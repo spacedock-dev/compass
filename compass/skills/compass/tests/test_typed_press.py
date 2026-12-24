@@ -22,10 +22,10 @@ from compass_runtime import (
     focused_context,
     http_api,
     http_model_lanes,
-    observer,
     reading_long_preview,
     reading_route,
     records,
+    transcript_lookup,
     typed_press,
 )
 from compass_runtime import io as runtime_io
@@ -641,7 +641,9 @@ class ReadingRouteTest(TypedPressCase):
         self.session.save(self.path)
         handler = self.handler(starts=starts)
         body = {"harness": "claude", "sid": "abc", "press": True, "observer_model": 1, **fields}
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             handler._reading_dispatch(body)
         return handler
 
@@ -676,7 +678,7 @@ class ReadingRouteTest(TypedPressCase):
         handler._reading_permission_reply = mock.Mock()
         route = {"provider": "claude", "model": "test", "consent_token": "1" * 64}
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(reading_route, "resolve", return_value=route),
         ):
             handler._reading_dispatch(
@@ -777,7 +779,7 @@ class ReadingRouteTest(TypedPressCase):
         handler._reading_press.side_effect = RuntimeError("no thread")
         body = {"harness": "claude", "sid": "abc", "press": True, "typed_action": "drift"}
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             self.assertRaises(RuntimeError),
         ):
             handler._reading_dispatch(body)
@@ -844,7 +846,7 @@ class MonitorRouteTest(TypedPressCase):
         handler.headers = {"Content-Length": str(len(body))}
         handler._read_body = mock.Mock(return_value=body)
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(focused_context, "_live_leases"),
             mock.patch.object(
                 http_model_lanes,
@@ -928,7 +930,9 @@ class SummaryRouteTest(TypedPressCase):
             handler._summary_started = starts
 
         handler._summary_start = mock.Mock(side_effect=start)
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             handler._summary()
         return handler
 

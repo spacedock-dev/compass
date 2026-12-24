@@ -8,7 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from compass_runtime import cli, frozen_facts, observer
+from compass_runtime import (
+    cli,
+    frozen_facts,
+    model_runners,
+)
 
 from .support import make_config
 
@@ -24,8 +28,8 @@ class CodexCutCleanupTest(unittest.TestCase):
 
     def start(self) -> None:
         with (
-            mock.patch.object(observer, "sweep_claude_scratch"),
-            mock.patch.object(observer, "sweep_reading_workdirs"),
+            mock.patch.object(model_runners, "sweep_claude_scratch"),
+            mock.patch.object(model_runners, "sweep_reading_workdirs"),
         ):
             cli.prepare_serving(
                 mock.Mock(),

@@ -219,7 +219,7 @@ def request_digest(
 
 
 def verified_transport_binding(
-    config: Any, verified: Any, observer: Any, *, claude_executor: Any = None, analyze: bool = False
+    config: Any, verified: Any, runners: Any, *, claude_executor: Any = None, analyze: bool = False
 ) -> dict[str, Any]:
     """Bind the verified CLI and actual argv without launching a provider."""
     import score_abstention  # noqa: PLC0415 - operator CLI verification/capture
@@ -229,7 +229,7 @@ def verified_transport_binding(
     if destination != reading_route.VENDORS["claude"]:
         raise authority.LedgerError("the bound transport destination is not Anthropic")
     result = {
-        "reading": observer.claude_reading_provenance(config, analyze=analyze),
+        "reading": runners.claude_reading_provenance(config, analyze=analyze),
         "binary": verified.shown,
         "binary_sha256": verified.identity[-1],
         "cli_version": verified.version,
@@ -239,7 +239,7 @@ def verified_transport_binding(
             "claude",
             config,
             claude_executor=partial(
-                observer.claude_exec if claude_executor is None else claude_executor,
+                runners.claude_exec if claude_executor is None else claude_executor,
                 analyze=analyze,
             ),
         ),

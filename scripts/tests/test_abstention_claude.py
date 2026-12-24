@@ -46,7 +46,11 @@ SKILL = ROOT / "compass" / "skills" / "compass"
 if str(SKILL) not in sys.path:
     sys.path.insert(0, str(SKILL))
 
-from compass_runtime import observer, reading, reading_wording  # noqa: E402
+from compass_runtime import (  # noqa: E402
+    model_runners,
+    reading,
+    reading_wording,
+)
 
 CLAUDE_SID = "c1a2b3c4-SECRET-SID"
 CODEX_SID = "d5e6f7a8-SECRET-SID"
@@ -171,7 +175,7 @@ def _codex_case() -> dict[str, Any]:
 
 BINDING = {
     "producer": "claude",
-    "model": observer.CLAUDE_READING_MODEL,
+    "model": model_runners.CLAUDE_READING_MODEL,
     "argv_digest": "ab" * 32,
     "destination": "Anthropic",
     "binary": "~/.local/share/claude/versions/2.1.281",
@@ -391,7 +395,7 @@ class TheClaudeProducerIsChosenExplicitlyTest(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=AssertionError("spent")):
             first = score_abstention.argv_digest("claude", _state_config())
             again = score_abstention.argv_digest("claude", _state_config())
-            with mock.patch.object(observer, "CLAUDE_READING_EFFORT", "low"):
+            with mock.patch.object(model_runners, "CLAUDE_READING_EFFORT", "low"):
                 moved = score_abstention.argv_digest("claude", _state_config())
             codex = score_abstention.argv_digest("codex", _state_config())
         self.assertRegex(first, r"^[0-9a-f]{64}$")
@@ -1151,7 +1155,7 @@ class DRC4710TheProbeCannotReachARealModelTest(unittest.TestCase):
                     headers["x-probe-account"] = account["accountUuid"]
             body = json.dumps(
                 {
-                    "model": observer.CLAUDE_READING_MODEL,
+                    "model": model_runners.CLAUDE_READING_MODEL,
                     "system": [{"type": "text", "text": system}],
                     "messages": messages,
                     "metadata": {"user_id": json.dumps(user_id)},
@@ -1518,7 +1522,9 @@ class DRC4731VerifiedPrivateBytesTest(_InstalledLayout):
                     )
 
                 with (
-                    mock.patch.object(observer, "reading_workdir_root", return_value=str(root)),
+                    mock.patch.object(
+                        model_runners, "reading_workdir_root", return_value=str(root)
+                    ),
                     self.assertRaises(type(error)) as interrupted,
                 ):
                     score_abstention.verify_claude_binary(
@@ -1668,12 +1674,12 @@ class DRC4731PreparationBeforeChargeTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "password database is POSIX")
     def test_missing_password_database_entry_refuses_without_a_charge(self) -> None:
-        with mock.patch.object(observer, "_account", side_effect=KeyError("no account")):
+        with mock.patch.object(model_runners, "_account", side_effect=KeyError("no account")):
             self.refused()
 
     @unittest.skipIf(os.name == "nt", "password database is POSIX")
     def test_root_home_refuses_without_a_charge(self) -> None:
-        with mock.patch.object(observer, "_account", return_value=("/", "root")):
+        with mock.patch.object(model_runners, "_account", return_value=("/", "root")):
             self.refused()
 
     def test_unwritable_private_workdir_refuses_without_a_charge(self) -> None:
@@ -1706,7 +1712,7 @@ class DRC4731PreparationBeforeChargeTest(unittest.TestCase):
             mock.patch.object(os, "fdopen", side_effect=OSError("cannot open stream")),
             # The settings check before preparation also opens files with `os.fdopen` when this
             # machine has a remote-settings cache; it is not the stream this test breaks.
-            mock.patch.object(observer, "claude_lane_refusal", return_value=""),
+            mock.patch.object(model_runners, "claude_lane_refusal", return_value=""),
         ):
             self.refused()
         self.assertEqual(1, len(descriptors))
@@ -1739,7 +1745,9 @@ class DRC4731PreparationBeforeChargeTest(unittest.TestCase):
 
                 try:
                     with (
-                        mock.patch.object(observer, "reading_workdir_root", return_value=str(root)),
+                        mock.patch.object(
+                            model_runners, "reading_workdir_root", return_value=str(root)
+                        ),
                         mock.patch.object(tempfile, "mkstemp", side_effect=mkstemp),
                         mock.patch.object(os, "fdopen", side_effect=error),
                         self.assertRaises(type(error)) as interrupted,
@@ -1987,7 +1995,7 @@ class TheApprovedWordingIsPinnedTest(unittest.TestCase):
             "You assess a record of an agent's work session against goals a reader wrote. "
             "Use only the text of the user message. Reply with the JSON object it asks for "
             "and nothing else.",
-            observer.CLAUDE_READING_SYSTEM_PROMPT,
+            model_runners.CLAUDE_READING_SYSTEM_PROMPT,
         )
 
 

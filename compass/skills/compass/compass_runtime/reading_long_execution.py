@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from . import (
     analyze_capacity,
     guarded_model,
-    observer,
+    model_runners,
     reading,
     reading_route,
     reading_slot,
@@ -77,7 +77,7 @@ def resolver(binary_resolver: Any) -> Any:
     The long-reading modules above this one pass theirs down unset rather than import the
     observer themselves (`test_contracts.RuntimeImportGraphTest`).
     """
-    return observer.codex_binary if binary_resolver is None else binary_resolver
+    return model_runners.codex_binary if binary_resolver is None else binary_resolver
 
 
 def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh permit and one runner entry
@@ -162,7 +162,9 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
         if reason := jobs.deadline_reason(active.owner.live, plan["limits"]["job_ms"]):
             _refuse(reason)
 
-    checked_runner = observer.CheckedRunner(runner, before_runner, before_spawn, active.job.launch)
+    checked_runner = model_runners.CheckedRunner(
+        runner, before_runner, before_spawn, active.job.launch
+    )
     return guarded_model.GuardedModel(
         config,
         (
@@ -191,7 +193,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
         admit_prompt=analyze_capacity.Admission(
             route.provider,
             route.model,
-            observer.CLAUDE_READING_SYSTEM_PROMPT if route.provider == "claude" else "",
+            model_runners.CLAUDE_READING_SYSTEM_PROMPT if route.provider == "claude" else "",
             requested_maximum=route.preferences.analyze_prompt_bytes,
             config=config,
             destination=route.destination,

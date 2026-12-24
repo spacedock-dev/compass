@@ -18,9 +18,9 @@ from compass_runtime import (
     summary_jobs,
     summary_store,
     terminal_sessions,
+    transcript_lookup,
     typed_press,
 )
-from compass_runtime import observer as runtime_observer
 from compass_runtime import records as runtime_records
 
 if TYPE_CHECKING:
@@ -392,7 +392,7 @@ class ModelLaneRoutes(http_server.RouteBase):
             # press on a running job must not pay it only to be refused at admission.
             self._summary_reply(409, {"ok": False, "reason": "in-flight", "job": running})
             return
-        path = runtime_observer.resolve_transcript(config, application.state, harness, sid)
+        path = transcript_lookup.resolve_transcript(config, application.state, harness, sid)
         if not path:
             self._summary_reply(422, {"ok": False, "reason": "source-unavailable"})
             return

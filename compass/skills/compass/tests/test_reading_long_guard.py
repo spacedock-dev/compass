@@ -16,7 +16,7 @@ from compass_runtime import (
     claude_settings,
     guarded_model,
     lane_permission,
-    observer,
+    model_runners,
     reading,
 )
 from compass_runtime import reading_policy as policy
@@ -203,7 +203,7 @@ class LongGuardTest(unittest.TestCase):
         managed.parent.mkdir(parents=True)
         managed.write_text("{}")
         original_resolve = claude_settings.resolve
-        original_prepare = observer.prepare_claude_exec
+        original_prepare = model_runners.prepare_claude_exec
 
         def resolve(model: str, **_kwargs: Any) -> Any:
             return original_resolve(
@@ -231,14 +231,14 @@ class LongGuardTest(unittest.TestCase):
         admission = analyze_capacity.Admission(
             "claude",
             self.config.claude_reading_model,
-            observer.CLAUDE_READING_SYSTEM_PROMPT,
+            model_runners.CLAUDE_READING_SYSTEM_PROMPT,
             requested_maximum=2_097_152,
         )
         guard = self.guard(model=model, admit_prompt=admission)
         with (
             mock.patch.object(claude_settings, "resolve", side_effect=resolve),
-            mock.patch.object(observer, "prepare_claude_exec", side_effect=prepare),
-            mock.patch.object(observer, "reading_workdir_root", return_value=str(root)),
+            mock.patch.object(model_runners, "prepare_claude_exec", side_effect=prepare),
+            mock.patch.object(model_runners, "reading_workdir_root", return_value=str(root)),
         ):
             self.captured(guard)
         self.assertEqual(1, self.fixture.spends())

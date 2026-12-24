@@ -10,10 +10,10 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
-    observer,
     reading_long_cleanup,
     reading_long_history,
     reading_long_markers,
+    transcript_lookup,
 )
 from compass_runtime import annotations as store
 from compass_runtime import reading_long_recovery as recovery
@@ -91,7 +91,7 @@ class LongHistoryHTTPTest(unittest.TestCase):
             mock.patch.object(recovery, "discard_terminal", side_effect=AssertionError),
             mock.patch.object(policy, "status", side_effect=AssertionError),
             mock.patch.object(policy, "capture_long_permission", side_effect=AssertionError),
-            mock.patch.object(observer, "resolve_transcript", side_effect=AssertionError),
+            mock.patch.object(transcript_lookup, "resolve_transcript", side_effect=AssertionError),
             mock.patch.object(self.app, "collect_json", side_effect=AssertionError),
             self.http._serving(self.app) as port,
         ):
@@ -122,7 +122,9 @@ class LongHistoryHTTPTest(unittest.TestCase):
                 mock.patch.object(policy, "status", side_effect=AssertionError),
                 mock.patch.object(policy, "capture_long_permission", side_effect=AssertionError),
                 mock.patch.object(reading_long_markers, "reserve", side_effect=AssertionError),
-                mock.patch.object(observer, "resolve_transcript", side_effect=AssertionError),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", side_effect=AssertionError
+                ),
             ):
                 status, body = self.post(port)
             self.assertEqual(200, status, body)

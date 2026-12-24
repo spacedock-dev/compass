@@ -22,9 +22,9 @@ from . import (
     reading_wording,
     record_pages,
     semantic_history,
+    transcript_lookup,
     transcript_words,
 )
-from . import observer as runtime_observer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -48,7 +48,7 @@ def record_page(
     result = record_pages.empty(harness, sid, "unavailable")
     index = None
     if len(matching) == 1:
-        path = runtime_observer.resolve_transcript(
+        path = transcript_lookup.resolve_transcript(
             application.config, application.state, harness, sid
         )
         result = record_pages.read(
@@ -198,7 +198,7 @@ def request_sources(
     ):
         return []
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
-    path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
+    path = transcript_lookup.resolve_transcript(application.config, application.state, harness, sid)
     recovered = (
         transcript_words.transcript_user_facts(
             application.config, application.state, path, harness, sid
@@ -225,7 +225,7 @@ def with_message_ordinals(
     semantic = context.get("semantic")
     if not isinstance(semantic, dict) or not isinstance(semantic.get("facts"), list):
         return context
-    path = runtime_observer.resolve_transcript(application.config, application.state, *focus)
+    path = transcript_lookup.resolve_transcript(application.config, application.state, *focus)
     if not path:
         return context
     index = entry_numbers.message_index(application.config, application.state, path, *focus)
@@ -237,7 +237,7 @@ def with_message_ordinals(
 
 def _transcript_bytes(application: Any, row: Mapping[str, Any]) -> int | None:
     """The size of the session's transcript now: one stat, no read. None when it is not a file."""
-    path = runtime_observer.resolve_transcript(
+    path = transcript_lookup.resolve_transcript(
         application.config, application.state, str(row.get("harness")), str(row.get("sid"))
     )
     try:

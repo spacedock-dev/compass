@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
-from . import ci_read, command_reads, observer, reading_wording, records
+from . import ci_read, command_reads, message_records, reading_wording, records
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -763,7 +763,7 @@ def answers_agent_question(fact: Mapping[str, Any]) -> bool:
     Read from the structured `evidence.source` the collector stamps, never from a display string.
     """
     evidence = fact.get("evidence")
-    return isinstance(evidence, Mapping) and evidence.get("source") == observer.ANSWER_SOURCE
+    return isinstance(evidence, Mapping) and evidence.get("source") == message_records.ANSWER_SOURCE
 
 
 def replayed_helper(row: Mapping[str, Any], key: str, returned: Any) -> bool:

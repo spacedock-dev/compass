@@ -10,7 +10,7 @@ import math
 import unittest
 from typing import Any
 
-from compass_runtime import levels, observer, reading_evidence
+from compass_runtime import levels, message_records, reading_evidence
 
 KEY = "git:/work/billing"
 ROW = {"harness": "claude", "sid": "s1", "project_key": KEY, "annotation_settled_through": None}
@@ -32,7 +32,7 @@ def _answer(at: float, *, sid: str = "s1") -> dict[str, Any]:
     """The reader's answer to the agent's question, as the collector stamps it."""
     return {
         **_fact(at, sid=sid),
-        "evidence": {"source": observer.ANSWER_SOURCE, "confidence": "exact"},
+        "evidence": {"source": message_records.ANSWER_SOURCE, "confidence": "exact"},
     }
 
 

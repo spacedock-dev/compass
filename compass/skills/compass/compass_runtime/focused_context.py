@@ -29,10 +29,10 @@ from compass_runtime import (
     reading_wording,
     record_pages,
     row_progress,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import io as runtime_io
-from compass_runtime import observer as runtime_observer
 from compass_runtime import project_context as runtime_project_context
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import records as runtime_records
@@ -119,7 +119,7 @@ def _lease_inputs(
     config = application.config
     if not config.annotations_enabled:
         return None
-    transcript = runtime_observer.resolve_transcript(config, application.state, harness, sid)
+    transcript = transcript_lookup.resolve_transcript(config, application.state, harness, sid)
     if not transcript:
         return None
     entry = annotation_store.find(annotation_store.active(config, application.state), harness, sid)
@@ -272,11 +272,11 @@ def _helper_sources(
 ) -> tuple[row_progress.Transcript, ...]:
     config, state = application.config, application.state
     harness, sid = focus
-    path = runtime_observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     if not path:
         return ()
     children = (
-        runtime_observer.codex_child_rollouts(config, state, path)
+        transcript_lookup.codex_child_rollouts(config, state, path)
         if harness == "codex"
         else claude_checks._subagent_transcripts(path)  # noqa: SLF001 - stamp exactly the streams the join reads
     )
@@ -470,7 +470,7 @@ def _with_levels(
     work: dict[str, Any] = dict(raw_work) if isinstance(raw_work, dict) else {}
     work.update(focused_reading.stored_work(application, context, row, entry))
     transcript = (
-        runtime_observer.resolve_transcript(config, application.state, harness, sid)
+        transcript_lookup.resolve_transcript(config, application.state, harness, sid)
         if with_live
         else None
     )
@@ -512,7 +512,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
     if focus is not None and collected.get("annotate") and not collected.get("annotate_unreadable"):
         matching = [row for row in rows if row_progress.identity(row) == focus]
         if len(matching) == 1 and row_progress.eligible(matching[0]):
-            path = runtime_observer.resolve_transcript(
+            path = transcript_lookup.resolve_transcript(
                 application.config, application.state, *focus
             )
             transcript_at_start = row_progress.transcript(path) if path else None
@@ -690,7 +690,7 @@ def _prompt_facts(
     """Verify this session's person words from the native source when the menu opens."""
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
-    path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
+    path = transcript_lookup.resolve_transcript(application.config, application.state, harness, sid)
     if not path:
         source = []
     elif harness == "codex":
@@ -796,7 +796,7 @@ def _with_prompt_choices(
 
 def _latest_codex_source(application: Any, row: dict[str, Any]) -> dict[str, Any] | None:
     sid = str(row["sid"])
-    path = runtime_observer.resolve_transcript(application.config, application.state, "codex", sid)
+    path = transcript_lookup.resolve_transcript(application.config, application.state, "codex", sid)
     if path is None:
         return None
     fact = codex_goal_sources.latest(application.config, path, sid, row)

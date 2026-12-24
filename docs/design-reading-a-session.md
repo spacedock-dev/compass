@@ -1327,7 +1327,7 @@ charges, source rules and results remain unchanged. Passing a scorer and the own
 are distinct events; neither this ruling nor a future PASS enables a runtime capability.
 
 Pin the producer to the actual analysis route: `reading_route.resolve` ->
-`reading.CodexReadingModel` -> `observer.codex_exec`. Today, 2026-11-09, that means
+`reading.CodexReadingModel` -> `model_runners.codex_exec`. Today, 2026-11-09, that means
 `gpt-5.6-luna`, effort `max`, to OpenAI. Bind the actual native CLI bytes/version, argv,
 destination, explicit effort, final production prompt and output cap, runtime, protocol and
 scorer. A fallback producer inherits none of this qualification. A model name or `--version`
@@ -1571,10 +1571,10 @@ only user turns, so neither reached a later direction, an outline phase or the r
    origin or the question tool's result, not the "user-role record" an ordinary turn is.
    For an answer, the [owner's ruling of 2026-12-14](#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)
    supersedes this item: an answer is no longer a later direction.
-4. `observer.parse_message_record` is unchanged and still picks the session's goal. A direction the
+4. `message_records.parse_message_record` is unchanged and still picks the session's goal. A direction the
    agent took in mid-turn does not move a goal the reader set at the prompt: the reader decides
    that with `Use this as my goal`, as for any later direction. The two shapes arrive through
-   `observer.parse_reader_record`, which adds them to that parser's output.
+   `message_records.parse_reader_record`, which adds them to that parser's output.
 5. What is sent to a model changes in amount and not in kind. These are the reader's own words,
    inside the cap, redaction and 16 KiB bound above, so [docs/security/model-calls.md](security/model-calls.md#observer-model-calls)
    says so and the short disclosure before the press keeps "your messages", which already means
@@ -1618,7 +1618,7 @@ can change the scope of the work. Asking about a menu choice inside a goal the r
 was noise, and Compass cannot tell the two kinds of answer apart.
 
 1. One rule decides it on both sides. On the server, `reading_records.unsettled_direction` refuses an entry
-   whose `evidence.source` is the collector's answer source (`observer.ANSWER_SOURCE`), through
+   whose `evidence.source` is the collector's answer source (`message_records.ANSWER_SOURCE`), through
    `reading_records.answers_agent_question`. Everything that counts later directions reads that predicate: the
    Drift card's open set, Steer back's correction, the levels, the live estimate and the
    `direction_at` a check records. On the page, `workEntries` marks the entry `answer` from the same
@@ -5628,7 +5628,7 @@ issue, and the rest were made within them.
 
 The usability review's first press failed because the Claude Code CLI was signed out, and the page
 said only "The reading did not complete. Nothing was produced, and a fresh press is the only retry."
-A failed Claude Code call now records the closed label `observer._claude_failure_reason` already
+A failed Claude Code call now records the closed label `model_runners._claude_failure_reason` already
 reads from at most 8 KiB of the CLI's output after a nonzero exit, or its `timeout` category, and
 stores one sentence per label (`reading_wording.CLAUDE_FAILURES`), such as "Analyze failed: Claude Code said
 it is not logged in. Nothing was saved. Fix that, then press Analyze drift again." A call with no
@@ -5965,7 +5965,7 @@ the poll-fallback limit on DRC-4713.
   0.01 s while the CLI runs, and once more after the group or Job Object has no live writer
   (DRC-4729). Watched POSIX cleanup keeps the leader unreaped while it observes group states;
   Windows waits for the Job Object's active-process count to reach zero. An uncertain or timed-out
-  observation refuses the reply. The documented poll fallback cannot prove this quiescence. Past `observer.OUTPUT_FILE_LIMIT_BYTES` it kills the CLI's group or Job Object the way a
+  observation refuses the reply. The documented poll fallback cannot prove this quiescence. Past `model_runners.OUTPUT_FILE_LIMIT_BYTES` it kills the CLI's group or Job Object the way a
   Cancel does. The slice was 0.1 s in the first build, and an unpaused writer put 286 to 600 MiB on
   disk before the first look; at 0.01 s it measured 41 to 89 MiB. A CLI that wrote past the bound
   and exited inside one slice first read as an ordinary reply, which the look after the exit
@@ -9651,7 +9651,7 @@ as the first quote under a later departure.
 1. The two tags are the harness's, and the words between them are the reader's or, for a correction
    pasted back, Compass's. `harness_prompts.strip_paste_wrapper` takes the tags off, and nothing else: a
    tag that only begins the same is another tag. It runs where a user message becomes the words the
-   page quotes (`observer._message_from`, so the fact's `reader_words`, the direction a press opens
+   page quotes (`message_records._message_from`, so the fact's `reader_words`, the direction a press opens
    and the draft of `Use this as my goal` never carry the wrapper) and before the digest of a
    message is taken (`copied_corrections`). The page strips the same tags from a direction an older
    server or a republished history still sends with them. Words typed around a paste stay in the

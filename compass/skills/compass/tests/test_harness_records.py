@@ -29,7 +29,6 @@ from compass_runtime import (
     http_api,
     levels,
     message_events,
-    observer,
     project_context,
     reading,
     reading_ledger,
@@ -40,6 +39,7 @@ from compass_runtime import (
     semantic_facts,
     semantic_history,
     sessions,
+    transcript_lookup,
     transcript_words,
     transcripts,
     work_evidence,
@@ -805,26 +805,30 @@ WORK = (
 class AntigravityDirectionsAreRead(AntigravityHome):
     def test_the_directions_resolver_finds_the_brain_transcript(self) -> None:
         self.assertIsNone(
-            observer.resolve_directions(self.config, self.state, "antigravity", AGY_SID)
+            transcript_lookup.resolve_directions(self.config, self.state, "antigravity", AGY_SID)
         )
         self.write(DIRECTION)
         # Compared normalised: the store root is joined with "/" on every
         # platform, so a Windows path mixes separators without naming another file.
-        found = observer.resolve_directions(self.config, self.state, "antigravity", AGY_SID)
+        found = transcript_lookup.resolve_directions(
+            self.config, self.state, "antigravity", AGY_SID
+        )
         self.assertIsNotNone(found)
         self.assertEqual(os.path.normpath(str(self.transcript)), os.path.normpath(str(found)))
         for unsafe in ("../x", "..", "."):
             self.assertIsNone(
-                observer.resolve_directions(self.config, self.state, "antigravity", unsafe)
+                transcript_lookup.resolve_directions(self.config, self.state, "antigravity", unsafe)
             )
-        self.assertIsNone(observer.resolve_directions(self.config, self.state, "pi", AGY_SID))
+        self.assertIsNone(
+            transcript_lookup.resolve_directions(self.config, self.state, "pi", AGY_SID)
+        )
 
     def test_the_work_readers_are_never_handed_the_antigravity_transcript(self) -> None:
         # Every consumer of `resolve_transcript` reads work or tool output: the
         # observer's `/api/observe`, the gate and workflow scans, the cwd read.
         self.write(DIRECTION, *WORK)
         self.assertIsNone(
-            observer.resolve_transcript(self.config, self.state, "antigravity", AGY_SID)
+            transcript_lookup.resolve_transcript(self.config, self.state, "antigravity", AGY_SID)
         )
 
     def test_only_explicit_user_input_becomes_a_direction(self) -> None:
@@ -930,7 +934,7 @@ class AntigravityRefusesALinkAnywhereUnderBrain(AntigravityHome):
         return elsewhere
 
     def _resolved(self) -> str | None:
-        return observer.resolve_directions(self.config, self.state, "antigravity", AGY_SID)
+        return transcript_lookup.resolve_directions(self.config, self.state, "antigravity", AGY_SID)
 
     def test_a_linked_transcript_file_is_refused(self) -> None:
         outside = self._outside() / ".system_generated" / "logs" / "transcript.jsonl"
@@ -1139,7 +1143,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
                         {
                             "harness": "copilot",
                             "sid": "other",
-                            "reason": observer.READER_UNAVAILABLE,
+                            "reason": transcript_lookup.READER_UNAVAILABLE,
                         }
                     ]
                 }
@@ -1173,7 +1177,9 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
         )
 
     def test_every_harness_is_either_read_or_named_unread(self) -> None:
-        read = set(observer.TRANSCRIPT_HARNESSES) | set(observer.DIRECTION_HARNESSES)
+        read = set(transcript_lookup.TRANSCRIPT_HARNESSES) | set(
+            transcript_lookup.DIRECTION_HARNESSES
+        )
         self.assertEqual({"claude", "codex", "pi", "antigravity"}, read)
 
 

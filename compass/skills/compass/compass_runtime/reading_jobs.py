@@ -43,7 +43,7 @@ from . import (
 )
 from . import annotations as annotation_store
 from . import io as runtime_io
-from .observer import UnredactedPromptError
+from .model_runners import UnredactedPromptError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

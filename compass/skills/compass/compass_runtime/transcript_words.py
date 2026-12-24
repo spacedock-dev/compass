@@ -18,11 +18,12 @@ from . import (
     events,
     harness_prompts,
     message_events,
-    observer,
+    message_records,
     prompt_words,
     record_text,
     records,
     semantic_facts,
+    transcript_lookup,
     transcripts,
 )
 from . import io as runtime_io
@@ -47,7 +48,7 @@ FINAL_WORDS_SCAN_MAX_BYTES = SEMANTIC_BACKFILL_MAX_BYTES
 FINAL_WORDS_RECORD_MAX_BYTES = 1024 * 1024
 FINAL_WORDS_STOP_REASON = "end_turn"
 # The most a candidate's whole words may hold in memory: the reading's prompt cap
-# (`observer.OBSERVER_MODEL_MAX_PROMPT_BYTES`) counts bytes and a character is at least one,
+# (`model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES`) counts bytes and a character is at least one,
 # so a reply past it could never fit. It is named apart so a candidate that long is recognised
 # without being kept. And the most assistant UUIDs one scan tracks for conflicting duplicates.
 FINAL_WORDS_MAX_CHARS = 16_384
@@ -154,7 +155,7 @@ def transcript_window_words(
             key = (fact["fact_id"], fact["at"])
             if key not in identities:
                 continue
-            message = observer.parse_reader_record(record, cap=len(raw))
+            message = message_records.parse_reader_record(record, cap=len(raw))
             if message is None:
                 continue
             text = message["text"]
@@ -164,7 +165,7 @@ def transcript_window_words(
             content = (
                 records.as_dict(record.get("payload")).get("content")
                 if record is not None and record.get("type") == "response_item"
-                else observer.reader_source_content(record)
+                else message_records.reader_source_content(record)
                 or records.message_dict(record).get("content")
             )
             signature = hashlib.sha256(
@@ -331,7 +332,7 @@ def _agent_whole_words(record: dict[str, Any], size: int) -> str | None:
     pass. None where the words are longer than `FINAL_WORDS_MAX_CHARS`, which no prompt
     could carry, so a reply that long is never copied.
     """
-    full = observer.parse_message_record(record, cap=size)
+    full = message_records.parse_message_record(record, cap=size)
     if full is None or len(full["text"]) > FINAL_WORDS_MAX_CHARS:
         return None
     words = redaction_rows.safe_text(
@@ -671,7 +672,9 @@ def _read_first_prompt_words(
         cut = False
     else:
         peer = harness_prompts.peer_prompt(record)
-        message = None if peer is not None else observer.parse_reader_record(record, cap=bound)
+        message = (
+            None if peer is not None else message_records.parse_reader_record(record, cap=bound)
+        )
         text = peer[0] if peer is not None else str((message or {}).get("text") or "")
         command = prompt_words.command_direction(config, text) if peer is None else None
         cut = prompt_words.command_cut(text) if command else False
@@ -1154,9 +1157,9 @@ def direction_lookups(
     docs/design-reading-a-session.md#long-session-direction-and-prompt-reads
     owns the bounded ambiguity guarantee and the unsearched-source limit.
     """
-    path = observer.resolve_transcript(config, state, harness, sid) or observer.resolve_directions(
+    path = transcript_lookup.resolve_transcript(
         config, state, harness, sid
-    )
+    ) or transcript_lookup.resolve_directions(config, state, harness, sid)
     wanted = set(fact_ids)
     # A working session appends to its record every few seconds, and a press that lands while
     # the agent writes would otherwise be refused at random. Each attempt is a whole scan of an
@@ -1195,17 +1198,17 @@ def _direction_signature(record: Any, harness: str) -> bytes:
         message = records.as_dict(
             records.as_dict(record).get("payload" if harness == "codex" else "message")
         )
-        source = observer.reader_source_content(record) if harness == "claude" else None
+        source = message_records.reader_source_content(record) if harness == "claude" else None
         return records.record_fingerprint(source if source is not None else message.get("content"))
     return records.record_fingerprint(record)
 
 
 def _direction_words(config: RuntimeConfig, record: Any, harness: str) -> DirectionText:
-    if harness in observer.DIRECTION_HARNESSES:
+    if harness in transcript_lookup.DIRECTION_HARNESSES:
         direction = transcripts.antigravity_direction(record)
         return DirectionText(direction.text if direction and not direction.truncated else "")
-    extraction = observer.Extraction()
-    message = observer.parse_reader_record(record, extraction=extraction)
+    extraction = message_records.Extraction()
+    message = message_records.parse_reader_record(record, extraction=extraction)
     if not message:
         return DirectionText("")
     text = str(message["text"])

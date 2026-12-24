@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import observer
+from . import model_runners
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -228,9 +228,9 @@ WITHHELD_MODEL_UNAVAILABLE = "model-unavailable"
 WITHHELD_CLAUDE_UNAVAILABLE = "claude-unavailable"
 WITHHELD_MODEL_FAILED = "model-failed"
 # A failed call that names its cause (owner's guiding rule, 2026-10-20: the reader must be able to
-# act on it). One token per closed label `observer._claude_failure_reason` gives, never the CLI's
-# own words: SECURITY.md keeps raw stderr off every surface, so each sentence is Compass's account
-# of a label. `WITHHELD_CLAUDE_FAILED` is a Claude Code call with no label; Codex has no
+# act on it). One token per closed label `model_runners._claude_failure_reason` gives, never the
+# CLI's own words: SECURITY.md keeps raw stderr off every surface, so each sentence is Compass's
+# account of a label. `WITHHELD_CLAUDE_FAILED` is a Claude Code call with no label; Codex has no
 # diagnostic, so its failure has one unlabelled sentence of its own.
 WITHHELD_CLAUDE_FAILED = "claude-failed"
 WITHHELD_CODEX_FAILED = "codex-failed"
@@ -428,7 +428,7 @@ WITHHELD = {
     ),
     WITHHELD_CLAUDE_TIMED_OUT: (
         "The progress check failed: Claude Code did not answer within "
-        f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. No new reading was saved; press "
+        f"{model_runners.OBSERVER_READING_TIMEOUT_SEC} seconds. No new reading was saved; press "
         "Check progress to try again."
     ),
     WITHHELD_CLAUDE_LOGIN: (
@@ -529,7 +529,7 @@ WITHHELD = {
     WITHHELD_STOPPING: (
         "The progress check did not run, because Compass was stopping. Nothing was sent or spent."
     ),
-    # The CLI wrote past `observer.OUTPUT_FILE_LIMIT_BYTES` and was killed as a
+    # The CLI wrote past `model_runners.OUTPUT_FILE_LIMIT_BYTES` and was killed as a
     # Cancel kills it (DRC-4667). The call ran, so the attempt counts.
     WITHHELD_OVERSIZED: (
         "The reading was stopped because its CLI wrote far more output than a reading can "
@@ -638,7 +638,7 @@ LEGACY_WITHHELD = {
     "Analyze failed: Codex returned an error. Nothing was saved; press Analyze drift to try "
     "again.": WITHHELD_CODEX_FAILED,
     "Analyze failed: Claude Code did not answer within "
-    f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. Nothing was saved; press Analyze drift "
+    f"{model_runners.OBSERVER_READING_TIMEOUT_SEC} seconds. Nothing was saved; press Analyze drift "
     "to try again.": WITHHELD_CLAUDE_TIMED_OUT,
     "Analyze failed: Claude Code said it is not logged in. Nothing was saved. Fix that, then "
     "press Analyze drift again.": WITHHELD_CLAUDE_LOGIN,
@@ -700,7 +700,7 @@ LEGACY_WITHHELD = {
     ): WITHHELD_MODEL_FAILED,
 }
 
-# `observer._claude_failure_reason`'s labels, and its timeout category, to the sentence each
+# `model_runners._claude_failure_reason`'s labels, and its timeout category, to the sentence each
 # names. An unknown label, or none, is `WITHHELD_CLAUDE_FAILED`; no diagnostic at all is
 # `WITHHELD_MODEL_FAILED`, because every call that started the CLI records one, so its absence is a
 # failure inside Compass before the CLI ran (the design record's 2026-10-20 amendment keeps

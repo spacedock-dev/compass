@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from . import observer, records, semantic_facts, spacedock
+from . import records, semantic_facts, spacedock, transcript_lookup
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -212,7 +212,7 @@ def _project_peer_gate_context(
         session_project = str(session.get("project_key") or session.get("project") or "")
         if not _in_context(session) or session_project != project or (harness, sid) == focus:
             continue
-        transcript_path = observer.resolve_transcript(config, state, harness, sid)
+        transcript_path = transcript_lookup.resolve_transcript(config, state, harness, sid)
         if transcript_path is None:
             continue
         found, prepared = _gate_context(config, state, transcript_path, harness, sid)

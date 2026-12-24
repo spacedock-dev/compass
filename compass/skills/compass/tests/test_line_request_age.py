@@ -29,9 +29,9 @@ from compass_runtime import (
     reading_wording,
     record_pages,
     records,
+    transcript_lookup,
     transcript_words,
 )
-from compass_runtime import observer as runtime_observer
 
 from .support import make_runtime
 
@@ -554,7 +554,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             ]
             app = SimpleNamespace(config=config, state=state)
             with (
-                mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+                mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
                 mock.patch.object(
                     record_pages,
                     "scan_source",
@@ -633,7 +633,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             with (
                 mock.patch.object(annotation_store, "active", return_value=[]),
                 mock.patch.object(annotation_store, "find", return_value=entry),
-                mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+                mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
                 mock.patch.object(live_estimate, "for_session", return_value={}),
                 mock.patch.object(
                     focused_reading, "request_sources", wraps=focused_reading.request_sources

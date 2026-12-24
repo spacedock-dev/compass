@@ -15,7 +15,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     git_status,
-    observer,
+    model_runners,
     reading_ci_acquire,
     reading_long_context,
     reading_long_control,
@@ -64,7 +64,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.bad_reply_at = 0
         self.progress: list[dict[str, Any]] = []
         patcher = mock.patch.object(
-            observer, "reading_workdir_root", return_value=str(self.config.state_dir)
+            model_runners, "reading_workdir_root", return_value=str(self.config.state_dir)
         )
         patcher.start()
         self.addCleanup(patcher.stop)

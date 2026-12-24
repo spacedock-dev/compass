@@ -195,7 +195,7 @@ COVERAGE_CONTROL = "control"
 COVERAGE_REQUIRED = "required"
 # What a rubric entry's `harness` may say. Three values rather than the
 # runtime's registry: the two the floor requires, and Pi, whose record
-# publishes demonstrated work results (`project_context._work_evidence`), the
+# publishes demonstrated work results (`work_evidence._work_evidence`), the
 # only other harness this check has a reason to speak about. Anything else is refused
 # rather than copied, because the field lands in a committed file and the
 # rubric is hand-typed. Add a name here when a case is written for one.
@@ -461,7 +461,7 @@ class _Charged:
         return raw, self.transport_status
 
     def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
-        from compass_runtime import observer, reading  # noqa: PLC0415 - see `_runtime`
+        from compass_runtime import model_runners, observer, reading  # noqa: PLC0415 - see `_runtime`
 
         if self.codex_transport is not None:
             return self._codex_call(prompt, output_cap_bytes)
@@ -471,7 +471,7 @@ class _Charged:
         # Only Claude needs the empty cwd, but the charged and live producers
         # share its preparation rather than predicting whether mkdir will work.
         context = (
-            observer.prepare_claude_exec(
+            model_runners.prepare_claude_exec(
                 self.model.config,
                 runner=self.model.runner,
                 binary_resolver=self.model.binary_resolver,
@@ -509,7 +509,7 @@ class _Charged:
                 if self.diagnostics_path and self.diagnostic is not None:
                     self._write_diagnostic(charge, request_binding)
                 return raw, status
-        except observer.ClaudePreparationError as error:
+        except model_runners.ClaudePreparationError as error:
             return "", error.status
 
     def _diagnostic(self, event: dict[str, Any]) -> None:
@@ -756,7 +756,7 @@ def verify_claude_binary(
     the identity and sha256 name the executable that actually runs.
     """
     _runtime()
-    from compass_runtime import observer  # noqa: PLC0415 - see `_runtime`
+    from compass_runtime import model_runners  # noqa: PLC0415 - see `_runtime`
 
     found = resolver("claude")
     if not found or not os.path.isabs(found):
@@ -767,7 +767,7 @@ def verify_claude_binary(
         raise BinaryError(
             f"`claude` resolves to {_display_path(real)}, outside the installed versions"
         )
-    root = observer.reading_workdir_root()
+    root = model_runners.reading_workdir_root()
     if root is None:
         raise BinaryError("no private CLI-copy location outside the account's home")
     directory = ""
@@ -1097,7 +1097,7 @@ def argv_digest(
     if producer == "codex" and codex_transport is not None:
         return abstention_ledger.digest(codex_transport["argv"])
     _runtime()
-    from compass_runtime import observer  # noqa: PLC0415 - see `_runtime`
+    from compass_runtime import model_runners  # noqa: PLC0415 - see `_runtime`
 
     seen: list[list[str]] = []
 
@@ -1106,9 +1106,9 @@ def argv_digest(
         raise _ArgvCapturedError
 
     run = (
-        (claude_executor if claude_executor is not None else observer.claude_exec)
+        (claude_executor if claude_executor is not None else model_runners.claude_exec)
         if producer == "claude"
-        else observer.codex_exec
+        else model_runners.codex_exec
     )
     with tempfile.TemporaryDirectory() as state:
         scratch = dataclasses.replace(config, state_dir=pathlib.Path(state))
@@ -3780,18 +3780,18 @@ def _probe_once(
     import secrets  # noqa: PLC0415
 
     _runtime()
-    from compass_runtime import observer, reading_route, supervise  # noqa: PLC0415
+    from compass_runtime import model_runners, reading_route, supervise  # noqa: PLC0415
 
     nonce = secrets.token_hex(16)
     needles = {
-        "instruction": observer.CLAUDE_READING_SYSTEM_PROMPT,
+        "instruction": model_runners.CLAUDE_READING_SYSTEM_PROMPT,
         "home": abstention_ledger.real_home(),
         "user": os.path.basename(abstention_ledger.real_home().rstrip(os.sep)) or "\0",
         "state": str(config.state_dir),
     }
     oauth = mode == "OAuth"
     argv: list[list[str]] = []
-    root = observer.reading_workdir_root() or tempfile.gettempdir()
+    root = model_runners.reading_workdir_root() or tempfile.gettempdir()
     with tempfile.TemporaryDirectory(prefix="compass-probe-config-", dir=root) as folder:
         account = _placeholder_account(folder) if oauth else {}
         with _ProbeStub(nonce, needles=needles, account=account) as stub:
@@ -3807,9 +3807,9 @@ def _probe_once(
 
             def run(command: Sequence[str], **kwargs: Any) -> Any:
                 argv.append([str(part) for part in command])
-                return spawn(command, **{**kwargs, "env": observer.claude_environment(env)})
+                return spawn(command, **{**kwargs, "env": model_runners.claude_environment(env)})
 
-            raw, status = observer.claude_exec(
+            raw, status = model_runners.claude_exec(
                 config,
                 PROBE_PROMPT,
                 output_cap_bytes=256,
@@ -3824,7 +3824,7 @@ def _probe_once(
         return 2
     command = argv[0] if argv else []
     flagged = "--system-prompt" in command and (
-        command[command.index("--system-prompt") + 1] == observer.CLAUDE_READING_SYSTEM_PROMPT
+        command[command.index("--system-prompt") + 1] == model_runners.CLAUDE_READING_SYSTEM_PROMPT
     )
     facts = {
         "argv carries --system-prompt": flagged,
@@ -3946,7 +3946,7 @@ def _require_empty_codex_output(transport: Mapping[str, Any]) -> None:
 
 def _codex_route(config: Any, verified: VerifiedCodex) -> Mapping[str, Any]:
     _runtime()
-    from compass_runtime import observer, reading_route  # noqa: PLC0415
+    from compass_runtime import model_runners, reading_route  # noqa: PLC0415
 
     pin = PinnedCodex(verified)
     route = reading_route.resolve(
@@ -3957,10 +3957,10 @@ def _codex_route(config: Any, verified: VerifiedCodex) -> Mapping[str, Any]:
     if (
         route["provider"] != "codex"
         or route["fallback"]
-        or route["model"] != observer.OBSERVER_MODEL
+        or route["model"] != model_runners.OBSERVER_MODEL
         or route["words_destination"] != "OpenAI"
-        or observer.OBSERVER_MODEL != "gpt-5.6-luna"
-        or observer.OBSERVER_MODEL_REASONING_EFFORT != "max"
+        or model_runners.OBSERVER_MODEL != "gpt-5.6-luna"
+        or model_runners.OBSERVER_MODEL_REASONING_EFFORT != "max"
     ):
         raise BinaryError("the actual reading route is not the pinned Codex producer")
     return route
@@ -3972,7 +3972,7 @@ def codex_transport(config: Any, verified: VerifiedCodex) -> dict[str, Any]:
         runtime_source_digest,
         verified_codex_transport_binding,
     )
-    from compass_runtime import observer  # noqa: PLC0415
+    from compass_runtime import model_runners, observer  # noqa: PLC0415
 
     route = _codex_route(config, verified)
     seen: list[list[str]] = []
@@ -3983,7 +3983,7 @@ def codex_transport(config: Any, verified: VerifiedCodex) -> dict[str, Any]:
         raise _ArgvCapturedError
 
     with contextlib.suppress(_ArgvCapturedError):
-        observer.codex_exec(
+        model_runners.codex_exec(
             config, "", output_cap_bytes=1, runner=sink, binary_resolver=PinnedCodex(verified)
         )
     if len(seen) != 1:
@@ -3992,7 +3992,7 @@ def codex_transport(config: Any, verified: VerifiedCodex) -> dict[str, Any]:
         verified,
         argv=seen[0],
         model=str(route["model"]),
-        effort=observer.OBSERVER_MODEL_REASONING_EFFORT,
+        effort=model_runners.OBSERVER_MODEL_REASONING_EFFORT,
         destination=str(route["words_destination"]),
         runtime_digest=runtime_source_digest(pathlib.Path(observer.__file__).parent),
     )
@@ -4026,7 +4026,7 @@ def _codex_output_alias(
     try:
         os.link(original, output)
     except OSError as error:
-        # The observer reads an OS error as a failed transport. Nothing is reserved yet.
+        # `model_runners.codex_exec` reads an OS error as a failed transport. Nothing is reserved.
         raise abstention_ledger.LedgerError(
             "the Codex qualification output alias could not be created; nothing was charged"
         ) from error
@@ -4054,7 +4054,7 @@ def _reserve_with_alias(reserve: Callable[[], None] | None) -> None:
     try:
         reserve()
     except OSError as error:
-        # The observer reads an OS error as a failed transport, which would hide the charge.
+        # `model_runners.codex_exec` reads an OS error as a failed transport, hiding the charge.
         raise abstention_ledger.LedgerError(
             "the Codex reservation could not be recorded"
         ) from error
@@ -4065,7 +4065,7 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
 ) -> Any:
     """The actual route/model/exec, with a pinned launch and transient output alias.
 
-    observer owns its random temporary output. The approved argv names a stable
+    model_runners owns its random temporary output. The approved argv names a stable
     private alias of that empty file. Both names address the same inode; no reply
     is copied or retained here. All other arguments and stdin must match exactly.
     """
@@ -4073,7 +4073,7 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
 
     validate_codex_transport_binding(dict(transport))
     _codex_route(config, verified)
-    from compass_runtime import observer, reading, supervise  # noqa: PLC0415
+    from compass_runtime import model_runners, reading, supervise  # noqa: PLC0415
 
     pin = PinnedCodex(verified)
     actual_runner = runner or supervise.run
@@ -4110,7 +4110,7 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
                     pin("codex")
 
             if actual_runner is supervise.run:
-                kwargs["output_limit"] = (output, observer.OUTPUT_FILE_LIMIT_BYTES)
+                kwargs["output_limit"] = (output, model_runners.OUTPUT_FILE_LIMIT_BYTES)
                 # The offline scorer holds its cross-process lock. Its durable fence and
                 # package checks can block, so they run outside the supervisor's spawn lock.
                 kwargs["prepare_spawn"] = prepare_spawn
@@ -4125,8 +4125,8 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
             # Native writers may replace the output atomically, breaking the alias.
             # Preserve the production reader's bounded file even in that case.
             with _open_cli(output) as stream:
-                reply = stream.read(observer.OUTPUT_FILE_LIMIT_BYTES + 1)
-            if len(reply) > observer.OUTPUT_FILE_LIMIT_BYTES:
+                reply = stream.read(model_runners.OUTPUT_FILE_LIMIT_BYTES + 1)
+            if len(reply) > model_runners.OUTPUT_FILE_LIMIT_BYTES:
                 raise supervise.OversizedError
             descriptor = os.open(original, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(descriptor, "wb") as stream:

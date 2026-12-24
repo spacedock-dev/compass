@@ -16,6 +16,7 @@ from compass_runtime import (
     focused_context,
     http_api,
     message_events,
+    message_records,
     observer,
     prompt_words,
     reading,
@@ -23,6 +24,7 @@ from compass_runtime import (
     record_text,
     records,
     semantic_history,
+    transcript_lookup,
     transcript_words,
     transcripts,
 )
@@ -121,7 +123,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
         )
         self.assertNotIn(EXAMPLE, json.dumps(result) + " ".join(packets))
         self.assertIn("REDACTED", result["goal"])
-        parsed = observer.parse_message_record(
+        parsed = message_records.parse_message_record(
             {"type": "user", "message": {"content": prompt_command("review", value)}}
         )
         assert parsed is not None
@@ -142,7 +144,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
 
     def test_genuinely_missing_command_args_closing_tag_remains_a_cut(self) -> None:
         raw = prompt_command("review", ORDINARY[0]).removesuffix("</command-args>")
-        parsed = observer.parse_message_record({"type": "user", "message": {"content": raw}})
+        parsed = message_records.parse_message_record({"type": "user", "message": {"content": raw}})
         assert parsed is not None
         self.assertTrue(prompt_words.command_cut(parsed["text"]))
         self.assertEqual(
@@ -155,7 +157,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             raw = prompt_command("review", "word " * ((cap - 120) // 5) + EXAMPLE)
             for content in (raw, [{"type": "text", "text": raw}], {"content": raw}):
                 with self.subTest(cap=cap, shape=type(content).__name__):
-                    parsed = observer._message_from("user", content, "claude", cap)
+                    parsed = message_records._message_from("user", content, "claude", cap)
                     assert parsed is not None
                     self.assertLessEqual(len(parsed["text"]), cap)
                     self.assertNotIn("IOSFODNN7EXAMPLE", parsed["text"])
@@ -180,7 +182,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             padding = cap - len(prompt_command("review", ORDINARY[0]))
             raw = prompt_command("review", "x" * (padding - 1) + " " + ORDINARY[0])
             self.assertEqual(cap, len(raw))
-            parsed = observer._message_from("user", raw, "claude", cap)
+            parsed = message_records._message_from("user", raw, "claude", cap)
             assert parsed is not None
             self.assertFalse(prompt_words.command_cut(parsed["text"]))
             self.assertEqual(raw, parsed["text"])
@@ -191,7 +193,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             + EXAMPLE
             + "</command-message>"
         )
-        parsed = observer.parse_message_record({"type": "user", "message": {"content": raw}})
+        parsed = message_records.parse_message_record({"type": "user", "message": {"content": raw}})
         assert parsed is not None
         self.assertNotIn("IOSFODNN7EXAMPLE", parsed["text"])
         self.assertIn("REDACTED", parsed["text"])
@@ -227,11 +229,11 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
     def test_a_malformed_long_command_stays_bounded_before_extraction(self) -> None:
         code = r"""
 from compass.skills.compass.tests.test_claude_checks import SHORT
-from compass_runtime import observer
+from compass_runtime import message_records
 import time
 raw = '<command-message>token: AKIAIOSFODNN7EXAMPLE ' + ' ' * 300000
 started = time.process_time()
-parsed = observer.parse_message_record({'type': 'user', 'message': {'content': raw}})
+parsed = message_records.parse_message_record({'type': 'user', 'message': {'content': raw}})
 assert time.process_time() - started < 10,'Malformed framing exceeded its parse allowance'
 assert parsed is None or len(parsed['text']) <= 2000
 assert parsed is None or 'IOSFODNN7EXAMPLE' not in parsed['text']
@@ -398,7 +400,9 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
                         "_session_context",
                         return_value={"semantic": {"facts": facts}},
                     ),
-                    mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                    mock.patch.object(
+                        transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                    ),
                 ):
                     compose: Any = http_api._RequestHandler._compose_reading
                     compose(

@@ -17,9 +17,9 @@ from compass_runtime import (
     check_results,
     entry_numbers,
     focused_context,
-    observer,
     record_pages,
     tool_tally,
+    transcript_lookup,
 )
 from compass_runtime.state import build_runtime_state
 
@@ -525,7 +525,9 @@ class FocusedContextTest(EntryNumbersTestCase):
 
     def test_the_focused_contexts_message_facts_carry_their_number(self) -> None:
         context = self.context()
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             out = focused_context._with_message_ordinals(self.app(), context, ("claude", SHORT))
         numbers = [fact.get("ordinal") for fact in out["semantic"]["facts"]]
         self.assertEqual([1, 2, None], numbers)
@@ -534,7 +536,7 @@ class FocusedContextTest(EntryNumbersTestCase):
 
     def test_a_context_without_a_transcript_or_facts_is_returned_as_it_was(self) -> None:
         context = self.context()
-        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
             self.assertIs(
                 context,
                 focused_context._with_message_ordinals(self.app(), context, ("claude", SHORT)),

@@ -24,7 +24,6 @@ from compass_runtime import (
     http_api,
     http_press,
     message_events,
-    observer,
     reading,
     reading_ledger,
     reading_policy,
@@ -34,6 +33,7 @@ from compass_runtime import (
     record_text,
     records,
     semantic_facts,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import io as runtime_io
@@ -545,11 +545,11 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         self.config = replace(self.config, store_roots={"claude.projects": (str(project.parent),)})
         self.assertEqual(
             str(self.path),
-            observer.resolve_transcript(self.config, self.state, "claude", COLLECTOR_SID),
+            transcript_lookup.resolve_transcript(self.config, self.state, "claude", COLLECTOR_SID),
         )
         (project / "12345678-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jsonl").write_text("", encoding="utf-8")
         self.assertIsNone(
-            observer.resolve_transcript(self.config, self.state, "claude", COLLECTOR_SID)
+            transcript_lookup.resolve_transcript(self.config, self.state, "claude", COLLECTOR_SID)
         )
 
     def test_normalization_still_requires_a_parent_recorded_final_with_a_uuid(self) -> None:
@@ -955,7 +955,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
             mock.patch.object(
                 focused_context, "_session_context", return_value={"semantic": {"facts": facts}}
             ),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
         ):
             compose: Any = http_api._RequestHandler._compose_reading
             compose(
@@ -1155,7 +1155,7 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
         row = {"harness": "claude", "sid": SID, "state": "working", "resume_id": self.path.stem}
         with (
             mock.patch.object(focused_context, "_session_context", side_effect=context),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
         ):
             compose: Any = http_api._RequestHandler._compose_reading
             return compose(

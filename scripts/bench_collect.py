@@ -699,10 +699,10 @@ def seed_row_progress_readings(app: Any) -> None:
     """Seed real, held evidence for every simulated Claude row, identical on base and head."""
     from compass_runtime import annotations as annotation_store  # noqa: PLC0415
     from compass_runtime import (  # noqa: PLC0415
-        observer,
         reading_evidence,
         reading_wording,
         semantic_history,
+        transcript_lookup,
     )
 
     config, state = app.config, app.state
@@ -732,7 +732,7 @@ def seed_row_progress_readings(app: Any) -> None:
         }
         project = reading_evidence.project_key(row)
         mark = semantic_history.update(config, state, project, {}, [row], now=now).get("mark")
-        path = observer.resolve_transcript(config, state, "claude", sid)
+        path = transcript_lookup.resolve_transcript(config, state, "claude", sid)
         evidence = reading_evidence.capture(
             row,
             (),

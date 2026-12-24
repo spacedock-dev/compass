@@ -19,6 +19,7 @@ from compass_runtime import (
     codex_transcripts,
     harness_prompts,
     message_events,
+    message_records,
     observer,
     transcripts,
 )
@@ -110,7 +111,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
     def test_a_persons_captured_action_is_not_published_as_their_message(self) -> None:
         for record in captured_messages("$compass sessions waiting"):
             with self.subTest(shape=record["type"]):
-                self.assertIsNone(observer.parse_message_record(record))
+                self.assertIsNone(message_records.parse_message_record(record))
 
     def test_a_person_can_type_each_closed_action_in_any_case_and_whitespace(self) -> None:
         self.assertEqual(13, len(actions()))
@@ -118,7 +119,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             text = " \t$CoMpAsS\n" + " \t".join(action.upper().split()) + "\n"
             with self.subTest(action=action):
                 pair = captured_messages(text)
-                self.assertIsNone(observer.parse_message_record(pair[0]))
+                self.assertIsNone(message_records.parse_message_record(pair[0]))
                 for record in pair:
                     self.assertIsNone(transcripts._first_prompt_record(record, "codex"))
                 row = self.candidates(pair)
@@ -185,7 +186,9 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
 
     def test_a_persons_prose_mentioning_compass_stays_a_direction_and_a_goal(self) -> None:
         rows = captured_messages(MENTION, command=False)
-        self.assertEqual({"role": "user", "text": MENTION}, observer.parse_message_record(rows[0]))
+        self.assertEqual(
+            {"role": "user", "text": MENTION}, message_records.parse_message_record(rows[0])
+        )
         row = self.candidates(rows)
         events = message_events.instruction_events(
             self.config, str(self.path), "codex", "placeholder"
@@ -233,19 +236,19 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(
                     {"role": "user", "text": text},
-                    observer.parse_message_record(captured_messages(text, command=False)[0]),
+                    message_records.parse_message_record(captured_messages(text, command=False)[0]),
                 )
         for harness in ("claude", "pi", "droid"):
             self.assertEqual(
                 {"role": "user", "text": "$compass goal"},
-                observer._message_from("user", "$compass goal", harness, 2000),
+                message_records._message_from("user", "$compass goal", harness, 2000),
             )
 
     def test_a_person_still_reads_codex_agent_output_after_the_action(self) -> None:
         # No Codex turn boundary has been captured: assistant text is still admitted.
         self.assertEqual(
             {"role": "assistant", "text": "$compass sessions waiting"},
-            observer._message_from("assistant", "$compass sessions waiting", "codex", 2000),
+            message_records._message_from("assistant", "$compass sessions waiting", "codex", 2000),
         )
         for record in (
             test_transcripts.CodexInstructionTest._commentary_old(10, "$compass goal"),
@@ -274,14 +277,14 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         self.assertTrue(row["first_prompt"])
         self.assertTrue(row["last_prompt"])
         self.assertIsNotNone(
-            observer.parse_message_record(captured_messages(text, command=False)[0])
+            message_records.parse_message_record(captured_messages(text, command=False)[0])
         )
 
     def test_a_persons_action_with_an_image_offers_no_direction_or_goal(self) -> None:
         # Rejecting either captured image block (or retaining its markers) leaks an action.
         for record in captured_image_messages():
             with self.subTest(shape=record["type"]):
-                self.assertIsNone(observer.parse_message_record(record))
+                self.assertIsNone(message_records.parse_message_record(record))
                 row = self.candidates([record])
                 self.assertEqual("", row["first_prompt"])
                 self.assertEqual("", row["last_prompt"])
@@ -367,7 +370,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             self.assertIn(text, candidate)
             self.assertEqual(NOW + 20, at)
         if record["type"] == "response_item":
-            self.assertIsNotNone(observer.parse_message_record(record))
+            self.assertIsNotNone(message_records.parse_message_record(record))
 
     def test_a_persons_second_text_block_beside_an_image_stays_a_direction(self) -> None:
         for text, extra_text in (

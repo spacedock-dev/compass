@@ -31,7 +31,7 @@ from compass_runtime import (
     departures,
     history,
     http_api,
-    observer,
+    model_runners,
     reading,
     reading_ledger,
     reading_prompt,
@@ -1670,7 +1670,7 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         size = len(header.encode("utf-8"))
         self.assertLessEqual(size, reading_records.INTENT_SHARE_BYTES)
         self.assertEqual(12_800, reading_records.INTENT_SHARE_BYTES)
-        self.assertGreaterEqual(observer.OBSERVER_MODEL_MAX_PROMPT_BYTES - size, 3_584)
+        self.assertGreaterEqual(model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES - size, 3_584)
 
     def test_an_intent_between_its_share_and_the_budget_still_drops_every_line(self) -> None:
         # Past 9,728 bytes and under 16,384, so only the share can be what refuses it.
@@ -1679,10 +1679,13 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         header = reading_prompt._header("G", (wide,) * 6, tool_note=False)
         size = len(header.encode("utf-8"))
         self.assertGreater(size, reading_records.INTENT_SHARE_BYTES)
-        self.assertLess(size, observer.OBSERVER_MODEL_MAX_PROMPT_BYTES)
+        self.assertLess(size, model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES)
 
         prompt, selection = reading_prompt.build_prompt(
-            ledger, goal="G", lines=(wide,) * 6, max_bytes=observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
+            ledger,
+            goal="G",
+            lines=(wide,) * 6,
+            max_bytes=model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
         )
 
         self.assertNotIn("<outcome_line", prompt)
@@ -1693,7 +1696,10 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         ledger = reading_ledger.build_ledger([_pi_fact("f1", 100.0)], "pi", "p1")
 
         prompt, selection = reading_prompt.build_prompt(
-            ledger, goal="G", lines=(huge,) * 6, max_bytes=observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
+            ledger,
+            goal="G",
+            lines=(huge,) * 6,
+            max_bytes=model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES,
         )
 
         self.assertNotIn("<outcome_line", prompt)

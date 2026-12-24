@@ -29,8 +29,8 @@ from compass_runtime import (
     levels,
     live_lease,
     message_events,
+    model_runners,
     observation,
-    observer,
     paseo,
     project_context,
     reading,
@@ -48,6 +48,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_reading,
     tool_entries,
+    transcript_lookup,
     transcript_words,
     transcripts,
     turns,
@@ -230,7 +231,9 @@ class PaseoTest(RuntimeTestCase):
         self.record = self.enterContext(
             mock.patch.object(focused_context, "_record_page", side_effect=self.page)
         )
-        self.enterContext(mock.patch.object(observer, "resolve_transcript", return_value=None))
+        self.enterContext(
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None)
+        )
         self.enterContext(
             mock.patch.object(focused_context, "_live_leases")
         ).return_value.state.return_value = {"on": True}
@@ -1662,7 +1665,9 @@ class PaseoTest(RuntimeTestCase):
         claude_session = harness == "claude"
         sid = SHORT if claude_session else FULL
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / (FULL + ".jsonl")
-        self.enterContext(mock.patch.object(observer, "resolve_transcript", return_value=str(path)))
+        self.enterContext(
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path))
+        )
         stamp = "1970-01-01T00:03:20Z"
         message: dict[str, Any] = (
             {
@@ -2234,8 +2239,8 @@ class PaseoTest(RuntimeTestCase):
         with (
             mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             mock.patch.object(reading_policy, "reserve") as spend,
-            mock.patch.object(observer, "claude_exec") as claude,
-            mock.patch.object(observer, "codex_exec") as codex,
+            mock.patch.object(model_runners, "claude_exec") as claude,
+            mock.patch.object(model_runners, "codex_exec") as codex,
         ):
             for path in (PANEL + SHORT, BATCH + KEY):
                 self.assertEqual(200, self.get(path)[0])
@@ -2633,7 +2638,7 @@ class PaseoTest(RuntimeTestCase):
         self.publish()
         with (
             mock.patch.object(row_progress, "transcript", return_value=mock.Mock(path="record")),
-            mock.patch.object(observer, "resolve_transcript", return_value="record"),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value="record"),
             mock.patch.object(row_progress, "annotation_stamp", return_value=(1,)),
             mock.patch.object(row_progress, "_stores_hold", return_value=True),
             mock.patch.object(row_progress.ClaudePrefixes, "unambiguous", return_value={SHORT}),

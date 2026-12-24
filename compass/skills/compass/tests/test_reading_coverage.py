@@ -18,7 +18,6 @@ from compass_runtime import (
     focused_context,
     http_api,
     http_press,
-    observer,
     press_checks,
     reading,
     reading_ledger,
@@ -26,6 +25,7 @@ from compass_runtime import (
     reading_records,
     records,
     semantic_facts,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import io as runtime_io
@@ -106,7 +106,9 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
             with (
                 self.subTest(changed=changed),
                 mock.patch.object(focused_context, "_session_context", side_effect=collected),
-                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(
+                    transcript_lookup, "resolve_transcript", return_value=str(self.path)
+                ),
                 # This measures the message tail; the GitHub read has its own tests and needs
                 # a real state this stand-in does not hold.
                 mock.patch.object(focused_context, "_read_ci", return_value=None),
@@ -162,7 +164,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         }
         with (
             mock.patch.object(focused_context, "_session_context", return_value=context),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(focused_context, "_read_ci", return_value=None),
         ):
             compose: Any = http_api._RequestHandler._compose_reading

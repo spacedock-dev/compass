@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
-from . import observer, reading_long_plan, reading_route, settings
+from . import reading_long_plan, reading_route, settings, transcript_lookup
 
 if TYPE_CHECKING:
     from .aggregate import Application
@@ -93,7 +93,7 @@ def describe(application: Application, harness: str, sid: str) -> dict[str, Any]
             entry = annotation_store.find(fresh.entries, harness, sid)
         if harness == "claude":
             try:
-                path = observer.resolve_transcript(config, application.state, harness, sid)
+                path = transcript_lookup.resolve_transcript(config, application.state, harness, sid)
                 info = Path(path).lstat() if path else None
                 if info is not None and stat.S_ISREG(info.st_mode):
                     source = reading_long_plan.SourceEstimate(

@@ -38,6 +38,7 @@ from compass_runtime import (
     reading_records,
     reading_route,
     semantic_history,
+    transcript_lookup,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import codex
@@ -1578,7 +1579,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
             self.store / "rollout-2026-10-30T03-00-00-019a2b3c-0000-7000-8000-0000000000aa.jsonl"
         )
         state = build_runtime_state(self.config, started=self.NOW)
-        found = observer.codex_child_rollouts(self.config, state, str(self.path))
+        found = transcript_lookup.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual(sorted([str(child), str(grandchild)]), sorted(found))
 
     def test_a_reader_sees_no_work_split_between_two_codex_roots(self) -> None:
@@ -1596,7 +1597,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
             child.save(self.store / f"rollout-child-{CHILD}.jsonl")
             state = build_runtime_state(self.config, started=self.NOW)
             rows = codex.collect(self.config, state, child.ms / 1000 + 1, 24, True)
-            paths = observer.codex_child_rollouts(self.config, state, str(self.path))
+            paths = transcript_lookup.codex_child_rollouts(self.config, state, str(self.path))
             reports, scan = codex_checks.codex_tool_reports(
                 self.config, str(self.path), SHORT, child_paths=paths
             )
@@ -1680,7 +1681,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         child = self.long_head_child()
         self.assertIsNone(codex_transcripts.codex_child_head(str(child))["parent_session_id"])
         state = build_runtime_state(self.config, started=self.NOW)
-        found = observer.codex_child_rollouts(self.config, state, str(self.path))
+        found = transcript_lookup.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual([str(child)], found)
         entries, scan = codex_checks.codex_tool_reports(
             self.config, str(self.path), SHORT, child_paths=found
@@ -1705,13 +1706,15 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         path = self.store / f"rollout-2026-10-30T03-00-00-{CHILD}.jsonl"
         path.write_text(head + "\n", encoding="utf-8")
         state = build_runtime_state(self.config, started=self.NOW)
-        self.assertEqual([], observer.codex_child_rollouts(self.config, state, str(self.path)))
+        self.assertEqual(
+            [], transcript_lookup.codex_child_rollouts(self.config, state, str(self.path))
+        )
 
     def test_a_child_rollout_is_no_root_of_its_own(self) -> None:
         self.rollout.save(self.path)
         child = self.child(CHILD)
         state = build_runtime_state(self.config, started=self.NOW)
-        self.assertEqual([], observer.codex_child_rollouts(self.config, state, str(child)))
+        self.assertEqual([], transcript_lookup.codex_child_rollouts(self.config, state, str(child)))
 
     def test_the_observed_record_lists_a_subagents_failed_check(self) -> None:
         self.rollout.subagent()
@@ -1773,7 +1776,8 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
             ]
 
         self.assertEqual(
-            str(child_path), observer.resolve_transcript(self.config, state, "codex", CHILD)
+            str(child_path),
+            transcript_lookup.resolve_transcript(self.config, state, "codex", CHILD),
         )
         self.assertEqual([("pytest tests/test_child.py", "failed", None)], checks(CHILD))
         self.assertCountEqual(
@@ -1820,7 +1824,9 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
             str(self.path),
             SHORT,
             goal_texts=self.goal_texts,
-            child_paths=observer.codex_child_rollouts(self.config, self.state, str(self.path)),
+            child_paths=transcript_lookup.codex_child_rollouts(
+                self.config, self.state, str(self.path)
+            ),
             cache=self.state.codex_check_cache,
             **kwargs,
         )
@@ -1963,7 +1969,7 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
 
 
 class ChildDiscoveryListsNoStoreWhileTheStoreStandsStill(CodexChecksTestCase):
-    """`observer.codex_child_rollouts` globs the store when a day folder is made or gains a file,
+    """`transcript_lookup.codex_child_rollouts` globs the store when a day folder is made or gains a file,
     not for every session on every collect."""
 
     def setUp(self) -> None:
@@ -1988,7 +1994,7 @@ class ChildDiscoveryListsNoStoreWhileTheStoreStandsStill(CodexChecksTestCase):
                 os.utime(directory, (past, past))
 
     def found(self) -> list[str]:
-        return observer.codex_child_rollouts(self.config, self.state, str(self.path))
+        return transcript_lookup.codex_child_rollouts(self.config, self.state, str(self.path))
 
     def globs(self) -> int:
         with mock.patch.object(runtime_io, "glob_stores", wraps=runtime_io.glob_stores) as globbed:
@@ -2059,7 +2065,7 @@ class ChildDiscoveryListsNoStoreWhileTheStoreStandsStill(CodexChecksTestCase):
         with mock.patch.object(
             codex_transcripts, "codex_meta", wraps=codex_transcripts.codex_meta
         ) as read:
-            index = observer._codex_child_index(self.config, self.state)
+            index = transcript_lookup._codex_child_index(self.config, self.state)
         self.assertEqual([str(grand)], [call.args[2] for call in read.call_args_list])
         self.assertEqual(sorted([str(kept), str(grand)]), sorted(index[SID]))
 
@@ -2210,7 +2216,9 @@ class ThePressCarriesCodexTails(CodexChecksTestCase):
         call = self.rollout.command("pytest -q", "E   assert 1 == 2\n1 failed in 0.2s", exit_code=1)
         self.rollout.save(self.path)
         state = build_runtime_state(self.config, started=START.timestamp())
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             press = press_checks.press_checks(self.config, state, "codex", SHORT)
         self.assertIn(call, press.tails)
         self.assertIn("1 failed", press.tails[call])
@@ -2252,7 +2260,9 @@ class WhereCodexChecksGoOnceCollected(CodexChecksTestCase):
                 "cwd": str(self.cwd),
             }
         ]
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             return project_context.collect(
                 self.config, state, rows, "billing", now=self.NOW, focus=("codex", SHORT)
             )

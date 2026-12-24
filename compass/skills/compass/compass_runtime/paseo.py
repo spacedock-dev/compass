@@ -21,7 +21,7 @@ from . import (
     drift_view,
     levels,
     message_events,
-    observer,
+    message_records,
     press_checks,
     prompt_words,
     reading_evidence,
@@ -33,6 +33,7 @@ from . import (
     records,
     row_progress,
     terminal_drift,
+    transcript_lookup,
     transcript_words,
 )
 from . import annotations as annotation_store
@@ -249,7 +250,7 @@ def codex_owner(
     proof: tuple[str, CodexOwner] | None,
 ) -> bool:
     if transcript is None:
-        return not proof or not observer.codex_path_present(proof[0])
+        return not proof or not transcript_lookup.codex_path_present(proof[0])
     # Check the open transcript independently. A replacement can keep the thread
     # id while changing the root session id, even when there is no saved goal.
     try:
@@ -401,7 +402,7 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
             elif (
                 "timestamp" in record
                 or record.get("type") in ("user", "assistant", "response_item", "event_msg")
-                or observer.reader_record_candidate(record)
+                or message_records.reader_record_candidate(record)
             ):
                 boundary = None
             ids: set[str] = set()
@@ -720,7 +721,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
         return None
     harness, sid = row_progress.identity(row)
     config, state = app.config, app.state
-    path = observer.resolve_transcript(config, state, harness, sid)
+    path = transcript_lookup.resolve_transcript(config, state, harness, sid)
     found = transcript_words.first_prompt_words(config, state, path, harness, sid) if path else None
     if found is None:
         return None
@@ -765,7 +766,9 @@ def _whole_direction(app: Application, record: Row, harness: str, size: int) -> 
     # Masking can expand one character to a whole marker before extraction.
     # Two cuts in the same run of whitespace would strip to the same prefix.
     full_cap = size * len(patterns.SECRET_MARKER) + 1
-    if observer.parse_reader_record(record, cap=full_cap) != observer.parse_reader_record(record):
+    if message_records.parse_reader_record(
+        record, cap=full_cap
+    ) != message_records.parse_reader_record(record):
         return None
     words = transcript_words._direction_words(app.config, record, harness)  # noqa: SLF001
     text, clipped, _ = annotation_store.direction_review(
@@ -787,11 +790,11 @@ def _review_facts(
     copied = {item.get("fact_id") for item in row.get(reading_records.COPIED_PROMPTS) or ()}
     seen: set[str] = set()
     for _, _, raw, record in _transcript_rows(app, row, transcript):
-        if not observer.reader_record_candidate(record):
+        if not message_records.reader_record_candidate(record):
             continue
         fact = record_pages._fact(app.config, raw, harness, sid, title_only=True)  # noqa: SLF001
         if not fact:
-            message = observer.parse_reader_record(record, cap=len(raw))
+            message = message_records.parse_reader_record(record, cap=len(raw))
             if message and (
                 records.parse_ts(record.get("timestamp")) is None
                 or not prompt_words.harness_control_prompt(app.config, message["text"])
@@ -912,7 +915,7 @@ def keep_current(app: Application, entry: annotation_store.Annotation, target: R
     if harness == "codex":
         completion = annotation_store._hold_completion(entry)  # noqa: SLF001
         version = codex_holds.version(codex_holds.before_save(app.config, sid, completion))
-    path = observer.resolve_transcript(app.config, app.state, harness, sid)
+    path = transcript_lookup.resolve_transcript(app.config, app.state, harness, sid)
     current = row_progress.current_transcript(app.state, (harness, sid), path) if path else None
     return (
         current is not None

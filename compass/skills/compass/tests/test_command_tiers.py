@@ -31,7 +31,6 @@ from compass_runtime import (
     http_api,
     levels,
     live_monitor,
-    observer,
     press_checks,
     project_timeline,
     reading,
@@ -47,6 +46,7 @@ from compass_runtime import (
     shell_lexer,
     supervise,
     tool_entries,
+    transcript_lookup,
 )
 from compass_runtime.redaction import words as redaction_words
 
@@ -1520,7 +1520,9 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
             phase=None,
             admission=None,
         )
-        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+        with mock.patch.object(
+            transcript_lookup, "resolve_transcript", return_value=str(self.path)
+        ):
             arguments = http_api._RequestHandler._reading_arguments(
                 cast("Any", handler),
                 {"harness": "claude", "sid": SHORT, "annotation_goal": BOUND_GOAL},

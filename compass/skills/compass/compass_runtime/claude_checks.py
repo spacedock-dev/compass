@@ -17,7 +17,7 @@ from . import (
     claude_data,
     declared_scripts,
     harness_prompts,
-    observer,
+    message_records,
     project_scripts,
     record_text,
     records,
@@ -801,9 +801,9 @@ def _last_person_at(parent: list[dict[str, Any]], harness: str = "claude") -> fl
     """Parent-only human boundary, excluding tool results and injected messages."""
     times = []
     for record in parent:
-        if observer.message_record_role(record) != "user":
+        if message_records.message_record_role(record) != "user":
             continue
-        message = observer.parse_message_record(record)
+        message = message_records.parse_message_record(record)
         if message is not None and message.get("role") == "user":
             text = str(message.get("text") or "")
             if text and not harness_prompts.injected_prompt(text, harness):

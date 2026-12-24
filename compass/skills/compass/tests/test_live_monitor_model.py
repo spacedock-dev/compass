@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import cli, config, live_monitor, observer
+from compass_runtime import cli, config, live_monitor, model_runners
 
 from .support import make_config
 
@@ -132,13 +132,13 @@ class TheMonitorsChildIsTheSameSupervisedEnvelopeOnItsOwnModel(unittest.TestCase
         # `claude_exec` and `prepare_claude_exec` keep the reading floor when asked for none.
         with tempfile.TemporaryDirectory() as home:
             cfg = dataclasses.replace(make_config(), state_dir=Path(home))
-            with observer.prepare_claude_exec(
+            with model_runners.prepare_claude_exec(
                 cfg, binary_resolver=lambda _name: "/synthetic/bin/claude"
             ) as prepared:
                 self.assertEqual("claude-sonnet-5-5", prepared.model)
             with (
-                self.assertRaises(observer.ClaudePreparationError),
-                observer.prepare_claude_exec(
+                self.assertRaises(model_runners.ClaudePreparationError),
+                model_runners.prepare_claude_exec(
                     cfg,
                     model=HAIKU,
                     binary_resolver=lambda _name: "/synthetic/bin/claude",

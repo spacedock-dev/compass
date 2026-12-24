@@ -2096,7 +2096,7 @@ class CodexLedger:
         try:
             self._charge_event(charge_id, "launch")
         except (LedgerError, OSError) as error:
-            # The observer treats an OS error as a retryable transport failure.
+            # `model_runners.codex_exec` treats an OS error as a retryable transport failure.
             raise LaunchFenceError("the Codex launch fence could not be persisted") from error
 
     def witness_result(

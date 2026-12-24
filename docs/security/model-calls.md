@@ -112,7 +112,7 @@ The bounds, all of which hold together:
   pointed at a closed loopback port, it is `--ignore-user-config` that keeps an MCP server
   configured under `CODEX_HOME` from starting; the override alone did not, because a `--config`
   table merges into the loaded one. Codex runs in a fresh owner-only (0700) empty folder made where
-  a Claude Code reading's is (`observer.reading_workdir_root`), empty and private, and
+  a Claude Code reading's is (`model_runners.reading_workdir_root`), empty and private, and
   the folder is removed on every path the call returns by, a timeout included; when no such folder
   can be made, nothing runs. `--ignore-user-config` skips only `CODEX_HOME`'s `config.toml`: the
   system files `/etc/codex/config.toml`, `/etc/codex/managed_config.toml` and
@@ -127,12 +127,12 @@ The bounds, all of which hold together:
   answer must be rooted too, so a driveless `\tools\claude.exe` is refused on Windows. On
   Windows the elements are walked by hand with PATHEXT, because `shutil.which` there looks in the
   current folder first and a planted copy would hide the real one. The child's environment is an allowlist
-  (`observer.codex_environment`): the account and locale basics, temp folders, proxies, CA
+  (`model_runners.codex_environment`): the account and locale basics, temp folders, proxies, CA
   bundles and system trust (`NODE_USE_SYSTEM_CA`, `CODEX_CA_CERTIFICATE`), `OPENAI_*` and a
   verified `CODEX_HOME`. `NODE_OPTIONS`, `OTEL_*` and everything else stay behind. While
   `CODEX_HOME` is set and fails the check `CLAUDE_CONFIG_DIR` gets (below), or no such folder can
   be made, nothing runs, rather than a call signed in under the default folder's account; a
-  reading asks this before it is charged (`observer.codex_refusal`), so a refused one spends
+  reading asks this before it is charged (`model_runners.codex_refusal`), so a refused one spends
   nothing and publishes the reason `settings-refused`, never a failed call and never "the Codex
   CLI was not found".
   These flags are not a proof of an empty tool set across Codex versions. The installed CLI and
@@ -358,7 +358,7 @@ accepted raw-data/privacy limitations remain unchanged.
 Goal summaries are on by default unless model calls are paused or `--no-observer-model` is supplied.
 `observer.CodexGoalModel` sends a generated prompt to the installed Codex CLI, which uses its
 own authentication to reach OpenAI. `reading.CodexReadingModel` is the second caller and goes
-through the same `observer.codex_exec`, so the two share one set of sandbox flags rather than two
+through the same `model_runners.codex_exec`, so the two share one set of sandbox flags rather than two
 that could drift. These are the paths that can send session content off the
 machine. A reading of a Claude Code session is made by Claude Code when `claude` is on the
 server's PATH, and by Codex when it is not: Codex then spends the operator's Codex capacity and

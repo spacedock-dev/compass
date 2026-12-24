@@ -19,7 +19,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_diagnostics,
     context_windows,
-    observer,
+    model_runners,
     reading,
     reading_route,
     reading_slot,
@@ -53,7 +53,7 @@ class LongExecutionTest(unittest.TestCase):
         self.calls: list[dict[str, Any]] = []
         self.reserved: list[bool] = []
         patcher = mock.patch.object(
-            observer, "reading_workdir_root", return_value=str(self.config.state_dir)
+            model_runners, "reading_workdir_root", return_value=str(self.config.state_dir)
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -271,7 +271,7 @@ class LongExecutionTest(unittest.TestCase):
         self.assertEqual([], self.calls)
 
     def test_settings_change_after_adapter_preparation_prevents_runner(self) -> None:
-        original = observer.prepare_claude_exec
+        original = model_runners.prepare_claude_exec
 
         @contextlib.contextmanager
         def prepare(*args: Any, **kwargs: Any) -> Any:
@@ -280,7 +280,7 @@ class LongExecutionTest(unittest.TestCase):
                 yield prepared
 
         with (
-            mock.patch.object(observer, "prepare_claude_exec", prepare),
+            mock.patch.object(model_runners, "prepare_claude_exec", prepare),
             self.assertRaises(policy.RefusedError),
         ):
             self.call(self.guard())
@@ -299,7 +299,7 @@ class LongExecutionTest(unittest.TestCase):
         self.assertEqual([], self.calls)
 
     def test_full_timeout_unavailable_after_preparation_never_shortens_runner_timeout(self) -> None:
-        original = observer.prepare_claude_exec
+        original = model_runners.prepare_claude_exec
 
         @contextlib.contextmanager
         def prepare(*args: Any, **kwargs: Any) -> Any:
@@ -308,7 +308,7 @@ class LongExecutionTest(unittest.TestCase):
                 yield prepared
 
         with (
-            mock.patch.object(observer, "prepare_claude_exec", prepare),
+            mock.patch.object(model_runners, "prepare_claude_exec", prepare),
             self.assertRaises(policy.RefusedError),
         ):
             self.call(self.guard())
@@ -420,8 +420,8 @@ class LongExecutionTest(unittest.TestCase):
         def run_group(actual: Any, _input: Any, timeout: Any, on_spawn: Any) -> int:
             self.assertIs(group, actual)
             self.assertEqual(180, timeout)
-            self.assertEqual(observer.OUTPUT_FILE_LIMIT_BYTES, group._limit[1])
-            self.assertEqual(observer.OUTPUT_FILE_LIMIT_BYTES, group._limits[0][1])
+            self.assertEqual(model_runners.OUTPUT_FILE_LIMIT_BYTES, group._limit[1])
+            self.assertEqual(model_runners.OUTPUT_FILE_LIMIT_BYTES, group._limits[0][1])
             self.assertEqual(
                 os.fstat(spawned[0]["stdout"].fileno()).st_ino, Path(group._limit[0]).stat().st_ino
             )

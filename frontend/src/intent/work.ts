@@ -26,7 +26,7 @@ export function workOn(harness: unknown, type: unknown): boolean {
   return Array.isArray(types) && types.includes(String(type || ''));
 }
 
-/* `observer.ANSWER_SOURCE`: the source the collector stamps on the reader's answer to the agent's own question.
+/* `message_records.ANSWER_SOURCE`: the source the collector stamps on the reader's answer to the agent's own question.
    `work.answers.test.ts` reads it from a fact the collector published, so the two cannot drift apart. */
 export const ANSWER_SOURCE = "reader's answer to the agent's question";
 

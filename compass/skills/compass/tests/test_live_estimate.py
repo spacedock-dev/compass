@@ -33,6 +33,7 @@ from compass_runtime import (
     git_status,
     levels,
     live_estimate,
+    model_runners,
     observer,
     reading,
     semantic_facts,
@@ -309,7 +310,7 @@ class TheLiveEstimateTest(_Replay):
             # The two functions every CLI launch passes through. Without them the Claude class
             # above passes on a machine with no `claude` on PATH, where its lookup returns
             # before anything is started.
-            mock.patch.object(observer, "claude_exec", side_effect=AssertionError("a model")),
+            mock.patch.object(model_runners, "claude_exec", side_effect=AssertionError("a model")),
             mock.patch.object(supervise, "run", side_effect=only_supervised_git),
         ):
             answer = live_estimate.for_session(

@@ -18,10 +18,11 @@ from compass_runtime import (
     guarded_model,
     http_server,
     lane_permission,
+    model_runners,
     reading_policy,
     supervise,
+    transcript_lookup,
 )
-from compass_runtime import observer as runtime_observer
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_route as runtime_reading_route
 
@@ -157,7 +158,7 @@ class GoalFindRoutes(http_server.RouteBase):
                 config,
                 adapter(
                     config,
-                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, call),
+                    runner=model_runners.CheckedRunner.for_launch(supervise.run, call),
                     on_spawn=call.on_spawn,
                 ),
                 application.clock,
@@ -224,7 +225,7 @@ class GoalFindRoutes(http_server.RouteBase):
         """The reader's own prompts for one session, numbered as Full activity numbers them."""
         application = self.server.application
         facts = focused_context._prompt_facts(application, row, self._session_facts(row))  # noqa: SLF001
-        path = runtime_observer.resolve_transcript(
+        path = transcript_lookup.resolve_transcript(
             application.config, application.state, harness, sid
         )
         index = (

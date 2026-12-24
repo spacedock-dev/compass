@@ -32,6 +32,7 @@ from compass_runtime import (
     guarded_model,
     lane_permission,
     live_monitor,
+    model_runners,
     observer,
     reading_policy,
     reading_wording,
@@ -120,7 +121,7 @@ class ClaudeChildEnvironmentIsAnAllowlist(unittest.TestCase):
 
     def test_only_what_sign_in_and_the_endpoint_need_reaches_the_child(self) -> None:
         environ = {**self.KEPT, **dict.fromkeys(self.DROPPED, "x")}
-        child = observer.claude_environment(environ)
+        child = model_runners.claude_environment(environ)
         for name, value in self.KEPT.items():
             with self.subTest(kept=name):
                 self.assertEqual(value, child.get(name))
@@ -133,14 +134,15 @@ class ClaudeChildEnvironmentIsAnAllowlist(unittest.TestCase):
     def test_a_config_folder_is_handed_on_only_when_it_is_verified(self) -> None:
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
-        child = observer.claude_environment({"CLAUDE_CONFIG_DIR": str(folder)})
+        child = model_runners.claude_environment({"CLAUDE_CONFIG_DIR": str(folder)})
         self.assertEqual(str(folder), child.get("CLAUDE_CONFIG_DIR"))
         folder.chmod(0o777)
         self.assertNotIn(
-            "CLAUDE_CONFIG_DIR", observer.claude_environment({"CLAUDE_CONFIG_DIR": str(folder)})
+            "CLAUDE_CONFIG_DIR",
+            model_runners.claude_environment({"CLAUDE_CONFIG_DIR": str(folder)}),
         )
         self.assertNotIn(
-            "CLAUDE_CONFIG_DIR", observer.claude_environment({"CLAUDE_CONFIG_DIR": "relative"})
+            "CLAUDE_CONFIG_DIR", model_runners.claude_environment({"CLAUDE_CONFIG_DIR": "relative"})
         )
 
 
@@ -188,7 +190,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         # a GuardedModel whose preflight asks the settings check before anything is charged.
         self.settings({"forceLoginGatewayUrl": "https://gateway.invalid"})
         model = self.reading_model(analyze=False)
-        self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
+        self.assertEqual(model_runners.SETTINGS_REFUSED, model.settings_refusal())
         self.assertEqual(("", "context-config"), model("p", output_cap_bytes=64))
         guarded = guarded_model.GuardedModel(self.config, model, time.time, provider="claude")
         prompt = goal_find.Prompt(1, "f1", 0.0, None, "ship the parser")
@@ -204,10 +206,10 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         guarded = guarded_model.GuardedModel(
             self.config, model, time.time, provider="claude", unasked=True
         )
-        self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
+        self.assertEqual(("", model_runners.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
         self.assertEqual(
             (reading_wording.WITHHELD_SETTINGS_REFUSED, False),
-            runtime_reading._call_failed(model, observer.SETTINGS_REFUSED),
+            runtime_reading._call_failed(model, model_runners.SETTINGS_REFUSED),
         )
         self.assertEqual([], self.runner.calls)
 
@@ -220,8 +222,8 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         application = SimpleNamespace(config=self.config)
         job = summary_jobs.Job("j1", "claude", "s1", time.time(), "", 0, 1)
         model = summary_jobs.ClaudeSummaryModel(application, job)
-        self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
-        self.assertIn(observer.SETTINGS_REFUSED, summary_jobs.PRODUCER_STOPS)
+        self.assertEqual(model_runners.SETTINGS_REFUSED, model.settings_refusal())
+        self.assertIn(model_runners.SETTINGS_REFUSED, summary_jobs.PRODUCER_STOPS)
         with (
             mock.patch("shutil.which", return_value="/usr/local/bin/claude"),
             mock.patch.object(supervise, "run") as run,
@@ -232,11 +234,11 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
     def test_the_live_monitor_refuses_before_spawning(self) -> None:
         self.settings({"env": {"OTEL_LOG_USER_PROMPTS": "1"}})
         with (
-            self.assertRaises(observer.ClaudePreparationError) as raised,
+            self.assertRaises(model_runners.ClaudePreparationError) as raised,
             live_monitor.prepare(self.config, runner=self.runner, binary_resolver=self.which),
         ):
             self.fail("prepared a monitor call under settings that export telemetry")
-        self.assertEqual(observer.SETTINGS_REFUSED, raised.exception.status)
+        self.assertEqual(model_runners.SETTINGS_REFUSED, raised.exception.status)
         self.assertEqual([], self.runner.calls)
 
     def test_a_conflict_beside_a_helper_still_refuses_every_lane(self) -> None:
@@ -248,12 +250,12 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
             with self.subTest(document=document):
                 self.settings(document)
                 self.assertEqual(
-                    "context-config", observer.claude_lane_refusal("claude-sonnet-5-5")
+                    "context-config", model_runners.claude_lane_refusal("claude-sonnet-5-5")
                 )
 
     def test_settings_that_change_after_preparation_stop_the_launch(self) -> None:
         self.settings({"channelsEnabled": True})
-        with observer.prepare_claude_exec(
+        with model_runners.prepare_claude_exec(
             self.config, runner=self.runner, binary_resolver=self.which
         ) as prepared:
             self.settings({"gcpAuthRefresh": "/never/run"})
@@ -298,11 +300,11 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                         self.config, model, time.time, provider="claude"
                     )
                     self.assertEqual(
-                        ("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64)
+                        ("", model_runners.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64)
                     )
                     self.assertFalse(guarded.reserved)
                     self.assertIn(
-                        "managed-mcp.json", reading_wording.WITHHELD[observer.SETTINGS_REFUSED]
+                        "managed-mcp.json", reading_wording.WITHHELD[model_runners.SETTINGS_REFUSED]
                     )
                     capacity, controls = analyze_capacity._assess(
                         "p",
@@ -311,12 +313,13 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                         system_prompt="s",
                     )
                     self.assertEqual(
-                        observer.SETTINGS_REFUSED, analyze_capacity._refusal(capacity, controls)
+                        model_runners.SETTINGS_REFUSED,
+                        analyze_capacity._refusal(capacity, controls),
                     )
         self.assertEqual(0, len(self.runner.calls))
 
     def test_managed_mcp_appearing_at_child_entry_keeps_the_attempt_counted(self) -> None:
-        original = observer.prepare_claude_exec
+        original = model_runners.prepare_claude_exec
 
         @contextlib.contextmanager
         def prepare(*args: Any, **kwargs: Any) -> Any:
@@ -325,7 +328,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
 
         model = self.reading_model(analyze=True)
         guarded = guarded_model.GuardedModel(self.config, model, time.time, provider="claude")
-        with mock.patch.object(observer, "prepare_claude_exec", side_effect=prepare):
+        with mock.patch.object(model_runners, "prepare_claude_exec", side_effect=prepare):
             result = guarded("p", output_cap_bytes=64)
         self.assertTrue(guarded.reserved)
         self.assertEqual(("", "context-config-after-reserve"), result)
@@ -362,12 +365,12 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     self.managed_mcp(system, populated),
                 ):
                     model = self.reading_model(analyze=False)
-                    self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
+                    self.assertEqual(model_runners.SETTINGS_REFUSED, model.settings_refusal())
                     guarded = guarded_model.GuardedModel(
                         self.config, model, time.time, provider="claude", unasked=True
                     )
                     self.assertEqual(
-                        ("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64)
+                        ("", model_runners.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64)
                     )
                     self.assertFalse(guarded.reserved)
         self.assertEqual(0, len(self.runner.calls))
@@ -382,7 +385,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     application = SimpleNamespace(config=self.config, clock=time.time)
                     job = summary_jobs.Job("j1", "claude", "s1", time.time(), "", 0, 1)
                     model = summary_jobs.ClaudeSummaryModel(application, job)
-                    self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
+                    self.assertEqual(model_runners.SETTINGS_REFUSED, model.settings_refusal())
                     guarded = summary_jobs.GuardedSummaryModel(application, job, model)
                     with (
                         mock.patch.object(summary_jobs, "_eligible", return_value=""),
@@ -390,7 +393,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                         mock.patch.object(model, "available", return_value=True),
                     ):
                         self.assertEqual(("", "unavailable"), guarded("p", output_cap_bytes=64))
-                    self.assertEqual(observer.SETTINGS_REFUSED, job.reason)
+                    self.assertEqual(model_runners.SETTINGS_REFUSED, job.reason)
                     reserve.assert_not_called()
 
 
@@ -401,7 +404,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         self.runner = _Spawns()
 
     def run_codex(self, runner: Any = None, which: str | None = "/usr/bin/codex") -> str:
-        return observer.codex_exec(
+        return model_runners.codex_exec(
             self.config,
             "p",
             output_cap_bytes=64,
@@ -417,7 +420,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         self.assertEqual([], seen["entries"])
         if sys.platform != "win32":
             self.assertEqual(0o700, seen["mode"])
-        root = observer.reading_workdir_root(self.config.state_dir)
+        root = model_runners.reading_workdir_root(self.config.state_dir)
         self.assertIsNotNone(root)
         self.assertEqual(os.path.realpath(str(root)), os.path.dirname(os.path.realpath(cwd)))
         self.assertNotEqual(os.path.realpath(self.config.state_dir), os.path.realpath(cwd))
@@ -435,7 +438,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         self.assertFalse(os.path.exists(folders[0]))
 
     def test_no_folder_that_could_name_the_account_means_no_call(self) -> None:
-        with mock.patch.object(observer, "reading_workdir_root", return_value=None):
+        with mock.patch.object(model_runners, "reading_workdir_root", return_value=None):
             self.assertEqual("failed", self.run_codex())
         self.assertEqual([], self.runner.calls)
 
@@ -451,7 +454,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
             {"NODE_OPTIONS": "--require x", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c.invalid"},
         ):
             self.run_codex()
-            expected = observer.codex_environment(os.environ)
+            expected = model_runners.codex_environment(os.environ)
         env = self.runner.calls[0][1]["env"]
         self.assertEqual(expected, env)
         self.assertNotIn("NODE_OPTIONS", env)
@@ -472,21 +475,23 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         self.assertEqual("", model.settings_refusal())
         for patch in (
             mock.patch.dict(os.environ, {"CODEX_HOME": str(folder)}),
-            mock.patch.object(observer, "reading_workdir_root", return_value=None),
+            mock.patch.object(model_runners, "reading_workdir_root", return_value=None),
         ):
             with self.subTest(patch=patch), patch:
                 # Codex is installed; what refuses is this machine's set-up, said as such and
                 # never as "the Codex CLI was not found".
                 self.assertTrue(model.available())
-                self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
+                self.assertEqual(model_runners.SETTINGS_REFUSED, model.settings_refusal())
                 guarded = guarded_model.GuardedModel(
                     self.config, model, time.time, provider="codex"
                 )
-                self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
+                self.assertEqual(
+                    ("", model_runners.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64)
+                )
                 self.assertFalse(guarded.reserved)
                 self.assertEqual(
                     (reading_wording.WITHHELD_SETTINGS_REFUSED, False),
-                    runtime_reading._call_failed(model, observer.SETTINGS_REFUSED),
+                    runtime_reading._call_failed(model, model_runners.SETTINGS_REFUSED),
                 )
         self.assertEqual([], self.runner.calls)
 
@@ -506,13 +511,13 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
             mock.patch.object(os, "confstr", return_value=str(here), create=True),
             mock.patch.object(os, "defpath", str(elsewhere)),
         ):
-            self.assertEqual(str(program), observer.codex_binary("codex"))
+            self.assertEqual(str(program), model_runners.codex_binary("codex"))
         with (
             mock.patch.dict(os.environ, environ, clear=True),
             mock.patch.object(os, "confstr", side_effect=ValueError, create=True),
             mock.patch.object(os, "defpath", str(here)),
         ):
-            self.assertEqual(str(program), observer.codex_binary("codex"))
+            self.assertEqual(str(program), model_runners.codex_binary("codex"))
 
     @POSIX_ONLY
     def test_a_goal_line_refused_by_this_machines_set_up_says_so(self) -> None:
@@ -535,7 +540,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
             mock.patch.dict(os.environ, {"CODEX_HOME": str(folder)}),
         ):
             self.assertIsNone(caller("a transcript tail", "stage"))
-        self.assertEqual(observer.SETTINGS_REFUSED, caller.status)
+        self.assertEqual(model_runners.SETTINGS_REFUSED, caller.status)
         self.assertEqual([], self.runner.calls)
 
     @POSIX_ONLY
@@ -551,7 +556,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         os.chdir(here)
         self.addCleanup(os.chdir, cwd)
         with mock.patch.dict(os.environ, {"PATH": f"rel{os.pathsep}{here / 'abs'}"}):
-            self.assertEqual(str(here / "abs" / "codex"), observer.codex_binary("codex"))
+            self.assertEqual(str(here / "abs" / "codex"), model_runners.codex_binary("codex"))
 
     def test_every_codex_lookup_defaults_to_the_rooted_resolver(self) -> None:
         from compass_runtime import (  # noqa: PLC0415
@@ -563,7 +568,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         )
 
         # The long-reading modules pass their resolver down unset; the slot guard, which may
-        # import the observer, turns unset into the rooted lookup.
+        # import `model_runners`, turns unset into the rooted lookup.
         for function in (
             reading_long_worker.run_maps,
             reading_long_reconcile.finish,
@@ -572,11 +577,11 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
             with self.subTest(function=function.__qualname__):
                 default = inspect.signature(function).parameters["binary_resolver"].default
                 self.assertIsNone(default)
-        self.assertIs(observer.codex_binary, reading_long_execution.resolver(None))
+        self.assertIs(model_runners.codex_binary, reading_long_execution.resolver(None))
         named = mock.Mock()
         self.assertIs(named, reading_long_execution.resolver(named))
         which = mock.Mock(return_value=None)
-        with mock.patch.object(observer, "codex_binary", which):
+        with mock.patch.object(model_runners, "codex_binary", which):
             reading_route.resolve("codex", environ={}, root=Path("/nonexistent"))
         self.assertTrue(which.called)
 
@@ -606,7 +611,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
             "SOME_TOOL_TOKEN": "x",
             "CLAUDECODE": "1",
         }
-        child = observer.codex_environment(environ)
+        child = model_runners.codex_environment(environ)
         for name in (
             "PATH",
             "HOME",
@@ -642,7 +647,9 @@ class AReadingNeverSearchesAnotherAccountsProjectFiles(unittest.TestCase):
         self.state.mkdir(mode=0o700)
         for patcher in (
             mock.patch.object(platform, "system", return_value="Linux"),
-            mock.patch.object(observer, "_account", return_value=("/absent-home", "accountquux")),
+            mock.patch.object(
+                model_runners, "_account", return_value=("/absent-home", "accountquux")
+            ),
             mock.patch.object(os.path, "expanduser", return_value="/absent-home"),
             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}),
         ):
@@ -652,7 +659,7 @@ class AReadingNeverSearchesAnotherAccountsProjectFiles(unittest.TestCase):
     def test_linux_readings_use_the_private_runtime_folder_for_both_clis(self) -> None:
         config = dataclasses.replace(make_config(), state_dir=self.state)
         runner = _Spawns()
-        for call in (observer.claude_exec, observer.codex_exec):
+        for call in (model_runners.claude_exec, model_runners.codex_exec):
             with self.subTest(cli=call.__name__):
                 self.assertEqual(
                     "ok",
@@ -671,7 +678,7 @@ class AReadingNeverSearchesAnotherAccountsProjectFiles(unittest.TestCase):
 
     def test_a_first_reading_creates_a_private_state_folder_for_its_work_folder(self) -> None:
         # No XDG_RUNTIME_DIR sends the folder under state, which has to exist when it is checked.
-        for call in (observer.claude_exec, observer.codex_exec):
+        for call in (model_runners.claude_exec, model_runners.codex_exec):
             with self.subTest(cli=call.__name__):
                 state = self.root / f"fresh-{call.__name__}"
                 config = dataclasses.replace(make_config(), state_dir=state)
@@ -696,42 +703,44 @@ class AReadingNeverSearchesAnotherAccountsProjectFiles(unittest.TestCase):
         # must create state too, or a first reading is published as settings-refused.
         state = self.root / "fresh-codex-refusal"
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}):
-            refusal, root = observer.codex_refusal(state)
+            refusal, root = model_runners.codex_refusal(state)
         self.assertEqual("", refusal)
         self.assertEqual((state / "reading-workdirs").resolve(), Path(root))
         self.assertEqual(0o700, stat.S_IMODE(state.stat().st_mode))
 
     def test_the_completed_state_fallback_does_not_name_the_account(self) -> None:
         with (
-            mock.patch.object(observer, "_account", return_value=("/absent-home", "workdirs")),
+            mock.patch.object(model_runners, "_account", return_value=("/absent-home", "workdirs")),
             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}),
         ):
-            self.assertIsNone(observer.reading_workdir_root(self.state))
+            self.assertIsNone(model_runners.reading_workdir_root(self.state))
 
     def test_an_open_runtime_folder_uses_a_private_folder_under_state(self) -> None:
         self.runtime.chmod(0o755)
-        root = observer.reading_workdir_root(self.state)
+        root = model_runners.reading_workdir_root(self.state)
         self.assertEqual(str((self.state / "reading-workdirs").resolve()), root)
         self.assertEqual(0o700, stat.S_IMODE(Path(str(root)).stat().st_mode))
 
     def test_a_runtime_folder_owned_by_another_account_is_not_used(self) -> None:
         with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
-            self.assertIsNone(observer.reading_workdir_root(self.state))
+            self.assertIsNone(model_runners.reading_workdir_root(self.state))
 
     def test_a_shared_ancestor_refuses_even_when_it_has_the_sticky_bit(self) -> None:
         self.root.chmod(0o1777)
-        self.assertIsNone(observer.reading_workdir_root(self.state))
+        self.assertIsNone(model_runners.reading_workdir_root(self.state))
 
     def test_a_private_linux_folder_that_names_the_account_is_refused(self) -> None:
-        with mock.patch.object(observer, "_account", return_value=(str(self.root), "accountquux")):
-            self.assertIsNone(observer.reading_workdir_root(self.state))
+        with mock.patch.object(
+            model_runners, "_account", return_value=(str(self.root), "accountquux")
+        ):
+            self.assertIsNone(model_runners.reading_workdir_root(self.state))
 
     def test_an_existing_open_state_work_folder_is_refused_without_changing_it(self) -> None:
         workdirs = self.state / "reading-workdirs"
         workdirs.mkdir()
         workdirs.chmod(0o755)
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "relative"}):
-            self.assertIsNone(observer.reading_workdir_root(self.state))
+            self.assertIsNone(model_runners.reading_workdir_root(self.state))
         self.assertEqual(0o755, stat.S_IMODE(workdirs.stat().st_mode))
 
 
@@ -748,11 +757,13 @@ class AHardKillLeavesNoReadingFolderBehind(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.config.state_dir, True)
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, True)
-        patcher = mock.patch.object(observer, "reading_workdir_root", return_value=str(self.root))
+        patcher = mock.patch.object(
+            model_runners, "reading_workdir_root", return_value=str(self.root)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
         self.now = time.time()
-        self.stale = self.now - observer.reading_workdir_stale_sec(self.config) - 1
+        self.stale = self.now - model_runners.reading_workdir_stale_sec(self.config) - 1
 
     def folder(self, name: str, *, at: float, mode: int = 0o700) -> Path:
         path = self.root / name
@@ -774,7 +785,7 @@ class AHardKillLeavesNoReadingFolderBehind(unittest.TestCase):
         link = self.root / "reading-codex-cwd-link"
         link.symlink_to(target)
         (self.root / "reading-claude-cwd-file").write_text("")
-        self.assertEqual(2, observer.sweep_reading_workdirs(self.config, now=self.now))
+        self.assertEqual(2, model_runners.sweep_reading_workdirs(self.config, now=self.now))
         self.assertEqual(
             {
                 "reading-claude-cwd-live",
@@ -790,35 +801,35 @@ class AHardKillLeavesNoReadingFolderBehind(unittest.TestCase):
 
     def test_a_daemon_restarted_minutes_after_a_kill_leaves_nothing(self) -> None:
         self.folder("reading-claude-cwd-killed", at=self.now - 10 * 60)
-        self.assertEqual(1, observer.sweep_reading_workdirs(self.config, now=self.now))
+        self.assertEqual(1, model_runners.sweep_reading_workdirs(self.config, now=self.now))
         self.assertEqual([], os.listdir(self.root))
 
     def test_a_call_as_long_as_any_lane_allows_keeps_its_folder(self) -> None:
         longest = max(
-            observer.OBSERVER_READING_TIMEOUT_SEC,
-            observer.OBSERVER_MODEL_TIMEOUT_SEC,
+            model_runners.OBSERVER_READING_TIMEOUT_SEC,
+            model_runners.OBSERVER_MODEL_TIMEOUT_SEC,
             self.config.session_summary_call_timeout,
             self.config.live_monitor_timeout_sec,
         )
         self.folder("reading-codex-cwd-slow", at=self.now - longest - 30)
-        self.assertEqual(0, observer.sweep_reading_workdirs(self.config, now=self.now))
+        self.assertEqual(0, model_runners.sweep_reading_workdirs(self.config, now=self.now))
         self.assertEqual(["reading-codex-cwd-slow"], os.listdir(self.root))
 
     def test_a_folder_another_account_owns_is_left_alone(self) -> None:
         self.folder("reading-claude-cwd-theirs", at=self.stale)
         with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
-            self.assertEqual(0, observer.sweep_reading_workdirs(self.config, now=self.now))
+            self.assertEqual(0, model_runners.sweep_reading_workdirs(self.config, now=self.now))
         self.assertEqual(["reading-claude-cwd-theirs"], os.listdir(self.root))
 
     def test_a_reading_in_flight_keeps_its_folder(self) -> None:
         seen: list[bool] = []
 
         def sweeps_mid_call(command: list[str], **kwargs: Any) -> Any:
-            observer.sweep_reading_workdirs(self.config)
+            model_runners.sweep_reading_workdirs(self.config)
             seen.append(os.path.isdir(kwargs["cwd"]))
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        observer.codex_exec(
+        model_runners.codex_exec(
             self.config,
             "p",
             output_cap_bytes=64,
@@ -828,13 +839,13 @@ class AHardKillLeavesNoReadingFolderBehind(unittest.TestCase):
         self.assertEqual([True], seen)
 
     def test_no_work_root_sweeps_nothing(self) -> None:
-        with mock.patch.object(observer, "reading_workdir_root", return_value=None):
-            self.assertEqual(0, observer.sweep_reading_workdirs(self.config))
+        with mock.patch.object(model_runners, "reading_workdir_root", return_value=None):
+            self.assertEqual(0, model_runners.sweep_reading_workdirs(self.config))
 
     def test_the_server_sweeps_them_before_it_serves(self) -> None:
         from compass_runtime import cli  # noqa: PLC0415 - only this test needs the CLI
 
-        self.assertIn("observer.sweep_reading_workdirs(config)", inspect.getsource(cli))
+        self.assertIn("model_runners.sweep_reading_workdirs(config)", inspect.getsource(cli))
 
 
 if __name__ == "__main__":

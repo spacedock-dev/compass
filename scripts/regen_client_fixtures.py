@@ -69,19 +69,19 @@ from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - r
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
 from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
 from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
-from compass_runtime import (  # noqa: E402 - runtime path
+from compass_runtime import (  # noqa: E402
     focused_context,
     goal_verdict,
     reading_records,
     reading_wording,
     session_goals,
     tool_entries,
+    transcript_lookup,
     transcript_words,
 )
 from compass_runtime import levels as runtime_levels  # noqa: E402 - skill runtime path
 from compass_runtime import notifications as runtime_notifications  # noqa: E402 - runtime path
 from compass_runtime import observation as observation_module  # noqa: E402 - skill runtime path
-from compass_runtime import observer as runtime_observer  # noqa: E402 - skill runtime path
 from compass_runtime import reading_evidence as runtime_reading_evidence  # noqa: E402
 from compass_runtime import reading_jobs as runtime_reading_jobs  # noqa: E402 - skill runtime path
 from compass_runtime import reading_policy as runtime_reading_policy  # noqa: E402 - runtime path
@@ -2471,7 +2471,7 @@ def _press_record(rig: Rig, row: dict[str, Any], assessment: Any) -> Any:
     Without one the focused context withholds the stored level (`reading_evidence`), so the recorded
     view would carry no level for the page to be held to.
     """
-    transcript = runtime_observer.resolve_transcript(
+    transcript = transcript_lookup.resolve_transcript(
         rig.config, rig.state, str(row["harness"]), str(row["sid"])
     )
     stamp = transcript_words.transcript_stamp(transcript or "")

@@ -12,12 +12,12 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     claude_settings,
     live_monitor,
-    observer,
     reading_long_preview,
     reading_route,
     reading_slot,
     reading_source_collect,
     settings,
+    transcript_lookup,
 )
 from compass_runtime import reading_long_admission as admission
 from compass_runtime import reading_long_context as context
@@ -94,7 +94,9 @@ class LongAdmissionTest(unittest.TestCase):
         self.clock = [10.0]
         for patcher in (
             mock.patch.object(reading_route, "resolve", return_value=self.fixture.route),
-            mock.patch.object(observer, "resolve_transcript", return_value=str(self.fixture.path)),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value=str(self.fixture.path)
+            ),
             mock.patch.object(
                 claude_settings,
                 "resolve",

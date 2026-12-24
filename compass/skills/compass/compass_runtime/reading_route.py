@@ -2,7 +2,7 @@
 
 One resolver for the page, the reading route and the stamp, so the provider a
 reader was told about is the provider that runs. It is pure except for the
-CLI lookup (`observer.codex_binary`, which is `rooted_path.which`): it never
+CLI lookup (`model_runners.codex_binary`, which is `rooted_path.which`): it never
 starts a model, and it reads each provider's gate before looking for its CLI,
 so a gated provider is never even looked up.
 
@@ -30,9 +30,10 @@ from . import (
     claude_settings,
     context_windows,
     link_hosts,
-    observer,
+    model_runners,
     reading_policy,
     settings,
+    transcript_lookup,
 )
 from . import annotations as annotation_store
 from . import config as runtime_config
@@ -47,7 +48,7 @@ PROVIDERS = (CODEX, CLAUDE)
 LABELS = {CODEX: "Codex", CLAUDE: "Claude Code"}
 VENDORS = {CODEX: "OpenAI", CLAUDE: "Anthropic"}
 BINARIES = {CODEX: "codex", CLAUDE: "claude"}
-MODELS = {CODEX: observer.OBSERVER_MODEL, CLAUDE: observer.CLAUDE_READING_MODEL}
+MODELS = {CODEX: model_runners.OBSERVER_MODEL, CLAUDE: model_runners.CLAUDE_READING_MODEL}
 # Which session harness is each provider's own. Every other harness has no
 # producer of its own and prefers Codex, the producer that existed first.
 OWN_HARNESS = {CODEX: "codex", CLAUDE: "claude"}
@@ -668,7 +669,7 @@ def _state(provider: str, which: Callable[[str], Any]) -> str:
         return "unqualified"
     binary = which(BINARIES[provider])
     # The rooted rule every reading call applies, so a driveless answer is not "usable".
-    return "usable" if binary and observer.rooted(binary) else "missing"
+    return "usable" if binary and model_runners.rooted(binary) else "missing"
 
 
 def _clause(provider: str, state: str) -> str:
@@ -762,7 +763,7 @@ def resolve(
         route["capacity"] = analyze_capacity.preview(
             route["provider"],
             route["model"],
-            observer.CLAUDE_READING_SYSTEM_PROMPT if route["provider"] == CLAUDE else "",
+            model_runners.CLAUDE_READING_SYSTEM_PROMPT if route["provider"] == CLAUDE else "",
             environ=environ,
             root=root,
             learned=learned,
@@ -787,9 +788,9 @@ def _resolve(
     the fallback. Never a third choice, and never a second provider after a
     launch failed: the route is decided once, here, before anything is spent.
     """
-    which = binary_resolver or observer.codex_binary
+    which = binary_resolver or model_runners.codex_binary
     claude_model = runtime_config.validate_claude_reading_model(
-        config.claude_reading_model if config is not None else observer.CLAUDE_READING_MODEL
+        config.claude_reading_model if config is not None else model_runners.CLAUDE_READING_MODEL
     )
 
     def where(provider: str) -> str:
@@ -804,7 +805,10 @@ def _resolve(
         else ci_read.setting(config)
     )
 
-    if unasked and harness not in (*observer.TRANSCRIPT_HARNESSES, *observer.DIRECTION_HARNESSES):
+    if unasked and harness not in (
+        *transcript_lookup.TRANSCRIPT_HARNESSES,
+        *transcript_lookup.DIRECTION_HARNESSES,
+    ):
         return _route(
             harness,
             "",
@@ -896,7 +900,7 @@ def resolve_all(
     unasked: bool = False,
 ) -> dict[str, Route]:
     """One route per harness, looking each CLI up at most once per call."""
-    which = binary_resolver or observer.codex_binary
+    which = binary_resolver or model_runners.codex_binary
     memo: dict[str, Any] = {}
 
     def cached(name: str) -> Any:

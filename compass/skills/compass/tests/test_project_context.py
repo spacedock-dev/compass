@@ -16,6 +16,7 @@ from unittest import mock
 
 from compass_runtime import (
     message_events,
+    model_runners,
     observer,
     project_context,
     project_gates,
@@ -27,6 +28,7 @@ from compass_runtime import (
     semantic_history,
     sessions,
     spacedock,
+    transcript_lookup,
     work_evidence,
 )
 from compass_runtime.collectors import pi
@@ -88,7 +90,7 @@ class ProjectContextTest(unittest.TestCase):
         def restart(now: float, *, update: bool = True) -> dict[str, Any]:
             state = build_runtime_state(self.config, started=now)
             with mock.patch.object(
-                observer, "resolve_transcript", return_value=str(self.transcript)
+                transcript_lookup, "resolve_transcript", return_value=str(self.transcript)
             ):
                 return dict(
                     project_context.collect(
@@ -154,7 +156,7 @@ class ProjectContextTest(unittest.TestCase):
             "harness": "codex",
             "sid": "root",
         }
-        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
             project_context.collect(
                 self.config,
                 build_runtime_state(self.config, started=1),
@@ -179,7 +181,7 @@ class ProjectContextTest(unittest.TestCase):
         row = sessions.base_session("claude", masked, "team")
         row.update(active=False, state="idle")
         for sid in (raw, masked):
-            with mock.patch.object(observer, "resolve_transcript", return_value=None):
+            with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
                 data = project_context.collect(
                     self.config, state, [row], "team", now=self.NOW, focus=("claude", sid)
                 )
@@ -189,7 +191,7 @@ class ProjectContextTest(unittest.TestCase):
         published = sessions.base_session("claude", raw, "team")
         published.update(active=False, state="idle")
         for harness, expected in (("claude", "claude"), (raw, masked)):
-            with mock.patch.object(observer, "resolve_transcript", return_value=None):
+            with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
                 data = project_context.collect(
                     self.config, state, [published], "team", now=self.NOW, focus=(harness, raw)
                 )
@@ -215,7 +217,7 @@ class ProjectContextTest(unittest.TestCase):
         for index, (selector, rows) in enumerate(cases):
             with (
                 self.subTest(case=index),
-                mock.patch.object(observer, "resolve_transcript", return_value=None),
+                mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None),
                 mock.patch.object(semantic_history, "_write", return_value=True) as write,
             ):
                 data = project_context.collect(self.config, state, rows, selector, now=self.NOW)
@@ -263,7 +265,7 @@ class ProjectContextTest(unittest.TestCase):
         two = {**one, "sid": "different", "project_key": "git:second"}
         with mock.patch.object(json, "loads", return_value=prior):
             semantic_history.read(self.config, state, "git:first")
-        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
             for rows, key, expected in (
                 ([one, two], "git:second", False),
                 ([two], "git:second", False),
@@ -301,7 +303,7 @@ class ProjectContextTest(unittest.TestCase):
             "harness": "codex",
             "sid": "root",
         }
-        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
             result = project_context.collect(self.config, state, [row], "git:example", now=self.NOW)
         self.assertIn("old", [f["fact_id"] for f in result["semantic"]["facts"]])
         self.assertEqual(
@@ -911,7 +913,7 @@ class ProjectContextTest(unittest.TestCase):
         from compass_runtime import reading_policy  # noqa: PLC0415
 
         reading_policy.set_consent(self.config, False, now=self.NOW)
-        with mock.patch.object(observer, "codex_exec") as execute:
+        with mock.patch.object(model_runners, "codex_exec") as execute:
             off = self.collect(model_consent=True)
         execute.assert_not_called()
         self.assertEqual("model-calls-paused", off["observers"][0]["model"]["status"])
@@ -925,8 +927,8 @@ class ProjectContextTest(unittest.TestCase):
         # The preflight checks the machine's temp folder, which a sandbox's TMPDIR can make
         # name the account; this test is about the notice, not where the call would run.
         with (
-            mock.patch.object(observer, "codex_refusal", return_value=("", "/unused")),
-            mock.patch.object(observer, "codex_exec", side_effect=execute_goal),
+            mock.patch.object(model_runners, "codex_refusal", return_value=("", "/unused")),
+            mock.patch.object(model_runners, "codex_exec", side_effect=execute_goal),
         ):
             on = self.collect(model_consent=True)
             again = self.collect(model_consent=True)
@@ -992,7 +994,7 @@ class ProjectContextTest(unittest.TestCase):
 
                 with (
                     mock.patch.object(
-                        observer,
+                        transcript_lookup,
                         "resolve_transcript",
                         side_effect=lambda _c, _s, _h, sid: (
                             "/tmp/child.jsonl" if sid == "child" else None
@@ -2052,7 +2054,9 @@ class ProjectContextTest(unittest.TestCase):
             ]
         }
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value="/tmp/child.jsonl"),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value="/tmp/child.jsonl"
+            ),
             mock.patch.object(
                 project_context,
                 "_observe_session",
@@ -2083,7 +2087,9 @@ class ProjectContextTest(unittest.TestCase):
         self.assertTrue(observe.call_args.kwargs["refresh"])
 
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value="/tmp/child.jsonl"),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value="/tmp/child.jsonl"
+            ),
             mock.patch.object(
                 project_context,
                 "_observe_session",
@@ -2103,7 +2109,7 @@ class ProjectContextTest(unittest.TestCase):
             )
         self.assertEqual("cached-stale", stale[0]["snapshot_status"])
 
-        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+        with mock.patch.object(transcript_lookup, "resolve_transcript", return_value=None):
             unavailable = project_context._active_child_assignments(
                 self.config,
                 mock.Mock(),
@@ -2826,7 +2832,9 @@ class ProjectContextTest(unittest.TestCase):
         }
         gate = {"kind": "gate", "scope": "project", "title": "task · review · approve"}
         with (
-            mock.patch.object(observer, "resolve_transcript", return_value="/tmp/peer.jsonl"),
+            mock.patch.object(
+                transcript_lookup, "resolve_transcript", return_value="/tmp/peer.jsonl"
+            ),
             mock.patch.object(project_gates, "_gate_context", return_value=([gate], 2)) as read,
         ):
             # When: read peer gate context for the focused root.

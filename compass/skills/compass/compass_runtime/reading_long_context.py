@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from . import annotations as annotation_store
-from . import claude_settings, observer, reading_route, reading_slot, settings, supervise
+from . import claude_settings, model_runners, reading_route, reading_slot, settings, supervise
 from . import reading_long_control as control
 from . import reading_long_jobs as jobs
 from . import reading_long_markers as markers
@@ -57,12 +57,14 @@ def describe(config: RuntimeConfig, harness: str) -> Route | None:
             else policy.REQUESTED_WORDS_CONTENT_VERSION,
             settings.load(config),
             jobs.digest(asdict(controls) if controls is not None else None),
-            jobs.digest(observer.CLAUDE_READING_SYSTEM_PROMPT if claude else ""),
-            observer.CLAUDE_READING_EFFORT if claude else observer.OBSERVER_MODEL_REASONING_EFFORT,
+            jobs.digest(model_runners.CLAUDE_READING_SYSTEM_PROMPT if claude else ""),
+            model_runners.CLAUDE_READING_EFFORT
+            if claude
+            else model_runners.OBSERVER_MODEL_REASONING_EFFORT,
             route["ci_read"],
             route["reason"],
             route["fallback"],
-            observer.OBSERVER_READING_TIMEOUT_SEC * 1000,
+            model_runners.OBSERVER_READING_TIMEOUT_SEC * 1000,
         )
     except (OSError, ValueError):
         return None

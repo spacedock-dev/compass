@@ -19,7 +19,7 @@ from compass_runtime import (
     analyze_diagnostics,
     claude_settings,
     guarded_model,
-    observer,
+    model_runners,
     reading,
     reading_policy,
     supervise,
@@ -221,7 +221,7 @@ class AnalyzeAdmissionTest(unittest.TestCase):
             managed.parent.mkdir(parents=True)
             managed.write_text("{}")
             original_resolve = claude_settings.resolve
-            original_prepare = observer.prepare_claude_exec
+            original_prepare = model_runners.prepare_claude_exec
             observed: list[claude_settings.Controls] = []
             invoked: list[str] = []
             reservations: list[bool] = []
@@ -256,7 +256,7 @@ class AnalyzeAdmissionTest(unittest.TestCase):
             admission = self.module().Admission(
                 "claude",
                 self.config.claude_reading_model,
-                observer.CLAUDE_READING_SYSTEM_PROMPT,
+                model_runners.CLAUDE_READING_SYSTEM_PROMPT,
                 requested_maximum=2_097_152,
             )
             model = reading.ClaudeReadingModel(
@@ -271,8 +271,8 @@ class AnalyzeAdmissionTest(unittest.TestCase):
             used = reading_policy.status(self.config, now=100)["used"]
             with (
                 mock.patch.object(claude_settings, "resolve", side_effect=resolve),
-                mock.patch.object(observer, "prepare_claude_exec", side_effect=prepare),
-                mock.patch.object(observer, "reading_workdir_root", return_value=str(root)),
+                mock.patch.object(model_runners, "prepare_claude_exec", side_effect=prepare),
+                mock.patch.object(model_runners, "reading_workdir_root", return_value=str(root)),
             ):
                 result = guard(prompt, output_cap_bytes=100)
             fits = len(prompt) < 600_000
@@ -336,19 +336,22 @@ class AnalyzeAdmissionTest(unittest.TestCase):
         for analyze in (False, True):
             with (
                 self.subTest(analyze=analyze),
-                mock.patch.object(observer, "claude_exec", return_value=("{}", "ok")) as execute,
+                mock.patch.object(
+                    model_runners, "claude_exec", return_value=("{}", "ok")
+                ) as execute,
             ):
                 model = reading.ClaudeReadingModel(self.config, analyze=analyze)
                 self.assertEqual(("{}", "ok"), model("unchanged", output_cap_bytes=1))
                 self.assertEqual(analyze, execute.call_args.kwargs["analyze"])
                 provenance = model.provenance()
                 self.assertEqual(
-                    observer.claude_reading_provenance(self.config, analyze=analyze), provenance
+                    model_runners.claude_reading_provenance(self.config, analyze=analyze),
+                    provenance,
                 )
                 self.assertIsNone(provenance["resolved_model"])
         self.assertNotEqual(
-            observer.claude_reading_provenance(self.config)["envelope_digest"],
-            observer.claude_reading_provenance(self.config, analyze=True)["envelope_digest"],
+            model_runners.claude_reading_provenance(self.config)["envelope_digest"],
+            model_runners.claude_reading_provenance(self.config, analyze=True)["envelope_digest"],
         )
 
     def trace(self, guarded: Any) -> dict[str, Any]:

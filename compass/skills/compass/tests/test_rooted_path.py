@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest import mock
 
-from compass_runtime import git_status, observer, reading, rooted_path, summary_jobs
+from compass_runtime import git_status, model_runners, reading, rooted_path, summary_jobs
 
 from .support import make_config
 
@@ -98,7 +98,7 @@ class RootedRuleTest(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 expected = rooted_path.rooted(candidate)
                 self.assertEqual(expected, git_status._rooted(candidate))
-                self.assertEqual(expected, observer.rooted(candidate))
+                self.assertEqual(expected, model_runners.rooted(candidate))
 
 
 class ChildEnvironmentTest(unittest.TestCase):
@@ -234,7 +234,7 @@ class ClaudeIsFoundByTheSameRuleTest(unittest.TestCase):
     """Every place Compass starts or checks for `claude` resolves it through `rooted_path`."""
 
     def test_every_default_resolver_is_the_rooted_one(self) -> None:
-        for function in (observer.claude_exec, observer.prepare_claude_exec):
+        for function in (model_runners.claude_exec, model_runners.prepare_claude_exec):
             with self.subTest(function=function.__name__):
                 default = inspect.signature(function).parameters["binary_resolver"].default
                 self.assertIs(rooted_path.which, default)
@@ -257,9 +257,9 @@ class ClaudeIsFoundByTheSameRuleTest(unittest.TestCase):
             )
             self.assertFalse(model.available())
             with (
-                mock.patch.object(observer, "claude_lane_refusal", return_value=""),
-                self.assertRaises(observer.ClaudePreparationError) as refused,
-                observer.prepare_claude_exec(
+                mock.patch.object(model_runners, "claude_lane_refusal", return_value=""),
+                self.assertRaises(model_runners.ClaudePreparationError) as refused,
+                model_runners.prepare_claude_exec(
                     make_config(),
                     binary_resolver=lambda _name: "\\tools\\claude.exe",
                     validator=lambda model: model,

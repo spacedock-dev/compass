@@ -42,11 +42,12 @@ from compass_runtime import (
     focused_context,
     harness_registry,
     http_api,
+    model_runners,
     notifications,
-    observer,
     reading_evidence,
     reading_route,
     terminal_client,
+    transcript_lookup,
     transcript_words,
     update_check,
 )
@@ -239,13 +240,13 @@ claude_settings.MANAGED_ROOT = Path(_MANAGED_ROOT.name)
 # trusted runtime ancestor and a synthetic account, rather than depending on the host's
 # session manager or relaxing the production shim-search checks for /tmp.
 if sys.platform == "linux":
-    _reading_home, _reading_user = observer._account()
+    _reading_home, _reading_user = model_runners._account()
     _READING_RUNTIME = tempfile.TemporaryDirectory(
         prefix="compass-test-runtime-", dir=_reading_home
     )
     atexit.register(_READING_RUNTIME.cleanup)
     os.environ["XDG_RUNTIME_DIR"] = _READING_RUNTIME.name
-    observer._account = lambda: (USER_HOME, "compass-test-account")
+    model_runners._account = lambda: (USER_HOME, "compass-test-account")
 
 
 # Store key -> path. Patch with mock.patch.dict; runtime() folds it into config.
@@ -459,7 +460,9 @@ def captured_evidence(application: Any, harness: str, sid: str, assessment: Any)
         for r in json.loads(body)["sessions"]
         if (r.get("harness"), r.get("sid")) == (harness, sid)
     ]
-    transcript = observer.resolve_transcript(application.config, application.state, harness, sid)
+    transcript = transcript_lookup.resolve_transcript(
+        application.config, application.state, harness, sid
+    )
     stamp = transcript_words.transcript_stamp(transcript or "")
     context = focused_context._session_context(application, row)
     entry = annotation_store.find(annotation_store.load(application.config), harness, sid)
@@ -801,7 +804,7 @@ def fail_on_unsafe_worker_prompts() -> None:
         previous = threading.excepthook
 
         def report(args: threading.ExceptHookArgs) -> None:
-            if isinstance(args.exc_value, observer.UnredactedPromptError):
+            if isinstance(args.exc_value, model_runners.UnredactedPromptError):
                 # Keep neither the worker traceback nor its prompt alive.
                 case.addCleanup(case.fail, "unredacted model prompt in a worker")
             else:

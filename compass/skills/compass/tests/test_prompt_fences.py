@@ -19,6 +19,7 @@ from unittest import mock
 from compass_runtime import (
     goal_find,
     live_monitor,
+    model_runners,
     observer,
     reading_prompt,
     records,
@@ -79,8 +80,8 @@ class ObserverExcerptFenceTest(unittest.TestCase):
             )
             caller = observer.CodexGoalModel(config, consent=True, session_key="pi:fence")
             with (
-                mock.patch.object(observer, "codex_exec", codex_exec),
-                mock.patch.object(observer, "codex_refusal", return_value=("", tmp)),
+                mock.patch.object(model_runners, "codex_exec", codex_exec),
+                mock.patch.object(model_runners, "codex_refusal", return_value=("", tmp)),
             ):
                 caller._invoke(text, stage)
         return seen[0]
@@ -286,7 +287,7 @@ class EachPromptValueKeepsItsBoundaryTest(unittest.TestCase):
 
     def test_an_oversized_utf8_excerpt_keeps_its_closing_fence_within_the_prompt_cap(self) -> None:
         prompt = ObserverExcerptFenceTest().prompt("\u754c" * 20_000 + " password:")
-        self.assertLessEqual(len(prompt.encode()), observer.OBSERVER_MODEL_MAX_PROMPT_BYTES)
+        self.assertLessEqual(len(prompt.encode()), model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES)
         self.assertEqual(1, len(fenced_sections(prompt, "transcript_excerpt")))
 
     def test_the_declared_stage_is_redacted_as_its_own_value(self) -> None:

@@ -11,7 +11,16 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import claude_data, command_reads, observer, prompt_words, record_text, records, transcripts
+from . import (
+    claude_data,
+    command_reads,
+    message_records,
+    prompt_words,
+    record_text,
+    records,
+    transcript_lookup,
+    transcripts,
+)
 from . import io as runtime_io
 from .redaction import prose
 from .redaction import rows as redaction_rows
@@ -109,11 +118,11 @@ def _instruction_event(
     _before_message()
     if not isinstance(record, dict):
         return None
-    if harness in observer.DIRECTION_HARNESSES:
+    if harness in transcript_lookup.DIRECTION_HARNESSES:
         return _direction_event(config, record, harness, sid)
     message = (
-        observer.parse_reader_record(record, cap=len(json.dumps(record)))
-        if observer.reader_record_candidate(record)
+        message_records.parse_reader_record(record, cap=len(json.dumps(record)))
+        if message_records.reader_record_candidate(record)
         else None
     )
     if message is None or message.get("role") != "user":
@@ -143,7 +152,7 @@ def _instruction_event(
         "harness": harness,
         "sid": sid,
         # An answer is the reader's choice among the agent's options and names no work alone.
-        "intent_promotable": message.get("source") != observer.ANSWER_SOURCE
+        "intent_promotable": message.get("source") != message_records.ANSWER_SOURCE
         and _intent_promotable(text, title),
     }
     _set_instruction_identity(event, record, harness)
@@ -160,7 +169,7 @@ def whole_message_words(
     config: RuntimeConfig, record: dict[str, Any], harness: str, cap: int
 ) -> str:
     """Source words use the same parser and slash-command normalization, without a prompt cap."""
-    message = observer.parse_reader_record(record, cap=cap)
+    message = message_records.parse_reader_record(record, cap=cap)
     text = str(message["text"]) if message else ""
     # Rendering a slash command folds line breaks. Preserve them until the raw-prose
     # masker has removed split credentials; both summary and requested reading use this text.
@@ -178,7 +187,7 @@ def _agent_message_event(
 ) -> dict[str, Any] | None:
     """One timestamped top-level assistant text message, as what the agent said.
 
-    `observer.parse_message_record` already refuses sidechain and meta records and yields
+    `message_records.parse_message_record` already refuses sidechain and meta records and yields
     no text for a thinking or a tool_use block. A record Claude Code wrote itself rather
     than the model (`claude_data.SYNTHETIC_MODEL`: a cancellation notice, an error banner)
     is not the agent speaking, so it stays out, by value as `model_reported` tests it.
@@ -191,7 +200,7 @@ def _agent_message_event(
         or records.message_dict(record).get("model") == claude_data.SYNTHETIC_MODEL
     ):
         return None
-    message = observer.parse_message_record(record)
+    message = message_records.parse_message_record(record)
     if message is None or message.get("role") != "assistant":
         return None
     at = records.parse_ts(record.get("timestamp") or "")
@@ -203,7 +212,7 @@ def _agent_message_event(
     )
     if not title:
         return None
-    full = observer.parse_message_record(record, cap=text_cap)
+    full = message_records.parse_message_record(record, cap=text_cap)
     words = redaction_rows.safe_text(
         " ".join(prose.mask_prose(full["text"] if full else text).split()), text_cap
     )
@@ -326,7 +335,7 @@ class PressWindow(NamedTuple):
 
 def _message_text_chars(record: Mapping[str, Any]) -> int:
     """The characters of text a transcript record carries, which is what a reading would redact."""
-    answered = observer.answer_text_chars(record)
+    answered = message_records.answer_text_chars(record)
     message = record.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     if content is None:
@@ -351,11 +360,11 @@ def _ordinary_message_over_limit(record: dict[str, Any]) -> bool:
     Source identity refusal still belongs to the later exact word join; skipping
     a foreign ID here would leave its canonical redaction unbounded.
     """
-    reader = observer.reader_record_candidate(record)
+    reader = message_records.reader_record_candidate(record)
     agent = (
         record.get("type") == "assistant"
         and records.message_dict(record).get("model") != claude_data.SYNTHETIC_MODEL
-        and observer.message_record_role(record) == "assistant"
+        and message_records.message_record_role(record) == "assistant"
     )
     return (reader or agent) and _message_text_chars(record) > PRESS_TEXT_MAX_CHARS
 

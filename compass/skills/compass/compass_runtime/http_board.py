@@ -29,6 +29,7 @@ from compass_runtime import (
     summary_jobs,
     summary_store,
     terminal_sessions,
+    transcript_lookup,
 )
 from compass_runtime import observer as runtime_observer
 from compass_runtime import project_context as runtime_project_context
@@ -327,7 +328,7 @@ class BoardRoutes(http_server.RouteBase):
         owner = row_progress.identity(row)
 
         def current() -> row_progress.Transcript | None:
-            path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
+            path = transcript_lookup.resolve_transcript(app.config, app.state, *owner)
             return row_progress.current_transcript(app.state, owner, path) if path else None
 
         proof = body.owners.get(owner[1]) if isinstance(body, codex.Board) else None
@@ -500,7 +501,7 @@ class BoardRoutes(http_server.RouteBase):
             return {}
         application = self.server.application
         config, state = application.config, application.state
-        path = runtime_observer.resolve_transcript(config, state, harness, sid)
+        path = transcript_lookup.resolve_transcript(config, state, harness, sid)
         index = entry_numbers.message_index(config, state, path, harness, sid) if path else None
         if index is None:
             return {}
@@ -578,7 +579,7 @@ class BoardRoutes(http_server.RouteBase):
         application = self.server.application
         config = application.config
         state = application.state
-        transcript_path = runtime_observer.resolve_transcript(config, state, harness, sid)
+        transcript_path = transcript_lookup.resolve_transcript(config, state, harness, sid)
         if transcript_path is None:
             self.send_error(404, "session transcript not found")
             return

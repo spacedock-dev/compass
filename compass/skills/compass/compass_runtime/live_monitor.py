@@ -30,7 +30,7 @@ from . import (
     lane_permission,
     levels,
     live_estimate,
-    observer,
+    model_runners,
     reading_ledger,
     reading_policy,
     reading_records,
@@ -165,13 +165,15 @@ def _key(config: RuntimeConfig, session_key: str) -> tuple[str, str]:
 
 
 # The shared settings check's reason, held here so the lease table reaches it through this
-# module rather than importing `observer` itself (the reviewed runtime import graph).
-SETTINGS_REFUSED = observer.SETTINGS_REFUSED
+# module rather than importing `model_runners` itself (the reviewed runtime import graph).
+SETTINGS_REFUSED = model_runners.SETTINGS_REFUSED
 
 
 def settings_refusal(config: RuntimeConfig) -> str:
     """`SETTINGS_REFUSED` when the check every Claude lane shares refuses this one, or ""."""
-    return SETTINGS_REFUSED if observer.claude_lane_refusal(config.claude_monitor_model) else ""
+    return (
+        SETTINGS_REFUSED if model_runners.claude_lane_refusal(config.claude_monitor_model) else ""
+    )
 
 
 @contextlib.contextmanager
@@ -181,7 +183,7 @@ def prepare(
     runner: Any = supervise.run,
     binary_resolver: Callable[[str], str | None] | None = None,
     on_spawn: Callable[[supervise.Group], None] | None = None,
-) -> Iterator[observer.PreparedClaude]:
+) -> Iterator[model_runners.PreparedClaude]:
     """The supervised `claude --print` child on the pinned monitor model."""
     options: dict[str, Any] = (
         {} if binary_resolver is None else {"binary_resolver": binary_resolver}
@@ -189,8 +191,8 @@ def prepare(
     # The settings check every Claude lane shares, said as its own reason; preparation runs it
     # again, and both come before this lane's charge.
     if settings_refusal(config):
-        raise observer.ClaudePreparationError(SETTINGS_REFUSED)
-    with observer.prepare_claude_exec(
+        raise model_runners.ClaudePreparationError(SETTINGS_REFUSED)
+    with model_runners.prepare_claude_exec(
         config,
         runner=runner,
         on_spawn=on_spawn,
@@ -206,7 +208,7 @@ def prepare(
 
 def provenance(config: RuntimeConfig) -> dict[str, Any]:
     """Bind the requested model and envelope, without inventing a remote receipt."""
-    argv = observer._claude_reading_argv(  # noqa: SLF001 - the envelope's own builder
+    argv = model_runners._claude_reading_argv(  # noqa: SLF001 - the envelope's own builder
         config.claude_monitor_model,
         system_prompt=MONITOR_SYSTEM_PROMPT,
         validator=runtime_config.validate_claude_monitor_model,
@@ -931,7 +933,7 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
     try:
         with prepare(
             config,
-            runner=observer.CheckedRunner.for_launch(runner, running.launch),
+            runner=model_runners.CheckedRunner.for_launch(runner, running.launch),
             binary_resolver=binary_resolver,
             on_spawn=running.attach,
         ) as prepared:
@@ -949,11 +951,11 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
             reply, status = guarded(
                 build_prompt(intent, turns), output_cap_bytes=config.live_monitor_output_cap_bytes
             )
-    except observer.ClaudePreparationError as error:
+    except model_runners.ClaudePreparationError as error:
         _withdraw(config, notice)
         return _refused(
             error.status
-            if error.status in _NOT_SENT or error.status == observer.SETTINGS_REFUSED
+            if error.status in _NOT_SENT or error.status == model_runners.SETTINGS_REFUSED
             else "unavailable"
         )
     except reading_policy.RefusedError as exc:
