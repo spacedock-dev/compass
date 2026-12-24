@@ -6,7 +6,7 @@ backlog, and skipping costs it nothing: it refetches the whole payload on the
 revision it does see, so only the newest one is worth delivering.
 
 This module imports nothing from the runtime, which is what lets `state` own a
-registry and `http_api` serve from it without a cycle. The revision type is
+registry and `http_board` serve from it without a cycle. The revision type is
 written out rather than imported from `snapshot` for the same reason; the two
 must stay the same shape, which the tests assert.
 """

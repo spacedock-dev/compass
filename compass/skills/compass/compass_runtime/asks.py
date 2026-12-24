@@ -11,7 +11,7 @@ forged answer can do is choose the wrong one of the options the session itself
 offered. `SECURITY.md` owns that contract.
 
 This module imports nothing from the runtime, which is what lets `state` own the
-registry while `http_api` and `aggregate` serve from it without a cycle, exactly
+registry while `http_asks` and `aggregate` serve from it without a cycle, exactly
 as `stream` does. The consequence worth knowing at the call site: it cannot
 reach `rows.safe_text`, so every caller must bound the untrusted question and
 option text before handing it over. That happens at the HTTP ingress.

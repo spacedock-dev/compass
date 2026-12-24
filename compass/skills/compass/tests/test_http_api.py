@@ -4470,6 +4470,12 @@ class RejectedPostDrainTest(unittest.TestCase):
         }
         uses = {
             name: {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+            # A step reached by name, as `getattr(self, "_step")` would, is a use of it too.
+            | {
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            }
             for name, tree in methods.items()
         }
         # Every step a POST can reach, in whichever route group's file it lives. The two

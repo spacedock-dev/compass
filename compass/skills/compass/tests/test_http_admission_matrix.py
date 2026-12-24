@@ -16,7 +16,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlencode
 
@@ -37,6 +37,7 @@ from .support import (
     RuntimeTestCase,
     build_app,
     handler_bodies,
+    handler_classes,
     make_server,
     poll_fast,
     saturated_server,
@@ -250,6 +251,19 @@ def defined_names(body: ast.ClassDef | ast.If) -> set[str]:
     return names
 
 
+def owned_names(cls: type) -> set[str]:
+    """Every name a class holds at run time, however its body bound it."""
+
+    class Plain:
+        """What Python itself puts in any class like these."""
+
+        kept: int
+        if TYPE_CHECKING:
+            declared: int
+
+    return set(vars(cls)) - set(vars(Plain))
+
+
 class AdmissionInventoryTest(unittest.TestCase):
     def test_membership_and_reversed_route_additions_require_matrix_rows(self) -> None:
         source = Path(http_api.__file__).read_text()
@@ -286,9 +300,8 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertEqual(set(ROWS), dispatched_routes(Path(http_api.__file__).read_text()))
 
     def test_a_route_group_cannot_answer_for_admission_or_dispatch(self) -> None:
-        bodies = handler_bodies()
-        core = bodies["_RequestHandler"]
-        self.assertGreater(len(bodies), 2)
+        core = http_api._RequestHandler
+        self.assertGreater(len(handler_classes()), 2)
         # What decides whether a request is admitted, and where it goes, stays in one file.
         self.assertLessEqual(
             {
@@ -313,18 +326,32 @@ class AdmissionInventoryTest(unittest.TestCase):
                 "_read_body",
                 "_reject",
                 "_send",
+                "_single_admission_headers",
+                "_direct_loopback",
+                "_proxied",
+                "_signed_in_reader",
+                "_name_allowed",
+                "_allowed_origin_ok",
+                "_address_origin_ok",
+                "_request_target_ok",
+                "_is_document_navigation",
+                "_is_frame_navigation",
+                "_tunnel_port_mismatch",
+                "_framed_request",
+                "_drain_body",
+                "_refuse_transfer_coding",
             },
-            defined_names(core),
+            owned_names(core),
         )
         library = set(dir(BaseHTTPRequestHandler))
         owner: dict[str, str] = {}
-        for group, body in bodies.items():
-            for name in defined_names(body) - {"server"}:
-                with self.subTest(group=group, name=name):
+        for cls in handler_classes():
+            for name in owned_names(cls):
+                with self.subTest(group=cls.__name__, name=name):
                     # Inheritance picks one of two definitions without a word.
                     self.assertNotIn(name, owner)
-                    owner[name] = group
-                    if body is not core:
+                    owner[name] = cls.__name__
+                    if cls is not core:
                         # A group with its own `do_PUT` would answer a verb nothing here reads.
                         self.assertFalse(name.startswith("do_"))
                         self.assertNotIn(name, library)

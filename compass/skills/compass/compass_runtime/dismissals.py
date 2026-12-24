@@ -9,8 +9,8 @@ corrupt or unwritable store does.
 
 A leaf: `config` for the paths and the caps, `records` and `redaction` for the
 untrusted-input discipline, `io` for the diagnostic sink. It reads nothing else
-in the runtime, which is what lets `aggregate`, `notifications` and `http_api`
-all consult it.
+in the runtime, which is what lets `aggregate`, `notifications` and the
+`http_board`, `http_intent` and `http_settings` routes all consult it.
 """
 
 from __future__ import annotations

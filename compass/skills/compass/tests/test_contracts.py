@@ -1456,7 +1456,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # Outstanding asks and their one-slot answer mailboxes. Imports no
         # runtime module, for the reason `stream` does not: that is what lets
-        # `state` own the registry while `http_api` and `aggregate` serve from it
+        # `state` own the registry while `http_asks` and `aggregate` serve from it
         # without a cycle. The consequence is that it cannot reach
         # `rows.safe_text`, so the HTTP ingress bounds the text instead.
         "compass_runtime.asks": set(),
@@ -1667,7 +1667,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The store: `config` for its path and its caps, `records` for the
         # untrusted-input discipline, `io` for the diagnostic sink, `state` for
         # the lock and this process's copy. It imports nothing above itself, which
-        # is what lets aggregate, notifications and http_api all consult it.
+        # is what lets aggregate, notifications and the route groups all consult it.
         # The delivery record, a leaf on the same three as `dismissals` minus
         # `state`: it holds no in-process copy, because the read is deliberately
         # later than the write and a cache would answer from a process that may
@@ -2349,8 +2349,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Immutable development identity is typed by the stdlib-only leaf.
         "compass_runtime.config": {"compass_runtime.io", "compass_runtime.frontend_dev"},
         "compass_runtime.frontend_dev": set(),
-        # One focused session's context as the server assembles it. `http_api` and `cli` import
-        # it, and it imports neither.
+        # One focused session's context as the server assembles it. `cli`, `http_server` and the
+        # route groups import it, and it imports none of them.
         "compass_runtime.focused_context": {
             "compass_runtime.reading_wording",
             "compass_runtime.reading_records",

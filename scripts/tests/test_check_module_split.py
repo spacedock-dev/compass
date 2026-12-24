@@ -1628,7 +1628,10 @@ class CompilerTest(unittest.TestCase):
                     continue
                 with self.subTest(module=module.path, name=name):
                     compared = tree.read(module.name, name).names | {name}
-                    self.assertLessEqual(looked_up(table) - {"__class__"}, compared)
+                    # The compiler supplies these two; from 3.14 the second one marks a class
+                    # with an annotation inside an `if`.
+                    supplied = {"__class__", "__conditional_annotations__"}
+                    self.assertLessEqual(looked_up(table) - supplied, compared)
                 checked += 1
         self.assertGreater(checked, 1000)
 

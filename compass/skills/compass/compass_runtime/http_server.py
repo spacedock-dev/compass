@@ -406,7 +406,9 @@ class RouteBase(BaseHTTPRequestHandler):
     the real methods.
 
     A group never decides admission itself. It calls `_local_ok` or one of its relatives, which
-    only `http_api` defines: a group that defined one of those names would answer in its place.
+    only `http_api` defines. `http_api`'s own definition always wins over a group's. What a group
+    could take over is a library method such as `send_error`, a verb `http_api` does not answer,
+    or another group's step, and `test_http_admission_matrix` refuses all three.
     """
 
     server: BoardServer
