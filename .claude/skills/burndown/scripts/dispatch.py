@@ -26,11 +26,14 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import bdlib
 import guards
 from bdlib import BurndownError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 KINDS = ("build", "fix", "lens", "arbiter", "plan", "other")
 CLIS = ("codex", "agy", "claude", "cmd")
@@ -114,9 +117,30 @@ def admit(
     return decision
 
 
+# What each harness exports to its own shell commands (docs/how-to/11-nest-a-run.md).
+SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID"}
+
+
+def parent_session(environ: Mapping[str, str]) -> str | None:
+    """The coordinator, as Compass reads a declared parent, or None unless exactly one is named.
+
+    A harness started inside the other inherits its variable, so two names do not say which one
+    is running this. A missing link is better than a wrong one.
+    """
+    named = [
+        f"{key}:{environ[name]}" for key, name in SESSION_VARIABLES.items() if environ.get(name)
+    ]
+    return named[0] if len(named) == 1 else None
+
+
 def delegate_env(run_dir: Path, job_id: str, profile: dict[str, Any]) -> dict[str, str]:
     """The job's environment: no tokens, no agent socket, and pushes routed to a dead host."""
     env = {k: v for k, v in os.environ.items() if k not in profile["strip_env"]}
+    # An inherited value names the coordinator's own parent, never this job's.
+    env.pop("COMPASS_PARENT_SESSION", None)
+    parent = parent_session(os.environ)
+    if parent:
+        env["COMPASS_PARENT_SESSION"] = parent
     env["GH_CONFIG_DIR"] = tempfile.mkdtemp(prefix="burndown-gh-")
     env["GIT_TERMINAL_PROMPT"] = "0"
     hosts = profile["push_hosts"]
@@ -456,6 +480,27 @@ def absolute(raw: str, *, cwd: str | None = None, pwd: str | None = None) -> str
     return str(path.resolve())
 
 
+def check_clean_start(run_dir: Path, worktree: str, group: str | None) -> None:
+    """Refuse a group's first builder in a worktree that already holds untracked files.
+
+    The builder may neither commit nor delete a file it did not write, so it can only hand back a
+    dirty worktree. A later job of the group is let through: a stopped builder may have left work.
+    """
+    for job in bdlib.read_state(run_dir)["jobs"].values():
+        if job.get("worktree") == worktree and job.get("group") == group:
+            return
+    status = bdlib.git(
+        worktree, "status", "--porcelain", "-z", "--untracked-files=all", check=False
+    )
+    left = [entry[3:] for entry in status.split("\0") if entry.startswith("?? ")]
+    if left:
+        more = f" and {len(left) - 3} more" if len(left) > 3 else ""
+        raise BurndownError(
+            f"{worktree} holds untracked files: {', '.join(left[:3])}{more}. Move them to "
+            f"{run_dir / 'tools'}, or branch from the pull request that adds them"
+        )
+
+
 def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
     if args.kind not in KINDS or args.cli not in CLIS:
         raise BurndownError(f"kind must be one of {KINDS} and cli one of {CLIS}")
@@ -473,6 +518,8 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
         raise BurndownError("a delegate needs --prompt naming an existing prompt file")
     if args.kind == "lens" and not args.stale_ok:
         check_fresh_base(worktree, args.base_ref)
+    if args.kind == "build" and args.cli != "cmd":
+        check_clean_start(run_dir, worktree, args.group)
     resume_session = None
     if args.resume_from:
         state = bdlib.read_state(run_dir)

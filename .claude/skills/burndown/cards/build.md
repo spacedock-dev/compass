@@ -3,8 +3,9 @@
 ## Worktree
 
 `python3 $S/wt.py new <run-dir> <name> --branch <branch> --group <g>` creates it from `origin/main`
-(or `--base <parent branch>` for a stack layer), records it on the group, and installs the frontend
-dependencies the commit hook needs. One heavy job per worktree.
+(or `--base <parent branch>` for a stack layer), records it on the group, and installs what the
+commit hook needs. One heavy job per worktree.
+Copy no scripts in: use `<run-dir>/tools/`, or branch from their PR.
 Overlapping stack layers are built serially in one worktree; a layer whose source files overlap no
 lower layer's ([plan](plan.md#arrange)) gets its own worktree, on the lower layer's head or `main`,
 and builds beside it.
