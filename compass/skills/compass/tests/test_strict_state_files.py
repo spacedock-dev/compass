@@ -14,8 +14,9 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as runtime_annotations
 from compass_runtime import (
+    annotation_file,
+    annotation_locks,
     copied_corrections,
     deliveries,
     departures,
@@ -102,9 +103,9 @@ class StrictStateFilesTest(unittest.TestCase):
         store = monitor_store.Store(str(self.root), "abcdefgh")
         cases: list[tuple[Path, Any, Callable[[], Any], Any]] = [
             (
-                Path(runtime_annotations.store_path(config)),
+                Path(annotation_locks.store_path(config)),
                 {"entries": []},
-                lambda: runtime_annotations._read_store(config).trusted,
+                lambda: annotation_file._read_store(config).trusted,
                 False,
             ),
             (

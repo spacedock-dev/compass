@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from . import annotations as annotation_store
 from . import (
+    annotation_file,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     deliveries,
     departures,
     dismissals,
@@ -32,11 +35,11 @@ _BOARD_EXPLANATIONS = {
     "why:nothing-departed": departures.NOTHING_DEPARTED,
     "why:session-exhausted": departures.SESSION_EXHAUSTED,
     "why:day-exhausted": departures.DAY_EXHAUSTED,
-    "why:goal-absent": annotation_store.NO_GOAL_TYPED,
-    "why:lines-absent": annotation_store.NO_LINES_TYPED,
-    "why:discarded": annotation_store.DISCARDED_GOAL,
-    "why:discard-record": annotation_store.DISCARD_RECORD,
-    "why:annotation-prefix": annotation_store.BINDING_BY_PREFIX,
+    "why:goal-absent": annotation_records.NO_GOAL_TYPED,
+    "why:lines-absent": annotation_records.NO_LINES_TYPED,
+    "why:discarded": annotation_words.DISCARDED_GOAL,
+    "why:discard-record": annotation_words.DISCARD_RECORD,
+    "why:annotation-prefix": annotation_records.BINDING_BY_PREFIX,
     "why:raise-unknown": deliveries.NO_RECORD,
     "why:raise-absent": deliveries.NO_RAISE_RECORDED,
     "why:departure-raise-absent": deliveries.NO_RAISE_BY_LANE[deliveries.LANE_DEPARTURE],
@@ -234,7 +237,7 @@ def _redact_published_text(rows: list[Session]) -> list[Session]:
 # The width `sessions.base_session` truncates a display id to. An identity no
 # longer than this is display-length, which is not proof it was truncated but is
 # proof it cannot be shown to be unique.
-_DISPLAY_ID_FLOOR = annotation_store.DISPLAY_ID_FLOOR
+_DISPLAY_ID_FLOOR = annotation_words.DISPLAY_ID_FLOOR
 
 
 def _withdraw_stale_finality(row: Session, assessment: object) -> None:
@@ -295,7 +298,7 @@ def _attach_cached_goals(config: RuntimeConfig, rows: list[Session]) -> None:
 
 def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent store refusals
     rows: list[Session],
-    entries: tuple[annotation_store.Annotation, ...],
+    entries: tuple[annotation_records.Annotation, ...],
     *,
     now: float | None = None,
     settle_sec: float = 0.0,
@@ -312,7 +315,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
 
     Every row, not only the annotated ones. A missing key renders as
     `undefined`, which is the blank the board's first rule forbids; an absence
-    has to arrive as an absence carrying its reason. `annotations.published`
+    has to arrive as an absence carrying its reason. `annotation_view.published`
     owns that wording so three surfaces cannot word it three ways.
 
     Claude Code publishes a short `sid`. Check the stored owner against the
@@ -329,17 +332,17 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     for row in rows:
         sid = row.get("sid", "")
         harness = row.get("harness")
-        entry = annotation_store.find(entries, harness, sid)
-        unreadable = entry is None and annotation_store.held_key(held, harness, sid)
-        binding = annotation_store.BINDING_EXACT
+        entry = annotation_file.find(entries, harness, sid)
+        unreadable = entry is None and annotation_file.held_key(held, harness, sid)
+        binding = annotation_words.BINDING_EXACT
         if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
-            entry, binding, unreadable = None, annotation_store.CODEX_ID_COLLISION, True
+            entry, binding, unreadable = None, annotation_words.CODEX_ID_COLLISION, True
         elif harness == "codex" and sid in codex_unverified:
             entry, unreadable = None, True
-            binding = annotation_store.codex_advice(sid, codex_undeclared)
-        elif refusal := annotation_store.session_id_refusal(harness, sid):
+            binding = annotation_file.codex_advice(sid, codex_undeclared)
+        elif refusal := annotation_records.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
-        elif annotation_store.claude_prefix(harness, sid) and (
+        elif annotation_file.claude_prefix(harness, sid) and (
             claude_owners is not None or entry or unreadable
         ):
             native = row.get("resume_id")
@@ -352,9 +355,9 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
                 )
             ):
                 entry = None
-                binding, unreadable = annotation_store.CLAUDE_ID_UNPROVEN, True
+                binding, unreadable = annotation_words.CLAUDE_ID_UNPROVEN, True
         elif _identity_is_a_prefix(row):
-            binding = annotation_store.BINDING_BY_PREFIX
+            binding = annotation_records.BINDING_BY_PREFIX
         if now is not None:
             row["reading_eligibility"] = reading_ledger.press_eligibility(
                 row,
@@ -363,11 +366,11 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
                 settle_sec=settle_sec,
                 has_reading=bool(entry and entry.get("assessment")),
             )
-        published = annotation_store.published(
+        published = annotation_view.published(
             entry,
             binding_why=binding,
             held=unreadable,
-            damaged=unreadable and annotation_store.held_key(damaged, harness, sid),
+            damaged=unreadable and annotation_file.held_key(damaged, harness, sid),
             configured_prompt_bytes=configured_prompt_bytes,
         )
         _withdraw_stale_finality(row, published.get("assessment"))
@@ -376,7 +379,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         # a name cannot reach inside a mapping.
         for name, value in published.items():
             row[f"annotation_{name}"] = value
-        row.update(annotation_store.published_group(entry))
+        row.update(annotation_view.published_group(entry))
 
 
 def _settle_stopped_session(session: Session) -> None:

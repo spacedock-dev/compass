@@ -31,6 +31,13 @@ from urllib.parse import urlencode, urlparse
 from compass_runtime import (
     aggregate,
     analyze_diagnostics,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     claude_settings,
     cli,
     codex_reading,
@@ -899,7 +906,7 @@ class DismissEndpointTest(RuntimeTestCase):
         original = departures.published
 
         def discard_after_capture(*args: Any, **kwargs: Any) -> Any:
-            annotation_store.clear(config, state, "pi", "departed")
+            annotation_discard.clear(config, state, "pi", "departed")
             return original(*args, **kwargs)
 
         with self._serving(application) as port:
@@ -1091,7 +1098,7 @@ class DismissEndpointTest(RuntimeTestCase):
         """
         config, state = self._runtime()
         annotation_store.annotate(config, state, "pi", "s1", goal="withdraw me")
-        annotation_store.clear(config, state, "pi", "s1")
+        annotation_discard.clear(config, state, "pi", "s1")
         with self._serving(cli.build_application(config, state, clock=time.time)) as port:
             status, body = self._get(port, "/api/annotations")
 
@@ -1101,10 +1108,10 @@ class DismissEndpointTest(RuntimeTestCase):
         self.assertNotIn("withdraw me", body.decode())
         self.assertEqual("", rows[0]["goal"])
         self.assertEqual("", rows[0]["line_1"])
-        self.assertEqual(annotation_store.DISCARDED_LINES, rows[0]["lines_why"])
+        self.assertEqual(annotation_words.DISCARDED_LINES, rows[0]["lines_why"])
         self.assertIsNone(rows[0]["assessment"])
         self.assertIsNotNone(rows[0]["discarded_at"])
-        self.assertEqual(annotation_store.DISCARDED_GOAL, rows[0]["goal_why"])
+        self.assertEqual(annotation_words.DISCARDED_GOAL, rows[0]["goal_why"])
 
     def test_the_annotation_reveal_is_503_under_the_off_switch(self) -> None:
         config, state = self._runtime(annotations_enabled=False)
@@ -4050,7 +4057,7 @@ class PaseoConnectionTest(RuntimeTestCase):
                 client.sendall(request.replace(b"aaaaaaaa", sid))
                 self.assertEqual(1, self.reply(client, kept=False)["saved_revision"])
         app = self.httpd.application
-        self.assertEqual(3, len(annotation_store.active(app.config, app.state)))
+        self.assertEqual(3, len(annotation_file.active(app.config, app.state)))
 
     def test_a_reader_cannot_save_a_short_or_ambiguously_framed_goal(self) -> None:
         length = f"Content-Length: {len(self.SAVE)}\r\n".encode()
@@ -4081,7 +4088,7 @@ class PaseoConnectionTest(RuntimeTestCase):
                 ):
                     self.assert_post_refused(client, self.save(framing, headers), 400, retry)
         app = self.httpd.application
-        self.assertEqual((), annotation_store.active(app.config, app.state))
+        self.assertEqual((), annotation_file.active(app.config, app.state))
 
     def test_a_reader_gets_a_transfer_coding_refusal_before_or_after_health(self) -> None:
         for length in (b"", f"Content-Length: {len(self.SAVE)}\r\n".encode()):
@@ -4090,7 +4097,7 @@ class PaseoConnectionTest(RuntimeTestCase):
                 with self.subTest(length=length, start=connect.__name__), connect() as client:
                     self.assert_post_refused(client, request, 501)
         app = self.httpd.application
-        self.assertEqual((), annotation_store.active(app.config, app.state))
+        self.assertEqual((), annotation_file.active(app.config, app.state))
 
     def test_a_readers_next_request_still_has_header_and_body_deadlines(self) -> None:
         with mock.patch.object(http_api._RequestHandler, "REQUEST_DEADLINE_SEC", 0.4):
@@ -5127,9 +5134,9 @@ class ReadingRouteTest(unittest.TestCase):
             [{"produced": False, "reason": "context-limit", "spent": True}],
             self.outcomes,
         )
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
-        public = annotation_store.published(entry)
+        public = annotation_view.published(entry)
         self.assertIsNone(public["assessment"])
         self.assertEqual(
             _charged(reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_LIMIT]),
@@ -5200,8 +5207,8 @@ class ReadingRouteTest(unittest.TestCase):
             self._serving(application) as port,
         ):
             self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
-            first = annotation_store.published(
-                annotation_store.find(annotation_store.load(config), "claude", "s1")
+            first = annotation_view.published(
+                annotation_file.find(annotation_file.load(config), "claude", "s1")
             )
             self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
             _, board = application.collect_json(show_all=True)
@@ -5230,9 +5237,9 @@ class ReadingRouteTest(unittest.TestCase):
         sized = sent[0] * 200_000 * 3 // (215_000 * 4)
         self.assertLessEqual(sent[1], sized)
         self.assertLess(sent[1], sent[0])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
-        second = annotation_store.published(entry)["reading_diagnostic"]
+        second = annotation_view.published(entry)["reading_diagnostic"]
         self.assertEqual(
             {
                 "configured_prompt_bytes": 524_288,
@@ -5245,7 +5252,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(sent[1], second["input"]["prompt_bytes"])
         # No word of the CLI's output reached the store, any state file, the page payload or a log.
         surfaces = [
-            json.dumps(annotation_store.published(entry)),
+            json.dumps(annotation_view.published(entry)),
             board.decode(),
             printed.getvalue(),
         ]
@@ -5342,9 +5349,9 @@ class ReadingRouteTest(unittest.TestCase):
                     for sid in ("s1", "s2"):
                         self.assertEqual(202, self._post(port, {**press, "sid": sid})[0])
                         self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
-                        entry = annotation_store.find(annotation_store.load(config), "claude", sid)
+                        entry = annotation_file.find(annotation_file.load(config), "claude", sid)
                         assert entry is not None
-                        details = annotation_store.published(entry)["reading_diagnostic"]
+                        details = annotation_view.published(entry)["reading_diagnostic"]
                         self.assertEqual(budget, details["capacity"]["requested_maximum"])
                         if sid == "s2" or limit < 300_000:
                             self.assertEqual(
@@ -5387,9 +5394,9 @@ class ReadingRouteTest(unittest.TestCase):
             self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
             self.assertEqual(2, len(calls))
             self.assertGreater(calls[1], 60_000)
-            entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+            entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
             assert entry is not None
-            details = annotation_store.published(entry)["reading_diagnostic"]
+            details = annotation_view.published(entry)["reading_diagnostic"]
             self.assertNotIn("sizing", details)
             self.assertEqual(1_048_576, details["capacity"]["requested_maximum"])
             self.assertNotIn(
@@ -5509,8 +5516,8 @@ class ReadingRouteTest(unittest.TestCase):
                 release.set()
                 self._settle()
             self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
-            entry = annotation_store.find(annotation_store.load(config), "claude", "s2")
-            capacity = annotation_store.published(entry)["reading_diagnostic"]["capacity"]
+            entry = annotation_file.find(annotation_file.load(config), "claude", "s2")
+            capacity = annotation_view.published(entry)["reading_diagnostic"]["capacity"]
             self.assertGreater(capacity["estimated_input_tokens"], 20_000)
             route = runtime_reading_route.resolve("claude", config=config)
             self.assertEqual(1_000_000, route["capacity"]["window_tokens"])
@@ -5539,8 +5546,8 @@ class ReadingRouteTest(unittest.TestCase):
         }
         application = self._app(config, state, "claude")
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 config,
                 state,
                 "claude",
@@ -5551,10 +5558,10 @@ class ReadingRouteTest(unittest.TestCase):
                 prompt_setting=analyze_diagnostics.PressSetting(524_288, "claude"),
             ),
         )
-        sized = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        sized = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert sized is not None
         self.assertEqual(279_069, (sized.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             config, state, "claude", "s1", reason=reading_wording.WITHHELD_STOPPING, spent=False
         )
         with (
@@ -5586,9 +5593,9 @@ class ReadingRouteTest(unittest.TestCase):
             self.assertEqual(200, status)
             self.assertIsNone(json.loads(body)["sessions"][0]["annotation_prompt_sizing"])
             self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
-        after = annotation_store.published(entry)["reading_diagnostic"]
+        after = annotation_view.published(entry)["reading_diagnostic"]
         # The reader's lower setting applies as it is, and nothing claims a sizing it did not do.
         self.assertNotIn("sizing", after)
         self.assertEqual(65_536, after["capacity"]["requested_maximum"])
@@ -5631,9 +5638,9 @@ class ReadingRouteTest(unittest.TestCase):
         records: list[dict[str, Any]] = []
 
         def last() -> dict[str, Any]:
-            entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+            entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
             assert entry is not None
-            return cast("dict[str, Any]", annotation_store.published(entry)["reading_diagnostic"])
+            return cast("dict[str, Any]", annotation_view.published(entry)["reading_diagnostic"])
 
         application = self._app(config, state, "claude")
         with (
@@ -5670,7 +5677,7 @@ class ReadingRouteTest(unittest.TestCase):
         # A changed setting reads at the new setting, and the old size is gone.
         self.assertNotIn("sizing", records[3])
         self.assertEqual(1_048_576, records[3]["capacity"]["requested_maximum"])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         self.assertNotIn("prompt_sizing", entry)
 
@@ -5698,8 +5705,8 @@ class ReadingRouteTest(unittest.TestCase):
             },
         }
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 config,
                 state,
                 "pi",
@@ -5713,9 +5720,9 @@ class ReadingRouteTest(unittest.TestCase):
         with self._counting_model() as calls, self._serving(application) as port:
             self.assertEqual(202, self._post(port, self._press())[0])
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
-        after = annotation_store.published(entry)["reading_diagnostic"]
+        after = annotation_view.published(entry)["reading_diagnostic"]
         self.assertNotIn("sizing", after)
         self.assertEqual(524_288, after["capacity"]["requested_maximum"])
         # Nor does the Codex press clear what Claude Code reported.
@@ -5768,9 +5775,9 @@ class ReadingRouteTest(unittest.TestCase):
                         served = json.loads(response.read())["annotations"][0]
                     finally:
                         conn.close()
-                entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+                entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
                 assert entry is not None
-                public = annotation_store.published(entry)
+                public = annotation_view.published(entry)
                 self.assertIn("reading_diagnostic", public)
                 measured = public["reading_diagnostic"]
                 self.assertEqual(measured, served["reading_diagnostic"])
@@ -5835,11 +5842,11 @@ class ReadingRouteTest(unittest.TestCase):
             status, _body = self._post(port, self._claude_press(provider="claude"))
             self.assertEqual(202, status)
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(entry["assessment"], annotation_store.published(entry)["assessment"])
-        self.assertEqual("", annotation_store.published(entry)["reading_withheld"])
-        self.assertEqual(1, annotation_store.published(entry)["reading_count"])
+        self.assertEqual(entry["assessment"], annotation_view.published(entry)["assessment"])
+        self.assertEqual("", annotation_view.published(entry)["reading_withheld"])
+        self.assertEqual(1, annotation_view.published(entry)["reading_count"])
 
     def test_actual_assembled_prompt_is_refused_without_rebuilding_to_fit(self) -> None:
         config, state = self._runtime()
@@ -6067,8 +6074,8 @@ class ReadingRouteTest(unittest.TestCase):
     def _serving(self, application: Any) -> Any:
         """The route over a socket, with every outcome a job writes recorded."""
         self.outcomes: list[dict[str, Any]] = []
-        record_reading = annotation_store.record_reading
-        record_withheld = annotation_store.record_withheld
+        record_reading = annotation_readings.record_reading
+        record_withheld = annotation_readings.record_withheld
 
         def reading_written(*args: Any, **kwargs: Any) -> Any:
             self.outcomes.append({"produced": True, "reason": ""})
@@ -6085,8 +6092,8 @@ class ReadingRouteTest(unittest.TestCase):
         try:
             with (
                 mock.patch.object(self, "press_config", application.config),
-                mock.patch.object(annotation_store, "record_reading", reading_written),
-                mock.patch.object(annotation_store, "record_withheld", withheld_written),
+                mock.patch.object(annotation_readings, "record_reading", reading_written),
+                mock.patch.object(annotation_readings, "record_withheld", withheld_written),
             ):
                 yield httpd.server_port
                 self._settle()
@@ -6251,7 +6258,7 @@ class ReadingRouteTest(unittest.TestCase):
         """The condition on enabling, asserted where a curl would try it."""
         config, state = self._runtime()
         with (
-            mock.patch.object(annotation_store, "ABSTENTION_CHECK", "not-run"),
+            mock.patch.object(annotation_records, "ABSTENTION_CHECK", "not-run"),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
         ):
@@ -6292,12 +6299,12 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertIn('<outcome_line n="1">', calls[0])
         self.assertIn('<outcome_line n="2">', calls[0])
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         self.assertEqual({"goal", "line_1", "line_2"}, set(entry["assessment"]["criteria"]))
 
     def test_the_accepted_case_review_allows_one_explicit_reading(self) -> None:
-        self.assertEqual("accepted", annotation_store.ABSTENTION_CHECK)
+        self.assertEqual("accepted", annotation_records.ABSTENTION_CHECK)
         config, state = self._runtime()
         with (
             self._counting_model() as calls,
@@ -6323,9 +6330,9 @@ class ReadingRouteTest(unittest.TestCase):
                 config, state = self._runtime(**runtime_changes)
                 with (
                     mock.patch.object(
-                        annotation_store,
+                        annotation_records,
                         "ABSTENTION_CHECK",
-                        annotation_store.ABSTENTION_CHECK_PASSED,
+                        annotation_records.ABSTENTION_CHECK_PASSED,
                     ),
                     self._counting_model() as calls,
                     self._serving(self._app(config, state)) as port,
@@ -6345,12 +6352,12 @@ class ReadingRouteTest(unittest.TestCase):
         """
         config, state = self._runtime()
         application = self._app(config, state)
-        annotation_store.clear(
+        annotation_discard.clear(
             config, state, "pi", "s1", now=1_700_000_050.0, diagnostic_sink=lambda _m: None
         )
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(application) as port,
@@ -6365,7 +6372,7 @@ class ReadingRouteTest(unittest.TestCase):
         # Refused before the subprocess, like every other gate in this class.
         self.assertEqual([], calls, "the model ran against a discarded session")
         # And nothing was written onto the record: it stays text-free.
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         self.assertNotIn("withheld", entry)
         self.assertNotIn("readings", entry)
@@ -6379,7 +6386,7 @@ class ReadingRouteTest(unittest.TestCase):
         annotation_store.annotate(config, state, "pi", "s1", goal="", output="", now=20.0)
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(application) as port,
@@ -6411,9 +6418,9 @@ class ReadingRouteTest(unittest.TestCase):
                 config, state = self._runtime()
                 with (
                     mock.patch.object(
-                        annotation_store,
+                        annotation_records,
                         "ABSTENTION_CHECK",
-                        annotation_store.ABSTENTION_CHECK_PASSED,
+                        annotation_records.ABSTENTION_CHECK_PASSED,
                     ),
                     self._counting_model() as calls,
                     self._serving(self._app(config, state)) as port,
@@ -6436,7 +6443,7 @@ class ReadingRouteTest(unittest.TestCase):
         config, state = self._runtime()
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
@@ -6485,7 +6492,7 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(runtime_ci_read, "probe_session", return_value=identity),
             mock.patch.dict(os.environ, {"CI_STUB_DIR": str(stub.folder)}),
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(application) as port,
@@ -6623,7 +6630,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(4, len(self.stub.calls))
         self.assertEqual(1, len(self.model_calls))
         self.assertIn("passed on the pull request", self.model_calls[0])
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         stored = entry["assessment"]["ci"]
         self.assertEqual(("acme/widgets", 12), (stored["repository"], stored["number"]))
@@ -6637,7 +6644,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status)
         self.assertEqual([], self.stub.calls)
         self.assertEqual(1, len(self.model_calls))
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         self.assertEqual(runtime_ci_read.ERROR_NO_COMMIT, entry["assessment"]["ci"]["error"])
 
@@ -6649,7 +6656,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual([], self.stub.calls)
         # The reading itself still goes ahead, without the checks.
         self.assertEqual(1, len(self.model_calls))
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         self.assertEqual(runtime_ci_read.ERROR_NO_FOLDER, entry["assessment"]["ci"]["error"])
 
@@ -6782,7 +6789,7 @@ class ReadingRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._open_claude(),
             mock.patch.object(runtime_reading, "CodexReadingModel", _Delayed),
@@ -6839,7 +6846,7 @@ class ReadingRouteTest(unittest.TestCase):
                     gates["reply"].set()
                     self._settle()
                     self.assertNotIn(f"{harness}:s1", self._data(port)["reading_jobs"])
-                entry = annotation_store.find(annotation_store.load(config), harness, "s1")
+                entry = annotation_file.find(annotation_file.load(config), harness, "s1")
                 assert entry is not None
                 self.assertIn("assessment", entry)
 
@@ -6915,7 +6922,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.addCleanup(reading_slot.release, config, "pi:s1")
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
@@ -6939,7 +6946,7 @@ class ReadingRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model(on_collect=exhaust) as calls,
             self._serving(self._app(config, state)) as port,
@@ -6965,7 +6972,7 @@ class ReadingRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
@@ -6992,7 +6999,7 @@ class ReadingRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
@@ -7020,7 +7027,7 @@ class ReadingRouteTest(unittest.TestCase):
                 config, state = self._runtime(**runtime_changes)
                 with (
                     mock.patch.object(
-                        annotation_store, "any_reading_enabled", return_value=any_enabled
+                        annotation_records, "any_reading_enabled", return_value=any_enabled
                     ),
                     self._serving(self._app(config, state)) as port,
                 ):
@@ -7045,7 +7052,7 @@ class ReadingRouteTest(unittest.TestCase):
 
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model(on_collect=turn_off) as calls,
             self._serving(self._app(config, state)) as port,
@@ -7086,7 +7093,7 @@ class ReadingRouteTest(unittest.TestCase):
         config, state = self._runtime()
         with (
             mock.patch.object(
-                annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+                annotation_records, "ABSTENTION_CHECK", annotation_records.ABSTENTION_CHECK_PASSED
             ),
             self._counting_model() as calls,
             self._serving(self._app(config, state)) as port,
@@ -7106,7 +7113,7 @@ class ReadingRouteTest(unittest.TestCase):
         return reading_policy.status(config, now=1_700_000_100.0)["providers"]
 
     def _stamp(self, config: Any, harness: str) -> str:
-        entry = annotation_store.find(annotation_store.load(config), harness, "s1")
+        entry = annotation_file.find(annotation_file.load(config), harness, "s1")
         assert entry is not None
         return str(entry.get("assessment", {}).get("stamp", ""))
 
@@ -7322,7 +7329,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, body)
         self.assertTrue(self.outcomes[-1]["produced"], body)
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
 
@@ -7346,7 +7353,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, body)
         self.assertTrue(self.outcomes[-1]["produced"], body)
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "codex", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "codex", "s1")
         assert entry is not None
         self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
         self.assertIn("ship the parser please", calls[0])
@@ -7362,7 +7369,7 @@ class ReadingRouteTest(unittest.TestCase):
             status, body = self._post(port, self._press(harness="codex"))
         self.assertEqual(202, status, body)
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "codex", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "codex", "s1")
         assert entry is not None
         self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
         self.assertEqual(
@@ -7396,7 +7403,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, body)
         self.assertTrue(self.outcomes[-1]["produced"], body)
         self.assertEqual(1, len(calls))
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         self.assertEqual(reading_wording.SCOPE_MID_FLIGHT, entry["assessment"]["scope"])
         self.assertEqual(
@@ -7443,7 +7450,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual({}, reading_slot.published_jobs(config))
         self.assertEqual([], calls)
         self.assertEqual([], self.outcomes)
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s1")
         assert entry is not None
         self.assertEqual(0, entry.get("readings", 0), "an attempt was counted")
         self.assertEqual(0, reading_policy.status(config, now=1_700_000_100.0)["used"])
@@ -7477,7 +7484,7 @@ class ReadingRouteTest(unittest.TestCase):
             conn.close()
 
     def _saved_revision(self, config: Any) -> Any:
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         return entry["revisions"][-1]
 
@@ -7665,12 +7672,16 @@ class ReadingRouteTest(unittest.TestCase):
 
     def _open_claude(self) -> Any:
         return mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_PASSED,
         )
 
     def _closed_claude(self) -> Any:
         return mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_NOT_RUN,
         )
 
     def test_claude_readings_need_no_second_provider_allow(self) -> None:
@@ -8063,7 +8074,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status, answer)
         self.assertEqual(0, self._checks_sent(calls[0]))
         self.assertNotIn("FAILED tests/test_retry.py", calls[0])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         # Whole, as stored: the store once clipped the cutoff at 240 characters,
         # which cut this clause off after "were not sent".
@@ -8114,7 +8125,7 @@ class ReadingRouteTest(unittest.TestCase):
         )
         self.assertEqual(202, status, answer)
         self.assertEqual([], calls)
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         self.assertNotIn("assessment", entry)
         self.assertEqual(0, reading_policy.status(config, now=1_700_000_100.0)["used"])
@@ -8638,7 +8649,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_keeps_their_pi_note_when_a_spaced_id_is_saved_or_cleared(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         with self._serving(cli.build_application(config, state, clock=time.time)) as port:
 
             def send(sid: str, **change: Any) -> Any:
@@ -8669,7 +8680,7 @@ class AnnotateRouteTest(unittest.TestCase):
         config, state = self._runtime(claude_ids=("abcd1234-new",))
         target = {"harness": "claude", "sid": "abcd1234"}
         annotation_store.annotate(config, state, "claude", "abcd1234", goal="Ship", group="Work")
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         before = path.read_bytes()
         with self._serving(cli.build_application(config, state)) as port:
             for proof in ({}, {"expected_resume_id": ""}):
@@ -8696,7 +8707,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_cannot_discard_a_replacement_with_the_same_revision(self) -> None:
         config, state = self._runtime(claude_ids=("abcd1234-new",))
         annotation_store.annotate(config, state, "claude", "abcd1234", goal="Ship", group="Work")
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         before = path.read_bytes()
         body = {"harness": "claude", "sid": "abcd1234", "clear": True, "expected_revision": 1}
         with self._serving(cli.build_application(config, state)) as port:
@@ -8711,7 +8722,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_can_repair_an_overflowing_number_before_a_save(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         path.write_text(
             '{"entries":[{"harness":"pi","sid":"mine","future":1e400,"group":"Work","revisions":[]}]}'
         )
@@ -8729,14 +8740,14 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_leaves_no_goal_fields_after_discard_and_forget(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         live = {
             "harness": "pi",
             "sid": "mine",
             "future_summary": "My goal",
             "revisions": [{"n": 1, "at": 12, "goal": "My goal", "lines": []}],
         }
-        annotation_store.save(config, (), raw=[live])
+        annotation_file.save(config, (), raw=[live])
         with self._serving(cli.build_application(config, state)) as port:
             body = {"harness": "pi", "sid": "mine", "clear": True, "expected_revision": 1}
             self.assertEqual(1, terminal_client.post(port, "/api/annotate", body).data["removed"])
@@ -8745,12 +8756,12 @@ class AnnotateRouteTest(unittest.TestCase):
             {"harness", "sid", "revisions", "discarded", "discarded_revision"}, set(marker)
         )
         self.assertEqual([], marker["revisions"])
-        self.assertEqual("swept", annotation_store.forget(config))
+        self.assertEqual("swept", annotation_discard.forget(config))
         self.assertEqual([], json.loads(path.read_bytes())["entries"])
 
     def test_a_reader_keeps_each_ambiguous_record_intact_on_an_unrelated_save(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         first = {"n": 1, "at": 12, "goal": "Ship", "lines": [], "extra": "first"}
         second = dict(first, extra="second")
         mine = {"harness": "pi", "sid": "mine", "revisions": [first], "future": "one"}
@@ -8824,8 +8835,8 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def _check_first_codex_save(self, collision: bool) -> None:
         app, spaced = self._older_spelling()
-        annotation_store.save(app.config, ())
-        path = Path(annotation_store.store_path(app.config))
+        annotation_file.save(app.config, ())
+        path = Path(annotation_locks.store_path(app.config))
         before = path.read_bytes()
         original = store_coverage.mtime
 
@@ -8911,7 +8922,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_cannot_edit_or_discard_a_note_from_before_a_codex_replacement(self) -> None:
         app, root = self._legacy_codex_note(("abc",))
         path = next(root.rglob("rollout-0.jsonl"))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         before = notes.read_bytes()
         with self._serving(app) as port:
             url = "/api/session?harness=codex&sid=abc"
@@ -8925,7 +8936,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 reply = terminal_client.post(port, "/api/annotate", body).data
                 self.assertFalse(reply["persisted"])
                 self.assertEqual(before, notes.read_bytes())
-            self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+            self.assertEqual((), annotation_file.fresh(app.config, app.state).entries)
             self.assertEqual(404, terminal_client.get(port, url).status)
             path.write_bytes(original)
             self.assertEqual(
@@ -8937,7 +8948,7 @@ class AnnotateRouteTest(unittest.TestCase):
     ) -> None:
         app, root = self._legacy_codex_note(("abc",))
         path = next(root.rglob("rollout-0.jsonl"))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         before = notes.read_bytes()
         url = "/api/session?harness=codex&sid=abc&latest_prompt=1"
         with self._serving(app) as port:
@@ -8973,7 +8984,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_cannot_discard_an_absent_note_for_an_unverified_session(self) -> None:
         sid = "12345678-1234-1234-1234-123456789012"
         app, root = self._legacy_codex_note((sid,))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         notes.unlink()
         path = next(root.rglob("rollout-0.jsonl"))
         path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
@@ -8994,7 +9005,7 @@ class AnnotateRouteTest(unittest.TestCase):
                         self.assertIn("original resume ID", clear["reason"]["message"])
                     self.assertFalse(notes.exists())
             (row,) = terminal_client.get(port, "/api/data").data["sessions"]
-            self.assertEqual(annotation_store.NO_GOAL_TYPED, row["annotation_goal_why"])
+            self.assertEqual(annotation_records.NO_GOAL_TYPED, row["annotation_goal_why"])
             data = terminal_client.get(port, url).data
             self.assertIn("No saved revision.", terminal_goal.render(data, port=port))
 
@@ -9010,7 +9021,7 @@ class AnnotateRouteTest(unittest.TestCase):
         sid = "12345678-1234-1234-1234-123456789012"
         other = "2" + sid[1:]
         app, root = self._legacy_codex_note((sid, sid + " "), note_sid=sid)
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         before = notes.read_bytes()
         path = next(root.rglob("rollout-1.jsonl"))
         original = path.read_bytes()
@@ -9054,7 +9065,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_recovers_a_goal_when_a_cached_padded_id_changes(self) -> None:
         app, root = self._legacy_codex_note(("abc", "abc "))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         saved = notes.read_bytes()
         notes.unlink()
         path = next(root.rglob("rollout-1.jsonl"))
@@ -9098,7 +9109,7 @@ class AnnotateRouteTest(unittest.TestCase):
             key = {"harness": "pi", "sid": "old"}
             saved = terminal_client.post(port, "/api/annotate", dict(key, goal="Old")).data
             self.assertEqual(1, saved["revision"])
-            self.assertTrue(annotation_store.save(config, ()))
+            self.assertTrue(annotation_file.save(config, ()))
             reply = terminal_client.post(port, "/api/annotate", dict(key, clear=True)).data
             self.assertEqual(
                 (0, None, 0), (reply["removed"], reply["revision"], reply["revision_count"])
@@ -9124,7 +9135,7 @@ class AnnotateRouteTest(unittest.TestCase):
         with self._serving(app) as port, mock.patch.object(runtime_io, "open_harness", opened):
             rows = terminal_client.get(port, "/api/data?all=1").data["sessions"]
             self.assertEqual(
-                dict.fromkeys(ids, ("", annotation_store.CODEX_SCAN_INCOMPLETE)),
+                dict.fromkeys(ids, ("", annotation_words.CODEX_SCAN_INCOMPLETE)),
                 {
                     row["sid"]: (row["annotation_goal"], row["annotation_binding_why"])
                     for row in rows
@@ -9153,7 +9164,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_discarding_nothing_leaves_no_notes_file(self) -> None:
         app, _ = self._legacy_codex_note(("abc",))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         notes.unlink()
         self._record_quotation(app.config, "codex", "abc")
         with self._serving(app) as port:
@@ -9163,7 +9174,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 ("stored", 0, None), (reply["outcome"], reply["removed"], reply["discarded"])
             )
             (row,) = terminal_client.get(port, "/api/data").data["sessions"]
-            self.assertEqual(annotation_store.NO_GOAL_TYPED, row["annotation_goal_why"])
+            self.assertEqual(annotation_records.NO_GOAL_TYPED, row["annotation_goal_why"])
             data = terminal_client.get(port, "/api/session?harness=codex&sid=abc").data
             self.assertIn("No saved revision.", terminal_goal.render(data, port=port))
             self.assertFalse(notes.exists())
@@ -9188,7 +9199,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def _check_still_clocks(self, first: str) -> None:
         app, root = self._legacy_codex_note(("abc",))
         path = next(root.rglob("rollout-0.jsonl"))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         before = notes.read_bytes()
         url = "/api/session?harness=codex&sid=abc&latest_prompt=1"
         stamp = runtime_state.codex_stamp
@@ -9215,7 +9226,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     if first == "busy":
                         stack.enter_context(
                             mock.patch.object(
-                                annotation_store,
+                                annotation_locks,
                                 "_store_locks",
                                 return_value=contextlib.nullcontext(runtime_io.LOCK_BUSY),
                             )
@@ -9245,7 +9256,7 @@ class AnnotateRouteTest(unittest.TestCase):
         sid = "12345678-1234-1234-1234-123456789012"
         other = "2" + sid[1:]
         app, root = self._legacy_codex_note((sid,))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         notes.unlink()
         path = next(root.rglob("rollout-0.jsonl"))
         path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
@@ -9286,7 +9297,7 @@ class AnnotateRouteTest(unittest.TestCase):
         for kind in ("reply", "child", "unrelated", "missing"):
             with self.subTest(kind=kind):
                 app, root = self._legacy_codex_note(("abc",))
-                Path(annotation_store.store_path(app.config)).unlink()
+                Path(annotation_locks.store_path(app.config)).unlink()
                 path = next(root.rglob("rollout-0.jsonl"))
                 head: dict[str, Any] = {"type": "session_meta", "payload": {"id": "abc"}}
                 if kind == "reply":
@@ -9319,7 +9330,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_checking_a_first_discard_rechecks_a_cached_codex_declaration(self) -> None:
         sid = "12345678-1234-1234-1234-123456789012"
         app, root = self._legacy_codex_note((sid,))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         notes.unlink()
         path = next(root.rglob("rollout-0.jsonl"))
         path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
@@ -9417,16 +9428,16 @@ class AnnotateRouteTest(unittest.TestCase):
                 self.assertEqual("", row["annotation_goal"])
                 data = terminal_client.get(port, f"/api/session?harness=codex&sid={sid}").data
                 self.assertIn(
-                    annotation_store.CODEX_SCAN_INCOMPLETE, terminal_goal.render(data, port=port)
+                    annotation_words.CODEX_SCAN_INCOMPLETE, terminal_goal.render(data, port=port)
                 )
 
             scan = codex.RolloutScan()
-            annotation_store.refresh(app.config, app.state, codex_scan=scan)
+            annotation_file.refresh(app.config, app.state, codex_scan=scan)
             with store_coverage.capture(enabled=True) as coverage:
                 scan.for_collection(app.config, app.state)
             self.assertTrue(coverage.incomplete)
             sibling.unlink()
-            annotation_store.refresh(app.config, app.state)
+            annotation_file.refresh(app.config, app.state)
             recovered = app.collect(show_all=True, codex_scan=scan)["sessions"]
             self.assertEqual(
                 {"abc": "Legacy", sid: "Mine"}, {r["sid"]: r["annotation_goal"] for r in recovered}
@@ -9441,7 +9452,7 @@ class AnnotateRouteTest(unittest.TestCase):
             sibling.with_name("rollout-1.jsonl").unlink()
             data = terminal_client.get(port, f"/api/session?harness=codex&sid={sid}").data
             self.assertIn(
-                annotation_store.CODEX_SCAN_INCOMPLETE, terminal_goal.render(data, port=port)
+                annotation_words.CODEX_SCAN_INCOMPLETE, terminal_goal.render(data, port=port)
             )
 
     def test_a_reader_sees_no_saved_goal_before_a_codex_file_declares_its_session(self) -> None:
@@ -9458,7 +9469,7 @@ class AnnotateRouteTest(unittest.TestCase):
         self, sid: str, head: str, declaration: str, *, unrelated: bool
     ) -> None:
         app, root = self._legacy_codex_note((sid,))
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         if unrelated:
             # Neither a readable nor a held note from another harness owns this UUID.
             other = {"n": 1, "at": app.clock(), "goal": "Other", "lines": []}
@@ -9467,7 +9478,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 {"harness": "gemini", "sid": sid, "revisions": [{**other, "n": -1}]},
             ]
             self.assertTrue(
-                annotation_store.save(app.config, annotation_store.load(app.config), raw=raw)
+                annotation_file.save(app.config, annotation_file.load(app.config), raw=raw)
             )
         else:
             notes.unlink()
@@ -9484,7 +9495,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 app.snapshot.clear()
                 (row,) = terminal_client.get(port, "/api/data").data["sessions"]
                 self.assertFalse(row["annotation_goal_unreadable"])
-                self.assertEqual(annotation_store.NO_GOAL_TYPED, row["annotation_goal_why"])
+                self.assertEqual(annotation_records.NO_GOAL_TYPED, row["annotation_goal_why"])
                 self.assertIsNone(row["annotation_revision"])
                 data = terminal_client.get(port, url).data
                 self.assertEqual(
@@ -9503,7 +9514,7 @@ class AnnotateRouteTest(unittest.TestCase):
         sid = "12345678-1234-1234-1234-123456789012"
         app, root = self._legacy_codex_note((sid,))
         raw = {"harness": "codex", "sid": sid, "revisions": [{"n": -1, "goal": "Mine"}]}
-        self.assertTrue(annotation_store.save(app.config, (), raw=[raw]))
+        self.assertTrue(annotation_file.save(app.config, (), raw=[raw]))
         path = next(root.rglob("rollout-0.jsonl"))
         path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
         path.write_text('{"type":"response_item","payload":{"role":"assistant"}}\n')
@@ -9522,7 +9533,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 app.config, app.state, "codex", sid, goal="Mine", group="Work"
             ),
         )
-        notes = Path(annotation_store.store_path(app.config))
+        notes = Path(annotation_locks.store_path(app.config))
         before = notes.read_bytes()
         path = next(root.rglob("rollout-0.jsonl"))
         original = path.read_bytes()
@@ -9581,7 +9592,7 @@ class AnnotateRouteTest(unittest.TestCase):
         sibling = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
         sibling.write_text('{"type":"response_item","payload":{"role":"assistant"}}\n')
         with mock.patch.object(
-            annotation_store,
+            annotation_locks,
             "_store_locks",
             return_value=contextlib.nullcontext(runtime_io.LOCK_BUSY),
         ):
@@ -9599,9 +9610,9 @@ class AnnotateRouteTest(unittest.TestCase):
         scan.read(app.config, app.state)
         scan.incomplete = True
         (row,) = app.collect(show_all=True, codex_scan=scan)["sessions"]
-        self.assertEqual(annotation_store.CODEX_SCAN_INCOMPLETE, row["annotation_binding_why"])
+        self.assertEqual(annotation_words.CODEX_SCAN_INCOMPLETE, row["annotation_binding_why"])
         generation = app.snapshot.generation()
-        self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+        self.assertEqual((), annotation_file.fresh(app.config, app.state).entries)
         self.assertGreater(app.snapshot.generation(), generation)
         (row,) = app.collect(show_all=True)["sessions"]
         self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
@@ -9609,7 +9620,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_hidden_codex_note_cannot_change_intent_revision_while_a_save_waits(self) -> None:
         sid = "12345678-1234-1234-1234-123456789012"
         app, root = self._legacy_codex_note((sid,))
-        baseline = app.intent_revision(annotation_store.load(app.config), (), now=app.clock())
+        baseline = app.intent_revision(annotation_file.load(app.config), (), now=app.clock())
         self.assertEqual(
             "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
         )
@@ -9619,7 +9630,7 @@ class AnnotateRouteTest(unittest.TestCase):
         old = app.clock() - (app.config.window_hours + 1) * 3600
         os.utime(sibling, (old, old))
         with mock.patch.object(
-            annotation_store,
+            annotation_locks,
             "_store_locks",
             return_value=contextlib.nullcontext(runtime_io.LOCK_BUSY),
         ):
@@ -9634,16 +9645,16 @@ class AnnotateRouteTest(unittest.TestCase):
         path = next(root.rglob("rollout-0.jsonl"))
         original = path.read_bytes()
         path.write_text('{"type":"response_item","payload":{"id":"abc"}}\n')
-        cached = annotation_store.refresh(app.config, app.state)
+        cached = annotation_file.refresh(app.config, app.state)
         path.write_bytes(original)
         overlays = app._apply_overlays
 
         def recover(rows: Any, *, now: float) -> Any:
-            self.assertTrue(annotation_store.fresh(app.config, app.state).entries)
+            self.assertTrue(annotation_file.fresh(app.config, app.state).entries)
             return overlays(rows, now=now)
 
         with (
-            mock.patch.object(annotation_store, "refresh", return_value=cached),
+            mock.patch.object(annotation_file, "refresh", return_value=cached),
             mock.patch.object(app, "_apply_overlays", recover),
         ):
             (row,) = app.collect(show_all=True)["sessions"]
@@ -9659,7 +9670,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
         def replace(rows: Any, *, now: float) -> Any:
             path.write_bytes(path.read_bytes().replace(b'"abc"', b'"another"'))
-            self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+            self.assertEqual((), annotation_file.fresh(app.config, app.state).entries)
             return overlays(rows, now=now)
 
         with mock.patch.object(app, "_apply_overlays", replace):
@@ -9772,7 +9783,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 app.clock(),
                 [{"type": "session_meta", "payload": {"id": "abc "}}],
             )
-            annotation_store.refresh(app.config, app.state)
+            annotation_file.refresh(app.config, app.state)
             return finish(*args, **kwargs)
 
         with (
@@ -9792,7 +9803,7 @@ class AnnotateRouteTest(unittest.TestCase):
         old = next(root.rglob("rollout-0.jsonl"))
         path = old.rename(old.with_name(f"rollout-{sid}.jsonl"))
         read = runtime_io.read_first_json
-        check = annotation_store._check_codex
+        check = annotation_file._check_codex
         raced: list[str] = []
 
         def append(config: Any, filename: str) -> Any:
@@ -9821,7 +9832,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     ("Mine", root.name), (row["annotation_goal"], Path(row["project"]).name)
                 )
             raced.clear()
-            with mock.patch.object(annotation_store, "_check_codex", locked):
+            with mock.patch.object(annotation_file, "_check_codex", locked):
                 reply = terminal_client.post(
                     port,
                     "/api/annotate",
@@ -10103,7 +10114,7 @@ class AnnotateRouteTest(unittest.TestCase):
         def replaced(**kwargs: Any) -> Any:
             if not kwargs["show_all"]:
                 path.write_bytes(path.read_bytes().replace(b'"abc"', b'"different"'))
-                annotation_store.refresh(app.config, app.state)
+                annotation_file.refresh(app.config, app.state)
             return collect(**kwargs)
 
         with self._serving(app) as port, mock.patch.object(app, "collect_json", replaced):
@@ -10240,14 +10251,14 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_keeps_a_readable_file_when_extensions_leave_no_room_for_a_group(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         live = {
             "harness": "pi",
             "sid": "mine",
             "future": "x" * 500,
             "revisions": [{"n": 1, "at": 12, "goal": "Ship", "lines": []}],
         }
-        annotation_store.save(config, (), raw=[live])
+        annotation_file.save(config, (), raw=[live])
         before = path.read_bytes()
         config = dataclasses.replace(config, annotation_read_cap_bytes=len(before) + 10)
         with self._serving(cli.build_application(config, state)) as port:
@@ -10268,7 +10279,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_cannot_use_true_as_revision_one_for_a_group_or_discard(self) -> None:
         config, state = self._runtime(claude_ids=("abcd1234-new",))
         annotation_store.annotate(config, state, "claude", "abcd1234", goal="Ship")
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         before = path.read_bytes()
         with self._serving(cli.build_application(config, state)) as port:
             for edit in ({"group": "Work"}, {"clear": True}):
@@ -10288,7 +10299,7 @@ class AnnotateRouteTest(unittest.TestCase):
         )
         self.assertEqual(
             "refused",
-            annotation_store.clear(
+            annotation_discard.clear(
                 config, state, "claude", "abcd1234", expected_resume_id="", expected_revision=True
             ),
         )
@@ -10296,7 +10307,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_keeps_extra_fields_on_saved_words_and_discard_markers(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         extra = {"future": {"items": [None, 1, True]}}
         marker = dict(
             extra, harness="pi", sid="gone", revisions=[], discarded=123, discarded_revision=1
@@ -10318,7 +10329,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 }
             ],
         )
-        annotation_store.save(config, (), raw=[marker, live])
+        annotation_file.save(config, (), raw=[marker, live])
         with self._serving(cli.build_application(config, state)) as port:
             for sid in ("other", "gone", "live"):
                 with self.subTest(sid=sid):
@@ -10337,7 +10348,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_gets_repair_advice_for_nonstandard_numbers_before_any_save(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         with self._serving(cli.build_application(config, state)) as port:
             for token in ("Infinity", "-Infinity", "NaN"):
                 with self.subTest(token=token):
@@ -10359,7 +10370,7 @@ class AnnotateRouteTest(unittest.TestCase):
         for mode in ("empty", "partial", "oversize", "other"):
             app, spaced = self._older_spelling()
             app.config = dataclasses.replace(app.config, plan_enabled=False)
-            store = Path(annotation_store.store_path(app.config))
+            store = Path(annotation_locks.store_path(app.config))
             before = store.read_bytes()
             with self.subTest(mode=mode), self._serving(app) as port:
                 url = "/api/data?all=1"
@@ -10433,7 +10444,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_codex_conflict_retires_without_note_keys(self) -> None:
         app, spaced = self._older_spelling()
         app.collect(show_all=True)
-        self.assertTrue(annotation_store.save(app.config, ()))
+        self.assertTrue(annotation_file.save(app.config, ()))
         self.assertGreater(app.state.codex_scan_generation, 0)
         spaced.unlink()
         app.collect(show_all=True)
@@ -10443,17 +10454,17 @@ class AnnotateRouteTest(unittest.TestCase):
         app, _ = self._legacy_codex_note(("abc",))
         scan = codex.RolloutScan()
         with mock.patch.object(codex, "_rollouts", side_effect=OSError):
-            annotation_store.refresh(app.config, app.state, codex_scan=scan)
+            annotation_file.refresh(app.config, app.state, codex_scan=scan)
         self.assertIsInstance(scan.error, OSError)
-        annotation_store.refresh(app.config, app.state)
-        annotation_store.refresh(app.config, app.state, codex_scan=scan)
+        annotation_file.refresh(app.config, app.state)
+        annotation_file.refresh(app.config, app.state, codex_scan=scan)
         self.assertIsNotNone(scan.result)
         self.assertFalse(app.state.codex_unverified)
 
     def test_codex_witnesses_survive_an_incomplete_listing_only_until_confirmed_gone(self) -> None:
         app, root = self._legacy_codex_note(("abc", "abc ", "unrelated"))
         spaced = next(root.rglob("rollout-1.jsonl"))
-        annotation_store.refresh(app.config, app.state)
+        annotation_file.refresh(app.config, app.state)
         original = store_coverage.mtime
 
         def missed(filename: str) -> Any:
@@ -10463,37 +10474,35 @@ class AnnotateRouteTest(unittest.TestCase):
             return original(filename)
 
         with mock.patch.object(store_coverage, "mtime", missed):
-            annotation_store.refresh(app.config, app.state)
+            annotation_file.refresh(app.config, app.state)
         self.assertIn(("abc", str(spaced)), app.state.codex_note_witnesses)
         spaced.unlink()
-        annotation_store.refresh(app.config, app.state)
+        annotation_file.refresh(app.config, app.state)
         plain = next(root.rglob("rollout-0.jsonl"))
         self.assertEqual({("abc", str(plain))}, app.state.codex_note_witnesses)
-        self.assertTrue(annotation_store.save(app.config, ()))
-        annotation_store.refresh(app.config, app.state)
+        self.assertTrue(annotation_file.save(app.config, ()))
+        annotation_file.refresh(app.config, app.state)
         self.assertFalse(app.state.codex_note_witnesses)
         self.assertEqual(
             "stored",
             annotation_store.annotate(app.config, app.state, "codex", "unrelated", goal="New"),
         )
         self.assertTrue(app.state.codex_note_witnesses)
-        Path(annotation_store.store_path(app.config)).unlink()
-        annotation_store.refresh(app.config, app.state)
+        Path(annotation_locks.store_path(app.config)).unlink()
+        annotation_file.refresh(app.config, app.state)
         self.assertFalse(app.state.codex_note_witnesses)
 
     def test_codex_note_paths_shrink(self) -> None:
         app, root = self._legacy_codex_note(("abc", "xyz", "abc "))
         annotation_store.annotate(app.config, app.state, "codex", "xyz", goal="Second")
         self.assertEqual({"abc", "xyz"}, set(app.state.codex_note_paths))
-        entry = annotation_store.find(
-            annotation_store.refresh(app.config, app.state), "codex", "xyz"
-        )
+        entry = annotation_file.find(annotation_file.refresh(app.config, app.state), "codex", "xyz")
         assert entry
-        self.assertTrue(annotation_store.save(app.config, (entry,)))
+        self.assertTrue(annotation_file.save(app.config, (entry,)))
         with mock.patch.object(
             runtime_io, "read_first_json", wraps=runtime_io.read_first_json
         ) as read:
-            annotation_store.refresh(app.config, app.state)
+            annotation_file.refresh(app.config, app.state)
         self.assertEqual(
             [str(next(root.rglob("rollout-1.jsonl")))],
             [call.args[1] for call in read.call_args_list],
@@ -10520,13 +10529,13 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_saving_elsewhere_first_cannot_evict_an_ambiguous_note(self) -> None:
         app, _ = self._older_spelling()
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         legacy = json.loads(path.read_bytes())["entries"][0]
         notes = [
             {"harness": "pi", "sid": str(i), "revisions": legacy["revisions"]}
             for i in range(app.config.annotation_max_sessions - 1)
         ]
-        annotation_store.save(app.config, (), raw=[legacy, *notes])
+        annotation_file.save(app.config, (), raw=[legacy, *notes])
         result = annotation_store.annotate(app.config, app.state, "pi", "other", goal="Ship")
         self.assertEqual("stored", result)
         self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
@@ -10596,7 +10605,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_cannot_discard_when_the_first_codex_scan_fails(self) -> None:
         app, _ = self._older_spelling()
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         before = path.read_bytes()
         with (
             self._serving(app) as port,
@@ -10609,7 +10618,7 @@ class AnnotateRouteTest(unittest.TestCase):
             )
             self.assertFalse(reply.data["persisted"])
             self.assertEqual(
-                annotation_store.CODEX_SCAN_INCOMPLETE, reply.data["reason"]["message"]
+                annotation_words.CODEX_SCAN_INCOMPLETE, reply.data["reason"]["message"]
             )
             self.assertEqual(before, path.read_bytes())
 
@@ -10650,7 +10659,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_cannot_discard_after_a_failed_codex_scan(self) -> None:
         app, _ = self._older_spelling()
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         before = path.read_bytes()
         with self._serving(app) as port:
             terminal_client.get(port, "/api/data?all=1")
@@ -10670,7 +10679,7 @@ class AnnotateRouteTest(unittest.TestCase):
         self,
     ) -> None:
         app, root = self._legacy_codex_note(("abc",))
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         before = path.read_bytes()
         with self._serving(app) as port:
             terminal_client.get(port, "/api/data?all=1")
@@ -10695,7 +10704,7 @@ class AnnotateRouteTest(unittest.TestCase):
     ) -> None:
         for adopt in (False, True):
             app, _ = self._older_spelling()
-            path = Path(annotation_store.store_path(app.config))
+            path = Path(annotation_locks.store_path(app.config))
             before = path.read_bytes()
             reader = ReadingRouteTest()
             reader.press_config = app.config
@@ -10760,9 +10769,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     self.assertTrue(reply.data["persisted"])
                     self.assertEqual(label, reply.data["saved_group"])
                     self.assertEqual(1, reply.data["revision"])
-                    entry = annotation_store.find(
-                        annotation_store.load(config), "claude", "abcd1234"
-                    )
+                    entry = annotation_file.find(annotation_file.load(config), "claude", "abcd1234")
                     assert entry is not None
                     self.assertEqual(label, entry["group"])
 
@@ -10771,7 +10778,7 @@ class AnnotateRouteTest(unittest.TestCase):
         self.assertEqual(
             "stored", annotation_store.annotate(config, state, "pi", "other", goal="Mine")
         )
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         with self._serving(cli.build_application(config, state, clock=time.time)) as port:
 
             def send(group: str, **proof: str) -> Any:
@@ -10800,7 +10807,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_cannot_share_or_clear_a_note_through_a_lossy_codex_id(self) -> None:
         config, state = self._runtime()
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         stem = "token=1234567 " + "a" * 47
         unsafe = ("mine ", "token=1234567", "token=7654321", stem + " x", stem + " y")
         for run in range(2):
@@ -10831,7 +10838,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_keeps_their_group_when_masking_would_clip_a_suffix(self) -> None:
         config, state = self._runtime()
         key = {"harness": "pi", "sid": "mine"}
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         with self._serving(cli.build_application(config, state, clock=time.time)) as port:
             saved = terminal_client.post(port, "/api/annotate", {**key, "group": "Prior"})
             self.assertEqual("Prior", saved.data["saved_group"])
@@ -10845,7 +10852,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_can_reload_every_group_the_save_accepts_after_masking(self) -> None:
         config, state = self._runtime()
         key = {"harness": "pi", "sid": "mine"}
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         for run, outcome in enumerate(("stored", "unchanged")):
             state = build_runtime_state(config, started=time.time())
             with self._serving(cli.build_application(config, state, clock=time.time)) as port:
@@ -10863,8 +10870,8 @@ class AnnotateRouteTest(unittest.TestCase):
                             self.assertEqual(outcome, reply.data["outcome"])
                             self.assertTrue(reply.data["persisted"])
                             self.assertEqual(size + 2, len(reply.data["saved_group"]))
-                            entry = annotation_store.find(
-                                annotation_store.load(config), "pi", str(size)
+                            entry = annotation_file.find(
+                                annotation_file.load(config), "pi", str(size)
                             )
                             assert entry is not None
                             self.assertEqual(reply.data["saved_group"], entry["group"])
@@ -10891,8 +10898,8 @@ class AnnotateRouteTest(unittest.TestCase):
                     self.assertIsNone(reply.data["reason"])
                 self.assertIsNone(reply.data["saved_revision"])
                 self.assertIsNone(reply.data["saved_group"])
-                self.assertEqual((), annotation_store.active(config, state))
-                self.assertFalse(Path(annotation_store.store_path(config)).exists())
+                self.assertEqual((), annotation_file.active(config, state))
+                self.assertFalse(Path(annotation_locks.store_path(config)).exists())
 
     def test_a_reader_gets_a_group_label_only_when_the_group_persists(self) -> None:
         config, state = self._runtime(claude_ids=("abcd1234-first", "abcd1234-second"))
@@ -10916,7 +10923,7 @@ class AnnotateRouteTest(unittest.TestCase):
             collision = send(harness="claude", sid="abcd1234", group="New")
             self.assertEqual("unmatchable_session", collision["reason"]["code"])
             stale = send(goal="Other", expected_revision=0, group="New")
-            with mock.patch.object(annotation_store, "save", return_value=False):
+            with mock.patch.object(annotation_file, "save", return_value=False):
                 failed = send(group="New")
             for result, outcome in (
                 (collision, "refused"),
@@ -10954,15 +10961,15 @@ class AnnotateRouteTest(unittest.TestCase):
             "group": "Work",
             "revisions": [{"n": 1, "at": now, "goal": "Legacy", "lines": []}],
         }
-        self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
+        self.assertTrue(annotation_file.save(config, (), raw=[legacy]))
         return cli.build_application(config, state, clock=lambda: now), root
 
     def test_a_reader_cannot_clear_a_rejected_discard_with_a_stale_revision(self) -> None:
         config, state = self._runtime()
         target = {"harness": "pi", "sid": "bad"}
         record = dict(target, discarded=10**400, discarded_revision=7, revisions=[])
-        self.assertTrue(annotation_store.save(config, (), raw=[record]))
-        path = Path(annotation_store.store_path(config))
+        self.assertTrue(annotation_file.save(config, (), raw=[record]))
+        path = Path(annotation_locks.store_path(config))
         before = path.read_bytes()
         with self._serving(cli.build_application(config, state)) as port:
             save = dict(target, goal="New", expected_revision=0)
@@ -10986,7 +10993,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_with_only_pi_notes_skips_show_all_even_with_two_codex_spellings(self) -> None:
         app, _ = self._legacy_codex_note(("abc", "abc "))
-        self.assertTrue(annotation_store.save(app.config, ()))
+        self.assertTrue(annotation_file.save(app.config, ()))
         with self._serving(app) as port:
             terminal_client.get(port, "/api/data")
             body = {"harness": "pi", "sid": "abc", "goal": "Pi"}
@@ -11009,14 +11016,14 @@ class AnnotateRouteTest(unittest.TestCase):
 
     def test_a_reader_grouping_a_session_at_the_note_limit_is_told_it_cannot_fit(self) -> None:
         app, _ = self._legacy_codex_note(("abc", "abc ", "new"))
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         legacy = json.loads(path.read_bytes())["entries"][0]
         limit = app.config.annotation_max_sessions
         notes = [
             {"harness": "pi", "sid": str(i), "revisions": legacy["revisions"]}
             for i in range(limit - 1)
         ]
-        self.assertTrue(annotation_store.save(app.config, (), raw=[legacy, *notes]))
+        self.assertTrue(annotation_file.save(app.config, (), raw=[legacy, *notes]))
         before = path.read_bytes()
         with self._serving(app) as port:
             terminal_client.get(port, "/api/data?all=1")
@@ -11044,7 +11051,7 @@ class AnnotateRouteTest(unittest.TestCase):
             with self.subTest(ids=ids), self._serving(app) as port:
                 history = terminal_client.get(port, "/api/annotations")
                 self.assertEqual([], history.data["annotations"])
-                self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+                self.assertEqual((), annotation_file.fresh(app.config, app.state).entries)
                 board = terminal_client.get(port, "/api/data").data["sessions"]
                 self.assertCountEqual(ids, [row["sid"] for row in board])
                 for row in board:
@@ -11062,7 +11069,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 history = terminal_client.get(port, "/api/annotations")
                 self.assertEqual(["abcd"], [r["sid"] for r in history.data["annotations"]])
                 self.assertIn(
-                    b"legacy_field", Path(annotation_store.store_path(app.config)).read_bytes()
+                    b"legacy_field", Path(annotation_locks.store_path(app.config)).read_bytes()
                 )
                 next(root.rglob(f"rollout-{1 - ids.index('abc')}.jsonl")).unlink()
                 app.snapshot.clear()
@@ -11077,7 +11084,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 reply = terminal_client.post(port, "/api/annotate", change)
                 self.assertEqual("stored", reply.data["outcome"])
                 self.assertEqual("Team", reply.data["saved_group"])
-                entry = annotation_store.find(annotation_store.load(app.config), "codex", "abc")
+                entry = annotation_file.find(annotation_file.load(app.config), "codex", "abc")
                 self.assertEqual("Team", entry and entry.get("group"))
 
     def test_a_reader_opening_history_or_clearing_first_is_protected_from_an_older_spelling(
@@ -11116,10 +11123,10 @@ class AnnotateRouteTest(unittest.TestCase):
             *[spec for spec in app.harnesses if spec.key != "pi"],
             ReadingRouteTest._one_session_harness(sid="abc"),
         )
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         legacy = json.loads(path.read_bytes())["entries"][0]
         pi = dict(legacy, harness="pi", group="Before")
-        self.assertTrue(annotation_store.save(app.config, (), raw=[legacy, pi]))
+        self.assertTrue(annotation_file.save(app.config, (), raw=[legacy, pi]))
         with self._serving(app) as port:
             board = terminal_client.get(port, "/api/data").data["sessions"]
             row = next(row for row in board if row["harness"] == "pi")
@@ -11183,11 +11190,11 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_a_reader_cannot_change_a_legacy_codex_note_from_either_spelling(self) -> None:
         ids = ("abc", "abc ")
         app, _ = self._legacy_codex_note(ids)
-        path = Path(annotation_store.store_path(app.config))
+        path = Path(annotation_locks.store_path(app.config))
         before = path.read_bytes()
         with self._serving(app) as port:
             with mock.patch.object(
-                annotation_store, "clear", wraps=annotation_store.clear
+                annotation_discard, "clear", wraps=annotation_discard.clear
             ) as clear:
                 body = {"harness": "codex", "sid": "abc", "clear": True}
                 reply = terminal_client.post(port, "/api/annotate", body)
@@ -11213,7 +11220,7 @@ class AnnotateRouteTest(unittest.TestCase):
             reason: dict[str, str | int] = {}
             self.assertEqual(
                 "refused",
-                annotation_store.clear(app.config, app.state, "codex", "abc", reason=reason),
+                annotation_discard.clear(app.config, app.state, "codex", "abc", reason=reason),
             )
             self.assertEqual(self.COLLISION_ADVICE, reason["message"])
             self.assertEqual(before, path.read_bytes())
@@ -11241,7 +11248,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 "stored",
                 annotation_store.annotate(config, state, "claude", "12345678", goal="Mine"),
             )
-            path = Path(annotation_store.store_path(config))
+            path = Path(annotation_locks.store_path(config))
             before = path.read_bytes()
             for sid in ids:
                 with self.subTest(length=len(sid)):
@@ -11281,7 +11288,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     "sid": ids[1],
                     "revisions": [{"n": 1, "at": now, "goal": "Other goal", "lines": []}],
                 }
-                self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
+                self.assertTrue(annotation_file.save(config, (), raw=[legacy]))
                 app = cli.build_application(config, state, clock=lambda: now)
                 with self._serving(app) as port:
                     if ids[0] in visible:
@@ -11310,7 +11317,7 @@ class AnnotateRouteTest(unittest.TestCase):
                     for sid in visible:
                         if sid != ids[0]:
                             self._check_codex_save(port, sid)
-                    stored = json.loads(Path(annotation_store.store_path(config)).read_bytes())
+                    stored = json.loads(Path(annotation_locks.store_path(config)).read_bytes())
                     self.assertIn(legacy, stored["entries"])
 
     def _check_codex_save(self, port: int, sid: str) -> None:
@@ -11371,7 +11378,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
         self.assertEqual((200, 200), (typed, settled))
         self.assertIs(True, json.loads(body)["persisted"])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "abcd1234")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "abcd1234")
         assert entry is not None
         mark = entry.get("settled")
         assert mark is not None
@@ -11393,7 +11400,7 @@ class AnnotateRouteTest(unittest.TestCase):
         # There is no baseline to answer about, so nothing is written and the
         # reply says so rather than minting an empty annotation to hang a mark on.
         self.assertIs(False, json.loads(body)["persisted"])
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_an_unwritable_store_answers_ok_with_persisted_false(self) -> None:
         """DRC-4533: the reply the page's `unpersisted` cue is written against.
@@ -11434,7 +11441,7 @@ class AnnotateRouteTest(unittest.TestCase):
         # The revision is still minted and served, because this process holds it.
         self.assertEqual(1, answer["revision"])
         # And nothing reached disk, which is what makes the cue's wording true.
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_the_reply_names_the_outcome_beside_persisted(self) -> None:
         """DRC-4543: `persisted` is one bit and the page has four sentences.
@@ -11522,14 +11529,14 @@ class AnnotateRouteTest(unittest.TestCase):
                     "stored",
                     annotation_store.annotate(config, state, "claude", "abcd1234", goal="Original"),
                 )
-                path = Path(annotation_store.store_path(config))
+                path = Path(annotation_locks.store_path(config))
                 before = path.read_bytes()
                 original = (
                     Path(config.store_roots["claude.projects"][0]) / "fixture/abcd1234-full.jsonl"
                 )
 
                 def replace_after_read(
-                    cfg: Any, original: Path = original, read: Any = annotation_store._read_store
+                    cfg: Any, original: Path = original, read: Any = annotation_file._read_store
                 ) -> Any:
                     store = read(cfg)
                     if original.exists():
@@ -11539,7 +11546,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 with (
                     self._serving(cli.build_application(config, state, clock=time.time)) as port,
                     mock.patch.object(
-                        annotation_store, "_read_store", side_effect=replace_after_read
+                        annotation_file, "_read_store", side_effect=replace_after_read
                     ),
                 ):
                     reply = terminal_client.post(
@@ -11550,11 +11557,11 @@ class AnnotateRouteTest(unittest.TestCase):
                         {
                             "code": "unmatchable_session",
                             "message": (
-                                annotation_store.CLAUDE_GROUP_UNPROVEN
+                                annotation_words.CLAUDE_GROUP_UNPROVEN
                                 if "group" in change
-                                else annotation_store.CLAUDE_DISCARD_UNPROVEN
+                                else annotation_words.CLAUDE_DISCARD_UNPROVEN
                                 if "clear" in change
-                                else annotation_store.CLAUDE_ID_UNPROVEN
+                                else annotation_words.CLAUDE_ID_UNPROVEN
                             ),
                         },
                         reply["reason"],
@@ -11583,7 +11590,7 @@ class AnnotateRouteTest(unittest.TestCase):
         answer = json.loads(body)
         self.assertIs(True, answer["persisted"])
         self.assertEqual(1, answer["revision"])
-        entry = annotation_store.find(annotation_store.load(config), "claude", "abcd1234")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "abcd1234")
         assert entry is not None
         self.assertEqual("Ship the cockpit", entry["revisions"][-1]["goal"])
         self.assertIsNone(
@@ -11606,7 +11613,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 ).encode(),
             )
         self.assertEqual(400, status)
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_a_non_string_identity_is_refused_too(self) -> None:
         """`harness` and `sid` reach `safe_text` by the same path the text does.
@@ -11620,7 +11627,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 port, json.dumps({"harness": {"k": "v"}, "sid": ["a"], "goal": "x"}).encode()
             )
         self.assertEqual(400, status)
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_clearing_removes_what_was_typed(self) -> None:
         config, state = self._runtime()
@@ -11633,7 +11640,7 @@ class AnnotateRouteTest(unittest.TestCase):
         self.assertIsNone(json.loads(body)["revision"])
         # What was typed is gone; what stands in its place is a record with no
         # revisions and no text (DRC-4565).
-        stored = annotation_store.load(config)
+        stored = annotation_file.load(config)
         self.assertEqual(1, len(stored))
         self.assertEqual((), stored[0]["revisions"])
         self.assertNotIn("G", json.dumps(stored[0]))
@@ -11674,7 +11681,7 @@ class AnnotateRouteTest(unittest.TestCase):
             )
 
         answer = json.loads(body)
-        self.assertEqual(annotation_store.OUTCOME_STORED, answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_STORED, answer["outcome"])
         self.assertEqual(3, answer["revision"])
         self.assertEqual(1, answer["revision_count"])
         self.assertIsNone(answer["discarded"])
@@ -11682,7 +11689,7 @@ class AnnotateRouteTest(unittest.TestCase):
     def test_clearing_withdraws_what_was_raised_against_the_cleared_words(self) -> None:
         """DRC-4514. `SECURITY.md` says a clear takes the words off this route.
 
-        `annotations.clear` deletes every revision and reaches no other store,
+        `annotation_discard.clear` deletes every revision and reaches no other store,
         and `/api/annotations` began serving the departure store on the same
         branch, so the invariant went false: measured end to end, a goal cleared
         and replaced served the withdrawn clause verbatim under a model's
@@ -11739,13 +11746,13 @@ class AnnotateRouteTest(unittest.TestCase):
 
         answer = json.loads(body)
         self.assertIs(True, answer["ok"])
-        self.assertEqual(annotation_store.OUTCOME_STORED, answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_STORED, answer["outcome"])
         self.assertIn(
             answer["outcome"],
             (
-                annotation_store.OUTCOME_STORED,
-                annotation_store.OUTCOME_REFUSED,
-                annotation_store.OUTCOME_UNWRITABLE,
+                annotation_words.OUTCOME_STORED,
+                annotation_words.OUTCOME_REFUSED,
+                annotation_words.OUTCOME_UNWRITABLE,
             ),
         )
         self.assertIsNone(answer["revision"])
@@ -11792,11 +11799,11 @@ class AnnotateRouteTest(unittest.TestCase):
             )
 
         answer = json.loads(body)
-        self.assertEqual(annotation_store.OUTCOME_STORED, answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_STORED, answer["outcome"])
         self.assertIs(False, answer["withdrew"])
         # And the reply is honest about both halves at once: the words the
         # reader typed are gone, and the quotation of them is not.
-        entry = annotation_store.find(annotation_store.load(config), "pi", "s")
+        entry = annotation_file.find(annotation_file.load(config), "pi", "s")
         assert entry is not None
         self.assertEqual((), entry["revisions"])
         self.assertNotIn("do not touch the board", json.dumps(entry))
@@ -12115,8 +12122,8 @@ class ConsentNoticeHandlerTest(unittest.TestCase):
             nonlocal application
             application = app
             fixture.outcomes = []
-            record_reading = annotation_store.record_reading
-            record_withheld = annotation_store.record_withheld
+            record_reading = annotation_readings.record_reading
+            record_withheld = annotation_readings.record_withheld
 
             def written(*args: Any, **kwargs: Any) -> Any:
                 fixture.outcomes.append({"produced": True, "reason": ""})
@@ -12130,8 +12137,8 @@ class ConsentNoticeHandlerTest(unittest.TestCase):
 
             with (
                 mock.patch.object(fixture, "press_config", app.config),
-                mock.patch.object(annotation_store, "record_reading", written),
-                mock.patch.object(annotation_store, "record_withheld", withheld),
+                mock.patch.object(annotation_readings, "record_reading", written),
+                mock.patch.object(annotation_readings, "record_withheld", withheld),
             ):
                 yield 4601
                 fixture._settle()
@@ -12984,7 +12991,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         self.assertEqual(1, first["removed"])
         self.assertEqual(0, again["removed"])
         self.assertIsNotNone(again["discarded"])
-        said = annotation_store.DISCARD_SENTENCES
+        said = annotation_words.DISCARD_SENTENCES
         self.assertIn("already", said)
         self.assertNotIn("Nothing was typed", said["already"])
         self.assertNotIn("no record", said["already"])
@@ -13012,9 +13019,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         self.summarize_to_the_end()
         self.state.annotations = ()
         self.assertIsNone(
-            annotation_store.find(
-                annotation_store.active(self.config, self.state), "claude", "root"
-            )
+            annotation_file.find(annotation_file.active(self.config, self.state), "claude", "root")
         )
         answer = self.discard()
         self.assertEqual("deleted", answer["summary"])
@@ -13035,7 +13040,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         self.assertEqual(1, answer["removed"])
 
     def test_the_discard_sentences_say_only_what_happened_to_the_summary(self) -> None:
-        said = annotation_store.DISCARD_SENTENCES
+        said = annotation_words.DISCARD_SENTENCES
         # A summary that went, one that never existed, one that is still stored, and one the
         # store could not be read to tell: four sentences, each claiming only its own case.
         self.assertIn("its summary", said["stored"])
@@ -13061,8 +13066,8 @@ class SummaryJobHTTPTest(unittest.TestCase):
 
     def test_the_armed_discard_derives_its_lapse_from_the_cue_window(self) -> None:
         self.assertIn(
-            f"lapses in {annotation_store.CUE_WINDOW_SECONDS} seconds",
-            annotation_store.DISCARD_ARMED,
+            f"lapses in {annotation_words.CUE_WINDOW_SECONDS} seconds",
+            annotation_words.DISCARD_ARMED,
         )
 
     def test_a_discard_keeps_the_record_that_a_check_ran(self) -> None:
@@ -13073,10 +13078,10 @@ class SummaryJobHTTPTest(unittest.TestCase):
         )
         answer = self.discard()
         self.assertIsNotNone(answer["discarded"])
-        entry = annotation_store.find(
-            annotation_store.active(self.config, self.state), "claude", "root"
+        entry = annotation_file.find(
+            annotation_file.active(self.config, self.state), "claude", "root"
         )
-        self.assertTrue(annotation_store.is_discarded(entry))
+        self.assertTrue(annotation_records.is_discarded(entry))
 
     def test_consent_route_does_not_touch_reading_or_goal_and_off_survives_restart(self) -> None:
         lane_permission.note(

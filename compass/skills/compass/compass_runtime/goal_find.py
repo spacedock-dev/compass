@@ -23,8 +23,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
 
-from . import annotations as annotation_store
-from . import harness_prompts, reading_records, records
+from . import annotation_prompts, annotation_words, harness_prompts, reading_records, records
 from .redaction import rows
 
 if TYPE_CHECKING:
@@ -102,7 +101,7 @@ def prompts_from_facts(
 
     A person's `user_message` and no other fact: an agent message, a check and a correction the
     reader copied from Compass are never words the reader wrote. Each is masked and folded as a
-    chosen goal is (`annotation_store.direction_review`), then the set is bounded to
+    chosen goal is (`annotation_prompts.direction_review`), then the set is bounded to
     `MAX_PROMPTS` and `TOTAL_CHARS`. What is clipped here is what is sent and what a quote is
     checked against.
     """
@@ -117,8 +116,8 @@ def prompts_from_facts(
         at = reading_records.valid_prompt_time(fact.get("at"))
         if not isinstance(fact_id, str) or not fact_id or not isinstance(words, str) or at is None:
             continue
-        text, _clipped, _fits = annotation_store.direction_review(
-            words, annotation_store.DIRECTION_TEXT_CAP_CHARS
+        text, _clipped, _fits = annotation_prompts.direction_review(
+            words, annotation_words.DIRECTION_TEXT_CAP_CHARS
         )
         if text and not harness_prompts.harness_control(text):
             found.setdefault(fact_id, (at, text))

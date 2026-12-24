@@ -17,8 +17,12 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_records,
+    annotation_words,
     board_rows,
     focused_context,
     footer_lines,
@@ -30,6 +34,7 @@ from compass_runtime import (
     terminal_goal,
     terminal_intent,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import HANDLER_MODULES, SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
@@ -73,7 +78,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         return code, out.getvalue(), err.getvalue()
 
     def entry(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        return annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
 
     def test_a_person_reading_through_a_pipe_with_an_older_encoding_still_gets_the_goal(
         self,
@@ -211,7 +216,7 @@ class APersonUsesTheirGoal(LeaseRoute):
     def test_a_person_whose_goal_was_discarded_on_the_board_meanwhile_keeps_the_discard(
         self,
     ) -> None:
-        Path(annotation_store.store_path(self.config)).unlink()
+        Path(annotation_locks.store_path(self.config)).unlink()
         self.session.rows.extend(set_goal(START.timestamp() + 100))
         self.session.save(self.path)
         original = terminal_client.post
@@ -223,7 +228,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             annotation_store.annotate(
                 self.config, self.state, "claude", SHORT, goal="Another tab's goal"
             )
-            annotation_store.clear(self.config, self.state, "claude", SHORT)
+            annotation_discard.clear(self.config, self.state, "claude", SHORT)
             discarded = self.entry()
             return original(port, path, body, **kwargs)
 
@@ -233,7 +238,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         ):
             code, out, err = self.command(port, "--goal", "--adopt", "--session", "claude:" + SID)
         self.assertEqual(discarded, self.entry())
-        self.assertTrue(annotation_store.is_discarded(self.entry()))
+        self.assertTrue(annotation_records.is_discarded(self.entry()))
         self.assertEqual((1, ""), (code, out))
         self.assertIn("goal was discarded on the board meanwhile", err)
         self.assertNotIn("Saved goal", out + err)
@@ -298,7 +303,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         with (
             self.serving() as port,
             mock.patch.object(
-                annotation_store, "annotate", return_value=annotation_store.OUTCOME_UNWRITABLE
+                annotation_store, "annotate", return_value=annotation_words.OUTCOME_UNWRITABLE
             ),
         ):
             code, out, err = self.command(port, "--goal", "New goal", "--session", "claude:" + SID)
@@ -321,7 +326,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             annotation_store.annotate(
                 self.config, self.state, "claude", SHORT, goal="Private", lines=["Outcome"]
             )
-            path = Path(annotation_store.store_path(self.config))
+            path = Path(annotation_locks.store_path(self.config))
             raw = json.loads(path.read_bytes())
             revision = raw["entries"][0]["revisions"][0]
             if missing_number:
@@ -357,8 +362,8 @@ class APersonUsesTheirGoal(LeaseRoute):
             unproven=frozenset({SHORT}),
         )
         pi, claude = rows
-        self.assertEqual(annotation_store.BINDING_BY_PREFIX, pi["annotation_binding_why"])
-        self.assertEqual(annotation_store.UNREADABLE_REVISION, pi["annotation_goal_why"])
+        self.assertEqual(annotation_records.BINDING_BY_PREFIX, pi["annotation_binding_why"])
+        self.assertEqual(annotation_records.UNREADABLE_REVISION, pi["annotation_goal_why"])
         self.assertEqual(
             [pi["annotation_goal_why"], "http://127.0.0.1:8080/#n=session::pi:short"],
             terminal_goal.render({"session": pi, "annotate": True}, port=8080),
@@ -367,7 +372,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual(
             [
                 "Goal: Saved goal unavailable",
-                annotation_store.CLAUDE_ID_UNPROVEN,
+                annotation_words.CLAUDE_ID_UNPROVEN,
                 "http://127.0.0.1:8080/#n=session::claude:" + SHORT,
             ],
             terminal_goal.render({"session": claude, "annotate": True}, port=8080),
@@ -382,7 +387,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             code, out, err = self.command(port, "--goal", "--session", "codex:" + sid)
         self.assertEqual((0, ""), (code, err))
         self.assertEqual(
-            ["Goal: Saved goal unavailable", annotation_store.CODEX_ID_UNPROVEN],
+            ["Goal: Saved goal unavailable", annotation_words.CODEX_ID_UNPROVEN],
             out.splitlines()[:-1],
         )
 
@@ -394,7 +399,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         ):
             code, out, err = self.command(port, "--goal", "--adopt", "--session", "codex:" + sid)
         self.assertEqual((1, ""), (code, out))
-        self.assertIn(annotation_store.CODEX_ID_UNPROVEN, err)
+        self.assertIn(annotation_words.CODEX_ID_UNPROVEN, err)
         post.assert_not_called()
 
     def test_a_reader_can_group_a_short_id_without_a_resume_id_using_the_shown_revision(
@@ -417,7 +422,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             self.path = self.path.rename(self.path.with_suffix(".tmp")).rename(
                 self.path.with_name(native + ".jsonl")
             )
-            self.assertTrue(annotation_store.save(self.config, ()))
+            self.assertTrue(annotation_file.save(self.config, ()))
             self.assertEqual(
                 "stored",
                 annotation_store.annotate(
@@ -446,14 +451,14 @@ class APersonUsesTheirGoal(LeaseRoute):
                             self.assertEqual(selector.lower(), proof.lower())
                         else:
                             self.assertEqual(selector, proof)
-                entry = annotation_store.find(annotation_store.load(self.config), "claude", prefix)
+                entry = annotation_file.find(annotation_file.load(self.config), "claude", prefix)
                 assert entry
                 self.assertEqual(native, entry["claude_id"])
                 self.assertEqual(CONDITION, entry["revisions"][-1]["goal"])
 
     def test_a_reader_cannot_use_a_full_id_to_choose_between_two_prefix_owners(self) -> None:
         self.path.with_name(SID[:-1] + "2.jsonl").write_bytes(self.path.read_bytes())
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         before = path.read_bytes()
         with self.serving(self.app(resume_id=None)) as port:
             code, _, _ = self.command(port, "--goal", "Late", "--session", "claude:" + SID.upper())
@@ -464,7 +469,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.session.rows.extend(set_goal(START.timestamp() + 100))
         self.session.save(self.path)
         stale = SID[:-1] + "2"
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         before = path.read_bytes()
         with self.serving(self.app(resume_id=None)) as port:
             for edit in ("Late", "--clear", "--adopt"):
@@ -473,7 +478,7 @@ class APersonUsesTheirGoal(LeaseRoute):
                         port, "--goal", edit, "--session", "claude:" + stale
                     )
                     self.assertEqual((1, ""), (code, out))
-                    self.assertIn(annotation_store.CLAUDE_ID_UNPROVEN, err)
+                    self.assertIn(annotation_words.CLAUDE_ID_UNPROVEN, err)
                     self.assertEqual(before, path.read_bytes())
             for sid in (SHORT, SID.upper()):
                 code, out, err = self.command(
@@ -484,7 +489,7 @@ class APersonUsesTheirGoal(LeaseRoute):
 
     def test_a_reader_cannot_group_a_stale_full_id_when_the_row_lacks_a_resume_id(self) -> None:
         stale = SID[:-1] + "2"
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         before = path.read_bytes()
         with (
             self.serving(self.app(resume_id=None)) as port,
@@ -513,7 +518,7 @@ class APersonUsesTheirGoal(LeaseRoute):
 
     def test_a_reader_knows_to_reselect_the_session_after_a_refused_group_change(self) -> None:
         stale = SID[:-1] + "2"
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         before = path.read_bytes()
         with self.serving(self.app(resume_id=stale)) as port:
             code, out, err = self.command(
@@ -530,7 +535,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         with self.serving(self.app(harness="codex", sid=sid)) as port:
             code, out, err = self.command(port, "--set-group", "Work", "--session", "codex:" + sid)
         self.assertEqual((1, ""), (code, out))
-        self.assertEqual(f"Group not saved. {annotation_store.CODEX_ID_UNPROVEN}", err.strip())
+        self.assertEqual(f"Group not saved. {annotation_words.CODEX_ID_UNPROVEN}", err.strip())
 
     def test_a_reader_keeps_the_usual_retry_step_without_an_ownership_message(self) -> None:
         with self.serving() as port:

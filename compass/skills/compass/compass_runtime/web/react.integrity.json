@@ -867,7 +867,7 @@
       },
       {
         "file": "frontend/src/intent/annotation.ts",
-        "sha256": "3f0dbc87cdd8208e9d24d03df44dda9472f00514dff47ab38d21e4324764afeb"
+        "sha256": "6a998369bce1100ccf49495fbf2fe62eebefbfa314d5c446e29ed93ebd11efeb"
       },
       {
         "file": "frontend/src/intent/api.ts",
@@ -883,7 +883,7 @@
       },
       {
         "file": "frontend/src/intent/derive.ts",
-        "sha256": "9b55dd563f9a9a5aa7393935715bb87648f4bf9d47e43e3b67ee5f722b3d191d"
+        "sha256": "273211d383084079730cc96f31b0d31167d9228048a0972412cd7146d1c31026"
       },
       {
         "file": "frontend/src/intent/directions.ts",
@@ -935,7 +935,7 @@
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "f9bbc2e96e55402ee578695ddb1587fa6f5826ad4208258f0876b7fc9e4bbecc"
+        "sha256": "9c916d04d57c054c4d936425e519cf384d4bb9c45d7665bb026ac8c28f53e664"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
@@ -951,7 +951,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "c926516ffbd2160f1883cf3770c228348132b03c497577588eb964912e105a2d"
+        "sha256": "73569dc4df65fb9f0e94dde39488cc171b2cced5f7565b6d8b8a41706be1bdbd"
       },
       {
         "file": "frontend/src/language/glossary.ts",

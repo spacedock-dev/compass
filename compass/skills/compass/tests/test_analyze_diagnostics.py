@@ -18,6 +18,12 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     claude_settings,
     guarded_model,
     reading,
@@ -134,7 +140,9 @@ class DiagnosticStoreTest(unittest.TestCase):
         annotation_store.annotate(self.config, self.state, "claude", "s1", goal="request", now=10)
 
     def record(self, value: Any, *, why: str = "", read_at: float = 90) -> str:
-        operation = annotation_store.record_withheld if why else annotation_store.record_reading
+        operation = (
+            annotation_readings.record_withheld if why else annotation_readings.record_reading
+        )
         self.assertIn("analyze_diagnostic", inspect.signature(operation).parameters)
         arguments = (
             {"reason": why, "spent": False}
@@ -150,48 +158,48 @@ class DiagnosticStoreTest(unittest.TestCase):
         )
 
     def reopened(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def test_reading_then_refusal_metadata_round_trip_beside_the_retained_assessment(self) -> None:
         value = diagnostic()
-        self.assertEqual(annotation_store.OUTCOME_STORED, self.record(value))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.record(value))
         reopened = self.reopened()
-        self.assertEqual(value, annotation_store.published(reopened)["reading_diagnostic"])
+        self.assertEqual(value, annotation_view.published(reopened)["reading_diagnostic"])
         self.assertEqual(value, reopened["reading_diagnostic"])
         refused = {"version": 1, "input": None, "capacity": None}
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self.record(refused, why=reading_wording.WITHHELD_RECORD_UNREAD),
         )
         reopened = self.reopened()
         self.assertIn("assessment", reopened)
-        self.assertEqual(refused, annotation_store.published(reopened)["reading_diagnostic"])
+        self.assertEqual(refused, annotation_view.published(reopened)["reading_diagnostic"])
 
     def test_bad_metadata_is_refused_without_a_write_or_a_raw_sentinel(self) -> None:
         self.record(diagnostic())
         before = self.reopened()
         bad = {**diagnostic(), "private": "secret sentinel"}
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self.record(bad))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.record(bad))
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self.record(bad, why=reading_wording.WITHHELD_MODEL_FAILED),
         )
         self.assertEqual(before, self.reopened())
-        self.assertNotIn("sentinel", json.dumps(annotation_store.published(self.reopened())))
+        self.assertNotIn("sentinel", json.dumps(annotation_view.published(self.reopened())))
 
     def test_legacy_or_malformed_loaded_metadata_is_unknown_without_losing_the_assessment(
         self,
     ) -> None:
         self.record(diagnostic())
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         stored = json.loads(path.read_text())
         stored["entries"][0]["reading_diagnostic"] = {"secret": "sentinel"}
         path.write_text(json.dumps(stored))
         reopened = self.reopened()
         self.assertIn("assessment", reopened)
-        self.assertIsNone(annotation_store.published(reopened).get("reading_diagnostic"))
+        self.assertIsNone(annotation_view.published(reopened).get("reading_diagnostic"))
         self.record(None, read_at=100)
-        self.assertIsNone(annotation_store.published(self.reopened()).get("reading_diagnostic"))
+        self.assertIsNone(annotation_view.published(self.reopened()).get("reading_diagnostic"))
 
     def test_late_assessment_cannot_replace_diagnostics_and_clear_prevents_resurrection(
         self,
@@ -200,14 +208,14 @@ class DiagnosticStoreTest(unittest.TestCase):
         self.record(value, read_at=100)
         late = {"version": 1, "input": None, "capacity": None}
         self.record(late, read_at=90)
-        self.assertEqual(value, annotation_store.published(self.reopened())["reading_diagnostic"])
-        annotation_store.clear(self.config, self.state, "claude", "s1", now=110)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self.record(value, read_at=120))
+        self.assertEqual(value, annotation_view.published(self.reopened())["reading_diagnostic"])
+        annotation_discard.clear(self.config, self.state, "claude", "s1", now=110)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.record(value, read_at=120))
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self.record(value, why=reading_wording.WITHHELD_MODEL_FAILED),
         )
-        self.assertIsNone(annotation_store.published(self.reopened()).get("reading_diagnostic"))
+        self.assertIsNone(annotation_view.published(self.reopened()).get("reading_diagnostic"))
 
     def test_store_serialization_and_direct_publication_do_not_carry_unvalidated_metadata(
         self,
@@ -215,13 +223,13 @@ class DiagnosticStoreTest(unittest.TestCase):
         self.record(diagnostic())
         entry = self.reopened()
         entry["reading_diagnostic"] = {"secret": "sentinel"}
-        self.assertNotIn("sentinel", json.dumps(annotation_store.published(entry)))
-        self.assertTrue(annotation_store.save(self.config, [entry]))
-        self.assertNotIn("sentinel", Path(annotation_store.store_path(self.config)).read_text())
+        self.assertNotIn("sentinel", json.dumps(annotation_view.published(entry)))
+        self.assertTrue(annotation_file.save(self.config, [entry]))
+        self.assertNotIn("sentinel", Path(annotation_locks.store_path(self.config)).read_text())
 
     def test_input_reservation_must_agree_with_the_outcomes_spend_flag(self) -> None:
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self.record(diagnostic(), why=reading_wording.WITHHELD_MODEL_FAILED),
         )
         self.assertNotIn("readings", self.reopened())
@@ -694,20 +702,20 @@ class CliFailureStoreTest(unittest.TestCase):
         annotation_store.annotate(self.config, self.state, "claude", "s1", goal="request", now=10)
 
     def reopened(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def test_the_closed_failure_round_trips_and_is_published(self) -> None:
         value = overflow_diagnostic()
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self.record(value, why=reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED),
         )
         reopened = self.reopened()
         self.assertEqual(value, reopened["reading_diagnostic"])
-        self.assertEqual(value, annotation_store.published(reopened)["reading_diagnostic"])
+        self.assertEqual(value, annotation_view.published(reopened)["reading_diagnostic"])
 
     def record(self, value: Any, *, why: str) -> str:
-        return annotation_store.record_withheld(
+        return annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -719,13 +727,13 @@ class CliFailureStoreTest(unittest.TestCase):
 
     def test_a_planted_word_in_a_loaded_failure_drops_it_on_load_and_publication(self) -> None:
         self.record(overflow_diagnostic(), why=reading_wording.WITHHELD_CONTEXT_LIMIT)
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         stored = json.loads(path.read_text())
         stored["entries"][0]["reading_diagnostic"]["cli_failure"]["message"] = "PRIVATE"
         path.write_text(json.dumps(stored))
         reopened = self.reopened()
         self.assertNotIn("reading_diagnostic", reopened)
-        self.assertNotIn("PRIVATE", json.dumps(annotation_store.published(reopened)))
+        self.assertNotIn("PRIVATE", json.dumps(annotation_view.published(reopened)))
 
 
 class PromptSizingStoreTest(unittest.TestCase):
@@ -741,10 +749,10 @@ class PromptSizingStoreTest(unittest.TestCase):
         self.press = analyze_diagnostics.PressSetting(524_288, "claude")
 
     def reopened(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def withheld(self, value: Any, why: str, **kwargs: Any) -> str:
-        return annotation_store.record_withheld(
+        return annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -770,7 +778,7 @@ class PromptSizingStoreTest(unittest.TestCase):
         annotation_store.annotate(self.config, self.state, "claude", "s1", goal="edited", now=20)
         self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
         # Publication without the current setting cannot say what budget is active.
-        public = annotation_store.published(self.reopened())
+        public = annotation_view.published(self.reopened())
         self.assertNotIn("prompt_sizing", public)
         self.assertNotIn("prompt_sizing", json.dumps(public))
 
@@ -806,7 +814,7 @@ class PromptSizingStoreTest(unittest.TestCase):
             "ended_at_read": 99.0,
             "criteria": criteria,
         }
-        return annotation_store.record_reading(
+        return annotation_readings.record_reading(
             self.config, self.state, "claude", "s1", assessment=assessment, prompt_setting=press
         )
 
@@ -828,7 +836,7 @@ class PromptSizingStoreTest(unittest.TestCase):
             reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
             prompt_setting=self.press,
         )
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         stored = json.loads(path.read_text())
         stored["entries"][0]["prompt_sizing"]["words"] = "PRIVATE"
         path.write_text(json.dumps(stored))
@@ -1061,10 +1069,10 @@ class SizedPromiseWriteTest(unittest.TestCase):
             analyze_diagnostic=diagnostic,
             prompt_setting=setting,
         )
-        return str(annotation_store.published(self.entry())["reading_withheld"])
+        return str(annotation_view.published(self.entry())["reading_withheld"])
 
     def entry(self) -> Any:
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         return entry
 

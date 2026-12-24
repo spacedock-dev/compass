@@ -8,7 +8,7 @@ bounded per session and per day.
 
 An orchestrator rather than a leaf, and deliberately not a method on
 `Application`: it reaches `reading` for the producer, `project_context` for the
-evidence, `annotations` for the baseline, `departures` for the record and
+evidence, `annotation_file` for the baseline, `departures` for the record and
 `notifications` for the raise, and `aggregate` imports none of those last two
 halves today. Keeping it here is what stops the application growing an edge to
 `project_context` for one feature.
@@ -43,8 +43,10 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_file,
+    annotation_records,
+    annotation_view,
     codex_holds,
     codex_reading,
     compass_turns,
@@ -182,7 +184,7 @@ class Lane:
         self,
         state: RuntimeState,
         rows: Sequence[Mapping[str, Any]],
-        entries: Sequence[annotation_store.Annotation],
+        entries: Sequence[annotation_records.Annotation],
         *,
         now: float,
     ) -> None:
@@ -217,7 +219,7 @@ class Lane:
             changed = self._note(state, key, str(row.get("state") or ""))
             if started or not changed:
                 continue
-            entry = annotation_store.find(entries, harness, sid)
+            entry = annotation_file.find(entries, harness, sid)
             if entry is None or not entry.get("revisions"):
                 continue
             latest = entry["revisions"][-1]
@@ -237,7 +239,7 @@ class Lane:
 
             def work(
                 row: Mapping[str, Any] = row,
-                entry: annotation_store.Annotation = entry,
+                entry: annotation_records.Annotation = entry,
                 key: str = key,
             ) -> None:
                 # Bound as defaults rather than closed over, for the reason
@@ -370,7 +372,7 @@ class Lane:
         self,
         state: RuntimeState,
         row: Mapping[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
         key: str,
         now: float,
     ) -> None:
@@ -402,7 +404,7 @@ class Lane:
         self,
         state: RuntimeState,
         row: Mapping[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
         now: float,
     ) -> None:
         route = reading_route.resolve(
@@ -599,7 +601,7 @@ class Lane:
         self,
         assessment: Mapping[str, Any] | None,
         row: Mapping[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
         now: float,
     ) -> None:
         """Charge a spent call that produced no check: cancelled, or a model that failed.
@@ -720,7 +722,7 @@ def published(
     stored: Sequence[departures.Check],
     row: Mapping[str, Any],
     *,
-    entries: Sequence[annotation_store.Annotation],
+    entries: Sequence[annotation_records.Annotation],
     now: float,
 ) -> dict[str, Any]:
     """What one session's row says about unasked checks.
@@ -748,9 +750,9 @@ def published(
     """
     harness = str(row.get("harness") or "")
     sid = str(row.get("sid") or "")
-    entry = annotation_store.find(entries, harness, sid)
+    entry = annotation_file.find(entries, harness, sid)
     # The goal alone, because it is all the lane reads.
-    has_words = annotation_store.has_typed_goal(entry)
+    has_words = annotation_view.has_typed_goal(entry)
     return {
         "departures": departures.published(stored, harness, sid),
         # Absence, presence and discarded are three answers and not two
@@ -763,7 +765,7 @@ def published(
             harness,
             sid,
             has_words=has_words,
-            discarded=annotation_store.is_discarded(entry),
+            discarded=annotation_records.is_discarded(entry),
             now=now,
         ),
         # Whether the list above is a measurement at all. It is `[]` both for a

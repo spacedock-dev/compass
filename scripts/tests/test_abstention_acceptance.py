@@ -25,7 +25,7 @@ SKILL = ROOT / "compass" / "skills" / "compass"
 if str(SKILL) not in sys.path:
     sys.path.insert(0, str(SKILL))
 
-from compass_runtime import annotations as annotation_store  # noqa: E402
+from compass_runtime import annotation_records  # noqa: E402
 
 # Results measured to the end under the owner's no-early-stop rule: `stopped` is false.
 COMPLETE_MEASUREMENTS = (
@@ -66,9 +66,9 @@ class TheAcceptanceIsRecordedAsAcceptedAndNeverAsPassedTest(unittest.TestCase):
 
     def test_the_gate_the_runtime_reads_is_the_one_the_record_states(self) -> None:
         self.assertEqual(
-            annotation_store.ABSTENTION_CHECK_ACCEPTED, annotation_store.CLAUDE_ABSTENTION_CHECK
+            annotation_records.ABSTENTION_CHECK_ACCEPTED, annotation_records.CLAUDE_ABSTENTION_CHECK
         )
-        self.assertEqual(self.record["decision"], annotation_store.CLAUDE_ABSTENTION_CHECK)
+        self.assertEqual(self.record["decision"], annotation_records.CLAUDE_ABSTENTION_CHECK)
 
     def test_it_says_plainly_that_the_scored_runs_failed(self) -> None:
         statement = self.record["statement"]
@@ -228,7 +228,7 @@ class EveryScoredRunIsListedWithItsOwnVerdictTest(unittest.TestCase):
         self.assertEqual(0, run["dec17_failed_cases"])
         self.assertEqual("failed", self.record["qualification"])
         self.assertEqual(
-            annotation_store.ABSTENTION_CHECK_ACCEPTED, annotation_store.CLAUDE_ABSTENTION_CHECK
+            annotation_records.ABSTENTION_CHECK_ACCEPTED, annotation_records.CLAUDE_ABSTENTION_CHECK
         )
         statement = self.record["statement"]
         self.assertIn("not an accuracy result", statement)

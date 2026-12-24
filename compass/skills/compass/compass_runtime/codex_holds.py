@@ -231,7 +231,7 @@ def _close_sessions(stored: _Store, completed: Mapping[str, Completion]) -> _Sto
 
 
 def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
-    from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
+    from . import annotation_file  # noqa: PLC0415 - annotation publication also writes holds
 
     stored = _read(config)
     if stored is None:
@@ -243,7 +243,7 @@ def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
         return stored
     # The lock order is annotation publication, then the hold file. A poll that
     # cannot take the writer lock leaves the pending window in force.
-    with annotations.hold_completions(config, pending, wait=0.0, make_home=False) as completed:
+    with annotation_file.hold_completions(config, pending, wait=0.0, make_home=False) as completed:
         if completed is None:
             return _read(config)
         return close_locked(config, completed)
@@ -260,12 +260,12 @@ def close_locked(config: RuntimeConfig, completed: Mapping[str, Completion]) -> 
 
 def register(config: RuntimeConfig, sid: str, at: float) -> bool:
     """Open a window ordered against committed readings, including tied wall times."""
-    from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
+    from . import annotation_file  # noqa: PLC0415 - annotation publication also writes holds
 
     stamp = _time(at)
     if not stamp:
         return False
-    with annotations.hold_completions(
+    with annotation_file.hold_completions(
         config, {sid}, wait=_LOCK_WAIT_SECONDS, make_home=True
     ) as completed:
         if completed is None:

@@ -141,14 +141,14 @@ def _runtime() -> tuple[Any, Any, Any, Any, Any]:
     if skill not in sys.path:
         sys.path.insert(0, skill)
     from compass_runtime import (  # noqa: PLC0415 - operator-only runtime admission
-        annotations,
+        annotation_file,
         model_runners,
         reading,
         reading_policy,
         reading_route,
     )
 
-    return annotations, model_runners, reading, reading_policy, reading_route
+    return annotation_file, model_runners, reading, reading_policy, reading_route
 
 
 def _qualification_snapshot() -> dict[str, Any]:
@@ -701,7 +701,7 @@ def config_digest(config: Any) -> str:
 
 def app_binding(application: Any, selected: dict[str, Any]) -> str:
     """Read the actual owned application's native row, source, revision, route and consent."""
-    annotations, _, _reading, policy, route = _runtime()
+    annotation_file, _, _reading, policy, route = _runtime()
     from compass_runtime import reading_ledger, transcript_lookup  # noqa: PLC0415
 
     config = application.config
@@ -724,7 +724,7 @@ def app_binding(application: Any, selected: dict[str, Any]) -> str:
     ]
     _require(len(chosen) == 1, "route has no unique genuine native Claude session")
     row = chosen[0]
-    entry = annotations.find(annotations.load(config), "claude", selected["full_sid"])
+    entry = annotation_file.find(annotation_file.load(config), "claude", selected["full_sid"])
     _require(entry is not None and entry.get("revisions"), "route has no saved native intent")
     revisions = entry["revisions"]
     scope, why = reading_ledger.eligibility(

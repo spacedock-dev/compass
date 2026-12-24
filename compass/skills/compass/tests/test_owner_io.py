@@ -23,8 +23,9 @@ import event_hook
 import mcp_server
 import notify_hook
 import statusline_hook
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_locks,
     claude_data,
     compass_turns,
     copied_corrections,
@@ -815,7 +816,7 @@ class OwnerIoTest(unittest.TestCase):
             lambda: daemon_start.prepare_daemon_home(
                 self.config, str(self.root / "compass-9999.log")
             ),
-            lambda: annotation_store.save(self.config, []),
+            lambda: annotation_file.save(self.config, []),
             lambda: semantic_history._write(self.config, {"projects": {}}),
             lambda: deliveries.save(self.config, []),
             lambda: departures.save(self.config, []),
@@ -889,8 +890,8 @@ class OwnerIoTest(unittest.TestCase):
     def test_state_writers_refuse_link_targets(self) -> None:
         operations: list[tuple[str, Callable[[], Any]]] = [
             (
-                annotation_store.store_path(self.config),
-                lambda: annotation_store.save(self.config, [], diagnostic_sink=lambda _text: None),
+                annotation_locks.store_path(self.config),
+                lambda: annotation_file.save(self.config, [], diagnostic_sink=lambda _text: None),
             ),
             (
                 semantic_history.store_path(self.config),

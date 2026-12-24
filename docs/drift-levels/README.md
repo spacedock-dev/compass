@@ -93,7 +93,7 @@ A mark written after seeing an output is agreement, not a mark, so the tool enfo
 4. Attach readings. `--attach-readings` takes `{"v": 1, "readings": {"<case id>": <reading>}}`,
    where each reading is a stored reading in the annotation store's own shape. It refuses every one
    unless the digest is committed and the local marks still hash to it, each case id is in those
-   committed marks, the store's own validator (`annotations._assessment`) admits the reading,
+   committed marks, the store's own validator (`annotation_records._assessment`) admits the reading,
    and its `read_at` falls in a later whole second than the digest's Git commit. It writes
    `readings.json` stamped with that digest and its commit.
 

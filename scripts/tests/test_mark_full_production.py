@@ -34,13 +34,18 @@ else:
     from test_study_redaction import QUOTED_CURL
 
 mark_abstention._reading()
-from compass_runtime import annotations as annotation_store  # noqa: E402
-from compass_runtime import reading, reading_ledger, reading_records, transcript_words  # noqa: E402
+from compass_runtime import (  # noqa: E402
+    annotation_records,
+    reading,
+    reading_ledger,
+    reading_records,
+    transcript_words,
+)
 from compass_runtime.config import build_runtime_config  # noqa: E402
 
 
 def saved_goal(config: Any, intent: dict[str, Any], goal: str) -> dict[str, Any]:
-    saved = annotation_store._revision(
+    saved = annotation_records._revision(
         {**intent, "n": 1, "goal": goal, "lines": [{"text": "Tab keeps focus", "source": "typed"}]},
         config.annotation_line_cap_chars,
         config.annotation_goal_cap_chars,

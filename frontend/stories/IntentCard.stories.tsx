@@ -42,7 +42,7 @@ function buildPayload(
     annotate_cap: 800,
     annotate_goal_cap: 1000,
     intent_revision: 'r1',
-    /* The server's own sentences, as `annotations.DISCARD_SENTENCES` words them: this page draws them and
+    /* The server's own sentences, as `annotation_words.DISCARD_SENTENCES` words them: this page draws them and
        composes none, so a story that quotes them holds the page to what the server said it would remove and keep. */
     annotate_discard: {
       why: 'Discarding everything deletes all you asked of this session, any reading of it, and this session’s summary, and nothing raised against those words quotes them any more. It keeps the record that a check ran, which bounds how often one may run. Session history, where it is recording, keeps its own fourteen-day copy, and --forget deletes that store. The clear beside the goal is the weaker act: the save after it keeps your earlier saves.',

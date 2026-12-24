@@ -650,17 +650,17 @@ class TheScorerLeavesTheReadersStoreAlone(unittest.TestCase):
                 raise AssertionError(url)
 
             sys.path.insert(0, str(SKILL))
-            from compass_runtime import annotations  # noqa: PLC0415
+            from compass_runtime import annotation_readings, annotations  # noqa: PLC0415
 
             with (
                 mock.patch.dict(os.environ, {"COMPASS_HOME": home}),
                 mock.patch.object(score_abstention, "_get", get),
                 mock.patch.object(annotations, "annotate", side_effect=AssertionError("wrote")),
                 mock.patch.object(
-                    annotations, "record_reading", side_effect=AssertionError("wrote")
+                    annotation_readings, "record_reading", side_effect=AssertionError("wrote")
                 ),
                 mock.patch.object(
-                    annotations, "record_withheld", side_effect=AssertionError("wrote")
+                    annotation_readings, "record_withheld", side_effect=AssertionError("wrote")
                 ),
                 mock.patch("builtins.print"),
             ):

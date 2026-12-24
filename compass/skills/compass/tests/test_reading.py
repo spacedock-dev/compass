@@ -31,8 +31,9 @@ from unittest import mock
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_records,
     check_results,
     drift_evidence,
     drift_view,
@@ -1276,7 +1277,7 @@ class WhenAReadingMayCallItselfFinal(unittest.TestCase):
                 self.assertIn(withheld, reading_wording.WITHHELD)
 
     def test_the_store_never_hands_a_reading_a_saved_moment_that_is_not_a_moment(self) -> None:
-        revision = annotation_store._revision(
+        revision = annotation_records._revision(
             {"n": 1, "at": float("nan"), "goal": "g", "output": ""}, 500
         )
         self.assertTrue(revision is None or math.isfinite(records.norm_epoch(revision["at"])))
@@ -1807,7 +1808,9 @@ def _disclosures() -> dict[str, str]:
     """The pre-press text for each provider, as a route composes it."""
     with (
         mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_PASSED,
         ),
         named_machine(),
     ):
@@ -1852,7 +1855,7 @@ class WhatTheReaderIsToldBeforeTheyPress(unittest.TestCase):
         held = [
             {"harness": "claude", "sid": f"s{i}", "revisions": [{"at": float(i)}]} for i in range(5)
         ]
-        self.assertEqual(len(annotation_store._bounded(cast("list[Any]", held), 3)), 3)
+        self.assertEqual(len(annotation_file._bounded(cast("list[Any]", held), 3)), 3)
 
     def test_a_reader_who_has_pressed_nothing_is_not_told_that_nothing_departed(self) -> None:
         self.assertNotEqual(
@@ -2448,7 +2451,7 @@ class WhatAClaudeCodeReadingCostsAndProduces(unittest.TestCase):
             "readings": 1,
             "withheld": old,
         }
-        entry = annotation_store._entry(stored, text_cap=240, revision_cap=8, detail_cap=240)
+        entry = annotation_records._entry(stored, text_cap=240, revision_cap=8, detail_cap=240)
         assert entry is not None
         self.assertEqual(
             reading_wording.WITHHELD[reading_wording.WITHHELD_MODEL_UNAVAILABLE],

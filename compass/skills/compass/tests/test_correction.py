@@ -24,8 +24,10 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_readings,
+    annotation_records,
+    annotation_words,
     correction,
     focused_context,
     http_api,
@@ -36,6 +38,7 @@ from compass_runtime import (
     reading_wording,
     records,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -896,7 +899,7 @@ class ExplanationTest(unittest.TestCase):
         # loader, it must still read as cut.
         cap = make_config().annotation_text_cap_chars
         stored = {**row_of(DEPARTED, ("c-fail",)), "detail": "y" * cap + "…"}
-        loaded = annotation_store._criterion(stored, cap)
+        loaded = annotation_records._criterion(stored, cap)
         self.assertIsNotNone(loaded)
         assert loaded is not None
         self.assertEqual("y" * cap + "…", loaded["detail"])
@@ -1068,7 +1071,7 @@ class CorrectionRouteTest(_App):
             lines=["The parser tests pass"],
             now=START.timestamp() + self.session.seconds + 1,
         )
-        self.assertIn(outcome, {annotation_store.OUTCOME_STORED})
+        self.assertIn(outcome, {annotation_words.OUTCOME_STORED})
 
     def deleted_release(
         self, lines: list[str], *, ordered: bool, command: str = "gh release delete v1 -R a/b --yes"
@@ -1077,7 +1080,7 @@ class CorrectionRouteTest(_App):
         args = self.config, self.state, "claude", SHORT
         when = START.timestamp() + session.seconds + 1
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.annotate(*args, goal=GOAL, lines=lines, now=when),
         )
         session.bash("gh release create v1 -R a/b", "https://github.com/a/b/releases/tag/v1")
@@ -1118,8 +1121,8 @@ class CorrectionRouteTest(_App):
             "evidence_through": read_at - 1,
         }
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_reading(*args, assessment=assessment, completed_at=read_at),
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(*args, assessment=assessment, completed_at=read_at),
         )
         session.bash(command, "Deleted")
         if not ordered:

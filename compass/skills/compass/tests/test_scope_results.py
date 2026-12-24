@@ -6,8 +6,8 @@ import unittest
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     levels,
     reading,
     reading_prompt,
@@ -199,7 +199,7 @@ class NotReachedIsNeitherUnverifiableNorADeparture(unittest.TestCase):
             rows = {"goal": criterion(reading_wording.RESULT_CONSISTENT), "line_1": criterion()}
             if claims:
                 rows["claims"] = criterion()
-            stored = annotation_store._assessment(
+            stored = annotation_records._assessment(
                 {"revision_read": 1, "scope": scope, "criteria": rows}, 200
             )
             self.assertEqual(

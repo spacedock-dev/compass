@@ -9,8 +9,14 @@ import stat
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
-from . import reading_long_cleanup, reading_long_diagnostics, reading_slot, reading_wording
+from . import (
+    annotation_readings,
+    annotation_words,
+    reading_long_cleanup,
+    reading_long_diagnostics,
+    reading_slot,
+    reading_wording,
+)
 from . import reading_long_inspection as inspection
 from . import reading_long_markers as markers
 from .reading_long_finalize import Finalized
@@ -194,7 +200,7 @@ def _publish_withheld(
     """Caller holds the marker barrier and proved death; no execution authority."""
     totals = inspected.exact
     if totals is None:
-        return annotation_store.OUTCOME_REFUSED
+        return annotation_words.OUTCOME_REFUSED
     publication = marker["header"]["publication"]
     cancelled = marker["state"] == "cancelled"
     diagnostic = reading_long_diagnostics.derive(
@@ -215,7 +221,7 @@ def _publish_withheld(
         if cancelled
         else reading_wording.WITHHELD_LONG_INTERRUPTED
     )
-    return annotation_store.record_withheld(
+    return annotation_readings.record_withheld(
         config,
         state,
         publication["harness"],
@@ -224,7 +230,7 @@ def _publish_withheld(
         completed_at=marker["terminal_at"],
         spent=totals.calls > 0,
         job_id=marker["job_id"],
-        long_target=annotation_store.LongTarget(
+        long_target=annotation_readings.LongTarget(
             publication["incarnation"], publication["revision"]
         ),
         long_publication=True,
@@ -278,7 +284,7 @@ def publish_terminal(  # noqa: C901, PLR0911 - independent death proofs and orde
             publication = marker["header"].get("publication")
             if publication is None:
                 return Finalized(reason="publication-unattributed")
-            acknowledged = annotation_store.long_receipt_acknowledged(
+            acknowledged = annotation_readings.long_receipt_acknowledged(
                 config,
                 state,
                 publication["harness"],
@@ -290,8 +296,8 @@ def publish_terminal(  # noqa: C901, PLR0911 - independent death proofs and orde
             if not acknowledged:
                 outcome = _publish_withheld(config, state, marker, inspected, diagnostic_sink)
                 acknowledged = outcome in (
-                    annotation_store.OUTCOME_STORED,
-                    annotation_store.OUTCOME_UNCHANGED,
+                    annotation_words.OUTCOME_STORED,
+                    annotation_words.OUTCOME_UNCHANGED,
                 )
                 if not acknowledged:
                     return Finalized(reason=f"annotation-{outcome}")
@@ -308,7 +314,7 @@ def publish_terminal(  # noqa: C901, PLR0911 - independent death proofs and orde
         header=marker["header"],
         diagnostic_sink=diagnostic_sink,
     )
-    complete = released in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED)
+    complete = released in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED)
     return Finalized(True, True, complete, "" if complete else "receipt-unresolved")
 
 
@@ -352,12 +358,12 @@ def discard_terminal(  # noqa: C901, PLR0911 - explicit discard gates, never inf
             publication = marker["header"].get("publication")
             if publication is None:
                 return Finalized(reason="publication-unattributed")
-            with annotation_store.long_target_invalidated(
+            with annotation_readings.long_target_invalidated(
                 config,
                 state,
                 publication["harness"],
                 publication["sid"],
-                target=annotation_store.LongTarget(
+                target=annotation_readings.LongTarget(
                     publication["incarnation"], publication["revision"]
                 ),
                 diagnostic_sink=diagnostic_sink,
@@ -378,5 +384,5 @@ def discard_terminal(  # noqa: C901, PLR0911 - explicit discard gates, never inf
         header=marker["header"],
         diagnostic_sink=diagnostic_sink,
     )
-    complete = released in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED)
+    complete = released in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED)
     return Finalized(True, True, complete, "" if complete else "receipt-unresolved")

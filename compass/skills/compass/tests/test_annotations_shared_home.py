@@ -1,6 +1,6 @@
 """DRC-4661: two dashboards sharing one Compass home lose no saved intent.
 
-Every writer in `annotations` re-reads the file under `state.annotation_lock`,
+Every writer of the annotation store re-reads the file under `state.annotation_lock`,
 which is a `threading.Lock` on one `RuntimeState`. A second dashboard is a
 second state, usually a second process, so that lock never met it: a writer
 paused after its read let the other dashboard commit, then renamed its older
@@ -33,8 +33,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_words,
+    reading_wording,
+)
 from compass_runtime import annotations as annotation_store
-from compass_runtime import reading_wording
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import RuntimeState, build_runtime_state
 
@@ -77,7 +85,7 @@ class _PauseAfterRead:
         self.paused = threading.Event()
         self.release = threading.Event()
         self.thread: threading.Thread | None = None
-        self._real = annotation_store._read_store
+        self._real = annotation_file._read_store
 
     def __call__(self, config: Any) -> Any:
         store = self._real(config)
@@ -96,7 +104,7 @@ class _SharedHomeCase(unittest.TestCase):
         self.second: RuntimeState = build_runtime_state(self.config, started=START)
 
     def entry(self) -> Any:
-        return annotation_store.find(annotation_store._read(self.config), "claude", SID)
+        return annotation_file.find(annotation_file._read(self.config), "claude", SID)
 
     def race(self, first: Callable[[], str], second: Callable[[], str]) -> tuple[str, str, bool]:
         """Run `first` paused after its read, then `second`, then resume `first`.
@@ -113,7 +121,7 @@ class _SharedHomeCase(unittest.TestCase):
         one = threading.Thread(target=run, args=("first", first))
         two = threading.Thread(target=run, args=("second", second))
         pause.thread = one
-        with mock.patch.object(annotation_store, "_read_store", pause):
+        with mock.patch.object(annotation_file, "_read_store", pause):
             one.start()
             try:
                 self.assertTrue(pause.paused.wait(10), "the first writer never read the store")
@@ -146,7 +154,7 @@ class _SharedHomeCase(unittest.TestCase):
                 "-c",
                 _HOLD_LOCK,
                 str(SKILL_DIR),
-                annotation_store.lock_path(self.config),
+                annotation_locks.lock_path(self.config),
                 "stop" if stop and hasattr(signal, "SIGSTOP") else "sleep",
             ],
             stdout=subprocess.PIPE,
@@ -175,7 +183,7 @@ class TheIssuesInterleavingTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped, "the second dashboard committed inside the first's window")
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         self.assertEqual([1, 2], [revision["n"] for revision in entry["revisions"]])
         self.assertEqual(
@@ -194,7 +202,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         outcome = annotation_store.annotate(
             self.config, self.first, "claude", SID, goal=goal, lines=lines, now=START + 50
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
     def add_line(self, state: RuntimeState, text: str, fact: str, **over: Any) -> Callable[[], str]:
         arguments: dict[str, Any] = {
@@ -219,8 +227,8 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual(annotation_store.OUTCOME_STORED, first)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, second)
+        self.assertEqual(annotation_words.OUTCOME_STORED, first)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, second)
         entry = self.entry()
         self.assertEqual(
             ["First dashboard's line"], [x["text"] for x in entry["revisions"][-1]["lines"]]
@@ -243,7 +251,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         self.assertEqual("Typed on the other dashboard", entry["revisions"][-1]["goal"])
         self.assertEqual(
@@ -258,8 +266,8 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual(annotation_store.OUTCOME_STORED, first)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, second)
+        self.assertEqual(annotation_words.OUTCOME_STORED, first)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, second)
         entry = self.entry()
         self.assertEqual(
             ["fact:aaaaaaaaaaaaaaaa"],
@@ -282,7 +290,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         latest = entry["revisions"][-1]
         self.assertEqual("Typed on the other dashboard", latest["goal"])
@@ -308,7 +316,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         self.assertEqual("Typed on the other dashboard", entry["revisions"][-1]["goal"])
         self.assertEqual(START + 90, entry["settled"]["through"])
@@ -333,7 +341,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
                         self.goal(self.first, "Newer goal", START + 101), settle(self.second)
                     )
                 self.assertFalse(overlapped)
-                self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+                self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
                 entry = self.entry()
                 self.assertEqual("Newer goal", entry["revisions"][-1]["goal"])
                 self.assertEqual(START + 80, entry["settled"]["through"])
@@ -341,7 +349,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
 
     def test_a_discard_is_not_undone_by_a_save_that_read_before_it(self) -> None:
         self.seed()
-        clear = lambda: annotation_store.clear(  # noqa: E731
+        clear = lambda: annotation_discard.clear(  # noqa: E731
             self.config, self.second, "claude", SID, now=START + 102
         )
 
@@ -350,14 +358,14 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
-        self.assertTrue(annotation_store.is_discarded(entry))
-        self.assertEqual(2, annotation_store.discarded_revision(entry))
+        self.assertTrue(annotation_records.is_discarded(entry))
+        self.assertEqual(2, annotation_records.discarded_revision(entry))
 
     def test_a_save_after_a_discard_never_reuses_a_revision_number(self) -> None:
         self.seed()
-        clear = lambda: annotation_store.clear(  # noqa: E731
+        clear = lambda: annotation_discard.clear(  # noqa: E731
             self.config, self.first, "claude", SID, now=START + 100
         )
 
@@ -366,7 +374,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         # Revision 1 was discarded, so the save over the record is 2, not 1.
         self.assertEqual([2], [revision["n"] for revision in entry["revisions"]])
@@ -374,7 +382,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
 
     def test_a_reading_outcome_does_not_write_away_a_newer_goal(self) -> None:
         self.seed()
-        withheld = lambda: annotation_store.record_withheld(  # noqa: E731
+        withheld = lambda: annotation_readings.record_withheld(  # noqa: E731
             self.config,
             self.first,
             "claude",
@@ -389,7 +397,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         )
 
         self.assertFalse(overlapped)
-        self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+        self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
         entry = self.entry()
         self.assertEqual("Newer goal", entry["revisions"][-1]["goal"])
         self.assertEqual(1, entry.get("readings"))
@@ -401,10 +409,10 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
         newer = annotation_store.annotate(
             self.config, self.second, "claude", SID, goal="Newer words", now=START + 101
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, newer)
+        self.assertEqual(annotation_words.OUTCOME_STORED, newer)
         receipt: dict[str, int] = {}
 
-        outcome = annotation_store.clear(
+        outcome = annotation_discard.clear(
             self.config,
             self.first,
             "claude",
@@ -414,35 +422,35 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
             receipt=receipt,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual({}, receipt)
         entry = self.entry()
-        self.assertFalse(annotation_store.is_discarded(entry))
+        self.assertFalse(annotation_records.is_discarded(entry))
         self.assertEqual(
             ["Seeded goal", "Newer words"], [revision["goal"] for revision in entry["revisions"]]
         )
         # The press that names what it drew still discards.
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.clear(
+            annotation_words.OUTCOME_STORED,
+            annotation_discard.clear(
                 self.config, self.first, "claude", SID, now=START + 103, expected_revision=2
             ),
         )
-        self.assertEqual(2, annotation_store.discarded_revision(self.entry()))
+        self.assertEqual(2, annotation_records.discarded_revision(self.entry()))
 
     def test_a_discard_naming_a_revision_that_is_not_a_number_is_refused(self) -> None:
         self.seed()
         for bad in ("1", True, 1.0):
             with self.subTest(bad=bad):
-                outcome = annotation_store.clear(
+                outcome = annotation_discard.clear(
                     self.config, self.first, "claude", SID, now=START + 102, expected_revision=bad
                 )
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
-                self.assertFalse(annotation_store.is_discarded(self.entry()))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
+                self.assertFalse(annotation_records.is_discarded(self.entry()))
 
     def test_a_guarded_discard_racing_a_newer_save_never_takes_the_newer_words(self) -> None:
         self.seed()
-        clear = lambda: annotation_store.clear(  # noqa: E731
+        clear = lambda: annotation_discard.clear(  # noqa: E731
             self.config, self.second, "claude", SID, now=START + 102, expected_revision=1
         )
 
@@ -452,27 +460,27 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
 
         self.assertFalse(overlapped)
         self.assertEqual(
-            (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_REFUSED), (first, second)
+            (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_REFUSED), (first, second)
         )
         entry = self.entry()
-        self.assertFalse(annotation_store.is_discarded(entry))
+        self.assertFalse(annotation_records.is_discarded(entry))
         self.assertEqual("Saved just before the discard", entry["revisions"][-1]["goal"])
 
     def test_forget_does_not_write_away_a_session_saved_while_it_swept(self) -> None:
         self.seed()
-        annotation_store.clear(self.config, self.first, "claude", SID, now=START + 60)
+        annotation_discard.clear(self.config, self.first, "claude", SID, now=START + 60)
         other = lambda: annotation_store.annotate(  # noqa: E731
             self.config, self.second, "claude", "another-session", goal="Kept", now=START + 101
         )
 
-        first, second, overlapped = self.race(lambda: annotation_store.forget(self.config), other)
+        first, second, overlapped = self.race(lambda: annotation_discard.forget(self.config), other)
 
         self.assertFalse(overlapped)
-        self.assertEqual(annotation_store.FORGET_SWEPT, first)
-        self.assertEqual(annotation_store.OUTCOME_STORED, second)
-        entries = annotation_store._read(self.config)
-        self.assertIsNone(annotation_store.find(entries, "claude", SID))
-        kept = annotation_store.find(entries, "claude", "another-session")
+        self.assertEqual(annotation_words.FORGET_SWEPT, first)
+        self.assertEqual(annotation_words.OUTCOME_STORED, second)
+        entries = annotation_file._read(self.config)
+        self.assertIsNone(annotation_file.find(entries, "claude", SID))
+        kept = annotation_file.find(entries, "claude", "another-session")
         assert kept is not None
         self.assertEqual("Kept", kept["revisions"][-1]["goal"])
 
@@ -488,7 +496,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
     def test_a_save_that_cannot_take_the_lock_answers_unwritable_and_writes_nothing(self) -> None:
         said: list[str] = []
         self.hold()
-        with mock.patch.object(annotation_store, "_STORE_LOCK_WAIT_SECONDS", 0.2):
+        with mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.2):
             outcome = annotation_store.annotate(
                 self.config,
                 self.first,
@@ -499,8 +507,8 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                 diagnostic_sink=said.append,
             )
 
-        self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, outcome)
-        self.assertFalse(os.path.exists(annotation_store.store_path(self.config)))
+        self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, outcome)
+        self.assertFalse(os.path.exists(annotation_locks.store_path(self.config)))
         self.assertTrue(any("annotation store" in line for line in said), said)
 
     def writers(self) -> dict[str, Callable[[], str]]:
@@ -514,10 +522,10 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
             "lines": lambda: annotation_store.annotate(
                 config, state, "claude", SID, lines=["A line"], expected_revision=1, now=START
             ),
-            "reading outcome": lambda: annotation_store.record_reading(
+            "reading outcome": lambda: annotation_readings.record_reading(
                 config, state, "claude", SID, assessment=_assessment(), job_id="0a0b0c0d0e0f01"
             ),
-            "withheld outcome": lambda: annotation_store.record_withheld(
+            "withheld outcome": lambda: annotation_readings.record_withheld(
                 config,
                 state,
                 "claude",
@@ -559,10 +567,10 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                 expected_revision=0,
                 now=FIRST_AT + 120,
             ),
-            "discard": lambda: annotation_store.clear(
+            "discard": lambda: annotation_discard.clear(
                 config, state, "claude", SID, now=START + 200
             ),
-            "--forget": lambda: annotation_store.forget(config),
+            "--forget": lambda: annotation_discard.forget(config),
         }
 
     def test_every_writer_refuses_while_another_process_holds_the_store(self) -> None:
@@ -570,26 +578,26 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         annotation_store.annotate(
             self.config, self.first, "claude", self.OTHER, goal="Gone", now=START
         )
-        annotation_store.clear(self.config, self.first, "claude", self.OTHER, now=START + 1)
-        store = Path(annotation_store.store_path(self.config))
+        annotation_discard.clear(self.config, self.first, "claude", self.OTHER, now=START + 1)
+        store = Path(annotation_locks.store_path(self.config))
         before = store.read_bytes()
-        cached = annotation_store.refresh(self.config, self.first)
+        cached = annotation_file.refresh(self.config, self.first)
         self.hold()
         refusals = {
-            "--forget": annotation_store.FORGET_UNWRITABLE,
+            "--forget": annotation_words.FORGET_UNWRITABLE,
         }
         with (
-            mock.patch.object(annotation_store, "_STORE_LOCK_WAIT_SECONDS", 0.1),
+            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.1),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             for name, write in self.writers().items():
                 with self.subTest(writer=name):
                     outcome = write()
                     self.assertEqual(
-                        refusals.get(name, annotation_store.OUTCOME_UNWRITABLE), outcome
+                        refusals.get(name, annotation_words.OUTCOME_UNWRITABLE), outcome
                     )
                     self.assertEqual(before, store.read_bytes())
-                    self.assertEqual(cached, annotation_store.active(self.config, self.first))
+                    self.assertEqual(cached, annotation_file.active(self.config, self.first))
 
     def test_every_writer_stores_once_the_store_is_free(self) -> None:
         # The other half of the refusal test: each writer above is one that
@@ -603,11 +611,13 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                 annotation_store.annotate(
                     self.config, self.first, "claude", self.OTHER, goal="Gone", now=START
                 )
-                annotation_store.clear(self.config, self.first, "claude", self.OTHER, now=START + 1)
+                annotation_discard.clear(
+                    self.config, self.first, "claude", self.OTHER, now=START + 1
+                )
                 with contextlib.redirect_stdout(io.StringIO()):
                     outcome = self.writers()[name]()
                 self.assertIn(
-                    outcome, (annotation_store.OUTCOME_STORED, annotation_store.FORGET_SWEPT)
+                    outcome, (annotation_words.OUTCOME_STORED, annotation_words.FORGET_SWEPT)
                 )
 
     def test_a_stuck_holder_costs_each_waiting_save_one_wait_and_readers_none(self) -> None:
@@ -632,12 +642,12 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
             ("save1", save("save1")),
             ("save2", save("save2")),
             ("save3", save("save3")),
-            ("refresh", lambda: annotation_store.refresh(self.config, self.first)),
-            ("active", lambda: annotation_store.active(self.config, self.first)),
+            ("refresh", lambda: annotation_file.refresh(self.config, self.first)),
+            ("active", lambda: annotation_file.active(self.config, self.first)),
         ]
         threads = []
         with (
-            mock.patch.object(annotation_store, "_STORE_LOCK_WAIT_SECONDS", wait),
+            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", wait),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             for name, call in calls:
@@ -651,7 +661,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         self.assertEqual({name for name, _ in calls}, set(took), took)
         for name in ("save1", "save2", "save3"):
             answer, seconds = took[name]
-            self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, answer)
+            self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, answer)
             # One wait each. Queued behind the in-process lock they answered
             # at one, two and three waits.
             self.assertLess(seconds, wait * 1.9, took)
@@ -665,13 +675,13 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
             state_home=os.path.join(home, "state"), state_dir=Path(home, "state")
         )
 
-        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(config))
+        self.assertEqual(annotation_words.FORGET_NOTHING, annotation_discard.forget(config))
         self.assertFalse(os.path.lexists(config.state_home))
 
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_the_lock_file_is_readable_by_its_owner_alone(self) -> None:
         annotation_store.annotate(self.config, self.first, "claude", SID, goal="Seed", now=START)
-        mode = stat.S_IMODE(os.stat(annotation_store.lock_path(self.config)).st_mode)
+        mode = stat.S_IMODE(os.stat(annotation_locks.lock_path(self.config)).st_mode)
         self.assertEqual(0, mode & 0o077, oct(mode))
 
 
@@ -686,8 +696,8 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
 
     def setUp(self) -> None:
         super().setUp()
-        annotation_store._UNLOCKABLE_NAMED.clear()
-        self.addCleanup(annotation_store._UNLOCKABLE_NAMED.clear)
+        annotation_locks._UNLOCKABLE_NAMED.clear()
+        self.addCleanup(annotation_locks._UNLOCKABLE_NAMED.clear)
 
     def save(self, said: list[str], text: str = "Typed") -> str:
         return annotation_store.annotate(
@@ -714,7 +724,7 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
         self.addCleanup(os.chmod, lock, 0o600)
         outcomes, said = _two_processes_save(home, 30)
 
-        self.assertEqual([annotation_store.OUTCOME_UNWRITABLE] * 60, outcomes)
+        self.assertEqual([annotation_words.OUTCOME_UNWRITABLE] * 60, outcomes)
         self.assertFalse(os.path.exists(os.path.join(state_dir, "compass-annotations.json")))
         self.assertIn(lock, said)
 
@@ -731,12 +741,12 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
                     first = self.save(said, "First")
                     second = self.save(said, "Second")
 
-                self.assertEqual((annotation_store.OUTCOME_STORED,) * 2, (first, second))
+                self.assertEqual((annotation_words.OUTCOME_STORED,) * 2, (first, second))
                 self.assertEqual(
                     [
                         (
                             "Compass: the annotation store "
-                            f"{annotation_store.store_path(self.config)} cannot be locked on "
+                            f"{annotation_locks.store_path(self.config)} cannot be locked on "
                             "this filesystem; saves from another dashboard sharing this home "
                             "may overwrite each other"
                         )
@@ -754,8 +764,8 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
                 with mock.patch("fcntl.flock", side_effect=refusal):
                     outcome = self.save(said)
 
-                self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, outcome)
-                self.assertFalse(os.path.exists(annotation_store.store_path(self.config)))
+                self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, outcome)
+                self.assertFalse(os.path.exists(annotation_locks.store_path(self.config)))
                 self.assertTrue(said)
 
     @unittest.skipIf(os.name == "nt", "the holder's lock file cannot be unlinked while held")
@@ -767,10 +777,10 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
         # makes its own directory and would succeed with no lock at all, over
         # the holder's store, so the save must not write.
         annotation_store.annotate(self.config, self.first, "claude", SID, goal="Seed", now=START)
-        store = Path(annotation_store.store_path(self.config))
+        store = Path(annotation_locks.store_path(self.config))
         before = store.read_bytes()
         self.hold()
-        lock = annotation_store.lock_path(self.config)
+        lock = annotation_locks.lock_path(self.config)
         os.unlink(lock)
         real_open = os.open
 
@@ -783,12 +793,10 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
         with mock.patch("os.open", side_effect=open_):
             outcome = self.save(said, "Typed while the home was gone")
 
-        self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, outcome)
+        self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, outcome)
         self.assertEqual(before, store.read_bytes())
         # The words stay in this process, which is what `unwritable` promises.
-        entry = annotation_store.find(
-            annotation_store.active(self.config, self.first), "claude", SID
-        )
+        entry = annotation_file.find(annotation_file.active(self.config, self.first), "claude", SID)
         assert entry is not None
         self.assertEqual("Typed while the home was gone", entry["revisions"][-1]["goal"])
         self.assertTrue(any("could not write the annotation store" in line for line in said), said)
@@ -797,7 +805,7 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
         # No lock file yet, and an open that fails for a reason about this
         # process rather than its directory: the store could still be written,
         # so proceeding would be a save without the lock.
-        lock = annotation_store.lock_path(self.config)
+        lock = annotation_locks.lock_path(self.config)
         real_open = os.open
 
         def open_(path: Any, *args: Any, **kwargs: Any) -> int:
@@ -809,8 +817,8 @@ class AnUnlockableStoreIsRefusedOrNamedTest(_SharedHomeCase):
         with mock.patch("os.open", side_effect=open_):
             outcome = self.save(said)
 
-        self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, outcome)
-        self.assertFalse(os.path.exists(annotation_store.store_path(self.config)))
+        self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, outcome)
+        self.assertFalse(os.path.exists(annotation_locks.store_path(self.config)))
 
 
 # Holds the store's lock from a second process until killed. Run on every
@@ -869,7 +877,7 @@ _THREADED_LOCKF_SAVER = textwrap.dedent(
     from pathlib import Path
     from unittest import mock
     sys.path.insert(0, sys.argv[1])
-    from compass_runtime import annotations as store
+    from compass_runtime import annotation_file, annotations as store
     from compass_runtime.config import build_runtime_config
     from compass_runtime.state import build_runtime_state
     home, name, count = sys.argv[2], sys.argv[3], int(sys.argv[4])
@@ -886,7 +894,7 @@ _THREADED_LOCKF_SAVER = textwrap.dedent(
             return fcntl.lockf(fd, fcntl.LOCK_UN)
         return fcntl.lockf(fd, fcntl.LOCK_EX | (op & fcntl.LOCK_NB))
 
-    real_read = store._read_store
+    real_read = annotation_file._read_store
 
     def slow(c):
         s = real_read(c)
@@ -894,7 +902,7 @@ _THREADED_LOCKF_SAVER = textwrap.dedent(
         return s
 
     mock.patch("fcntl.flock", side_effect=per_process).start()
-    mock.patch.object(store, "_read_store", side_effect=slow).start()
+    mock.patch.object(annotation_file, "_read_store", side_effect=slow).start()
     said, outcomes, guard, go = [], [], threading.Lock(), threading.Event()
 
     def work(i):
@@ -931,7 +939,7 @@ class TwoProcessesOnOneHomeTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, home, True)
         outcomes, _ = _two_processes_save(home, self.SAVES)
 
-        self.assertEqual([annotation_store.OUTCOME_STORED] * 2 * self.SAVES, outcomes)
+        self.assertEqual([annotation_words.OUTCOME_STORED] * 2 * self.SAVES, outcomes)
         data = json.loads(Path(home, "state", "compass-annotations.json").read_text("utf-8"))
         (entry,) = data["entries"]
         numbers = [revision["n"] for revision in entry["revisions"]]
@@ -953,7 +961,7 @@ class ThreadsInOneProcessTest(_SharedHomeCase):
     SAVES = 10
 
     def run_threads(self) -> list[str]:
-        real = annotation_store._read_store
+        real = annotation_file._read_store
 
         def slow(config: Any) -> Any:
             store = real(config)
@@ -975,7 +983,7 @@ class ThreadsInOneProcessTest(_SharedHomeCase):
 
         threads = [threading.Thread(target=work, args=(i,)) for i in range(self.THREADS)]
         with (
-            mock.patch.object(annotation_store, "_read_store", side_effect=slow),
+            mock.patch.object(annotation_file, "_read_store", side_effect=slow),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             for thread in threads:
@@ -987,7 +995,7 @@ class ThreadsInOneProcessTest(_SharedHomeCase):
 
     def assert_every_save_kept(self, outcomes: list[str]) -> None:
         total = self.THREADS * self.SAVES
-        self.assertEqual([annotation_store.OUTCOME_STORED] * total, outcomes)
+        self.assertEqual([annotation_words.OUTCOME_STORED] * total, outcomes)
         entry = self.entry()
         numbers = [revision["n"] for revision in entry["revisions"]]
         self.assertEqual(total, numbers[-1])
@@ -1000,8 +1008,8 @@ class ThreadsInOneProcessTest(_SharedHomeCase):
     def test_every_save_takes_its_own_revision_number_where_the_filesystem_cannot_lock(
         self,
     ) -> None:
-        annotation_store._UNLOCKABLE_NAMED.clear()
-        self.addCleanup(annotation_store._UNLOCKABLE_NAMED.clear)
+        annotation_locks._UNLOCKABLE_NAMED.clear()
+        self.addCleanup(annotation_locks._UNLOCKABLE_NAMED.clear)
         refusal = OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
         with mock.patch("fcntl.flock", side_effect=refusal):
             outcomes = self.run_threads()
@@ -1024,13 +1032,13 @@ class ARefreshCannotUndoASaveTest(_SharedHomeCase):
 
         Over a store holding no entries, because a refresh with no file reads nothing.
         """
-        Path(annotation_store.store_path(self.config)).write_text(
-            json.dumps({"v": annotation_store.SCHEMA_VERSION, "entries": []}), "utf-8"
+        Path(annotation_locks.store_path(self.config)).write_text(
+            json.dumps({"v": annotation_records.SCHEMA_VERSION, "entries": []}), "utf-8"
         )
         pause = _PauseAfterRead()
         saved: list[str] = []
         refreshing = threading.Thread(
-            target=annotation_store.refresh, args=(self.config, self.first)
+            target=annotation_file.refresh, args=(self.config, self.first)
         )
         saving = threading.Thread(
             target=lambda: saved.append(
@@ -1040,7 +1048,7 @@ class ARefreshCannotUndoASaveTest(_SharedHomeCase):
             )
         )
         pause.thread = refreshing
-        with mock.patch.object(annotation_store, "_read_store", pause):
+        with mock.patch.object(annotation_file, "_read_store", pause):
             refreshing.start()
             try:
                 self.assertTrue(pause.paused.wait(10), "the refresh never read the store")
@@ -1054,43 +1062,43 @@ class ARefreshCannotUndoASaveTest(_SharedHomeCase):
         return saved[0]
 
     def test_a_refresh_that_read_before_a_save_keeps_the_saved_entry(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_STORED, self.save_during_refresh())
-        entry = annotation_store.find(
-            annotation_store.active(self.config, self.first), "claude", SID
-        )
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.save_during_refresh())
+        entry = annotation_file.find(annotation_file.active(self.config, self.first), "claude", SID)
         self.assertIsNotNone(entry, "the refresh put its older copy over the save")
 
     def test_a_save_during_a_refresh_leaves_the_store_notice_true_to_the_file(self) -> None:
         # The board said the store was unreadable, and the file has since been
         # repaired: the next refresh reads it whole while a save lands.
-        store = Path(annotation_store.store_path(self.config))
+        store = Path(annotation_locks.store_path(self.config))
         store.write_text("not a store", "utf-8")
-        annotation_store.refresh(self.config, self.first)
+        annotation_file.refresh(self.config, self.first)
         self.assertEqual(
-            annotation_store.STORE_UNREADABLE, annotation_store.store_notice(self.first)
+            annotation_words.STORE_UNREADABLE, annotation_file.store_notice(self.first)
         )
 
         # `save_during_refresh` repairs the file before the refresh reads it.
-        self.assertEqual(annotation_store.OUTCOME_STORED, self.save_during_refresh())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.save_during_refresh())
 
         self.assertTrue(self.first.annotations_trusted, "the notice stayed up over a whole file")
-        self.assertEqual("", annotation_store.store_notice(self.first))
+        self.assertEqual("", annotation_file.store_notice(self.first))
 
     def test_a_save_over_a_repaired_store_takes_the_notice_down_before_any_collection(self) -> None:
-        store = Path(annotation_store.store_path(self.config))
+        store = Path(annotation_locks.store_path(self.config))
         store.write_text("not a store", "utf-8")
-        annotation_store.refresh(self.config, self.first)
+        annotation_file.refresh(self.config, self.first)
         self.assertEqual(
-            annotation_store.STORE_UNREADABLE, annotation_store.store_notice(self.first)
+            annotation_words.STORE_UNREADABLE, annotation_file.store_notice(self.first)
         )
-        store.write_text(json.dumps({"v": annotation_store.SCHEMA_VERSION, "entries": []}), "utf-8")
+        store.write_text(
+            json.dumps({"v": annotation_records.SCHEMA_VERSION, "entries": []}), "utf-8"
+        )
 
         saved = annotation_store.annotate(
             self.config, self.first, "claude", SID, goal=FIRST, now=FIRST_AT
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, saved)
-        self.assertEqual("", annotation_store.store_notice(self.first))
+        self.assertEqual(annotation_words.OUTCOME_STORED, saved)
+        self.assertEqual("", annotation_file.store_notice(self.first))
 
 
 class AFirstCollectionWaitsForABusyStoreTest(_SharedHomeCase):
@@ -1109,7 +1117,7 @@ class AFirstCollectionWaitsForABusyStoreTest(_SharedHomeCase):
         saved = annotation_store.annotate(
             self.config, self.first, "claude", SID, goal=FIRST, now=FIRST_AT
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, saved)
+        self.assertEqual(annotation_words.OUTCOME_STORED, saved)
 
     def test_a_first_collection_waits_out_a_short_hold_and_shows_the_words(self) -> None:
         self.seed()
@@ -1120,31 +1128,31 @@ class AFirstCollectionWaitsForABusyStoreTest(_SharedHomeCase):
         self.addCleanup(release.cancel)
         began = time.monotonic()
 
-        entries = annotation_store.refresh(self.config, self.second)
+        entries = annotation_file.refresh(self.config, self.second)
 
         self.assertGreater(time.monotonic() - began, 0.5, "the holder was never waited for")
-        self.assertIsNotNone(annotation_store.find(entries, "claude", SID))
+        self.assertIsNotNone(annotation_file.find(entries, "claude", SID))
         self.assertIsNotNone(
-            annotation_store.find(annotation_store.active(self.config, self.second), "claude", SID)
+            annotation_file.find(annotation_file.active(self.config, self.second), "claude", SID)
         )
 
     def test_a_later_collection_keeps_its_copy_after_the_short_wait(self) -> None:
         self.seed()
-        cached = annotation_store.active(self.config, self.first)
+        cached = annotation_file.active(self.config, self.first)
         self.hold()
         began = time.monotonic()
 
         with mock.patch.object(
-            annotation_store, "_store_locks", wraps=annotation_store._store_locks
+            annotation_locks, "_store_locks", wraps=annotation_locks._store_locks
         ) as locks:
-            entries = annotation_store.refresh(self.config, self.first)
+            entries = annotation_file.refresh(self.config, self.first)
 
         # Which wait it asked for is the behaviour; the clock only shows it was not the store's
         # whole wait, with room for a busy runner.
         self.assertEqual(
-            annotation_store._REFRESH_LOCK_WAIT_SECONDS, locks.call_args.kwargs["wait"]
+            annotation_locks._REFRESH_LOCK_WAIT_SECONDS, locks.call_args.kwargs["wait"]
         )
-        self.assertLess(time.monotonic() - began, annotation_store._STORE_LOCK_WAIT_SECONDS / 2)
+        self.assertLess(time.monotonic() - began, annotation_locks._STORE_LOCK_WAIT_SECONDS / 2)
         self.assertEqual(cached, entries)
 
 
@@ -1158,7 +1166,7 @@ _REFRESH_HOLDING_READ = textwrap.dedent(
     import os, sys, time
     from pathlib import Path
     sys.path.insert(0, sys.argv[1])
-    from compass_runtime import annotations as store
+    from compass_runtime import annotation_file, annotation_locks
     from compass_runtime.config import build_runtime_config
     from compass_runtime.state import build_runtime_state
     home, hold = sys.argv[2], float(sys.argv[3])
@@ -1169,7 +1177,7 @@ _REFRESH_HOLDING_READ = textwrap.dedent(
         launcher_path=Path(home) / "server.py",
     )
     state = build_runtime_state(config, started=time.time())
-    marker = store.store_path(config) + ".reading"
+    marker = annotation_locks.store_path(config) + ".reading"
 
     class Held:
         def __init__(self, handle):
@@ -1187,11 +1195,11 @@ _REFRESH_HOLDING_READ = textwrap.dedent(
 
     def held_fdopen(fd, *args, **kwargs):
         handle = real_fdopen(fd, *args, **kwargs)
-        info, expected = os.fstat(fd), os.stat(store.store_path(config))
+        info, expected = os.fstat(fd), os.stat(annotation_locks.store_path(config))
         return Held(handle) if (info.st_dev, info.st_ino) == (expected.st_dev, expected.st_ino) else handle
 
-    store.os.fdopen = held_fdopen
-    entries = store.refresh(config, state)
+    annotation_file.os.fdopen = held_fdopen
+    entries = annotation_file.refresh(config, state)
     print("read", len(entries), flush=True)
     """
 )
@@ -1221,8 +1229,8 @@ class ARefreshNeverFailsAnotherDashboardsSaveTest(unittest.TestCase):
             state_home=os.path.join(home, "state"), state_dir=Path(home, "state")
         )
         seeded = annotation_store.annotate(config, state, "claude", SID, goal="Seed", now=START)
-        self.assertEqual(annotation_store.OUTCOME_STORED, seeded)
-        target = annotation_store.store_path(config)
+        self.assertEqual(annotation_words.OUTCOME_STORED, seeded)
+        target = annotation_locks.store_path(config)
         marker = f"{target}.reading"
         real_replace = os.replace
 
@@ -1255,10 +1263,10 @@ class ARefreshNeverFailsAnotherDashboardsSaveTest(unittest.TestCase):
             )
         out, _ = reader.communicate(timeout=30)
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome, said)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome, said)
         self.assertEqual(0, reader.returncode)
         self.assertEqual(b"read 1", out.strip())
-        entry = annotation_store.find(annotation_store._read(config), "claude", SID)
+        entry = annotation_file.find(annotation_file._read(config), "claude", SID)
         assert entry is not None
         self.assertEqual("Saved while the other dashboard read", entry["revisions"][-1]["goal"])
 
@@ -1272,7 +1280,7 @@ class AWriterInsideAWriterTest(_SharedHomeCase):
     def test_a_nested_writer_raises_rather_than_waiting_out_its_own_lock(self) -> None:
         began = time.monotonic()
         with (
-            annotation_store._locked_store(self.config, None, lambda _line: None) as store,
+            annotation_file._locked_store(self.config, None, lambda _line: None) as store,
             self.assertRaisesRegex(RuntimeError, "already writing"),
         ):
             self.assertIsNotNone(store)
@@ -1281,7 +1289,7 @@ class AWriterInsideAWriterTest(_SharedHomeCase):
         self.assertLess(time.monotonic() - began, 5.0)
         # The outer write released everything on the way out.
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.annotate(self.config, self.first, "claude", SID, goal="After"),
         )
 
@@ -1302,7 +1310,7 @@ class PerProcessLocksTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, home, True)
         outcomes, _ = _two_processes_save(home, 10, script=_THREADED_LOCKF_SAVER)
 
-        self.assertEqual([annotation_store.OUTCOME_STORED] * 160, outcomes)
+        self.assertEqual([annotation_words.OUTCOME_STORED] * 160, outcomes)
         data = json.loads(Path(home, "state", "compass-annotations.json").read_text("utf-8"))
         (entry,) = data["entries"]
         numbers = [revision["n"] for revision in entry["revisions"]]

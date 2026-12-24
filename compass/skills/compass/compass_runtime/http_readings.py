@@ -6,8 +6,8 @@ import json
 from typing import Any
 from urllib.parse import ParseResult, parse_qs
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     ci_read,
     http_server,
     live_lease,
@@ -85,7 +85,7 @@ class ReadingRoutes(http_server.RouteBase):
         available = off or (
             config.annotations_enabled
             and not config.model_calls_disabled
-            and annotation_store.any_reading_enabled()
+            and annotation_records.any_reading_enabled()
         )
         # A table rather than a ladder, for the reason the POST routes below
         # are one: the conditions read as a list of what must be true, and a

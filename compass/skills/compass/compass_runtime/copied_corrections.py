@@ -171,7 +171,7 @@ def folded_digest(text: str) -> str:
 
 
 def store_path(config: RuntimeConfig) -> str:
-    """Beside the annotation store, and not per port, for `annotations.store_path`'s reason."""
+    """Beside the annotation store, and not per port, for `annotation_locks.store_path`'s reason."""
     return os.path.join(config.state_home, "compass-copied-corrections.json")
 
 
@@ -320,7 +320,8 @@ def _locked_update(
     """Apply `change` to the store under both locks and write it; returns an outcome token.
 
     This process's threads first, then the OS lock another dashboard on this home takes, for the
-    order `annotations._locked_store` gives. `change` returns the new store, or None to leave it.
+    order `annotation_file._locked_store` gives. `change` returns the new store, or None to leave
+    it.
     """
     if not _WRITE_LOCK.acquire(timeout=_LOCK_WAIT_SECONDS):
         return OUTCOME_UNWRITABLE

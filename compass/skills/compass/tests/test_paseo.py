@@ -15,6 +15,13 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     analyze_capacity,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_prompts,
+    annotation_readings,
+    annotation_records,
+    annotation_words,
     board_rows,
     codex_holds,
     drift_evidence,
@@ -215,7 +222,7 @@ class PaseoTest(RuntimeTestCase):
         self.app.clock = lambda: 1000
         self.data = board()
         self.entries = (entry("claude", SHORT), entry("codex", FULL))
-        self.enterContext(mock.patch.object(annotation_store, "active", return_value=self.entries))
+        self.enterContext(mock.patch.object(annotation_file, "active", return_value=self.entries))
         self.collect = self.enterContext(
             mock.patch.object(
                 self.app,
@@ -755,10 +762,10 @@ class PaseoTest(RuntimeTestCase):
         body = self.get(PANEL + SHORT)[1]
         self.assertIs(body["goals_off"], True)
         self.assertEqual("", body["annotate_unreadable"])
-        self.data.update(annotate=True, annotate_unreadable=annotation_store.STORE_UNREADABLE)
+        self.data.update(annotate=True, annotate_unreadable=annotation_words.STORE_UNREADABLE)
         body = self.get(PANEL + SHORT)[1]
         self.assertFalse(body.get("goals_off"))
-        self.assertEqual(annotation_store.STORE_UNREADABLE, body["annotate_unreadable"])
+        self.assertEqual(annotation_words.STORE_UNREADABLE, body["annotate_unreadable"])
         # A board that never said goals are off has not turned them off.
         self.data.pop("annotate")
         self.assertFalse(self.get(PANEL + SHORT)[1].get("goals_off"))
@@ -795,7 +802,7 @@ class PaseoTest(RuntimeTestCase):
         page: dict[str, Any] = {"entries": []}
         args = (self.app, board, row, context, page, None)
         self.assertIn("goal", paseo.panel(*args)["line_steps"])
-        board["annotate_unreadable"] = annotation_store.STORE_UNREADABLE
+        board["annotate_unreadable"] = annotation_words.STORE_UNREADABLE
         body = paseo.panel(*args)
         self.assertIsNone(body["next_step"])
         self.assertEqual({}, body["line_steps"])
@@ -1022,7 +1029,7 @@ class PaseoTest(RuntimeTestCase):
             why=reading_wording.WHY_NO_WORK_SHOWN,
             detail="",
         )
-        row["annotation_assessment"] = annotation_store._assessment(raw, 1000)
+        row["annotation_assessment"] = annotation_records._assessment(raw, 1000)
         self.assertIsNotNone(row["annotation_assessment"])
         self.enterContext(mock.patch.object(focused_reading, "stored_work", return_value={}))
         return row
@@ -2642,7 +2649,7 @@ class PaseoTest(RuntimeTestCase):
             mock.patch.object(row_progress, "annotation_stamp", return_value=(1,)),
             mock.patch.object(row_progress, "_stores_hold", return_value=True),
             mock.patch.object(row_progress.ClaudePrefixes, "unambiguous", return_value={SHORT}),
-            mock.patch.object(annotation_store, "load", return_value=self.entries),
+            mock.patch.object(annotation_file, "load", return_value=self.entries),
             mock.patch.object(row_progress.Proof, "holds", return_value=True) as proof,
             mock.patch.object(drift_view, "derive") as derive,
         ):
@@ -2741,7 +2748,7 @@ class PaseoProgressTest(_RowProgress):
         )
         self.assertEqual(
             "stored",
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 app.config,
                 app.state,
                 "codex",
@@ -2862,8 +2869,8 @@ class PaseoProgressTest(_RowProgress):
             )
             app.snapshot.clear()
             read(PANEL + SID)
-        with mock.patch("compass_runtime.annotations.time.time", return_value=through + 4):
-            annotation_store.record_withheld(
+        with mock.patch("compass_runtime.annotation_readings.time.time", return_value=through + 4):
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -3098,7 +3105,7 @@ class PaseoProgressTest(_RowProgress):
                     ),
                 )
             elif change == "delete":
-                Path(annotation_store.store_path(self.config)).unlink()
+                Path(annotation_locks.store_path(self.config)).unlink()
             else:
                 self.path.with_name(SID + ".jsonl").write_bytes(self.path.read_bytes())
             self.now += 31
@@ -3297,7 +3304,7 @@ class PaseoTranscriptTest(LeaseRoute):
                 {"goal": _unverifiable()}, revision_read=2, read_at=self.now - 10
             ),
         }
-        self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
+        self.assertTrue(annotation_file.save(config, (), raw=[legacy]))
         spec = harness_registry.HarnessSpec(
             key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
         )
@@ -3609,7 +3616,7 @@ class PanelKeepTest(_CodexPanel):
         )
         self.assertEqual(
             "stored",
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 app.config,
                 app.state,
                 "codex",
@@ -3781,20 +3788,20 @@ class PanelKeepTest(_CodexPanel):
     def test_a_reader_must_review_changed_words_even_when_the_titles_and_times_match(self) -> None:
         body = self.target()["request"]
         with mock.patch.object(
-            annotation_store, "direction_review", return_value=("Different words", False, True)
+            annotation_prompts, "direction_review", return_value=("Different words", False, True)
         ):
             self.assertFalse(self.press(body)[1]["persisted"])
         self.assertTrue(self.panel()["drift_view"]["unsettled"])
 
     def test_a_reader_gets_no_keep_offer_if_the_record_moves_during_review(self) -> None:
-        review = annotation_store.direction_review
+        review = annotation_prompts.direction_review
 
         def append(*args: Any, **kwargs: Any) -> tuple[str, bool, bool]:
             self.session.prompt("A later message")
             self.session.save(self.path)
             return review(*args, **kwargs)
 
-        with mock.patch.object(annotation_store, "direction_review", side_effect=append):
+        with mock.patch.object(annotation_prompts, "direction_review", side_effect=append):
             self.assertNotIn("keep_goal", self.panel())
 
     def test_a_reader_sees_masked_words_only_in_the_keep_offer(self) -> None:
@@ -3806,7 +3813,7 @@ class PanelKeepTest(_CodexPanel):
 
     def test_a_reader_cannot_keep_with_a_missing_or_changed_target_or_mix_in_an_edit(self) -> None:
         body = self.target()["request"]
-        before = annotation_store.load(self.config)
+        before = annotation_file.load(self.config)
         for key in ("paseo_keep", "expected_revision", "settle_through"):
             with self.subTest(missing=key):
                 self.assertEqual(400, self.press({k: v for k, v in body.items() if k != key})[0])
@@ -3829,7 +3836,7 @@ class PanelKeepTest(_CodexPanel):
         ):
             with self.subTest(change=change):
                 self.assertFalse(self.press(body | change)[1]["persisted"])
-        self.assertEqual(before, annotation_store.load(self.config))
+        self.assertEqual(before, annotation_file.load(self.config))
 
     def test_a_reader_cannot_keep_over_a_message_that_arrived_at_the_same_time(self) -> None:
         body = self.target()["request"]
@@ -3842,23 +3849,23 @@ class PanelKeepTest(_CodexPanel):
     def test_a_reader_cannot_keep_after_the_record_changes_while_waiting_to_save(self) -> None:
         body = self.target()["request"]
         settle = annotation_store.settle
-        original = annotation_store.load(self.config)
-        store = Path(annotation_store.store_path(self.config))
+        original = annotation_file.load(self.config)
+        store = Path(annotation_locks.store_path(self.config))
         other = SID[:-1] + "2"
 
         def replace_entry(*args: Any, **kwargs: Any) -> str:
-            entries = annotation_store.load(self.config)
+            entries = annotation_file.load(self.config)
             revision = entries[0]["revisions"][-1]
             self.assertEqual(1, revision["n"])
             if field == "goal":
                 revision["goal"] = "Review a different project."
             else:
                 entries[0]["claude_id"] = other
-            self.assertTrue(annotation_store.save(self.config, entries))
+            self.assertTrue(annotation_file.save(self.config, entries))
             if field == "claude_id":
                 # Admit the replacement owner without moving the transcript. A rename
                 # would also change the path in the digest and hide a missing owner.
-                with mock.patch.object(annotation_store, "_native_id", return_value=other):
+                with mock.patch.object(annotation_file, "_native_id", return_value=other):
                     return settle(*args, **kwargs)
             return settle(*args, **kwargs)
 
@@ -3869,8 +3876,8 @@ class PanelKeepTest(_CodexPanel):
                 ) as save:
                     status, reply = self.press(body)
                 saved = json.loads(store.read_bytes())["entries"][0]
-                self.assertTrue(annotation_store.save(self.config, original))
-                annotation_store.refresh(self.config, self.state)
+                self.assertTrue(annotation_file.save(self.config, original))
+                annotation_file.refresh(self.config, self.state)
                 save.assert_called_once()
                 self.assertEqual(
                     (200, "refused", False), (status, reply["outcome"], reply["persisted"])
@@ -3897,7 +3904,7 @@ class PanelKeepTest(_CodexPanel):
             ),
         )
         self.assertFalse(self.press(body)[1]["persisted"])
-        self.assertNotIn("settled", annotation_store.load(self.config)[0])
+        self.assertNotIn("settled", annotation_file.load(self.config)[0])
 
 
 class ReusedPrefixAfterChurnTest(LeaseRoute):
@@ -3935,7 +3942,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
         self.assertEqual([], self.call(port, "GET", "/api/annotations")[1]["annotations"])
 
     def refused_save(self, port: int, **change: Any) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         before = path.read_bytes() if path.exists() else None
         status, reply = self.call(
             port, "POST", "/api/annotate", {"harness": "claude", "sid": SID[:8], **change}
@@ -3963,7 +3970,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             self.assertEqual(GOAL, history["annotations"][0]["goal"])
             self.assertNotIn(SID, json.dumps(history))
             self.assertNotIn("claude_id", json.dumps(history))
-            path = Path(annotation_store.store_path(self.config))
+            path = Path(annotation_locks.store_path(self.config))
             raw = json.loads(path.read_bytes())
             raw["entries"][0]["revisions"] = [{"shape": "from a later build"}]
             path.write_text(json.dumps(raw))
@@ -4001,7 +4008,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
                     self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_never_hears_a_replaced_transcripts_unreadable_goal_is_theirs(self) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         raw = json.loads(path.read_bytes())
         raw["entries"][0]["revisions"][0]["lines"] = [{"source": "future", "text": "Private"}]
         path.write_text(json.dumps(raw))
@@ -4021,7 +4028,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_cannot_see_or_edit_the_previous_goal_after_a_cold_replacement(self) -> None:
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         for case in (
             "changed during collection",
             "cached legacy",
@@ -4066,7 +4073,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             self.refused_save(port, clear=True, expected_revision=1)
 
             with self.subTest(case="second dashboard"):
-                Path(annotation_store.store_path(self.config)).unlink()
+                Path(annotation_locks.store_path(self.config)).unlink()
                 second = build_runtime_state(self.config, started=self.now)
                 self.assertEqual(
                     "stored",
@@ -4107,14 +4114,14 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             self.refused_save(port, group="Review")
 
             # Either file can be enumerated last. Neither may win, even on a cold read.
-            store = Path(annotation_store.store_path(self.config))
+            store = Path(annotation_locks.store_path(self.config))
             original = store.read_bytes()
             raw = json.loads(original)
             for native in (SID, twin.stem):
                 with self.subTest(owner=native):
                     raw["entries"][0]["claude_id"] = native
                     store.write_text(json.dumps(raw))
-                    self.assertFalse(annotation_store.load(self.config))
+                    self.assertFalse(annotation_file.load(self.config))
             store.write_bytes(original)
             spawn = mock.Mock()
             self.board.unasked_lane = unasked.Lane(
@@ -4133,7 +4140,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             with self.subTest(case="restored"):
                 self.refused_goal(port)
             with self.subTest(case="explicit reading"):
-                self.assertFalse(annotation_store.fresh(self.config, self.board.state).entries)
+                self.assertFalse(annotation_file.fresh(self.config, self.board.state).entries)
             for change in (
                 {"group": ""},
                 {"group": "Review"},
@@ -4148,7 +4155,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
     def test_a_reader_cannot_save_a_first_goal_if_the_transcript_changed_while_editing(
         self,
     ) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         other = SID[:-1] + "2"
         for case in ("warm", "restart", "eviction"):
             with self.subTest(case=case), self.serving(self.board) as port:
@@ -4198,15 +4205,17 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
                 self.assertEqual("For the new session", self.goal_row(port)["annotation_goal"])
 
     def test_a_reader_keeps_a_legacy_goal_on_disk_without_giving_it_to_the_only_match(self) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         legacy = {
             "harness": "claude",
             "sid": SID[:8],
             "revisions": [{"n": 1, "goal": GOAL, "at": 1, "lines": []}],
         }
         marker = {"harness": "claude", "sid": "abcd1234", "revisions": [], "discarded": 2}
-        self.assertTrue(annotation_store.save(self.config, (), raw=[legacy, marker]))
-        self.assertEqual(annotation_store.FORGET_KEPT_UNBOUND, annotation_store.forget(self.config))
+        self.assertTrue(annotation_file.save(self.config, (), raw=[legacy, marker]))
+        self.assertEqual(
+            annotation_words.FORGET_KEPT_UNBOUND, annotation_discard.forget(self.config)
+        )
         with self.serving(self.board) as port:
             self.refused_goal(port)
             self.refused_save(port, goal="Replacement")
@@ -4402,7 +4411,7 @@ class FirstMessageDraftTest(LeaseRoute):
         }
         status, answer = self.call(port, "POST", "/api/annotate", body)
         self.assertEqual(200, status, answer)
-        entry = annotation_store.find(annotation_store.load(self.config), harness, key)
+        entry = annotation_file.find(annotation_file.load(self.config), harness, key)
         assert entry is not None, answer
         return str(entry["revisions"][-1]["goal"])
 
@@ -4547,10 +4556,10 @@ class FirstMessageDraftTest(LeaseRoute):
             # The whole words under another source than the first prompt's are refused too.
             other = {**body, "expected_prompt": draft["text"], "adopt": "latest-prompt"}
             other_answer = self.call(port, "POST", "/api/annotate", other)[1]
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, answer["outcome"])
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, other_answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, other_answer["outcome"])
         self.assertIsNone(
-            annotation_store.find(annotation_store.load(self.config), "claude", SID[:8])
+            annotation_file.find(annotation_file.load(self.config), "claude", SID[:8])
         )
 
     def test_a_codex_first_message_names_its_own_fact_or_adopts_nothing(self) -> None:
@@ -4572,9 +4581,9 @@ class FirstMessageDraftTest(LeaseRoute):
                 "prompt_fact": "fact:" + "0" * 16,
             }
             answer = self.call(port, "POST", "/api/annotate", body)[1]
-            self.assertEqual(annotation_store.OUTCOME_REFUSED, answer["outcome"])
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, answer["outcome"])
             self.assertIsNone(
-                annotation_store.find(annotation_store.load(self.config), "codex", FULL)
+                annotation_file.find(annotation_file.load(self.config), "codex", FULL)
             )
             # A row whose native message is another record's offers no whole words under it.
             other = json.loads(json.dumps(row))
@@ -4688,7 +4697,7 @@ class SettledCheckTest(_CodexPanel):
         )
         self.assertEqual(
             "stored",
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 app.config,
                 app.state,
                 "codex",

@@ -634,7 +634,7 @@ case in `result.differential.test.ts` or `correction.differential.test.ts` reach
 
 2026-10-21, the discard sentences name no revision
 ([the amendment](design-reading-a-session.md#amended-2026-10-21-the-edges-of-the-intent-card)):
-`annotations.DISCARD_SENTENCES` now say "everything you asked of this session" and "your earlier saves"
+`annotation_words.DISCARD_SENTENCES` now say "everything you asked of this session" and "your earlier saves"
 where the earlier ones said "every revision". The recordings under `test/golden/e2e` that quote the old
 sentences are unchanged and are not compared by any test that runs in CI; the client-contract fixtures are
 regenerated from the live server, which is not a recorded answer of the retired page.

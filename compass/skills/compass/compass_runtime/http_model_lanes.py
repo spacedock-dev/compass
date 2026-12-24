@@ -6,8 +6,11 @@ import contextlib
 import json
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
+    annotation_view,
+    annotation_words,
     drift_evidence,
     focused_context,
     http_server,
@@ -180,20 +183,20 @@ class ModelLaneRoutes(http_server.RouteBase):
         row = focused_context._published_row_of(application, harness, sid)  # noqa: SLF001
         if row is None or row.get("ended_at"):
             return "unavailable"
-        fresh = annotation_store.fresh(config, state)
+        fresh = annotation_file.fresh(config, state)
         if fresh.entries is None:
             return "adoption-refused"
-        entry = annotation_store.find(fresh.entries, harness, sid)
+        entry = annotation_file.find(fresh.entries, harness, sid)
         receipt.update(
             page_url=terminal_sessions.session_url(
                 self.server.server_port, str(row.get("project") or ""), harness, sid
             ),
-            goal_status="existing" if annotation_store.has_typed_words(entry) else "missing",
+            goal_status="existing" if annotation_view.has_typed_words(entry) else "missing",
         )
         draft = drift_evidence.intent_draft(
-            {"annotate": True}, row, annotation_store.published(entry)
+            {"annotate": True}, row, annotation_view.published(entry)
         )
-        if not annotation_store.has_typed_words(entry) and draft:
+        if not annotation_view.has_typed_words(entry) and draft:
             source = next(
                 (
                     source
@@ -202,7 +205,7 @@ class ModelLaneRoutes(http_server.RouteBase):
                         runtime_records.first_prompt_source(row),
                         "latest-prompt",
                     )
-                    if annotation_store.prompt_candidate(row, source)
+                    if annotation_prompts.prompt_candidate(row, source)
                     == (draft["text"], draft["at"])
                 ),
                 "",
@@ -220,11 +223,11 @@ class ModelLaneRoutes(http_server.RouteBase):
                 empty_intent_only=True,
             )
             application.state.snapshot.clear()
-            fresh = annotation_store.fresh(config, state)
+            fresh = annotation_file.fresh(config, state)
             if fresh.entries is None:
                 return "adoption-refused"
-            entry = annotation_store.find(fresh.entries, harness, sid)
-            if outcome == annotation_store.OUTCOME_STORED and saved:
+            entry = annotation_file.find(fresh.entries, harness, sid)
+            if outcome == annotation_words.OUTCOME_STORED and saved:
                 revision = (
                     next((r for r in entry["revisions"] if r["n"] == saved["saved_revision"]), None)
                     if entry
@@ -242,9 +245,9 @@ class ModelLaneRoutes(http_server.RouteBase):
                     )
                 else:
                     receipt["goal_status"] = (
-                        "existing" if annotation_store.has_typed_words(entry) else "missing"
+                        "existing" if annotation_view.has_typed_words(entry) else "missing"
                     )
-            elif annotation_store.has_typed_words(entry):
+            elif annotation_view.has_typed_words(entry):
                 receipt["goal_status"] = "existing"
             else:
                 return "adoption-refused"

@@ -1129,7 +1129,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # Publishes who reads each harness's sessions (DRC-4650).
             "compass_runtime.reading_route",
             "compass_runtime.tripwires",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
             "compass_runtime.collectors",
             "compass_runtime.ci_read",
             "compass_runtime.config",
@@ -1195,7 +1197,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_records",
             "compass_runtime.ci_read",
             "compass_runtime.compass_turns",
             "compass_runtime.copied_corrections",
@@ -1226,7 +1229,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.codex_holds": {
             # A missed close reads the latest assessment from its store.
             # This edge is function-local because annotation writes consult holds.
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -1287,7 +1290,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # halves. Keeping it here is what stops the application growing an edge
         # to `project_context` for one feature.
         "compass_runtime.unasked": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_view",
             "compass_runtime.config",
             "compass_runtime.departures",
             "compass_runtime.io",
@@ -1335,7 +1340,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # (DRC-4565): a record that Compass deleted something is the
             # machine's memory of an act it observed, so the command reaches
             # it by name the way it reaches history and the ends.
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_discard",
+            "compass_runtime.annotation_locks",
+            "compass_runtime.annotation_words",
             "compass_runtime.config",
             "compass_runtime.diagnostics",
             "compass_runtime.ends",
@@ -1687,37 +1694,117 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.redaction",
         },
-        # Only the locked note read knows a discard found nothing. It uses
-        # the same pure ID check in dismissals as the first-save route.
+        # The annotation store's own files, lowest first; each imports only the ones above it.
+        # The fixed sentences. `reading_wording` for the withheld sentence one of them reuses.
+        "compass_runtime.annotation_words": {
+            "compass_runtime.reading_wording",
+        },
         # The `reading_*` files for the shape of a stored assessment and the closed
         # vocabularies that validate one. The arrow runs this way because the
         # shape belongs with the producer, and it stays a DAG: none of them
-        # imports this module or `state`. `sessions` for the resume
-        # token a Claude Code goal is bound to; it imports only `config`.
-        # The writer and cold reads use the collector's rollout identities and
-        # incomplete-scan signal before there is a dashboard snapshot to consult.
-        "compass_runtime.annotations": {
-            "compass_runtime.collectors",
-            "compass_runtime.dismissals",
-            "compass_runtime.levels",
-            "compass_runtime.codex_holds",
-            "compass_runtime.reading_evidence",
+        # imports this module or `state`.
+        "compass_runtime.annotation_records": {
             "compass_runtime.analyze_diagnostics",
-            "compass_runtime.reading_long_diagnostics",
-            "compass_runtime.config",
-            "compass_runtime.io",
-            "compass_runtime.reading",
-            "compass_runtime.records",
-            "compass_runtime.sessions",
-            "compass_runtime.state",
+            "compass_runtime.annotation_words",
             "compass_runtime.ci_read",
-            "compass_runtime.redaction",
             "compass_runtime.goal_verdict",
+            "compass_runtime.levels",
+            "compass_runtime.reading_evidence",
             "compass_runtime.reading_ledger",
+            "compass_runtime.reading_long_diagnostics",
             "compass_runtime.reading_records",
             "compass_runtime.reading_wording",
             "compass_runtime.recorded_departures",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+        },
+        # `io` for the file lock itself, `state` for the lock this process's threads share. It
+        # imports none of the other annotation files.
+        "compass_runtime.annotation_locks": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.state",
+        },
+        # `sessions` for the resume token a Claude Code goal is bound to; it imports only `config`.
+        # The writer and cold reads use the collector's rollout identities and
+        # incomplete-scan signal before there is a dashboard snapshot to consult.
+        "compass_runtime.annotation_file": {
+            "compass_runtime.reading_wording",
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.annotation_locks",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
+            "compass_runtime.codex_holds",
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.reading_evidence",
+            "compass_runtime.reading_long_diagnostics",
+            "compass_runtime.redaction",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+        },
+        "compass_runtime.annotation_view": {
+            "compass_runtime.reading_records",
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
+            "compass_runtime.reading_long_diagnostics",
+        },
+        "compass_runtime.annotation_readings": {
+            "compass_runtime.reading_wording",
+            "compass_runtime.reading_records",
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.levels",
+            "compass_runtime.reading_evidence",
+            "compass_runtime.reading_long_diagnostics",
+            "compass_runtime.state",
+        },
+        # Only the locked note read knows a discard found nothing. It uses
+        # the same pure ID check in dismissals as the first-save route.
+        "compass_runtime.annotation_discard": {
+            "compass_runtime.reading_records",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_locks",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
+            "compass_runtime.config",
+            "compass_runtime.dismissals",
+            "compass_runtime.state",
+        },
+        "compass_runtime.annotation_prompts": {
+            "compass_runtime.reading_records",
             "compass_runtime.harness_prompts",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.reading",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+        },
+        # What a reader saves. Every write goes through `annotation_file`'s locked store, so this
+        # imports neither `io` nor `annotation_locks`.
+        "compass_runtime.annotations": {
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.records",
+            "compass_runtime.state",
+            "compass_runtime.redaction",
+            "compass_runtime.reading_ledger",
+            "compass_runtime.reading_records",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_view",
+            "compass_runtime.annotation_words",
         },
         # The observer analyzer: a read-only bystander that derives goal +
         # stage + block from a session transcript head and its workflow entity
@@ -1892,7 +1979,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_slot",
         },
         "compass_runtime.reading_long_context": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_readings",
             "compass_runtime.claude_settings",
             "compass_runtime.config",
             "compass_runtime.reading_long_control",
@@ -1927,7 +2014,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_long_recovery",
         },
         "compass_runtime.reading_long_recovery": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_readings",
+            "compass_runtime.annotation_words",
             "compass_runtime.config",
             "compass_runtime.reading_long_cleanup",
             "compass_runtime.reading_long_diagnostics",
@@ -1961,6 +2049,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.reading_long_coordinator": {
             "compass_runtime.reading_policy",
+            "compass_runtime.annotation_prompts",
             "compass_runtime.annotations",
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",
@@ -2007,7 +2096,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.reading_long_admission": {
             "compass_runtime.aggregate",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_readings",
+            "compass_runtime.annotation_records",
             "compass_runtime.config",
             "compass_runtime.events",
             "compass_runtime.live_monitor",
@@ -2027,7 +2118,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcript_lookup",
         },
         "compass_runtime.reading_long_worker": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
             "compass_runtime.config",
             "compass_runtime.reading_ci_acquire",
             "compass_runtime.reading_long_context",
@@ -2064,7 +2155,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.reading_long_preview": {
             "compass_runtime.aggregate",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
             "compass_runtime.reading_long_plan",
             "compass_runtime.reading_route",
             "compass_runtime.settings",
@@ -2093,7 +2184,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_source_inventory",
         },
         "compass_runtime.reading_long_cleanup": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_readings",
+            "compass_runtime.annotation_words",
             "compass_runtime.config",
             "compass_runtime.reading_long_jobs",
             "compass_runtime.reading_long_markers",
@@ -2102,7 +2194,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.reading_long_finalize": {
             "compass_runtime.levels",
             "compass_runtime.reading_evidence",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_readings",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_words",
             "compass_runtime.config",
             "compass_runtime.reading_final_call",
             "compass_runtime.reading_long_cleanup",
@@ -2217,7 +2311,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_readings",
+            "compass_runtime.annotation_words",
             "compass_runtime.config",
             "compass_runtime.io",  # The suite-only prompt assertion.
             "compass_runtime.reading_policy",
@@ -2243,7 +2338,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.analyze_capacity",
             "compass_runtime.claude_settings",
             "compass_runtime.config",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_records",
             "compass_runtime.ci_read",
             "compass_runtime.redaction",
             "compass_runtime.link_hosts",
@@ -2357,7 +2452,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.press_checks",
             "compass_runtime.message_events",
             "compass_runtime.claude_checks",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_records",
             "compass_runtime.board_explanations",
             "compass_runtime.ci_read",
             "compass_runtime.codex_goal_sources",
@@ -2407,9 +2504,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # route reaches it through that attribute rather than through a module global. `codex_holds`,
         # `paseo`, `reading_policy` and `reading_route` type the declared steps and nothing else.
         "compass_runtime.http_server": {
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_file",
             "compass_runtime.message_events",
             "compass_runtime.aggregate",
-            "compass_runtime.annotations",
             "compass_runtime.codex_holds",
             "compass_runtime.config",
             "compass_runtime.focused_context",
@@ -2428,12 +2526,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.http_board": {
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_file",
             "compass_runtime.transcript_lookup",
             "compass_runtime.semantic_facts",
             "compass_runtime.reading_records",
             "compass_runtime.message_events",
             "compass_runtime.claude_checks",
-            "compass_runtime.annotations",
             "compass_runtime.board_explanations",
             "compass_runtime.codex_holds",
             # Session lookup shares one rollout scan with the board it reads.
@@ -2462,6 +2561,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_sessions",
         },
         "compass_runtime.http_intent": {
+            "compass_runtime.annotation_words",
+            "compass_runtime.annotation_view",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_discard",
             "compass_runtime.transcript_lookup",
             "compass_runtime.transcript_words",
             "compass_runtime.reading_records",
@@ -2498,8 +2603,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.summary_jobs",
         },
         "compass_runtime.http_readings": {
+            "compass_runtime.annotation_records",
             "compass_runtime.reading_slot",
-            "compass_runtime.annotations",
             "compass_runtime.ci_read",
             "compass_runtime.http_server",
             "compass_runtime.live_lease",
@@ -2520,6 +2625,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
         },
         "compass_runtime.http_press": {
+            "compass_runtime.annotation_words",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_file",
             "compass_runtime.transcript_lookup",
             "compass_runtime.model_runners",
             "compass_runtime.transcript_words",
@@ -2564,8 +2673,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
         },
         "compass_runtime.http_model_lanes": {
+            "compass_runtime.annotation_words",
+            "compass_runtime.annotation_view",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_file",
             "compass_runtime.transcript_lookup",
-            "compass_runtime.annotations",
             # The Intent draft the terminal monitor's goal starts from.
             "compass_runtime.drift_evidence",
             "compass_runtime.lane_permission",
@@ -2584,11 +2696,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
         },
         "compass_runtime.http_goal_find": {
+            "compass_runtime.annotation_prompts",
             "compass_runtime.transcript_lookup",
             "compass_runtime.model_runners",
             "compass_runtime.lane_permission",
             "compass_runtime.guarded_model",
-            "compass_runtime.annotations",
             "compass_runtime.codex_holds",
             "compass_runtime.entry_numbers",
             "compass_runtime.focused_context",
@@ -2739,7 +2851,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.goal_find": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_words",
             "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.reading_records",
@@ -3061,7 +3174,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.paseo": {
             "compass_runtime.aggregate",  # Application type only.
             "compass_runtime.analyze_diagnostics",
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_records",
             "compass_runtime.board_explanations",
             "compass_runtime.codex_holds",  # The first message's native fact.
             "compass_runtime.drift_steps",
@@ -3205,7 +3320,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.programs",
         },
         "compass_runtime.row_progress": {
-            "compass_runtime.annotations",
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_locks",
+            "compass_runtime.annotation_prompts",
+            "compass_runtime.annotation_records",
             "compass_runtime.config",
             "compass_runtime.declared_sessions",
             "compass_runtime.io",  # Share Claude store admission with transcript discovery.
@@ -3624,9 +3742,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `redaction` imports nothing
         # above itself, so this stays inward.
         "compass_runtime.board_rows": {
+            "compass_runtime.annotation_words",
+            "compass_runtime.annotation_view",
+            "compass_runtime.annotation_records",
+            "compass_runtime.annotation_file",
             "compass_runtime.reading_wording",
             "compass_runtime.reading_ledger",
-            "compass_runtime.annotations",
             "compass_runtime.config",
             "compass_runtime.deliveries",
             "compass_runtime.departures",

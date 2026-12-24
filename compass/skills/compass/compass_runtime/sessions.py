@@ -799,7 +799,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # below are: this module has no runtime imports and is not going to
         # gain one for a default. Every published row goes through
         # `Application._attach_annotations`, which fills all eight from
-        # `annotations.published(...)` — the stored revision, or the absence
+        # `annotation_view.published(...)` — the stored revision, or the absence
         # and its reason. A blank reaching a reader is what the board's first
         # rule forbids, and the payload field-set test is what proves one does
         # not (DRC-4508).

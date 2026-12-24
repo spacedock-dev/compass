@@ -1121,8 +1121,8 @@ def prompt_copied(row: Mapping[str, Any], field: str) -> bool:
 def _later_direction_floor(revision: Mapping[str, Any]) -> float | None:
     """When a message must be after to be a later direction of this revision's words.
 
-    `annotations.direction_floor`'s rule for a saved goal, which is all a reading is read from:
-    adopted words by their source time, typed words by when they were saved.
+    `annotation_prompts.direction_floor`'s rule for a saved goal, which is all a reading is read
+    from: adopted words by their source time, typed words by when they were saved.
     """
     for name in ("goal_source_at", "goal_saved_at", "at"):
         stamp = reading_records.valid_prompt_time(revision.get(name))

@@ -12,6 +12,9 @@ from urllib.parse import parse_qs
 
 from . import (
     analyze_diagnostics,
+    annotation_file,
+    annotation_prompts,
+    annotation_records,
     board_explanations,
     check_results,
     codex_checks,
@@ -36,7 +39,6 @@ from . import (
     transcript_lookup,
     transcript_words,
 )
-from . import annotations as annotation_store
 from . import io as runtime_io
 from .redaction import patterns
 
@@ -113,7 +115,7 @@ def matches(app: Application, board: Row, pairs: list[Pair]) -> dict[Pair, Row |
         harness, sid = row_progress.identity(row)
         key = (harness, sid.lower())
         # A record exactly at the cap can itself be a clipped longer id.
-        if harness == "codex" and len(sid) >= annotation_store.KEY_CAP_CHARS:
+        if harness == "codex" and len(sid) >= annotation_records.KEY_CAP_CHARS:
             duplicates.add(key)
         if key in seen or (harness == "claude" and sid in app.state.claude_transcript_collisions):
             duplicates.add(key)
@@ -161,7 +163,7 @@ def citations(row: Row, view: Row, entries: list[drift_evidence.Entry]) -> list[
     ]
 
 
-def _history(entry: annotation_store.Annotation | None, row: Row) -> list[Row] | None:
+def _history(entry: annotation_records.Annotation | None, row: Row) -> list[Row] | None:
     if not row.get("annotation_revision"):
         return []
     revisions = entry["revisions"] if entry else ()
@@ -321,7 +323,7 @@ def _transcript_rows(
 
 
 def _boundary(
-    row: Row, context: Row, page: Row, entry: annotation_store.Annotation | None
+    row: Row, context: Row, page: Row, entry: annotation_records.Annotation | None
 ) -> int | None:
     evidence = reading_evidence.validate(entry.get("reading_evidence")) if entry else None
     checked = (row.get("annotation_assessment") or {}).get("read_at")
@@ -703,7 +705,7 @@ def _card_step(name: str, *, press: bool, paused: bool, levelled: bool) -> Row:
     return step
 
 
-def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptChoice | None:
+def first_prompt_choice(app: Application, row: Row) -> annotation_prompts.PromptChoice | None:
     """The first prompt's whole words up to the goal store's bound, with `cut` past it, or None.
 
     The row's `first_prompt` is a 140-character preview of the first line. A draft adopted
@@ -716,7 +718,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
     reads gives None, never one record's words under the other's identity.
     """
     source = records.first_prompt_source(row)
-    text, at = annotation_store.prompt_candidate(dict(row), source)
+    text, at = annotation_prompts.prompt_candidate(dict(row), source)
     if not text or at is None:
         return None
     harness, sid = row_progress.identity(row)
@@ -741,7 +743,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
         ):
             return None
         fact_id = native["fact_id"]
-    return annotation_store.prompt_choice(
+    return annotation_prompts.prompt_choice(
         fact_id, at, words, config.annotation_goal_cap_chars, cut=cut
     )
 
@@ -771,7 +773,7 @@ def _whole_direction(app: Application, record: Row, harness: str, size: int) -> 
     ) != message_records.parse_reader_record(record):
         return None
     words = transcript_words._direction_words(app.config, record, harness)  # noqa: SLF001
-    text, clipped, _ = annotation_store.direction_review(
+    text, clipped, _ = annotation_prompts.direction_review(
         words.text, app.config.annotation_line_cap_chars, cut=words.cut
     )
     return None if clipped else text
@@ -846,7 +848,7 @@ def _review_messages(
 
 
 def _keep_binding(
-    entry: annotation_store.Annotation,
+    entry: annotation_records.Annotation,
     transcript: row_progress.Transcript,
     messages: list[Row],
     hold_version: str | None,
@@ -868,13 +870,13 @@ def _keep_binding(
 def _keep_goal(
     app: Application,
     row: Row,
-    entry: annotation_store.Annotation,
+    entry: annotation_records.Annotation,
     transcript: row_progress.Transcript,
     page: Row,
     pending: list[drift_evidence.Entry],
 ) -> Row | None:
     harness, sid = row_progress.identity(row)
-    floor = annotation_store.direction_floor(entry, row)
+    floor = annotation_prompts.direction_floor(entry, row)
     hold_version = page.get("hold_version")
     if (
         not pending
@@ -908,12 +910,12 @@ def _keep_goal(
     }
 
 
-def keep_current(app: Application, entry: annotation_store.Annotation, target: Row) -> bool:
+def keep_current(app: Application, entry: annotation_records.Annotation, target: Row) -> bool:
     """Recheck after waiting for the annotation writer. Never read the board under its lock."""
     harness, sid = entry["harness"], entry["sid"]
     version = None
     if harness == "codex":
-        completion = annotation_store._hold_completion(entry)  # noqa: SLF001
+        completion = annotation_file._hold_completion(entry)  # noqa: SLF001
         version = codex_holds.version(codex_holds.before_save(app.config, sid, completion))
     path = transcript_lookup.resolve_transcript(app.config, app.state, harness, sid)
     current = row_progress.current_transcript(app.state, (harness, sid), path) if path else None
@@ -1046,7 +1048,7 @@ def panel(
     capacity = diagnostic.get("capacity") if diagnostic else None
     session, inputs = row_progress.derive_inputs(row, board)
     entry = (
-        annotation_store.find(annotation_store.active(app.config, app.state), harness, sid)
+        annotation_file.find(annotation_file.active(app.config, app.state), harness, sid)
         if readable and row.get("annotation_revision")
         else None
     )
@@ -1100,7 +1102,8 @@ def panel(
         else None
     )
     if draft and (
-        annotation_store.prompt_candidate(session, draft["source"]) != (draft["text"], draft["at"])
+        annotation_prompts.prompt_candidate(session, draft["source"])
+        != (draft["text"], draft["at"])
         or (board.get("generated") is not None and draft["at"] > board["generated"])
         or (
             harness == "codex"

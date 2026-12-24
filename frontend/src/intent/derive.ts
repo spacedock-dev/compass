@@ -87,7 +87,7 @@ export function choicesSettled(contexts: Contexts, session: Row): boolean {
 }
 
 /* The prompts "Use your prompt" offers: the server's own `prompt_choices` on this session's focused project
-   context, as `annotations.prompt_choices` built them, and nothing the page derives. An entry without an
+   context, as `annotation_prompts.prompt_choices` built them, and nothing the page derives. An entry without an
    id, a time or words is not offered, because the server would refuse its adoption. Empty until that
    context has loaded. */
 export function promptChoices(held: Held, contexts: Contexts, session: Row): PromptChoice[] {
@@ -224,7 +224,7 @@ const firstMoment = (...values: unknown[]): number | null => {
 
 /* A /goal the session set after the reader's saved goal, offered as an update and never written over their
    words. "After" is the moment the saved words stand at, as the later-direction floor reads it
-   (`annotations.direction_floor`): an adopted goal by its source's time, typed words by when they were
+   (`annotation_prompts.direction_floor`): an adopted goal by its source's time, typed words by when they were
    saved. Nothing is offered over a goal-less or discarded session, where the /goal is the draft itself, over
    the same words, over one the reader already took, or over one they declined at this time or later. */
 export function goalUpdate(input: DraftInput): GoalUpdate | null {

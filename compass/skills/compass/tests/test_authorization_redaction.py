@@ -16,7 +16,7 @@ from compass_runtime import (
     shell_calls,
     value_scrub,
 )
-from compass_runtime.annotations import direction_review
+from compass_runtime.annotation_prompts import direction_review
 from compass_runtime.redaction import flags, headers, patterns, recognition, recognizers, rows
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import words as redaction_words

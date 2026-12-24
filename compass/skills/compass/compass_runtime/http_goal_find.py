@@ -9,8 +9,8 @@ import os
 import threading
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_prompts,
     codex_holds,
     entry_numbers,
     focused_context,
@@ -90,7 +90,7 @@ class GoalFindRoutes(http_server.RouteBase):
         call: reading_policy.GoalCall,
         marks: contextlib.ExitStack,
     ) -> tuple[bytes, int]:
-        if harness not in annotation_store.ADOPTION_HARNESSES:
+        if harness not in annotation_prompts.ADOPTION_HARNESSES:
             return self._goal_found(None, goal_find.WHY_NO_PROMPTS)
         route, refusal = self._resolve_reading_route(harness, payload)
         if refusal is not None:

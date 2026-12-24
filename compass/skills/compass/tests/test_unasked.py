@@ -34,7 +34,7 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 if TYPE_CHECKING:
-    from compass_runtime.annotations import Annotation
+    from compass_runtime.annotation_records import Annotation
 
 
 def _config(root: Path, **changes: Any) -> Any:

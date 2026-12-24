@@ -166,7 +166,7 @@ def for_session(
     """The live level for one session now, and where it last rose from.
 
     `facts` is the session's published record, read for its later directions
-    only; `floor` is `annotations.direction_floor` for the saved words.
+    only; `floor` is `annotation_prompts.direction_floor` for the saved words.
     """
     row = declared_sessions.model_row(row)
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")

@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_words,
     ci_read,
     claude_checks,
     focused_context,
@@ -40,6 +40,7 @@ from compass_runtime import (
     supervise,
     tool_tally,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import make_server, serve_until_closed
 from .test_claude_checks import SHORT, SID, START
@@ -897,7 +898,7 @@ class TheRouteTest(_Replay):
             lines=[LINE],
             now=START.timestamp() + self.session.seconds + 1,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
     def test_failed_check_citations_reach_only_the_focused_route_and_resolve_to_native_facts(
         self,

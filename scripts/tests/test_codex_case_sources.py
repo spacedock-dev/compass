@@ -53,8 +53,8 @@ import codex_parser_stamp
 import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     focused_context,
     frozen_facts,
     guarded_model,
@@ -901,7 +901,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         path = rollout(root / "2026/11/07")
         spec = entry(root, path)
         goal = "Run the checks with MODE=debug."
-        saved = annotation_store._revision(
+        saved = annotation_records._revision(
             {
                 **spec["intent"],
                 "goal": goal,
@@ -927,7 +927,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         ):
             with self.subTest(goal=goal):
                 spec = entry(root, path)
-                saved = annotation_store._revision(
+                saved = annotation_records._revision(
                     {
                         **spec["intent"],
                         "goal": goal,
@@ -955,7 +955,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         for goal in ("\u00ad", "\u2060"):
             with self.subTest(goal=goal):
                 spec = entry(root, path)
-                saved = annotation_store._revision(
+                saved = annotation_records._revision(
                     {
                         **spec["intent"],
                         "goal": goal,
@@ -1094,7 +1094,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
 
     def analyze_prompt(self, spec: dict[str, Any], board: state.RuntimeState | None = None) -> str:
         row = self.analyze_row(spec)
-        revision = cast("annotation_store.Revision", marker.case_revision(spec))
+        revision = cast("annotation_records.Revision", marker.case_revision(spec))
         handler = object.__new__(http_api._RequestHandler)
         handler.server = mock.Mock(
             application=mock.Mock(

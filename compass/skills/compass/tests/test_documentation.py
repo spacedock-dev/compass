@@ -2953,7 +2953,7 @@ class SemanticHistoryContractDocumentationTest(unittest.TestCase):
         # Every `forget` function the command reaches (DRC-4547 added the
         # second, DRC-4565 the third), so admitting this store through any one
         # of them turns this red.
-        for module in ("history.py", "ends.py", "annotations.py", "summary_store.py"):
+        for module in ("history.py", "ends.py", "annotation_discard.py", "summary_store.py"):
             source = (SERVER_PATH.parent / "compass_runtime" / module).read_text(encoding="utf-8")
             forget = source[source.index("def forget(") :]
             forget = forget.split("\ndef ", 1)[0]
@@ -3441,12 +3441,12 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # for Codex's own "Process running" line and whether a spawn answered with a JSON object,
         # through one read of the key. The other `output` keys are not tool output: a
         # request body's (`http_api`), a usage count (`collectors/pi`, `transcripts`), a stored
-        # revision (`reading_records`), a reading's annotation (`annotations`) and a boot result Spacedock
+        # revision (`reading_records`), a reading's annotation (`annotation_records`) and a boot result Spacedock
         # writes (`spacedock`). Each is counted, so a new reader of a call's output fails here.
         found = self.counted(self.OUTPUT_READS)
         self.assertEqual(
             {
-                "annotations.py": 1,
+                "annotation_records.py": 1,
                 "codex_checks.py": 1,
                 "http_intent.py": 2,
                 "pi.py": 1,

@@ -10,11 +10,18 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from compass_runtime import (
+    annotation_discard,
+    annotation_locks,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
+    reading_slot,
+)
 from compass_runtime import annotations as store
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_recovery as recovery
 from compass_runtime import reading_policy as policy
-from compass_runtime import reading_slot
 
 from . import test_reading_recovered_publication as recovery_tests
 from .test_reading_long_finalize import Crash
@@ -35,7 +42,7 @@ class TargetDiscardTest(unittest.TestCase):
 
     def edit(self) -> None:
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             store.annotate(
                 self.config, self.state, "claude", self.fixture.sid, goal="New words", now=103
             ),
@@ -65,8 +72,10 @@ class TargetDiscardTest(unittest.TestCase):
         before = self.fixture.fixture.path.read_bytes()
         with (
             mock.patch.object(policy, "capture_long_permission", side_effect=AssertionError),
-            mock.patch.object(store, "capture_long_target", side_effect=AssertionError),
-            mock.patch.object(store, "record_withheld", side_effect=AssertionError),
+            mock.patch.object(
+                annotation_readings, "capture_long_target", side_effect=AssertionError
+            ),
+            mock.patch.object(annotation_readings, "record_withheld", side_effect=AssertionError),
         ):
             outcome = self.discard()
         self.assertTrue(outcome.acknowledged and outcome.retired and outcome.receipt_released)
@@ -77,22 +86,24 @@ class TargetDiscardTest(unittest.TestCase):
         self.fixture.reserve()
         self.base.die()
         self.edit()
-        before = store.published(self.fixture.entry())
+        before = annotation_view.published(self.fixture.entry())
         self.assertTrue(self.discard().retired)
-        self.assertEqual(before, store.published(self.fixture.entry()))
+        self.assertEqual(before, annotation_view.published(self.fixture.entry()))
         self.assertNotIn("readings", self.fixture.entry())
 
     def test_clear_and_unidentified_recreation_are_unknown_until_new_identity_is_proved(
         self,
     ) -> None:
         self.base.die()
-        store.clear(self.config, self.state, "claude", self.fixture.sid)
+        annotation_discard.clear(self.config, self.state, "claude", self.fixture.sid)
         self.assertFalse(self.discard().retired)
         store.annotate(
             self.config, self.state, "claude", self.fixture.sid, goal="Recreated", now=103
         )
         self.assertFalse(self.discard().retired)
-        newer = store.capture_long_target(self.config, self.state, "claude", self.fixture.sid)
+        newer = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.fixture.sid
+        )
         assert newer is not None and self.fixture.target is not None
         self.assertNotEqual(self.fixture.target.incarnation, newer.incarnation)
         before = self.fixture.fixture.path.read_bytes()
@@ -124,7 +135,7 @@ class TargetDiscardTest(unittest.TestCase):
     def test_annotation_proof_lock_is_held_through_exact_marker_retirement(self) -> None:
         self.base.die()
         self.edit()
-        locks = store._store_locks
+        locks = annotation_locks._store_locks
         retire = inspection._retire_locked
         waiting = threading.Event()
         futures = []
@@ -138,7 +149,7 @@ class TargetDiscardTest(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
 
             def held(*args: Any, **kwargs: Any) -> bool:
-                with mock.patch.object(store, "_store_locks", traced):
+                with mock.patch.object(annotation_locks, "_store_locks", traced):
                     future = pool.submit(
                         store.annotate,
                         self.config,
@@ -155,7 +166,7 @@ class TargetDiscardTest(unittest.TestCase):
 
             with mock.patch.object(inspection, "_retire_locked", side_effect=held):
                 self.assertTrue(self.discard().retired)
-            self.assertEqual(store.OUTCOME_STORED, futures[0].result(timeout=WAIT_SEC))
+            self.assertEqual(annotation_words.OUTCOME_STORED, futures[0].result(timeout=WAIT_SEC))
 
     def test_owner_snapshot_and_accounting_constraints_still_apply(self) -> None:
         self.edit()
@@ -201,15 +212,15 @@ class TargetDiscardTest(unittest.TestCase):
             self.base.publish()
         self.assertIn(self.job_id, self.fixture.entry()["long_receipts"])
         self.edit()
-        before = store.published(self.fixture.entry())
-        release = store.release_long_receipt
+        before = annotation_view.published(self.fixture.entry())
+        release = annotation_readings.release_long_receipt
 
         def absent(*args: Any, **kwargs: Any) -> str:
             self.assertFalse(self.path.exists())
             return release(*args, **kwargs)
 
-        with mock.patch.object(store, "release_long_receipt", side_effect=absent):
+        with mock.patch.object(annotation_readings, "release_long_receipt", side_effect=absent):
             result = self.discard()
         self.assertTrue(result.receipt_released)
         self.assertNotIn(self.job_id, self.fixture.entry()["long_receipts"])
-        self.assertEqual(before, store.published(self.fixture.entry()))
+        self.assertEqual(before, annotation_view.published(self.fixture.entry()))

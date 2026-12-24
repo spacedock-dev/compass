@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_readings,
     board_rows,
     goal_find,
     live_estimate,
@@ -50,6 +51,7 @@ from compass_runtime import (
     session_source,
     session_summary,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -97,7 +99,7 @@ def _seed(config: Any) -> tuple[Any, Any, dict[str, Any]]:
     annotation_store.annotate(
         config, state, "claude", "s1", goal=GOAL, lines=[LINE_1, LINE_2], now=REVISION_AT
     )
-    annotation_store.record_reading(
+    annotation_readings.record_reading(
         config,
         state,
         "claude",
@@ -108,7 +110,7 @@ def _seed(config: Any) -> tuple[Any, Any, dict[str, Any]]:
             line_2={**DEPARTED, "detail": f"{MARK_EARLIER} A stylesheet was written."},
         ),
     )
-    annotation_store.record_reading(
+    annotation_readings.record_reading(
         config,
         state,
         "claude",
@@ -120,8 +122,8 @@ def _seed(config: Any) -> tuple[Any, Any, dict[str, Any]]:
             goal={**GOAL_DEPARTED, "detail": f"{MARK_STORED} It built a different page."},
         ),
     )
-    entries = annotation_store.active(config, state)
-    found = annotation_store.find(entries, "claude", "s1")
+    entries = annotation_file.active(config, state)
+    found = annotation_file.find(entries, "claude", "s1")
     assert found is not None
     row: dict[str, Any] = {
         **SID,

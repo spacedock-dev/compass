@@ -33,6 +33,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
     config,
     focused_context,
     frozen_facts,
@@ -549,7 +550,7 @@ class TheWordsAreNeitherStoredNorPublishedTest(_Collected):
                     thread.join(timeout=10)
         self.assertEqual(1, len(prompts))
         self.assertIn(POINT, prompts[0])
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         assert entry is not None
         self.assertTrue(entry.get("assessment"), "the press stored no reading")
         self.assertEqual([], self.on_disk())
@@ -572,7 +573,7 @@ class TheWordsAreNeitherStoredNorPublishedTest(_Collected):
             clock=lambda: NOW,
             spawn=lambda work: work(),
         )
-        entries = annotation_store.active(self.config, self.state)
+        entries = annotation_file.active(self.config, self.state)
         with (
             self.model() as prompts,
             mock.patch.object(observer.CodexGoalModel, "__call__", return_value=None),

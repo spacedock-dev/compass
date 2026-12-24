@@ -7,8 +7,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_readings,
+    annotation_records,
+    annotation_words,
     levels,
     reading_evidence,
     reading_final_call,
@@ -114,7 +116,7 @@ def withheld(
             ):
                 return Finalized()
             publication = marker["header"]["publication"]
-            outcome = annotation_store.record_withheld(
+            outcome = annotation_readings.record_withheld(
                 config,
                 state,
                 publication["harness"],
@@ -123,7 +125,7 @@ def withheld(
                 completed_at=marker["terminal_at"],
                 spent=inspected.exact.calls > 0,
                 job_id=marker["job_id"],
-                long_target=annotation_store.LongTarget(
+                long_target=annotation_readings.LongTarget(
                     publication["incarnation"], publication["revision"]
                 ),
                 long_publication=True,
@@ -131,8 +133,8 @@ def withheld(
                 diagnostic_sink=diagnostic_sink,
             )
             acknowledged = outcome in (
-                annotation_store.OUTCOME_STORED,
-                annotation_store.OUTCOME_UNCHANGED,
+                annotation_words.OUTCOME_STORED,
+                annotation_words.OUTCOME_UNCHANGED,
             )
             # Already under the barrier; public retire() must not reacquire it.
             retired = acknowledged and reading_long_inspection._retire_locked(  # noqa: SLF001
@@ -152,7 +154,7 @@ def withheld(
     return Finalized(
         True,
         True,
-        released in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED),
+        released in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED),
     )
 
 
@@ -250,7 +252,7 @@ def _qualified(
     ):
         return None
     checked = reading_long_diagnostics.validate(diagnostic)
-    kept = annotation_store._assessment(  # noqa: SLF001 - same closed assessment boundary as storage
+    kept = annotation_records._assessment(  # noqa: SLF001 - same closed assessment boundary as storage
         deepcopy(assessment),
         config.annotation_text_cap_chars,
         config.annotation_goal_cap_chars,
@@ -299,7 +301,9 @@ def _qualified(
     return kept, checked
 
 
-def _locked_intent(entry: annotation_store.Annotation, frozen: reading_pass_context.Frozen) -> bool:
+def _locked_intent(
+    entry: annotation_records.Annotation, frozen: reading_pass_context.Frozen
+) -> bool:
     revision = entry["revisions"][-1]
     metadata = frozen.value()
     if metadata["revision"] != {"number": revision["n"], "at": revision["at"]} or metadata[
@@ -330,7 +334,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
 ) -> tuple[bool, str]:
     reason = ""
 
-    def guard(entry: annotation_store.Annotation) -> bool:
+    def guard(entry: annotation_records.Annotation) -> bool:
         nonlocal reason
         reason = reading_long_context.check_publication(config, context)
         if reason:
@@ -350,7 +354,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
     ) as permission_reason:
         if permission_reason:
             return False, permission_reason
-        outcome = annotation_store.record_reading(
+        outcome = annotation_readings.record_reading(
             config,
             state,
             publication["harness"],
@@ -360,7 +364,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
             check_level=check_level,
             on_a_check=on_a_check,
             job_id=marker["job_id"],
-            long_target=annotation_store.LongTarget(
+            long_target=annotation_readings.LongTarget(
                 publication["incarnation"], publication["revision"]
             ),
             long_publication=True,
@@ -369,7 +373,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
             diagnostic_sink=diagnostic_sink,
             evidence=evidence,
         )
-    acknowledged = outcome in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED)
+    acknowledged = outcome in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED)
     return acknowledged, "" if acknowledged else (reason or f"annotation-{outcome}")
 
 
@@ -417,7 +421,7 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
             if inspected.exact is None:
                 return Finalized(reason="accounting-unknown")
             publication = marker["header"]["publication"]
-            acknowledged = annotation_store.long_receipt_acknowledged(
+            acknowledged = annotation_readings.long_receipt_acknowledged(
                 config,
                 state,
                 publication["harness"],
@@ -467,5 +471,5 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
         header=marker["header"],
         diagnostic_sink=diagnostic_sink,
     )
-    complete = released in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED)
+    complete = released in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED)
     return Finalized(True, True, complete, "" if complete else "receipt-unresolved")

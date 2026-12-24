@@ -10,14 +10,16 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_readings,
     reading_long_markers,
     reading_policy,
     reading_slot,
     settings,
     supervise,
 )
+from compass_runtime import annotations as annotation_store
 
 from . import test_reading_long_context as context_tests
 
@@ -115,7 +117,7 @@ class TerminalContextTest(unittest.TestCase):
             self.config, self.fixture.state, "claude", self.fixture.sid, goal="Changed", now=101
         )
         self.assertEqual("intent-changed", self.check())
-        annotation_store.clear(self.config, self.fixture.state, "claude", self.fixture.sid)
+        annotation_discard.clear(self.config, self.fixture.state, "claude", self.fixture.sid)
         annotation_store.annotate(
             self.config,
             self.fixture.state,
@@ -143,14 +145,14 @@ class TerminalContextTest(unittest.TestCase):
 
     def test_elapsed_clock_is_rechecked_after_reads_and_unknown_clock_refuses(self) -> None:
         self.complete()
-        original = annotation_store.long_target_current
+        original = annotation_readings.long_target_current
 
         def delayed(*args: Any, **kwargs: Any) -> bool:
             result = original(*args, **kwargs)
             self.fixture.clock[0] = 201.0
             return result
 
-        with mock.patch.object(annotation_store, "long_target_current", side_effect=delayed):
+        with mock.patch.object(annotation_readings, "long_target_current", side_effect=delayed):
             self.assertEqual("job-deadline", self.check())
         for clock in (float("nan"), float("inf"), -1, True):
             self.fixture.clock[0] = clock
@@ -189,7 +191,7 @@ class TerminalContextTest(unittest.TestCase):
             self.assertNotEqual("", self.check())
         self.active.job.group = None
         with mock.patch.object(
-            annotation_store, "long_target_current", side_effect=OSError("PRIVATE")
+            annotation_readings, "long_target_current", side_effect=OSError("PRIVATE")
         ):
             self.assertNotEqual("", self.check())
 

@@ -13,8 +13,8 @@ import unittest
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     goal_verdict,
     reading,
     reading_records,
@@ -473,7 +473,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
         return cast("dict[str, Any]", stored)
 
     def test_a_stored_check_reads_back_whole(self) -> None:
-        back = annotation_store._assessment(self._stored(), 240)
+        back = annotation_records._assessment(self._stored(), 240)
         assert back is not None
         self.assertEqual(
             {
@@ -488,7 +488,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
     def test_a_reading_with_no_check_reads_back_with_none(self) -> None:
         stored = self._stored()
         del stored["goal_verdict"]
-        back = annotation_store._assessment(stored, 240)
+        back = annotation_records._assessment(stored, 240)
         assert back is not None
         self.assertNotIn("goal_verdict", back)
 
@@ -502,7 +502,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
             "path": "docs/e2e/notes.md",
             "changed_at": 170.0,
         }
-        back = annotation_store._assessment(stored, 240)
+        back = annotation_records._assessment(stored, 240)
         assert back is not None
         self.assertEqual("docs/e2e/notes.md", back["goal_verdict"]["path"])
         self.assertEqual(170.0, back["goal_verdict"]["changed_at"])
@@ -518,7 +518,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
             with self.subTest(patch=patch):
                 stored = self._stored()
                 stored["goal_verdict"] = {**stored["goal_verdict"], **patch}
-                back = annotation_store._assessment(stored, 240)
+                back = annotation_records._assessment(stored, 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
@@ -533,7 +533,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
             with self.subTest(patch=patch):
                 stored = self._stored()
                 stored["goal_verdict"] = {**stored["goal_verdict"], **patch}
-                back = annotation_store._assessment(stored, 240)
+                back = annotation_records._assessment(stored, 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
@@ -549,7 +549,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
     def test_every_pair_the_producer_gives_is_accepted(self) -> None:
         for why, (check, cited) in goal_verdict.GOAL_VERDICT_PAIRS.items():
             with self.subTest(why=why):
-                back = annotation_store._assessment(
+                back = annotation_records._assessment(
                     self._pair(check, why, ["write-1"] if cited else []), 240
                 )
                 assert back is not None
@@ -575,7 +575,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
             ("agrees", "check-failed", ["check-1"]),
         ):
             with self.subTest(check=check, why=why):
-                back = annotation_store._assessment(self._pair(check, why, cites), 240)
+                back = annotation_records._assessment(self._pair(check, why, cites), 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
@@ -584,10 +584,10 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
         for why in whys:
             with self.subTest(why=why):
                 value = {"at": 5.0, "check": "agrees", "why": why, "cites": ["w"]}
-                self.assertIsNone(annotation_store._goal_verdict(value))
+                self.assertIsNone(annotation_records._goal_verdict(value))
                 stored = self._pair("agrees", "ci-passed", ["w"])
                 stored["goal_verdict"] = value
-                back = annotation_store._assessment(stored, 240)
+                back = annotation_records._assessment(stored, 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
@@ -595,7 +595,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
         for why in ("ci-passed", "passed-before", "written-before", "written-after"):
             with self.subTest(why=why):
                 check, _ = goal_verdict.GOAL_VERDICT_PAIRS[why]
-                back = annotation_store._assessment(self._pair(check, why, []), 240)
+                back = annotation_records._assessment(self._pair(check, why, []), 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
@@ -603,7 +603,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
         for why in ("not-found", "nothing-checkable", "deleted-after"):
             with self.subTest(why=why):
                 check, _ = goal_verdict.GOAL_VERDICT_PAIRS[why]
-                back = annotation_store._assessment(self._pair(check, why, ["write-1"]), 240)
+                back = annotation_records._assessment(self._pair(check, why, ["write-1"]), 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 

@@ -32,8 +32,7 @@ import codex_case_sources as sources
 import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
-from compass_runtime import annotations as annotation_store
-from compass_runtime import tool_entries
+from compass_runtime import annotation_records, tool_entries
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import rows as redaction_rows
@@ -299,7 +298,7 @@ class StudyRedactionTest(unittest.TestCase):
         cap = self.config.annotation_line_cap_chars
         line = lead + filler[: cap - len(lead + suffix)] + suffix
         self.assertEqual(800, len(line))
-        self.assertEqual([line], annotation_store._typed_lines([line], cap))
+        self.assertEqual([line], annotation_records._typed_lines([line], cap))
         self.spec["intent"]["lines"] = [line]
         case = sources.freeze_case(self.config, self.spec)
         self.assertEqual([], sources.content_refusal(self.config, case, str(self.path)))

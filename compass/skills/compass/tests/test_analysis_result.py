@@ -31,6 +31,13 @@ from unittest.mock import patch
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     claude_checks,
     focused_context,
     footer_lines,
@@ -108,7 +115,7 @@ class _Result(_Replay):
             now=START.timestamp() + self.session.seconds + 1 + len(self.entries_saved),
         )
         self.entries_saved.append(lines)
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
     def record(self, assessment: dict[str, Any], *, evidence: bool = True, **row: Any) -> None:
         """Store a reading as a press does: with the record of what it read, captured over the
@@ -123,7 +130,7 @@ class _Result(_Replay):
             finally:
                 self.state = mine
             self.assertIsNotNone(record, "the press captured no record")
-        outcome = annotation_store.record_reading(
+        outcome = annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -131,15 +138,15 @@ class _Result(_Replay):
             assessment=cast("Any", assessment),
             evidence=record,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
-    def entry(self) -> annotation_store.Annotation:
-        found = annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+    def entry(self) -> annotation_records.Annotation:
+        found = annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         assert found is not None
         return found
 
     def raw_entry(self) -> dict[str, Any]:
-        with open(annotation_store.store_path(self.config), encoding="utf-8") as handle:
+        with open(annotation_locks.store_path(self.config), encoding="utf-8") as handle:
             stored = json.load(handle)
         (entry,) = [e for e in stored["entries"] if e.get("sid") == SHORT]
         assert isinstance(entry, dict)
@@ -237,7 +244,7 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
 
     def test_the_mark_stores_only_its_token(self) -> None:
         before, raw_before = dict(self.entry()), self.raw_entry()
-        self.assertEqual(annotation_store.OUTCOME_STORED, self.mark())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.mark())
         after, raw_after = dict(self.entry()), self.raw_entry()
         self.assertEqual({"not_accurate"}, set(raw_after) - set(raw_before))
         self.assertIs(True, raw_after["not_accurate"])
@@ -245,18 +252,18 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
         self.assertEqual({"not_accurate"}, set(after) - set(before))
         for name in set(before) - {"written"}:
             self.assertEqual(before[name], after[name], name)
-        self.assertIs(True, annotation_store.published(self.entry())["not_accurate"])
+        self.assertIs(True, annotation_view.published(self.entry())["not_accurate"])
 
     def test_unmarking_removes_the_token(self) -> None:
         self.mark()
-        self.assertEqual(annotation_store.OUTCOME_STORED, self.mark(on=False))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.mark(on=False))
         self.assertNotIn("not_accurate", self.raw_entry())
-        self.assertIs(False, annotation_store.published(self.entry())["not_accurate"])
+        self.assertIs(False, annotation_view.published(self.entry())["not_accurate"])
 
     def test_a_mark_lands_only_on_the_reading_the_reader_was_shown(self) -> None:
         for read_at in (START.timestamp() + 499, True, "500", float("nan")):
             with self.subTest(read_at=read_at):
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, self.mark(read_at=read_at))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, self.mark(read_at=read_at))
                 self.assertNotIn("not_accurate", self.raw_entry())
 
     def test_a_session_with_no_reading_takes_no_mark(self) -> None:
@@ -266,14 +273,14 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
         outcome = annotation_store.mark_not_accurate(
             self.config, self.state, "claude", "other", read_at=10.0, on=True
         )
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "other")
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "other")
         assert entry is not None
         self.assertNotIn("not_accurate", entry)
 
     def test_a_new_reading_clears_it_and_a_save_or_a_withheld_press_keeps_it(self) -> None:
         self.mark()
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -294,11 +301,11 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
 
     def test_it_is_removed_with_the_entry_and_forget_does_not_reach_it(self) -> None:
         self.mark()
-        annotation_store.forget(self.config)
+        annotation_discard.forget(self.config)
         self.assertIs(True, self.raw_entry().get("not_accurate"))
-        annotation_store.clear(self.config, self.state, "claude", SHORT)
+        annotation_discard.clear(self.config, self.state, "claude", SHORT)
         self.assertNotIn("not_accurate", self.raw_entry())
-        self.assertIs(False, annotation_store.published(self.entry())["not_accurate"])
+        self.assertIs(False, annotation_view.published(self.entry())["not_accurate"])
 
     def test_it_is_never_counted_and_never_enters_history(self) -> None:
         readings = self.entry().get("readings")
@@ -316,7 +323,7 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
         self.assertNotIn("not_accurate", json.dumps(context))
 
     def test_a_planted_token_that_is_not_the_token_reads_back_as_none(self) -> None:
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         for planted in ("yes", 1, {"why": "the model was wrong"}):
             with self.subTest(planted=planted):
                 with open(path, encoding="utf-8") as handle:
@@ -345,7 +352,7 @@ class NotAccurateRouteTest(_Result):
             )
             board = self.get(port, "/api/data")
         self.assertEqual(200, status)
-        self.assertEqual(annotation_store.OUTCOME_STORED, answer["outcome"])
+        self.assertEqual(annotation_words.OUTCOME_STORED, answer["outcome"])
         (row,) = [r for r in board["sessions"] if r["sid"] == SHORT]
         self.assertIs(True, row["annotation_not_accurate"])
 
@@ -440,7 +447,7 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
             if spec.key == "claude"
         )
         app.state.annotations = None
-        store_name = Path(annotation_store.store_path(self.config)).name
+        store_name = Path(annotation_locks.store_path(self.config)).name
         # On POSIX the safe readers open a leaf relative to an admitted directory descriptor.
         # On Windows the regular opener uses a native file handle.
         descriptor_owner = runtime_io if os.name == "nt" else os
@@ -504,7 +511,7 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
     def test_it_follows_the_record_and_is_never_written(self) -> None:
         self.save_goal()
         self.record(self.consistent_reading())
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         with open(path, "rb") as handle:
             before = handle.read()
         with self.serving() as port:
@@ -615,7 +622,7 @@ class _RowProgress(_Result):
             rows.append(row)
             through = START.timestamp() + session.seconds
             self.assertEqual(
-                annotation_store.OUTCOME_STORED,
+                annotation_words.OUTCOME_STORED,
                 annotation_store.annotate(
                     self.config, self.state, "claude", sid, goal=GOAL, lines=[], now=through - 6
                 ),
@@ -646,8 +653,8 @@ class _RowProgress(_Result):
                 evidence = captured_evidence(self.projects_app([row]), "claude", sid, reading)
                 self.assertIsNotNone(evidence)
             self.assertEqual(
-                annotation_store.OUTCOME_STORED,
-                annotation_store.record_reading(
+                annotation_words.OUTCOME_STORED,
+                annotation_readings.record_reading(
                     self.config,
                     self.state,
                     "claude",
@@ -738,8 +745,8 @@ class RowProgressFollowsThePageTest(_RowProgress):
         evidence = captured_evidence(app, "claude", SHORT, reading)
         self.assertIsNotNone(evidence)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_reading(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(
                 self.config,
                 app.state,
                 "claude",
@@ -1550,7 +1557,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             self.assertEqual(levels.MEDIUM, self.seen(port)["shown"])
 
     def peer_withholds(self) -> None:
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             build_runtime_state(self.config, started=self.now),
             "claude",
@@ -1603,7 +1610,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
 
     def plant(self, change: Any) -> None:
         """Rewrite the stored record on disk, as another process or a hand edit could."""
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         with open(path, encoding="utf-8") as handle:
             stored = json.load(handle)
         (entry,) = [e for e in stored["entries"] if e.get("sid") == SHORT]
@@ -1717,7 +1724,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             expected_revision=self.raw_entry()["revisions"][-1]["n"],
             reviewed=self.raw_entry()["reading_evidence"]["directions"],
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         for poll, seen in self.each_poll():
             with self.subTest(poll=poll, keep="through the direction"):
                 self.assertEqual(levels.MEDIUM, seen["shown"], seen)
@@ -2156,7 +2163,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
     def test_a_codex_reader_gets_no_claude_level_in_the_private_check_record(self) -> None:
         args = (self.config, self.state, "codex", "session")
         annotation_store.annotate(*args, goal=GOAL)
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         answer: Any = self.departure()
         row = {"harness": "codex", "sid": "session", "project": "billing"}
         evidence = reading_evidence.capture(
@@ -2178,10 +2185,10 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             outcome = reading_evidence.check_level(
                 row, entry["revisions"][-1], answer, evidence, [], {}, []
             )
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             *args, assessment=answer, evidence=evidence, completed_at=self.now, check_level=outcome
         )
-        (stored,) = annotation_store.load(self.config)
+        (stored,) = annotation_file.load(self.config)
         self.assertEqual(
             [{"at": self.now, "outcome": levels.NOT_ENOUGH}], stored.get("check_attempts")
         )
@@ -2293,7 +2300,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                 record["direction_at"],
             ),
         )
-        self.assertNotIn("reading_evidence", json.dumps(annotation_store.published(self.entry())))
+        self.assertNotIn("reading_evidence", json.dumps(annotation_view.published(self.entry())))
         with self.serving(self.cold()) as port:
             (view,) = self.get(port, FOCUSED)["sources"]["work"]["drift_views"]
             board = self.get(port, "/api/data")
@@ -2338,7 +2345,7 @@ class TheRecordStaysWithItsReadingTest(_Result):
         self.first = self.raw_entry()["reading_evidence"]
 
     def test_a_withheld_check_keeps_the_standing_reading_and_its_record(self) -> None:
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -2352,10 +2359,10 @@ class TheRecordStaysWithItsReadingTest(_Result):
         late: dict[str, Any] = dict(self.entry()["assessment"])
         late["read_at"] = float(late["read_at"]) - 10
         record: Any = {**self.first, "read_at": late["read_at"]}
-        outcome = annotation_store.record_reading(
+        outcome = annotation_readings.record_reading(
             self.config, self.state, "claude", SHORT, assessment=cast("Any", late), evidence=record
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(self.first["read_at"], self.raw_entry()["assessment"]["read_at"])
         self.assertEqual(self.first, self.raw_entry()["reading_evidence"])
 
@@ -2368,7 +2375,7 @@ class TheRecordStaysWithItsReadingTest(_Result):
         self.now += 60
         newer = self.departure()
         record: Any = {**self.first, "read_at": float(newer["read_at"]) + 1}
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             self.config, self.state, "claude", SHORT, assessment=cast("Any", newer), evidence=record
         )
         self.assertEqual(newer["read_at"], self.raw_entry()["assessment"]["read_at"])
@@ -2381,9 +2388,9 @@ class TheRecordStaysWithItsReadingTest(_Result):
         self.assertEqual(self.first, self.raw_entry()["reading_evidence"])
 
     def test_clearing_the_session_removes_it_with_the_reading(self) -> None:
-        annotation_store.forget(self.config)
+        annotation_discard.forget(self.config)
         self.assertEqual(self.first, self.raw_entry()["reading_evidence"])
-        annotation_store.clear(self.config, self.state, "claude", SHORT)
+        annotation_discard.clear(self.config, self.state, "claude", SHORT)
         self.assertNotIn("reading_evidence", self.raw_entry())
         self.assertNotIn("assessment", self.raw_entry())
 

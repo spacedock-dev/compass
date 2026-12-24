@@ -33,6 +33,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_records,
     claude_checks,
     claude_data,
     compass_turns,
@@ -59,7 +60,6 @@ from compass_runtime import (
     transcripts,
     unasked,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -1134,7 +1134,7 @@ class APersonDoesNotSpendAnotherCheckOnCompassAloneTest(_Case):
             spawn=lambda work: work(),
             diagnostic_sink=lambda _: None,
         )
-        self.entry: annotation_store.Annotation = {
+        self.entry: annotation_records.Annotation = {
             **test_unasked._annotation(SHORT),
             "revisions": ({"n": 4, "goal": FIRST, "lines": (), "at": START.timestamp()},),
         }
@@ -1161,7 +1161,7 @@ class APersonDoesNotSpendAnotherCheckOnCompassAloneTest(_Case):
 
     def test_a_persons_changed_saved_goal_reopens_an_unasked_check(self) -> None:
         self.checked_once()
-        revision: annotation_store.Revision = {
+        revision: annotation_records.Revision = {
             **self.entry["revisions"][-1],
             "n": 5,
             "goal": "Investigate only; do not change the webhook handler.",
@@ -1175,7 +1175,7 @@ class APersonDoesNotSpendAnotherCheckOnCompassAloneTest(_Case):
 
     def test_a_persons_changed_outcome_lines_reopen_an_unasked_check(self) -> None:
         self.checked_once()
-        revision: annotation_store.Revision = {
+        revision: annotation_records.Revision = {
             **self.entry["revisions"][-1],
             "n": 5,
             "lines": ({"text": "Keep the handler unchanged", "source": "typed"},),

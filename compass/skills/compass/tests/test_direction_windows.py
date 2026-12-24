@@ -16,6 +16,8 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
+    annotation_prompts,
     focused_context,
     focused_reading,
     harness_registry,
@@ -130,7 +132,7 @@ class AnUnchangedGoalKeepsItsWindow(unittest.TestCase):
         )
 
     def saved(self) -> Any:
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         return entry["revisions"][-1]
 
@@ -250,7 +252,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
                 facts = transcript_words._transcript_user_scan(
                     self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
                 )
-                (choice,) = annotation_store.prompt_choices(
+                (choice,) = annotation_prompts.prompt_choices(
                     {"harness": harness, "sid": SHORT}, facts, 2000
                 )
                 self.assertEqual("Check invoices.", choice["text"])
@@ -301,7 +303,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
                         self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
                     )
                     # Let the menu's own bound decide, even when the goal has room.
-                    (choice,) = annotation_store.prompt_choices(
+                    (choice,) = annotation_prompts.prompt_choices(
                         {"harness": harness, "sid": SHORT}, facts, 2000
                     )
                     self.assertEqual(expected, choice["text"])
@@ -324,7 +326,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
                     SHORT,
                     goal_choices=True,
                 )
-            (choice,) = annotation_store.prompt_choices(
+            (choice,) = annotation_prompts.prompt_choices(
                 {"harness": "claude", "sid": SHORT}, facts, 2000
             )
             self.assertEqual(expected, choice["text"])
@@ -440,7 +442,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         self.assertFalse(
             any(
                 choice["fact_id"] == fact["fact_id"]
-                for choice in annotation_store.prompt_choices(_row(), choices, 240)
+                for choice in annotation_prompts.prompt_choices(_row(), choices, 240)
             )
         )
 
@@ -473,7 +475,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             "compass_runtime.record_pages.runtime_io.open_harness", side_effect=PermissionError
         ):
             restored = focused_context._prompt_facts(app, _row(), [fact])
-            self.assertEqual([], annotation_store.prompt_choices(_row(), restored, 240))
+            self.assertEqual([], annotation_prompts.prompt_choices(_row(), restored, 240))
 
     def test_a_command_cut_before_folding_stays_an_excerpt_in_every_choice(self) -> None:
         self.session.prompt(
@@ -486,14 +488,14 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             key=lambda item: item["at"],
         )
         app = SimpleNamespace(config=self.config, state=self.state)
-        choices = annotation_store.prompt_choices(
+        choices = annotation_prompts.prompt_choices(
             _row(), focused_context._prompt_facts(app, _row(), [fact]), 240
         )
         raw = transcript_words.direction_text(
             self.config, self.state, "claude", SHORT, str(fact["fact_id"])
         )
         self.assertTrue(raw.cut)
-        explicit = annotation_store.prompt_choice(
+        explicit = annotation_prompts.prompt_choice(
             str(fact["fact_id"]), float(fact["at"]), raw.text, 240, cut=raw.cut
         )
         self.assertEqual(
@@ -530,7 +532,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             )
             self.assertEqual(cap, len(source))
             app = SimpleNamespace(config=config, state=self.state)
-            choices = annotation_store.prompt_choices(
+            choices = annotation_prompts.prompt_choices(
                 _row(), focused_context._prompt_facts(app, _row(), [fact]), 240
             )
         self.assertFalse(any(choice["fact_id"] == fact["fact_id"] for choice in choices))
@@ -615,9 +617,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
                     for k in range(newer):
                         self.session.prompt(f"Use fixture variant {k} after {selected['at']}.")
                     self.session.save(self.path)
-                    entry = annotation_store.find(
-                        annotation_store.load(self.config), "claude", SHORT
-                    )
+                    entry = annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
                     revision = entry["revisions"][-1]["n"] if entry else 0
                     with self.serving() as port:
                         opened = self.request(
@@ -626,7 +626,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
                             {"harness": "claude", "sid": SHORT, "fact_id": selected["fact_id"]},
                         )
                         choice = opened["goal_choice"]
-                        expected = annotation_store.direction_review(
+                        expected = annotation_prompts.direction_review(
                             words, self.config.annotation_line_cap_chars
                         )[0]
                         self.assertEqual(expected, choice["text"])
@@ -651,7 +651,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
                             },
                         )
                     self.assertEqual("stored", answer["outcome"])
-                    saved = annotation_store.load(self.config)[0]["revisions"][-1]
+                    saved = annotation_file.load(self.config)[0]["revisions"][-1]
                     self.assertEqual(expected, saved["goal"])
 
     @contextlib.contextmanager
@@ -730,7 +730,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
                 },
             )
         self.assertEqual("stored", answer["outcome"])
-        saved = annotation_store.load(self.config)[0]["revisions"][-1]
+        saved = annotation_file.load(self.config)[0]["revisions"][-1]
         self.assertEqual(choice["text"], saved["goal"])
         # The ruling of 2026-10-21: using a direction as the goal keeps the window the saved words had.
         self.assertEqual(FIRST_AT + 1, saved["window_start"])
@@ -756,7 +756,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
                     },
                 )
                 self.assertEqual("refused", answer["outcome"])
-        self.assertEqual(1, len(annotation_store.load(self.config)[0]["revisions"]))
+        self.assertEqual(1, len(annotation_file.load(self.config)[0]["revisions"]))
 
     def test_polled_context_has_no_prompt_choices_until_the_menu_opens(self) -> None:
         with self.serving() as port:

@@ -9,13 +9,19 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     reading_long_diagnostics,
     reading_long_inspection,
     reading_policy,
     reading_wording,
 )
+from compass_runtime import annotations as store
 
 from . import test_annotations_long_receipts as receipt_tests
 from . import test_reading_long_finalize as final_tests
@@ -45,7 +51,9 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         self.config, self.state = self.fixture.config, self.fixture.state
 
     def publish(self, value: Any, **changes: Any) -> str:
-        self.assertIn("long_diagnostic", inspect.signature(store.record_withheld).parameters)
+        self.assertIn(
+            "long_diagnostic", inspect.signature(annotation_readings.record_withheld).parameters
+        )
         return self.fixture.publish(long_diagnostic=value, **changes)
 
     def entry(self) -> Any:
@@ -53,7 +61,7 @@ class LongDiagnosticStorageTest(unittest.TestCase):
 
     def test_three_calls_count_one_job_and_withheld_keeps_older_assessment(self) -> None:
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self.fixture.fixture.publish("reading", self.fixture.token, job_id="old"),
         )
         standing = self.entry()["assessment"]
@@ -66,18 +74,18 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         )
         slot["diagnostic"]["capacity"] = None
         value["observations"] = [{"observation": slot, "ended": True}]
-        self.assertEqual(store.OUTCOME_STORED, self.publish(value))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(value))
         reopened = self.entry()
         self.assertEqual(2, reopened["readings"])
         self.assertEqual(standing, reopened["assessment"])
         self.assertEqual(value, reopened["long_diagnostic"])
-        public = store.published(reopened)
+        public = annotation_view.published(reopened)
         self.assertEqual(3, public["long_diagnostic"]["accounting"]["totals"]["calls"])
         public["long_diagnostic"]["plan"]["limits"]["prompt_bytes"] = 1
         self.assertEqual(value, self.entry()["long_diagnostic"])
 
     def test_zero_is_acknowledged_unknown_and_minimum_are_refused_atomically(self) -> None:
-        self.assertEqual(store.OUTCOME_STORED, self.publish(measured(0), spent=False))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(measured(0), spent=False))
         self.assertNotIn("readings", self.entry())
         unknown = reading_long_diagnostics.derive(plan=plan(), outcome="withheld")
         minimum = measured(1)
@@ -90,7 +98,7 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         ):
             before = self.fixture.fixture.path.read_bytes()
             self.assertEqual(
-                store.OUTCOME_REFUSED, self.publish(value, spent=spent, job_id="b" * 32)
+                annotation_words.OUTCOME_REFUSED, self.publish(value, spent=spent, job_id="b" * 32)
             )
             self.assertEqual(before, self.fixture.fixture.path.read_bytes())
         self.assertEqual([self.fixture.job_id], self.entry()["long_receipts"])
@@ -100,7 +108,7 @@ class LongDiagnosticStorageTest(unittest.TestCase):
     ) -> None:
         for changes in ({"long_publication": False}, {"long_target": None}, {"job_id": "old"}):
             before = self.fixture.fixture.path.read_bytes()
-            self.assertEqual(store.OUTCOME_REFUSED, self.publish(measured(1), **changes))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(measured(1), **changes))
             self.assertEqual(before, self.fixture.fixture.path.read_bytes())
         for value in (
             {},
@@ -108,17 +116,17 @@ class LongDiagnosticStorageTest(unittest.TestCase):
             {**measured(1), "observations": [{"words": "PRIVATE REPLY"}]},
         ):
             before = self.fixture.fixture.path.read_bytes()
-            self.assertEqual(store.OUTCOME_REFUSED, self.publish(value))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(value))
             self.assertEqual(before, self.fixture.fixture.path.read_bytes())
         self.assertNotIn("long_receipts", self.entry())
         self.assertNotIn("readings", self.entry())
 
     def test_edits_carry_metrics_ordinary_attempt_clears_and_late_reading_keeps_them(self) -> None:
         value = measured(1)
-        self.assertEqual(store.OUTCOME_STORED, self.publish(value, kind="reading"))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(value, kind="reading"))
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_reading(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(
                 self.config,
                 self.state,
                 "claude",
@@ -131,13 +139,13 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         self.fixture.fixture.seed("Revised words")
         self.assertEqual(value, self.entry()["long_diagnostic"])
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             store.settle(self.config, self.state, "claude", "s1", through=150, now=300),
         )
         self.assertEqual(value, self.entry()["long_diagnostic"])
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -155,19 +163,19 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         slot["diagnostic"]["input"]["outcome"] = "context-limit"
         slot["diagnostic"]["cli_failure"] = failure
         value["observations"] = [{"observation": slot, "ended": True}]
-        self.assertEqual(store.OUTCOME_STORED, self.publish(value))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(value))
         self.fixture.fixture.seed("Revised goal")
         saved = json.loads(self.fixture.fixture.path.read_bytes())["entries"][0]
         self.assertEqual(value, saved["long_diagnostic"])
-        self.assertEqual(value, store.published(self.entry())["long_diagnostic"])
+        self.assertEqual(value, annotation_view.published(self.entry())["long_diagnostic"])
 
     def test_replay_after_thirty_three_ordinary_jobs_does_not_restore_old_metrics(self) -> None:
         value = measured(3)
-        self.assertEqual(store.OUTCOME_STORED, self.publish(value))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(value))
         for ordinal in range(33):
             self.assertEqual(
-                store.OUTCOME_STORED,
-                store.record_withheld(
+                annotation_words.OUTCOME_STORED,
+                annotation_readings.record_withheld(
                     self.config,
                     self.state,
                     "claude",
@@ -178,13 +186,13 @@ class LongDiagnosticStorageTest(unittest.TestCase):
                 ),
             )
         before = self.fixture.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_UNCHANGED, self.publish(value))
+        self.assertEqual(annotation_words.OUTCOME_UNCHANGED, self.publish(value))
         self.assertEqual(before, self.fixture.fixture.path.read_bytes())
         self.assertEqual(34, self.entry()["readings"])
         self.assertNotIn("long_diagnostic", self.entry())
 
     def test_load_carry_serialize_and_publish_each_drop_malformed_metadata(self) -> None:
-        self.assertEqual(store.OUTCOME_STORED, self.publish(measured(1)))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(measured(1)))
         bad = {**measured(1), "private": "PRIVATE CONFIG /secret/path"}
         raw = json.loads(self.fixture.fixture.path.read_text())
         raw["entries"][0]["long_diagnostic"] = bad
@@ -192,29 +200,32 @@ class LongDiagnosticStorageTest(unittest.TestCase):
         self.assertNotIn("long_diagnostic", self.entry())
         entry = self.entry()
         entry["long_diagnostic"] = bad
-        self.assertNotIn("long_diagnostic", store.published(entry))
-        self.assertNotIn("long_diagnostic", store._on_disk(entry))
-        updated: store.Annotation = {
+        self.assertNotIn("long_diagnostic", annotation_view.published(entry))
+        self.assertNotIn("long_diagnostic", annotation_file._on_disk(entry))
+        updated: annotation_records.Annotation = {
             "harness": "claude",
             "sid": "s1",
             "revisions": entry["revisions"],
         }
-        self.assertIsNone(store._carried(entry, updated).get("long_diagnostic"))
+        self.assertIsNone(annotation_file._carried(entry, updated).get("long_diagnostic"))
         self.fixture.fixture.seed("Preserve reader words")
         self.assertNotIn("PRIVATE", self.fixture.fixture.path.read_text())
 
     def test_clear_recreate_and_unwritable_retry_preserve_count_and_receipt_atomicity(self) -> None:
-        with mock.patch.object(store, "save", return_value=False):
-            self.assertEqual(store.OUTCOME_UNWRITABLE, self.publish(measured(1)))
+        with mock.patch.object(annotation_file, "save", return_value=False):
+            self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, self.publish(measured(1)))
         self.assertNotIn("long_diagnostic", self.entry())
         self.assertNotIn("long_receipts", self.entry())
-        self.assertEqual(store.OUTCOME_STORED, self.publish(measured(1)))
-        self.assertEqual(store.OUTCOME_UNCHANGED, self.publish(measured(1)))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(measured(1)))
+        self.assertEqual(annotation_words.OUTCOME_UNCHANGED, self.publish(measured(1)))
         self.assertEqual(1, self.entry()["readings"])
-        self.assertEqual(store.OUTCOME_STORED, store.clear(self.config, self.state, "claude", "s1"))
+        self.assertEqual(
+            annotation_words.OUTCOME_STORED,
+            annotation_discard.clear(self.config, self.state, "claude", "s1"),
+        )
         self.fixture.fixture.seed()
         before = self.fixture.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_REFUSED, self.publish(measured(1)))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(measured(1)))
         self.assertEqual(before, self.fixture.fixture.path.read_bytes())
 
 
@@ -296,7 +307,7 @@ class MeasuredWithheldFinalizationTest(unittest.TestCase):
         self.fixture.reserve()
         self.fixture.seal()
         value = self.diagnostic()
-        with mock.patch.object(store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             self.assertFalse(self.finalize(value).acknowledged)
         self.assertTrue(self.fixture.path.exists())
         with (

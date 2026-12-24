@@ -9,8 +9,10 @@ import time
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_file,
+    annotation_records,
+    annotation_words,
     board_explanations,
     board_rows,
     ci_read,
@@ -225,12 +227,12 @@ class Application:
     ) -> frozenset[str]:
         # A narrow window, failed scan or empty board cannot disprove an older spelling.
         ids = {r["sid"] for r in rows if r["harness"] == "codex" and isinstance(r["sid"], str)}
-        conflicts = annotation_store.codex_conflicts(ids)
+        conflicts = annotation_file.codex_conflicts(ids)
         state = self.state
         with state.annotation_lock:
             prior = state.codex_collisions
             witnesses = scan.witnesses()
-            annotation_store.remember_codex_paths(state, witnesses, prior | conflicts)
+            annotation_file.remember_codex_paths(state, witnesses, prior | conflicts)
             if complete and generation == state.codex_scan_generation:
                 verified = {
                     raw.strip() for raw in witnesses.values() if raw in ids and raw is not None
@@ -281,7 +283,7 @@ class Application:
         # No history lane is `--diagnose` (`cli.build_application`'s one signal for
         # it), which reads the store and must not make a lock file beside it.
         codex_scan = codex_scan or codex.RolloutScan(generation=state.codex_scan_generation)
-        annotation_entries = annotation_store.refresh(
+        annotation_entries = annotation_file.refresh(
             config, state, create_lock=self.history_lane is not None, codex_scan=codex_scan
         )
         # Sampled before the harness loop for the reason Claude's collector used
@@ -323,7 +325,7 @@ class Application:
         undeclared = state.codex_undeclared
         if not codex_scan.incomplete:
             undeclared |= roots
-        annotation_entries = annotation_store.without_codex_collisions(
+        annotation_entries = annotation_file.without_codex_collisions(
             annotation_entries, collisions | unverified
         )
         harness_registry._hide_unmeasured_rates(out_sessions, self.harnesses)  # noqa: SLF001
@@ -478,7 +480,7 @@ class Application:
                         "annotate": True,
                         "annotate_cap": config.annotation_line_cap_chars,
                         "annotate_goal_cap": config.annotation_goal_cap_chars,
-                        "reading_check": annotation_store.published_check(),
+                        "reading_check": annotation_records.published_check(),
                         # Who reads each harness's sessions, and the words to
                         # show BEFORE the press, one route per harness on the
                         # board (DRC-4650). Not one board-wide disclosure: a
@@ -496,15 +498,15 @@ class Application:
                         # success sentence claims something about the
                         # departure store, which the page never reads, so
                         # the page must not compose it (DRC-4561).
-                        "annotate_discard": annotation_store.DISCARD_SENTENCES,
+                        "annotate_discard": annotation_words.DISCARD_SENTENCES,
                         # The store's own sentence while it cannot be read, so
                         # no session reads as one nobody typed against.
-                        "annotate_unreadable": annotation_store.store_notice(state),
+                        "annotate_unreadable": annotation_file.store_notice(state),
                     }
                     if config.annotations_enabled
                     else {
                         "annotate": False,
-                        "reading_check": annotation_store.ABSTENTION_CHECK_NOT_RUN,
+                        "reading_check": annotation_records.ABSTENTION_CHECK_NOT_RUN,
                     }
                 ),
                 **self._ask_cards(now),
@@ -608,7 +610,7 @@ class Application:
 
     def intent_revision(
         self,
-        entries: tuple[annotation_store.Annotation, ...],
+        entries: tuple[annotation_records.Annotation, ...],
         raised: tuple[departures.Check, ...],
         *,
         now: float,
@@ -653,7 +655,7 @@ class Application:
     def _unasked_fields(
         self,
         rows: list[Session],
-        entries: tuple[annotation_store.Annotation, ...],
+        entries: tuple[annotation_records.Annotation, ...],
         *,
         now: float,
         passive: bool = False,

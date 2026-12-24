@@ -25,6 +25,12 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     context_windows,
     guarded_model,
     http_api,
@@ -140,8 +146,8 @@ class ReadingJobTest(unittest.TestCase):
         )
         assert job is not None
         self.events.append(("started", job.phase))
-        record_reading = annotation_store.record_reading
-        record_withheld = annotation_store.record_withheld
+        record_reading = annotation_readings.record_reading
+        record_withheld = annotation_readings.record_withheld
 
         def wrote(kind: str, real: Any) -> Any:
             def spy(*args: Any, **kwargs: Any) -> Any:
@@ -157,9 +163,11 @@ class ReadingJobTest(unittest.TestCase):
             end_job(*args)
 
         with (
-            mock.patch.object(annotation_store, "record_reading", wrote("reading", record_reading)),
             mock.patch.object(
-                annotation_store, "record_withheld", wrote("withheld", record_withheld)
+                annotation_readings, "record_reading", wrote("reading", record_reading)
+            ),
+            mock.patch.object(
+                annotation_readings, "record_withheld", wrote("withheld", record_withheld)
             ),
             mock.patch.object(reading_slot, "end_job", ended),
         ):
@@ -181,7 +189,7 @@ class ReadingJobTest(unittest.TestCase):
             (reading_wording.WITHHELD_CANCELLED_UNSENT, False),
         ):
             self._run(lambda _hooks, why=reason, paid=spent: (None, why, paid))
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         self.assertEqual(
             [
                 {"at": self.application.clock(), "outcome": "failed", "reason": "model-failed"},
@@ -190,7 +198,7 @@ class ReadingJobTest(unittest.TestCase):
             ],
             entry.get("check_attempts"),
         )
-        self.assertEqual(3, annotation_store.published(entry)["reading_count"])
+        self.assertEqual(3, annotation_view.published(entry)["reading_count"])
 
     def test_a_reader_who_cancels_as_a_check_overflows_still_gets_a_smaller_next_check(
         self,
@@ -237,7 +245,7 @@ class ReadingJobTest(unittest.TestCase):
             return None, reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED, True
 
         self._run(compose)
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         self.assertEqual(
             reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry["withheld"]
@@ -256,8 +264,8 @@ class ReadingJobTest(unittest.TestCase):
         assert isinstance(measurement, dict)
         diagnostic = {**overflow, "input": {**measurement, "prompt_bytes": 250_000}}
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -268,7 +276,7 @@ class ReadingJobTest(unittest.TestCase):
                 prompt_setting=setting,
             ),
         )
-        after_stop = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        after_stop = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert after_stop is not None
         self.assertEqual(entry["prompt_sizing"], after_stop["prompt_sizing"])
         stopped_diagnostic = after_stop["reading_diagnostic"]
@@ -298,9 +306,9 @@ class ReadingJobTest(unittest.TestCase):
 
         def record(*_args: Any, **kwargs: Any) -> str:
             stored.update(kwargs)
-            return annotation_store.OUTCOME_STORED
+            return annotation_words.OUTCOME_STORED
 
-        with mock.patch.object(annotation_store, "record_reading", record):
+        with mock.patch.object(annotation_readings, "record_reading", record):
             job = reading_jobs.start_job(
                 self.config, KEY, provider="claude", label="Claude Code", now=1_700_000_100.0
             )
@@ -482,12 +490,12 @@ class ReadingJobTest(unittest.TestCase):
             return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         with mock.patch.object(
-            annotation_store, "_record", return_value=annotation_store.OUTCOME_UNWRITABLE
+            annotation_readings, "_record", return_value=annotation_words.OUTCOME_UNWRITABLE
         ):
             job = self._run(compose)
         self.assertEqual([f"{job.id}.json"], [p.name for p in self._markers()])
         reading_jobs.recover(self.application, alive=lambda _pid: False)
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         self.assertEqual(
             reading_wording.WITHHELD[reading_wording.WITHHELD_UNSTORED], entry.get("withheld")
@@ -512,11 +520,11 @@ class ReadingJobTest(unittest.TestCase):
                     return None, why, True
 
                 with mock.patch.object(
-                    annotation_store, "_record", return_value=annotation_store.OUTCOME_UNWRITABLE
+                    annotation_readings, "_record", return_value=annotation_words.OUTCOME_UNWRITABLE
                 ):
                     self._run(compose)
                 reading_jobs.recover(self.application, alive=lambda _pid: False)
-                entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+                entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
                 assert entry is not None
                 self.assertEqual(reading_wording.WITHHELD[reason], entry.get("withheld"))
 
@@ -538,7 +546,7 @@ class ReadingJobTest(unittest.TestCase):
 
     def test_a_store_that_refuses_a_spent_outcome_keeps_the_marker(self) -> None:
         """Codex review: the marker is the only record of the spend until the store has it."""
-        for outcome in (annotation_store.OUTCOME_UNWRITABLE, annotation_store.OUTCOME_UNTRUSTED):
+        for outcome in (annotation_words.OUTCOME_UNWRITABLE, annotation_words.OUTCOME_UNTRUSTED):
             with self.subTest(outcome=outcome):
 
                 def compose(hooks: reading_jobs.Hooks) -> Any:
@@ -546,7 +554,7 @@ class ReadingJobTest(unittest.TestCase):
                     hooks.reserved()
                     return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
-                with mock.patch.object(annotation_store, "_record", return_value=outcome):
+                with mock.patch.object(annotation_readings, "_record", return_value=outcome):
                     job = self._run(compose)
                 self.assertEqual([f"{job.id}.json"], [p.name for p in self._markers()])
                 for marker in self._markers():
@@ -591,7 +599,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
 
     def _entry(self) -> Any:
         # From disk: a second dashboard's write never reaches this state's cache.
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def test_a_marker_left_by_a_process_that_is_gone_becomes_a_spent_interrupted_attempt(
         self,
@@ -615,16 +623,16 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
             "abc", json.dumps({"id": "abc", "harness": "claude", "sid": "s1", "pid": 4242})
         )
         args = (self.config, self.state, "claude", "s1")
-        self.assertEqual("stored", annotation_store.clear(*args, now=120))
+        self.assertEqual("stored", annotation_discard.clear(*args, now=120))
         self.assertEqual("stored", annotation_store.set_group(*args, group="Billing", now=125))
-        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(annotation_words.FORGET_SWEPT, annotation_discard.forget(self.config))
         self.assertEqual(1, reading_jobs.recover(self.application, alive=lambda _pid: False))
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         row = json.loads(path.read_bytes())["entries"][0]
         self.assertEqual("Billing", row["group"])
         self.assertEqual(1, row["readings"])
         self.assertNotIn("check_attempts", row)
-        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(self.config))
+        self.assertEqual(annotation_words.FORGET_NOTHING, annotation_discard.forget(self.config))
 
     def test_a_marker_whose_process_still_runs_is_another_dashboards_live_job(self) -> None:
         marker = self._marker(
@@ -635,20 +643,20 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self.assertNotIn("readings", self._entry())
 
     def test_no_marker_writes_nothing(self) -> None:
-        with mock.patch.object(annotation_store, "record_withheld") as record:
+        with mock.patch.object(annotation_readings, "record_withheld") as record:
             self.assertEqual(0, reading_jobs.recover(self.application, alive=lambda _pid: False))
         record.assert_not_called()
 
     def test_an_unreadable_marker_is_removed_and_records_nothing(self) -> None:
         marker = self._marker("bad", "{not json")
-        with mock.patch.object(annotation_store, "record_withheld") as record:
+        with mock.patch.object(annotation_readings, "record_withheld") as record:
             self.assertEqual(0, reading_jobs.recover(self.application, alive=lambda _pid: False))
         record.assert_not_called()
         self.assertFalse(marker.exists())
 
     def test_an_outcome_already_stored_for_the_job_is_not_counted_again(self) -> None:
         """Review F3: the process died after the write and before the marker went."""
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -666,7 +674,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
 
     def test_recording_one_job_twice_counts_it_once(self) -> None:
         for _ in range(2):
-            annotation_store.record_withheld(
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -784,7 +792,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         entry = self._entry()
         self.assertNotIn(
             "This check counted against your daily limit.",
-            annotation_store.published(entry)["reading_withheld"],
+            annotation_view.published(entry)["reading_withheld"],
         )
         self.assertNotIn("readings", entry)
         self.assertEqual(
@@ -800,7 +808,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         entry = self._entry()
         self.assertIn(
             "This check counted against your daily limit.",
-            annotation_store.published(entry)["reading_withheld"],
+            annotation_view.published(entry)["reading_withheld"],
         )
         self.assertEqual(1, entry.get("readings"))
         self.assertEqual(
@@ -844,7 +852,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
                 entry = self._entry()
                 self.assertNotIn(
                     "This check counted against your daily limit.",
-                    annotation_store.published(entry)["reading_withheld"],
+                    annotation_view.published(entry)["reading_withheld"],
                 )
                 self.assertEqual(count, entry.get("readings"))
                 self.assertEqual(
@@ -956,7 +964,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         return result
 
     def _compose(self, hooks: reading_jobs.Hooks, model: Any = None) -> Any:
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         inner = model or reading.CodexReadingModel(
             self.config,
@@ -996,8 +1004,8 @@ class CancelAnAnalysisTest(unittest.TestCase):
     def _start(self, compose: Any = None) -> tuple[reading_slot.Job, threading.Thread]:
         job = reading_jobs.start_job(self.config, KEY, provider="codex", label="Codex", now=NOW)
         assert job is not None
-        record_reading = annotation_store.record_reading
-        record_withheld = annotation_store.record_withheld
+        record_reading = annotation_readings.record_reading
+        record_withheld = annotation_readings.record_withheld
 
         def wrote(kind: str, real: Any) -> Any:
             def spy(*args: Any, **kwargs: Any) -> Any:
@@ -1008,7 +1016,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
 
         for name, kind in (("record_reading", "reading"), ("record_withheld", "withheld")):
             patcher = mock.patch.object(
-                annotation_store,
+                annotation_readings,
                 name,
                 wrote(kind, record_reading if kind == "reading" else record_withheld),
             )
@@ -1026,7 +1034,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         return self._pids()
 
     def _entry(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def _used(self) -> int:
         return reading_policy.status(self.config, now=NOW)["used"]
@@ -1248,7 +1256,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         with (
             mock.patch.object(reading_jobs, "_record", held),
             mock.patch.object(
-                annotation_store, "_record", return_value=annotation_store.OUTCOME_UNWRITABLE
+                annotation_readings, "_record", return_value=annotation_words.OUTCOME_UNWRITABLE
             ),
         ):
             job, thread = self._start()
@@ -1454,7 +1462,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self,
     ) -> None:
         with mock.patch.object(
-            annotation_store, "_record", return_value=annotation_store.OUTCOME_UNWRITABLE
+            annotation_readings, "_record", return_value=annotation_words.OUTCOME_UNWRITABLE
         ):
             job, thread = self._start()
             self._spawned()
@@ -1500,7 +1508,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         (other / reading_jobs.MARKER_DIR).mkdir()
         (other / reading_jobs.MARKER_DIR / f"{job.id}.json").write_text(left[0])
         reading_jobs.recover(_Application(config, state, []), alive=lambda _pid: False)
-        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
         assert entry is not None
         self.assertEqual(
             reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry.get("withheld")

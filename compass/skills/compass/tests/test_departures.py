@@ -376,7 +376,7 @@ class DepartureWithdrawalTest(unittest.TestCase):
 
     `GET /api/annotations` serves the departure store for sessions that have
     left the board, and `SECURITY.md` says words withdrawn with a clear are gone
-    from that response. `annotations.clear` deletes every revision and reaches
+    from that response. `annotation_discard.clear` deletes every revision and reaches
     no other store, so a session cleared and re-annotated served the withdrawn
     clause verbatim under a model's sentence about it.
     """

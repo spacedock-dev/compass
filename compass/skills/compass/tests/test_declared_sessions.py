@@ -18,6 +18,12 @@ from unittest import mock
 import event_hook
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_words,
     cli,
     declared_sessions,
     dismissals,
@@ -93,21 +99,21 @@ class ParentDeclarations(unittest.TestCase):
                 annotation_store.annotate(
                     config, self.state, "claude", PARENT[:8], goal="Keep intent", now=NOW
                 )
-                annotation_store.record_reading(
+                annotation_readings.record_reading(
                     config,
                     self.state,
                     "claude",
                     PARENT[:8],
                     assessment=AReadingIsKeptBesideTheWordsItReadTest._assessment(read_at=NOW),
                 )
-                before = annotation_store.load(config)
+                before = annotation_file.load(config)
                 self.assertIsNotNone(before[0].get("assessment"))
                 if bound == "sessions":
                     config = dataclasses.replace(config, annotation_max_sessions=1)
                 else:
                     config = dataclasses.replace(
                         config,
-                        annotation_read_cap_bytes=Path(annotation_store.store_path(config))
+                        annotation_read_cap_bytes=Path(annotation_locks.store_path(config))
                         .stat()
                         .st_size
                         + 10,
@@ -115,14 +121,14 @@ class ParentDeclarations(unittest.TestCase):
                 result = annotation_store.annotate(
                     config, self.state, "claude", CHILD[:8], group="Worker", now=NOW + 1
                 )
-                self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, result)
-                self.assertEqual(before, annotation_store.load(config))
+                self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, result)
+                self.assertEqual(before, annotation_file.load(config))
 
     def test_adding_a_group_to_existing_intent_cannot_evict_another_sessions_reading(self) -> None:
         annotation_store.annotate(
             self.config, self.state, "claude", PARENT[:8], goal="Keep intent", now=NOW
         )
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -132,19 +138,19 @@ class ParentDeclarations(unittest.TestCase):
         annotation_store.annotate(
             self.config, self.state, "claude", CHILD[:8], goal="Worker goal", now=NOW + 1
         )
-        before = annotation_store.load(self.config)
+        before = annotation_file.load(self.config)
         config = dataclasses.replace(
             self.config,
-            annotation_read_cap_bytes=Path(annotation_store.store_path(self.config)).stat().st_size
+            annotation_read_cap_bytes=Path(annotation_locks.store_path(self.config)).stat().st_size
             + 10,
         )
         self.assertEqual(
-            annotation_store.OUTCOME_UNWRITABLE,
+            annotation_words.OUTCOME_UNWRITABLE,
             annotation_store.annotate(
                 config, self.state, "claude", CHILD[:8], group="Worker", now=NOW + 2
             ),
         )
-        self.assertEqual(before, annotation_store.load(config))
+        self.assertEqual(before, annotation_file.load(config))
 
     def held(self, parent: dict[str, Any]) -> dict[str, Any]:
         held = copy.deepcopy(parent)
@@ -416,7 +422,7 @@ class ParentDeclarations(unittest.TestCase):
             self.config, self.state, "claude", PARENT[:8], group="Coordinator", now=NOW
         )
         self.assertEqual("stored", saved)
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual((), entry["revisions"])
         self.assertEqual("Coordinator", entry["group"])
         self.assertEqual(
@@ -425,7 +431,7 @@ class ParentDeclarations(unittest.TestCase):
                 self.config, self.state, "claude", PARENT[:8], goal="Own goal", now=NOW + 1
             ),
         )
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual("Coordinator", entry["group"])
         self.assertEqual(1, entry["revisions"][-1]["n"])
         self.assertEqual(
@@ -436,32 +442,32 @@ class ParentDeclarations(unittest.TestCase):
         )
         self.assertEqual(
             "stored",
-            annotation_store.clear(
+            annotation_discard.clear(
                 self.config, self.state, "claude", CHILD[:8], expected_revision=0, now=NOW + 1
             ),
         )
         self.assertIsNone(
-            annotation_store.find(annotation_store.load(self.config), "claude", CHILD[:8])
+            annotation_file.find(annotation_file.load(self.config), "claude", CHILD[:8])
         )
 
     def test_label_after_discard_preserves_the_discard_and_forget_preserves_the_label(self) -> None:
         annotation_store.annotate(
             self.config, self.state, "claude", PARENT[:8], goal="Own goal", now=NOW
         )
-        annotation_store.clear(self.config, self.state, "claude", PARENT[:8], now=NOW + 1)
+        annotation_discard.clear(self.config, self.state, "claude", PARENT[:8], now=NOW + 1)
         annotation_store.annotate(
             self.config, self.state, "claude", PARENT[:8], group="Owner", now=NOW + 2
         )
-        entry = annotation_store.load(self.config)[0]
-        self.assertTrue(annotation_store.is_discarded(entry))
+        entry = annotation_file.load(self.config)[0]
+        self.assertTrue(annotation_records.is_discarded(entry))
         self.assertEqual(1, entry["discarded_revision"])
         self.assertEqual("Owner", entry["group"])
-        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
-        entry = annotation_store.load(self.config)[0]
-        self.assertFalse(annotation_store.is_discarded(entry))
+        self.assertEqual(annotation_words.FORGET_SWEPT, annotation_discard.forget(self.config))
+        entry = annotation_file.load(self.config)[0]
+        self.assertFalse(annotation_records.is_discarded(entry))
         self.assertEqual("Owner", entry["group"])
-        annotation_store.clear(self.config, self.state, "claude", PARENT[:8], now=NOW + 3)
-        self.assertEqual((), annotation_store.load(self.config))
+        annotation_discard.clear(self.config, self.state, "claude", PARENT[:8], now=NOW + 3)
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_group_is_absent_from_the_real_reading_producer_prompt(self) -> None:
         annotation_store.annotate(
@@ -471,7 +477,7 @@ class ParentDeclarations(unittest.TestCase):
         annotation_store.annotate(
             self.config, self.state, "claude", CHILD[:8], group=marker, now=NOW - 10
         )
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         prompts: list[str] = []
 
         def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
@@ -516,7 +522,7 @@ class ParentDeclarations(unittest.TestCase):
                     now=NOW,
                 ),
             )
-            entry = annotation_store.load(self.config)[0]
+            entry = annotation_file.load(self.config)[0]
             self.assertEqual(1, len(entry["revisions"]))
             self.assertEqual(group or None, entry.get("group"))
 
@@ -799,7 +805,7 @@ class GroupWrites(LeaseRoute):
         return code, out.getvalue(), err.getvalue()
 
     def entry(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", REAL_SHORT)
+        return annotation_file.find(annotation_file.load(self.config), "claude", REAL_SHORT)
 
     def test_group_http_and_terminal_write_clear_without_touching_intent_or_model_prompt(
         self,
@@ -820,7 +826,7 @@ class GroupWrites(LeaseRoute):
             )
             self.assertNotIn(marker, prompt)
             self.assertEqual(before["revisions"], self.entry()["revisions"])
-            self.assertEqual(marker, annotation_store.load(self.config)[0]["group"])
+            self.assertEqual(marker, annotation_file.load(self.config)[0]["group"])
             code, _, err = self.command(
                 port, "--set-group", "", "--session", "claude:" + REAL_SID, tty=False
             )
@@ -881,7 +887,7 @@ class GroupWrites(LeaseRoute):
                     {"harness": "claude", "sid": REAL_SHORT, "group": "Owner"},
                 )[0],
             )
-        self.assertEqual("x" * 40, annotation_store.load(self.config)[0]["group"])
+        self.assertEqual("x" * 40, annotation_file.load(self.config)[0]["group"])
 
     def test_a_display_hold_leaves_live_inputs_and_reading_prompts_unchanged(self) -> None:
         self.enterContext(mock.patch.object(records, "fence_nonce", return_value="0" * 12))

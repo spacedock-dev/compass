@@ -24,6 +24,8 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
+    annotation_locks,
     departures,
     http_api,
     model_runners,
@@ -34,7 +36,6 @@ from compass_runtime import (
     supervise,
     unasked,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
 from compass_runtime.state import build_runtime_state
 
@@ -176,8 +177,8 @@ class _Scenario:
         )
 
     def save_intent(self, sid: str) -> None:
-        entries = annotation_store.load(self.config)
-        if annotation_store.find(entries, HARNESS, sid) is None and not annotation_store.save(
+        entries = annotation_file.load(self.config)
+        if annotation_file.find(entries, HARNESS, sid) is None and not annotation_file.save(
             self.config, (*entries, _annotation(sid))
         ):
             raise RuntimeError(f"could not save the synthetic intent for {sid}")
@@ -190,7 +191,7 @@ class _Scenario:
             "project": "synthetic/project",
             "ended_at": self.now if state == "idle" else None,
         }
-        self.lane.consider(self.state, [row], annotation_store.load(self.config), now=self.now)
+        self.lane.consider(self.state, [row], annotation_file.load(self.config), now=self.now)
 
     def offer(self, sid: str = SID) -> None:
         self.sid = sid
@@ -350,7 +351,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
                 diagnostic_sink=s.diagnostics.append,
             )
             row = {**fixture.row(), "ended_at": ended_at}
-            entries = annotation_store.load(s.config)
+            entries = annotation_file.load(s.config)
             for status in ("working", "idle"):
                 lane.consider(state, [{**row, "state": status}], entries, now=now)
             stored = departures.load(s.config)
@@ -553,7 +554,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
         s.words = "The evidence stays the same on every transition."
         s.save_intent(SID)
         Path(departures.store_path(s.config)).mkdir()
-        with annotation_store.hold_completions(s.config, {SID}, wait=0, make_home=True):
+        with annotation_file.hold_completions(s.config, {SID}, wait=0, make_home=True):
             for _ in range(16):
                 s.now += STEP
                 s.offer()
@@ -716,7 +717,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
             lambda *_a, **_k: contextlib.nullcontext(runtime_io.LOCK_UNSUPPORTED),
         ):
             self.assertEqual("stored", _stop(s.app(attach=False), "clear"))
-        entry = annotation_store.find(annotation_store.load(s.config), HARNESS, SID)
+        entry = annotation_file.find(annotation_file.load(s.config), HARNESS, SID)
         self.assertFalse(entry and entry["revisions"])
         self.assertEqual(Totals(0, 0, 0, 0), s.totals())
 
@@ -779,7 +780,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
         s = self.scenario
         self.while_notifier_stuck(s, lambda: s.save_intent("unrelated"))
         self.assertIsNotNone(
-            annotation_store.find(annotation_store.load(s.config), HARNESS, "unrelated")
+            annotation_file.find(annotation_file.load(s.config), HARNESS, "unrelated")
         )
         self.assertEqual(Totals(1, 1, 1, 1), s.totals())
 
@@ -860,7 +861,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
     def handoff_io(self, target: str, *, lock_result: str = runtime_io.LOCK_BUSY) -> Totals:
         s = self.scenario
         path = Path(
-            annotation_store.store_path(s.config)
+            annotation_locks.store_path(s.config)
             if target == "annotation"
             else departures.store_path(s.config)
         )
@@ -923,7 +924,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
             s.now += STEP
             s.offer(sid)
         self.assertEqual(0, s.totals(SID).visible)
-        self.assertIsNotNone(annotation_store.find(annotation_store.load(s.config), HARNESS, SID))
+        self.assertIsNotNone(annotation_file.find(annotation_file.load(s.config), HARNESS, SID))
         s.now += STEP
         s.restart()
         s.offer()

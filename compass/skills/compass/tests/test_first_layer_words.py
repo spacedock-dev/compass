@@ -9,8 +9,9 @@ from importlib import import_module
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_words,
     board_rows,
     deliveries,
     departures,
@@ -126,13 +127,13 @@ def _sentences() -> dict[str, str]:
         "idle without events": reading_ledger.withheld_sentence(
             reading_wording.WITHHELD_IDLE_UNKNOWN, {"harness": "claude", "acquisition": "poll"}
         ),
-        **{f"discard {key}": text for key, text in annotation_store.DISCARD_SENTENCES.items()},
-        "annotation store unreadable": annotation_store.store_notice(state),
+        **{f"discard {key}": text for key, text in annotation_words.DISCARD_SENTENCES.items()},
+        "annotation store unreadable": annotation_file.store_notice(state),
         "browser reported before raise": deliveries.browser_lane_why(100.0, 200.0),
         "browser reported after raise": deliveries.browser_lane_why(300.0, 200.0),
         "browser unreported": deliveries.browser_lane_why(0.0, 200.0),
         **_follow_ups(),
-        "direction unavailable": annotation_store.DIRECTION_UNAVAILABLE,
+        "direction unavailable": annotation_words.DIRECTION_UNAVAILABLE,
         "live estimate": levels.LIVE_SOURCE_LINE,
         "stored level": levels.ANALYSIS_SOURCE_LINE,
         "desktop waiting body": board_rows._wait_popup_body(
@@ -171,7 +172,7 @@ class FirstLayerWordsTest(unittest.TestCase):
             (deliveries, "BROWSER_LANE_REPORTED", "browser reported before raise"),
             (deliveries, "BROWSER_LANE_LATER", "browser reported after raise"),
             (deliveries, "BROWSER_LANE_UNREPORTED", "browser unreported"),
-            (annotation_store, "STORE_UNREADABLE", "annotation store unreadable"),
+            (annotation_words, "STORE_UNREADABLE", "annotation store unreadable"),
             (departures, "FOLLOW_UP_NO_LATER_CHECK", "no later check"),
             (departures, "FOLLOW_UP_NOT_RAISED_AGAIN", "later check did not raise"),
             (departures, "FOLLOW_UP_RAISED_AGAIN", "later check raised again"),
@@ -183,7 +184,7 @@ class FirstLayerWordsTest(unittest.TestCase):
                 self.assertRegex(published, PUBLIC_TRACKER_TOKENS)
 
         # The payload reads the already assembled discard vocabulary.
-        with mock.patch.dict(annotation_store.DISCARD_SENTENCES, {"armed": planted}):
+        with mock.patch.dict(annotation_words.DISCARD_SENTENCES, {"armed": planted}):
             published = _sentences().get("discard armed", "")
             self.assertIn("Analyze drift", _retired(published))
             self.assertRegex(published, PUBLIC_TRACKER_TOKENS)

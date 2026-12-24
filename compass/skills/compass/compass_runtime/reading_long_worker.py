@@ -9,8 +9,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_file,
     guarded_model,
     reading_ci_acquire,
     reading_long_context,
@@ -343,8 +343,8 @@ def _input_reason(
 ) -> str:
     reason = ""
     publication = header.get("publication", {})
-    entry = annotation_store.find(
-        annotation_store.load(config), str(row.get("harness")), str(row.get("sid"))
+    entry = annotation_file.find(
+        annotation_file.load(config), str(row.get("harness")), str(row.get("sid"))
     )
     if (
         not revisions

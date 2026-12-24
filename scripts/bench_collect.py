@@ -636,16 +636,17 @@ def main(argv: list[str]) -> int:
 def seed_stored_readings(config: Any, state: Any, count: int) -> None:
     """A saved goal and a stored reading on each simulated Claude Code session.
 
-    The reading is stored with a `reading_evidence` record where the runtime has that seam, so the
-    same script measures a build without one and a build with one: the poll reads the annotation
-    store on every collection, and the record is what grows it.
+    The reading is stored with a `reading_evidence` record: the poll reads the annotation store on
+    every collection, and the record is what grows it.
     """
-    import inspect  # noqa: PLC0415
-
+    from compass_runtime import (  # noqa: PLC0415
+        annotation_file,
+        annotation_readings,
+        annotation_words,
+        reading_wording,
+    )
     from compass_runtime import annotations as annotation_store  # noqa: PLC0415
-    from compass_runtime import reading_wording  # noqa: PLC0415
 
-    keeps_record = "evidence" in inspect.signature(annotation_store.record_reading).parameters
     now = time.time()
     for index in range(count):
         sid = _sid(index)
@@ -673,37 +674,37 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
                 }
             },
         }
-        extra: dict[str, Any] = {}
-        if keeps_record:
-            extra["evidence"] = {
-                "v": 1,
-                "read_at": read_at,
-                "project": "a" * 32,
-                "history": {"lineage": "b" * 32, "generation": 7},
-                "transcript_bytes": 123_456,
-                "direction_at": None,
-            }
-        stored = annotation_store.record_reading(
-            config, state, "claude", sid, assessment=assessment, **extra
+        evidence: Any = {
+            "v": 1,
+            "read_at": read_at,
+            "project": "a" * 32,
+            "history": {"lineage": "b" * 32, "generation": 7},
+            "transcript_bytes": 123_456,
+            "direction_at": None,
+        }
+        stored = annotation_readings.record_reading(
+            config, state, "claude", sid, assessment=assessment, evidence=evidence
         )
-        if stored != annotation_store.OUTCOME_STORED:
+        if stored != annotation_words.OUTCOME_STORED:
             raise RuntimeError(f"bench_collect: could not seed a reading ({stored})")
         # Stored is not enough: a reading the store refuses on load polls as a refusal, which is not
         # the published reading this measures.
-        entry = annotation_store.find(annotation_store.load(config), "claude", sid)
+        entry = annotation_file.find(annotation_file.load(config), "claude", sid)
         if not entry or not entry.get("assessment") or entry.get("refused"):
             raise RuntimeError("bench_collect: a seeded reading does not load as a reading")
 
 
 def seed_row_progress_readings(app: Any) -> None:
     """Seed real, held evidence for every simulated Claude row, identical on base and head."""
-    from compass_runtime import annotations as annotation_store  # noqa: PLC0415
     from compass_runtime import (  # noqa: PLC0415
+        annotation_readings,
+        annotation_words,
         reading_evidence,
         reading_wording,
         semantic_history,
         transcript_lookup,
     )
+    from compass_runtime import annotations as annotation_store  # noqa: PLC0415
 
     config, state = app.config, app.state
     now = app.clock()
@@ -746,10 +747,10 @@ def seed_row_progress_readings(app: Any) -> None:
                 f"bench_collect: unable to capture the record for {sid} "
                 f"(transcript={bool(path)}, history={bool(mark)})"
             )
-        saved = annotation_store.record_reading(
+        saved = annotation_readings.record_reading(
             config, state, "claude", sid, assessment=assessment, evidence=evidence
         )
-        if saved != annotation_store.OUTCOME_STORED:
+        if saved != annotation_words.OUTCOME_STORED:
             raise RuntimeError(f"bench_collect: unable to store the reading for {sid}: {saved}")
 
 

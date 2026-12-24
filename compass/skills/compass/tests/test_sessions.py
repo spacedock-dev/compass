@@ -16,6 +16,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
     harness_registry,
     observer,
     reading_ledger,
@@ -1844,7 +1845,7 @@ class PublishedSessionFieldSetTest(HarnessContractTestCase):
             )
             # The store is the shared runtime's and outlives this test, so the
             # sibling asserting an unannotated row would see these words.
-            self.addCleanup(annotation_store.clear, config, _state, key, self.SID)
+            self.addCleanup(annotation_discard.clear, config, _state, key, self.SID)
             rows = self.sessions_for(self.collect(build, when=self.NOW), key)
             self.assertEqual("Ship the cockpit", rows[0]["annotation_goal"])
             self.assertEqual(1, rows[0]["annotation_revision"])

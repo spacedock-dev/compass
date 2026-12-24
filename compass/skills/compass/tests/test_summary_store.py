@@ -17,8 +17,18 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
+from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_records,
+    cli,
+    lifecycle,
+    session_source,
+    session_summary,
+    summary_jobs,
+)
 from compass_runtime import annotations as annotation_store
-from compass_runtime import cli, lifecycle, session_source, session_summary, summary_jobs
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -310,7 +320,7 @@ class SummaryStoreTest(_StoreCase):
         self.transcript.prompt("Inspect")
         self.save(self.read())
         record = self.store.get(self.config, "claude", "root")
-        annotations_path = Path(annotation_store.store_path(self.config))
+        annotations_path = Path(annotation_locks.store_path(self.config))
         self.assertEqual(
             "stored",
             annotation_store.annotate(
@@ -472,7 +482,7 @@ class SummaryStoreTest(_StoreCase):
         )
         self.assertEqual(
             "stored",
-            annotation_store.clear(
+            annotation_discard.clear(
                 self.config,
                 self.state,
                 "claude",
@@ -489,10 +499,10 @@ class SummaryStoreTest(_StoreCase):
         )
         self.assertEqual("deleted", summary_jobs.discard(application, "claude", "root"))
         self.assertIsNone(self.store.get(self.config, "claude", "root"))
-        entry = annotation_store.find(
-            annotation_store.active(self.config, self.state), "claude", "root"
+        entry = annotation_file.find(
+            annotation_file.active(self.config, self.state), "claude", "root"
         )
-        self.assertTrue(annotation_store.is_discarded(entry))
+        self.assertTrue(annotation_records.is_discarded(entry))
 
     def test_forget_command_removes_summary_even_with_annotations_off(self) -> None:
         self.transcript.prompt("Inspect")

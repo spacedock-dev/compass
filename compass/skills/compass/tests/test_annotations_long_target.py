@@ -14,8 +14,16 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
+    reading_wording,
+)
 from compass_runtime import annotations as store
-from compass_runtime import reading_wording
 from compass_runtime.state import build_runtime_state
 
 from .support import make_runtime
@@ -30,22 +38,22 @@ class LongTargetTest(unittest.TestCase):
             state_home=home.name,
             state_dir=Path(home.name),
         )
-        self.path = Path(store.store_path(self.config))
+        self.path = Path(annotation_locks.store_path(self.config))
         self.seed()
 
     def seed(self, goal: str = "Ship the cockpit") -> None:
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             store.annotate(self.config, self.state, "claude", "s1", goal=goal, now=100.0),
         )
 
     def capture(self) -> Any:
-        capture: Any = getattr(store, "capture_long_target", None)
+        capture: Any = getattr(annotation_readings, "capture_long_target", None)
         self.assertTrue(callable(capture), "capture_long_target must exist")
         return capture(self.config, self.state, "claude", "s1")
 
     def entry(self) -> Any:
-        return store.find(store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def assessment(self, revision: int = 1, at: float = 200.0) -> Any:
         return {
@@ -68,7 +76,7 @@ class LongTargetTest(unittest.TestCase):
 
     def publish(self, kind: str, token: Any, **extra: Any) -> str:
         if kind == "reading":
-            return store.record_reading(
+            return annotation_readings.record_reading(
                 self.config,
                 self.state,
                 "claude",
@@ -77,7 +85,7 @@ class LongTargetTest(unittest.TestCase):
                 long_target=token,
                 **extra,
             )
-        return store.record_withheld(
+        return annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -93,13 +101,13 @@ class LongTargetTest(unittest.TestCase):
     ) -> None:
         before = self.entry()
         self.assertNotIn("long_incarnation", before)
-        public = store.published(before)
+        public = annotation_view.published(before)
         token = self.capture()
         self.assertIsNotNone(token)
         self.assertEqual(1, token.revision)
         self.assertRegex(token.incarnation, r"^[0-9a-f]{32}$")
         self.assertEqual(before, {k: v for k, v in self.entry().items() if k != "long_incarnation"})
-        self.assertEqual(public, store.published(self.entry()))
+        self.assertEqual(public, annotation_view.published(self.entry()))
         self.state = build_runtime_state(self.config, started=300.0)
         self.assertEqual(token, self.capture())
         self.assertEqual(
@@ -108,10 +116,14 @@ class LongTargetTest(unittest.TestCase):
 
     def test_reading_withheld_settle_and_reload_keep_identity_and_default_behavior(self) -> None:
         token = self.capture()
-        self.assertEqual(store.OUTCOME_STORED, self.publish("reading", token, job_id="a1"))
-        self.assertEqual(store.OUTCOME_UNCHANGED, self.publish("reading", token, job_id="a1"))
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED, self.publish("reading", token, job_id="a1")
+        )
+        self.assertEqual(
+            annotation_words.OUTCOME_UNCHANGED, self.publish("reading", token, job_id="a1")
+        )
+        self.assertEqual(
+            annotation_words.OUTCOME_STORED,
             store.settle(
                 self.config,
                 self.state,
@@ -123,8 +135,8 @@ class LongTargetTest(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -134,7 +146,9 @@ class LongTargetTest(unittest.TestCase):
             ),
         )
         self.assertEqual(token, self.capture())
-        self.assertEqual(store.OUTCOME_STORED, self.publish("withheld", token, job_id="a2"))
+        self.assertEqual(
+            annotation_words.OUTCOME_STORED, self.publish("withheld", token, job_id="a2")
+        )
         entry = self.entry()
         self.assertEqual(2, entry["readings"])
         self.assertEqual(1, entry["assessment"]["revision_read"])
@@ -149,19 +163,22 @@ class LongTargetTest(unittest.TestCase):
         for kind in ("reading", "withheld"):
             with self.subTest(kind=kind):
                 before = self.path.read_bytes()
-                self.assertEqual(store.OUTCOME_REFUSED, self.publish(kind, token))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(kind, token))
                 self.assertEqual(before, self.path.read_bytes())
-        self.assertEqual(store.OUTCOME_STORED, self.publish("reading", fresh))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish("reading", fresh))
 
     def test_clear_then_recreate_never_reuses_incarnation_at_same_clock(self) -> None:
         token = self.capture()
-        self.assertEqual(store.OUTCOME_STORED, store.clear(self.config, self.state, "claude", "s1"))
+        self.assertEqual(
+            annotation_words.OUTCOME_STORED,
+            annotation_discard.clear(self.config, self.state, "claude", "s1"),
+        )
         self.assertIsNone(self.capture())
         self.seed()
         fresh = self.capture()
         self.assertNotEqual(token.incarnation, fresh.incarnation)
         for kind in ("reading", "withheld"):
-            self.assertEqual(store.OUTCOME_REFUSED, self.publish(kind, token))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(kind, token))
 
     def test_physical_store_recreation_refuses_old_token_even_at_same_revision_and_time(
         self,
@@ -171,10 +188,10 @@ class LongTargetTest(unittest.TestCase):
         self.seed()
         self.assertEqual(token.revision, self.entry()["revisions"][-1]["n"])
         for kind in ("reading", "withheld"):
-            self.assertEqual(store.OUTCOME_REFUSED, self.publish(kind, token))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(kind, token))
         fresh = self.capture()
         self.assertNotEqual(token.incarnation, fresh.incarnation)
-        self.assertEqual(store.OUTCOME_STORED, self.publish("withheld", fresh))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish("withheld", fresh))
 
     def test_missing_malformed_foreign_and_wrong_assessment_revision_refuse(self) -> None:
         token = self.capture()
@@ -191,11 +208,11 @@ class LongTargetTest(unittest.TestCase):
             for kind in ("reading", "withheld"):
                 with self.subTest(invalid=invalid, kind=kind):
                     before = self.path.read_bytes()
-                    self.assertEqual(store.OUTCOME_REFUSED, self.publish(kind, invalid))
+                    self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(kind, invalid))
                     self.assertEqual(before, self.path.read_bytes())
         self.assertEqual(
-            store.OUTCOME_REFUSED,
-            store.record_reading(
+            annotation_words.OUTCOME_REFUSED,
+            annotation_readings.record_reading(
                 self.config,
                 self.state,
                 "claude",
@@ -206,8 +223,8 @@ class LongTargetTest(unittest.TestCase):
         )
         store.annotate(self.config, self.state, "claude", "s2", goal="Other", now=100)
         self.assertEqual(
-            store.OUTCOME_REFUSED,
-            store.record_withheld(
+            annotation_words.OUTCOME_REFUSED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -229,7 +246,7 @@ class LongTargetTest(unittest.TestCase):
                 self.assertIsNone(self.capture())
                 self.assertEqual("Ship the cockpit", self.entry()["revisions"][-1]["goal"])
                 for kind in ("reading", "withheld"):
-                    self.assertEqual(store.OUTCOME_REFUSED, self.publish(kind, token))
+                    self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(kind, token))
                 store.settle(self.config, self.state, "claude", "s1", through=150, now=200)
                 self.assertIsNone(
                     json.loads(self.path.read_text())["entries"][0]["long_incarnation"]
@@ -241,27 +258,27 @@ class LongTargetTest(unittest.TestCase):
         self.path.unlink()
         # A legacy entry whose migration cannot persist cannot yield a token.
         self.seed()
-        with mock.patch.object(store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             self.assertIsNone(self.capture())
         with (
-            mock.patch.object(store, "_STORE_LOCK_WAIT_SECONDS", 0),
-            store._writer_lock(str(self.path)),
+            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0),
+            annotation_locks._writer_lock(str(self.path)),
         ):
             self.assertIsNone(self.capture())
         self.config = dataclasses.replace(self.config, annotations_enabled=False)
         self.assertIsNone(self.capture())
-        self.assertEqual(store.OUTCOME_REFUSED, self.publish("reading", token))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish("reading", token))
         self.config = dataclasses.replace(self.config, annotations_enabled=True)
         self.path.write_text("not JSON")
         self.assertIsNone(self.capture())
         for kind in ("reading", "withheld"):
-            self.assertEqual(store.OUTCOME_UNTRUSTED, self.publish(kind, token))
+            self.assertEqual(annotation_words.OUTCOME_UNTRUSTED, self.publish(kind, token))
 
     def test_existing_newer_assessment_and_diagnostic_barriers_still_apply(self) -> None:
         token = self.capture()
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_reading(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(
                 self.config,
                 self.state,
                 "claude",
@@ -269,11 +286,11 @@ class LongTargetTest(unittest.TestCase):
                 assessment=self.assessment(at=300),
             ),
         )
-        self.assertEqual(store.OUTCOME_STORED, self.publish("reading", token))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish("reading", token))
         self.assertEqual(300, self.entry()["assessment"]["read_at"])
         before = self.path.read_bytes()
         self.assertEqual(
-            store.OUTCOME_REFUSED, self.publish("withheld", token, analyze_diagnostic={})
+            annotation_words.OUTCOME_REFUSED, self.publish("withheld", token, analyze_diagnostic={})
         )
         self.assertEqual(before, self.path.read_bytes())
 
@@ -301,7 +318,7 @@ class LongTargetTest(unittest.TestCase):
         assert child.stdout is not None and child.stdin is not None
         self.assertEqual(b"locked\n", child.stdout.readline())
         entered = threading.Event()
-        original = store._store_locks
+        original = annotation_locks._store_locks
 
         @contextlib.contextmanager
         def entering(*args: Any, **kwargs: Any) -> Any:
@@ -311,7 +328,7 @@ class LongTargetTest(unittest.TestCase):
 
         answers: list[str] = []
         worker = threading.Thread(target=lambda: answers.append(self.publish(kind, token)))
-        with mock.patch.object(store, "_store_locks", entering):
+        with mock.patch.object(annotation_locks, "_store_locks", entering):
             worker.start()
             try:
                 self.assertTrue(entered.wait(5))
@@ -323,7 +340,7 @@ class LongTargetTest(unittest.TestCase):
         self.assertEqual(0, child.returncode, error)
         self.assertEqual(b"stored\n", output)
         self.assertFalse(worker.is_alive())
-        self.assertEqual([store.OUTCOME_REFUSED], answers)
+        self.assertEqual([annotation_words.OUTCOME_REFUSED], answers)
         self.assertNotIn("readings", self.entry())
 
 
@@ -332,7 +349,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, sys.argv[1])
-from compass_runtime import annotations as store
+from compass_runtime import annotation_file, annotations as store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 config = build_runtime_config(
@@ -340,12 +357,12 @@ config = build_runtime_config(
     platform_name="linux", os_name="posix", launcher_path=Path(sys.argv[1]) / "server.py",
 )
 state = build_runtime_state(config, started=100)
-original = store._read_store
+original = annotation_file._read_store
 def paused(config):
     result = original(config)
     print("locked", flush=True)
     sys.stdin.readline()
     return result
-with mock.patch.object(store, "_read_store", paused):
+with mock.patch.object(annotation_file, "_read_store", paused):
     print(store.annotate(config, state, "claude", "s1", goal=sys.argv[3], now=100), flush=True)
 """

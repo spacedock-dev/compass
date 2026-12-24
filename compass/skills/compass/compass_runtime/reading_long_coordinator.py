@@ -9,8 +9,8 @@ from copy import deepcopy
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_prompts,
     reading,
     reading_evidence,
     reading_preparation,
@@ -21,6 +21,7 @@ from . import (
     semantic_history,
     supervise,
 )
+from . import annotations as annotation_store
 from . import reading_long_admission as admission
 from . import reading_long_context as context_owner
 from . import reading_long_control as control
@@ -330,7 +331,7 @@ def _evidence(
         inputs["row"],
         facts,
         assessment,
-        floor=annotation_store.direction_floor(inputs["entry"], inputs["row"]),
+        floor=annotation_prompts.direction_floor(inputs["entry"], inputs["row"]),
         transcript_bytes=streams[0].stamp[2] if streams else None,
         mark=mark,
     )

@@ -22,6 +22,9 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_readings,
+    annotation_words,
     cli,
     focused_context,
     footer_lines,
@@ -35,7 +38,6 @@ from compass_runtime import (
     terminal_footer,
     terminal_sessions,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
 
 from . import support, test_analysis_result, test_live_estimate
@@ -1108,8 +1110,8 @@ class FooterRowProgressTest(_RowProgress):
         evidence = support.captured_evidence(app, "claude", sid, reading)
         self.assertIsNotNone(evidence)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
-            annotation_store.record_reading(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(
                 self.config,
                 app.state,
                 "claude",
@@ -1500,8 +1502,8 @@ class FooterRowProgressTest(_RowProgress):
 
         def clear_then_validate(paths: dict[str, str]) -> set[str]:
             self.assertEqual(
-                annotation_store.OUTCOME_STORED,
-                annotation_store.clear(self.config, self.state, "claude", SHORT, now=self.now),
+                annotation_words.OUTCOME_STORED,
+                annotation_discard.clear(self.config, self.state, "claude", SHORT, now=self.now),
             )
             return validate(paths)
 
@@ -1554,8 +1556,10 @@ class FooterRowProgressTest(_RowProgress):
             nonlocal cleared
             if directory == str(archive) and not cleared:
                 self.assertEqual(
-                    annotation_store.OUTCOME_STORED,
-                    annotation_store.clear(self.config, self.state, "claude", SHORT, now=self.now),
+                    annotation_words.OUTCOME_STORED,
+                    annotation_discard.clear(
+                        self.config, self.state, "claude", SHORT, now=self.now
+                    ),
                 )
                 cleared = True
             return scan(directory, sids)
@@ -1620,8 +1624,8 @@ class FooterRowProgressTest(_RowProgress):
         def clear_during_second_proof(proof: row_progress.Proof, *args: Any) -> bool:
             if len(checked) == 1:
                 self.assertEqual(
-                    annotation_store.OUTCOME_STORED,
-                    annotation_store.clear(
+                    annotation_words.OUTCOME_STORED,
+                    annotation_discard.clear(
                         self.config, self.state, "claude", checked[0], now=self.now
                     ),
                 )

@@ -36,6 +36,8 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
+    annotation_prompts,
     claude_settings,
     cli,
     diagnostics,
@@ -51,7 +53,6 @@ from compass_runtime import (
     transcript_words,
     update_check,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime.collectors import claude as claude_collector
 from compass_runtime.config import COMPASS_HOME_ENV, RuntimeConfig, build_runtime_config
 from compass_runtime.state import RuntimeState, build_runtime_state
@@ -465,13 +466,13 @@ def captured_evidence(application: Any, harness: str, sid: str, assessment: Any)
     )
     stamp = transcript_words.transcript_stamp(transcript or "")
     context = focused_context._session_context(application, row)
-    entry = annotation_store.find(annotation_store.load(application.config), harness, sid)
+    entry = annotation_file.find(annotation_file.load(application.config), harness, sid)
     history = context["semantic"].get("history") or {}
     return reading_evidence.capture(
         row,
         focused_context._facts_of(context),
         assessment,
-        floor=annotation_store.direction_floor(entry, row),
+        floor=annotation_prompts.direction_floor(entry, row),
         transcript_bytes=stamp[2] if stamp else None,
         mark=history.get("mark"),
     )

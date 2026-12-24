@@ -12,9 +12,14 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as store
+from compass_runtime import (
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_words,
+    reading_pass_context,
+)
 from compass_runtime import reading_long_diagnostics as diagnostics
-from compass_runtime import reading_pass_context
 
 from . import test_annotations_long_diagnostics as storage_tests
 from . import test_reading_long_finalize as finalize_tests
@@ -96,27 +101,29 @@ class LockedPublicationGuardTest(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
 
     def publish(self, guard: Any) -> str:
-        self.assertIn("long_publish_guard", inspect.signature(store.record_withheld).parameters)
+        self.assertIn(
+            "long_publish_guard", inspect.signature(annotation_readings.record_withheld).parameters
+        )
         return self.fixture.publish(storage_tests.measured(1), long_publish_guard=guard)
 
     def test_guard_sees_an_independent_locked_annotation_before_write_and_replay(self) -> None:
         seen: list[int] = []
 
-        def guard(entry: store.Annotation) -> bool:
+        def guard(entry: annotation_records.Annotation) -> bool:
             seen.append(entry["revisions"][-1]["n"])
             entry["revisions"][-1]["goal"] = "PRIVATE MUTATION"
             return True
 
-        self.assertEqual(store.OUTCOME_STORED, self.publish(guard))
-        self.assertEqual(store.OUTCOME_UNCHANGED, self.publish(guard))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.publish(guard))
+        self.assertEqual(annotation_words.OUTCOME_UNCHANGED, self.publish(guard))
         self.assertEqual([1, 1], seen)
         self.assertEqual("Ship the cockpit", self.fixture.entry()["revisions"][-1]["goal"])
         before = self.fixture.fixture.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_REFUSED, self.publish(lambda _entry: False))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(lambda _entry: False))
         self.assertEqual(before, self.fixture.fixture.fixture.path.read_bytes())
 
     def test_false_unknown_nonboolean_and_exception_refuse_without_acknowledgment(self) -> None:
-        def failure(_entry: store.Annotation) -> bool:
+        def failure(_entry: annotation_records.Annotation) -> bool:
             raise OSError("PRIVATE")
 
         for guard in (
@@ -127,7 +134,7 @@ class LockedPublicationGuardTest(unittest.TestCase):
             "PRIVATE",
         ):
             before = self.fixture.fixture.fixture.path.read_bytes()
-            self.assertEqual(store.OUTCOME_REFUSED, self.publish(guard))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.publish(guard))
             self.assertEqual(before, self.fixture.fixture.fixture.path.read_bytes())
         self.assertNotIn("long_receipts", self.fixture.entry())
         self.assertNotIn("readings", self.fixture.entry())
@@ -136,7 +143,7 @@ class LockedPublicationGuardTest(unittest.TestCase):
         entered = threading.Event()
         eligible = [True]
         observed: list[bool] = []
-        original = store._store_locks
+        original = annotation_locks._store_locks
 
         @contextlib.contextmanager
         def waiting(*args: Any, **kwargs: Any) -> Any:
@@ -144,7 +151,7 @@ class LockedPublicationGuardTest(unittest.TestCase):
             with original(*args, **kwargs) as held:
                 yield held
 
-        def guard(_entry: store.Annotation) -> bool:
+        def guard(_entry: annotation_records.Annotation) -> bool:
             observed.append(eligible[0])
             return eligible[0]
 
@@ -152,13 +159,13 @@ class LockedPublicationGuardTest(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             with (
                 original(self.fixture.config, self.fixture.state, wait=2, make_home=False),
-                mock.patch.object(store, "_store_locks", waiting),
+                mock.patch.object(annotation_locks, "_store_locks", waiting),
             ):
                 future = pool.submit(self.publish, guard)
                 self.assertTrue(entered.wait(30))
                 self.assertEqual([], observed)
                 self.assertFalse(future.done())
                 eligible[0] = False
-            self.assertEqual(store.OUTCOME_REFUSED, future.result(timeout=30))
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, future.result(timeout=30))
         self.assertEqual([False], observed)
         self.assertEqual(before, self.fixture.fixture.fixture.path.read_bytes())

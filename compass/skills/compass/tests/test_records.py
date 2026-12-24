@@ -40,7 +40,7 @@ from compass_runtime import (
     records,
     value_scrub,
 )
-from compass_runtime.annotations import direction_review
+from compass_runtime.annotation_prompts import direction_review
 from compass_runtime.redaction import headers, recognition, rows, view
 from compass_runtime.redaction import patterns as redaction_patterns
 from compass_runtime.redaction import prose as redaction_prose

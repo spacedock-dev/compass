@@ -17,6 +17,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
     cli,
     declared_sessions,
     harness_registry,
@@ -377,7 +378,7 @@ class DurableClaims(unittest.TestCase):
             )
         self.assertEqual(0, result)
         self.assertEqual({}, self.source().parent_declarations())
-        self.assertEqual("Owner", annotation_store.load(self.config)[0]["group"])
+        self.assertEqual("Owner", annotation_file.load(self.config)[0]["group"])
 
     def test_later_events_cannot_introduce_or_replace_declarations(self) -> None:
         source = self.source()

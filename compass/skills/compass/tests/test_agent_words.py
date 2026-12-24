@@ -29,6 +29,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
     correction,
     frozen_facts,
     harness_registry,
@@ -50,7 +51,6 @@ from compass_runtime import (
     semantic_history,
     unasked,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime.redaction import patterns
 
 from . import test_copied_corrections as copied_tests
@@ -801,7 +801,7 @@ class TheUnaskedLaneSendsNothingTheAgentSaidTest(words_tests._Collected):
             clock=lambda: NOW,
             spawn=lambda work: work(),
         )
-        entries = annotation_store.active(self.config, self.state)
+        entries = annotation_file.active(self.config, self.state)
         with (
             self.model() as prompts,
             mock.patch.object(observer.CodexGoalModel, "__call__", return_value=None),

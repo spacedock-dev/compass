@@ -20,9 +20,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import annotations as annotation_store
+from compass_runtime import annotation_prompts, transcripts
 from compass_runtime import sessions as runtime_sessions
-from compass_runtime import transcripts
 
 from .fixtures import _iso, _jsonl
 from .support import HarnessContractTestCase, make_runtime
@@ -130,9 +129,9 @@ class AControlIsNeverAdoptedAsTheFirstPromptTest(unittest.TestCase):
             "first_prompt_at": 10.0,
             "first_prompt_control": True,
         }
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "first-prompt"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "first-prompt"))
         row["first_prompt_control"] = False
-        self.assertEqual(("/clear", 10.0), annotation_store.prompt_candidate(row, "first-prompt"))
+        self.assertEqual(("/clear", 10.0), annotation_prompts.prompt_candidate(row, "first-prompt"))
 
     def test_no_goal_over_a_control_has_no_floor_as_the_page_has_none(self) -> None:
         row = {
@@ -142,9 +141,9 @@ class AControlIsNeverAdoptedAsTheFirstPromptTest(unittest.TestCase):
             "first_prompt_control": True,
             "instruction": {"label": "asked", "text": LATER, "at": 20.0},
         }
-        self.assertIsNone(annotation_store.direction_floor(None, row))
+        self.assertIsNone(annotation_prompts.direction_floor(None, row))
         row["first_prompt_control"] = False
-        self.assertEqual(10.0, annotation_store.direction_floor(None, row))
+        self.assertEqual(10.0, annotation_prompts.direction_floor(None, row))
 
 
 CONTROL = '__s.first_prompt = "/clear"; __s.first_prompt_control = true;\n'

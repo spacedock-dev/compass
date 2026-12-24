@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_prompts,
     copied_corrections,
     focused_context,
     http_api,
@@ -270,7 +270,7 @@ class CopiedCommandProvenanceKeepsTheCorrectFirstPrompt(copied_cases._App):
         self.assertEqual(f"/review {ORDINARY[0]}", first)
         row = self.app(first_prompt=first, first_prompt_at=at).collect(show_all=True)["sessions"][0]
         self.assertEqual([], row["copied_prompts"][0]["quoted_as"])
-        self.assertEqual((first, at), annotation_store.prompt_candidate(row, "first-prompt"))
+        self.assertEqual((first, at), annotation_prompts.prompt_candidate(row, "first-prompt"))
 
     def test_the_copied_scan_renders_ordinary_and_secret_command_fields_safely(self) -> None:
         for args in (*ORDINARY, "token: " + EXAMPLE):

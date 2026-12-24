@@ -7,8 +7,10 @@ import dataclasses
 import unittest
 from typing import Any
 
-from compass_runtime import annotations as store
 from compass_runtime import (
+    annotation_file,
+    annotation_readings,
+    annotation_words,
     reading_final_call,
     reading_long_context,
     reading_long_control,
@@ -19,6 +21,7 @@ from compass_runtime import (
     reading_slot,
     reading_wording,
 )
+from compass_runtime import annotations as store
 from compass_runtime import reading_long_diagnostics as diagnostics
 from compass_runtime import reading_long_finalize as finalize
 from compass_runtime import reading_long_inspection as inspection
@@ -44,7 +47,7 @@ class PartialPublicationTest(unittest.TestCase):
         reading_slot.end_job(self.config, self.base.key)
         revision = self.producer.inputs.revision
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             store.annotate(
                 self.config,
                 self.state,
@@ -55,7 +58,7 @@ class PartialPublicationTest(unittest.TestCase):
                 now=revision["at"],
             ),
         )
-        current = store.find(store.load(self.config), "claude", self.sid)
+        current = annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
         assert current is not None
         self.producer.inputs = dataclasses.replace(
             self.producer.inputs, revision=current["revisions"][-1]
@@ -66,7 +69,9 @@ class PartialPublicationTest(unittest.TestCase):
             scope=reading_wording.SCOPE_FINAL,
             source_complete=True,
         )
-        target = store.capture_long_target(self.config, self.state, "claude", self.sid)
+        target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert target is not None and self.base.permission is not None
         publication = {
             "harness": "claude",
@@ -160,7 +165,7 @@ class PartialPublicationTest(unittest.TestCase):
         )
         outcome = self.publish()
         self.assertTrue(outcome.acknowledged and outcome.retired and outcome.receipt_released)
-        entry = store.find(store.load(self.config), "claude", self.sid)
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
         assert entry is not None
         self.assertEqual(1, entry["readings"])
         diagnostic = entry["long_diagnostic"]

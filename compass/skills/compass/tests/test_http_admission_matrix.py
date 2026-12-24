@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     events,
     http_api,
     http_intent,
@@ -30,6 +30,7 @@ from compass_runtime import (
     project_context,
     transcript_lookup,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
 from compass_runtime.redaction import patterns, rows
 
@@ -1026,7 +1027,9 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             self.httpd.application.config = dataclasses.replace(
                 config, annotations_enabled=available, annotation_body_cap_bytes=512
             )
-            with mock.patch.object(annotation_store, "any_reading_enabled", return_value=available):
+            with mock.patch.object(
+                annotation_records, "any_reading_enabled", return_value=available
+            ):
                 for path in paths:
                     for kind in ("lan", "proxy", "navigation"):
                         for body in (

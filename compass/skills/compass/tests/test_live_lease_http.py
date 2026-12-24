@@ -19,8 +19,11 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_records,
+    annotation_words,
     focused_context,
     lane_permission,
     live_lease,
@@ -32,6 +35,7 @@ from compass_runtime import (
     terminal_client,
     typed_press,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import make_server, serve_until_closed
 from .test_claude_checks import SHORT, SID, START
@@ -92,7 +96,7 @@ class LeaseRoute(_Replay):
             lines=[LINE],
             now=START.timestamp() + self.session.seconds + 1,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.session.save(self.path)
 
     @contextlib.contextmanager
@@ -238,7 +242,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         self.session.save(self.path)
 
     def saved(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        return annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
 
     def test_no_annotations_start_reports_an_explicit_refusal(self) -> None:
         self.config = dataclasses.replace(self.config, annotations_enabled=False)
@@ -297,11 +301,11 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
 
     def test_a_person_s_discarded_intent_stays_discarded(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", SHORT, goal=GOAL, now=NOW)
-        annotation_store.clear(self.config, self.state, "claude", SHORT, now=NOW + 1)
+        annotation_discard.clear(self.config, self.state, "claude", SHORT, now=NOW + 1)
         with self.serving() as port:
             _, answer = self.lease(port, "start", holder_kind="terminal")
         self.assertEqual("missing", answer["terminal"]["goal_status"])
-        self.assertTrue(annotation_store.is_discarded(self.saved()))
+        self.assertTrue(annotation_records.is_discarded(self.saved()))
 
     def test_a_model_started_command_saves_no_goal_records_no_notice_and_starts_no_lease(
         self,
@@ -337,7 +341,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
             self.serving() as port,
         ):
             with mock.patch.object(
-                annotation_store, "adopt", return_value=annotation_store.OUTCOME_REFUSED
+                annotation_store, "adopt", return_value=annotation_words.OUTCOME_REFUSED
             ):
                 _, refused = self.lease(
                     port, "start", holder_kind="terminal", typed_action="monitor on"
@@ -376,7 +380,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         discarded = []
 
         def racing(*args: Any, **kwargs: Any) -> str:
-            annotation_store.clear(self.config, self.state, "claude", SHORT, now=NOW + 1)
+            annotation_discard.clear(self.config, self.state, "claude", SHORT, now=NOW + 1)
             discarded.append(self.saved())
             return adopt(*args, **kwargs)
 
@@ -388,7 +392,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         self.assertFalse(answer["ok"])
         self.assertFalse(answer["state"]["on"])
         self.assertNotIn("terminal", answer)
-        self.assertTrue(annotation_store.is_discarded(self.saved()))
+        self.assertTrue(annotation_records.is_discarded(self.saved()))
         self.assertEqual(discarded[0], self.saved())
 
     def test_a_person_whose_start_is_refused_after_preparation_still_sees_the_disclosure_next_time(
@@ -555,7 +559,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         with (
             self.serving() as port,
             mock.patch.object(
-                annotation_store, "adopt", return_value=annotation_store.OUTCOME_REFUSED
+                annotation_store, "adopt", return_value=annotation_words.OUTCOME_REFUSED
             ),
         ):
             _, answer = self.lease(port, "start", holder_kind="terminal")

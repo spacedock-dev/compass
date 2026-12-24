@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_readings,
     claude_settings,
     model_runners,
     reading_route,
@@ -22,6 +24,7 @@ from compass_runtime import (
     settings,
     supervise,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
 from compass_runtime import reading_long_control as control
 from compass_runtime import reading_long_jobs as jobs
@@ -83,7 +86,9 @@ class ActiveContextTest(unittest.TestCase):
         annotation_store.annotate(
             self.config, self.state, "claude", self.sid, goal="Retain words", now=100
         )
-        target = annotation_store.capture_long_target(self.config, self.state, "claude", self.sid)
+        target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert target is not None
         self.target = target
         permission = policy.capture_long_permission(self.config, now=100)
@@ -143,7 +148,9 @@ class ActiveContextTest(unittest.TestCase):
         with (
             mock.patch.object(policy, "capture_long_permission", side_effect=AssertionError),
             mock.patch.object(policy, "register_long_job", side_effect=AssertionError),
-            mock.patch.object(annotation_store, "capture_long_target", side_effect=AssertionError),
+            mock.patch.object(
+                annotation_readings, "capture_long_target", side_effect=AssertionError
+            ),
             mock.patch.object(markers, "begin", side_effect=AssertionError),
         ):
             self.assertEqual("", self.check())
@@ -163,11 +170,13 @@ class ActiveContextTest(unittest.TestCase):
         self.assertEqual("intent-changed", self.check())
 
     def test_clear_recreate_at_same_clock_does_not_alias(self) -> None:
-        annotation_store.clear(self.config, self.state, "claude", self.sid)
+        annotation_discard.clear(self.config, self.state, "claude", self.sid)
         annotation_store.annotate(
             self.config, self.state, "claude", self.sid, goal="Retain words", now=100
         )
-        target = annotation_store.capture_long_target(self.config, self.state, "claude", self.sid)
+        target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert target is not None
         self.assertGreater(target.revision, self.target.revision)
         self.assertNotEqual(self.target.incarnation, target.incarnation)
@@ -179,7 +188,7 @@ class ActiveContextTest(unittest.TestCase):
             self.config, self.state, "claude", self.sid, goal="Retain words", now=100
         )
         self.assertEqual("intent-changed", self.check())
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", self.sid)
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
         assert entry is not None
         self.assertEqual(self.target.revision, entry["revisions"][-1]["n"])
         self.assertNotIn("long_incarnation", entry)

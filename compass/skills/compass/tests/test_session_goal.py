@@ -20,14 +20,16 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_prompts,
+    annotation_records,
     claude_data,
     frozen_facts,
     history,
     reading_records,
     session_goals,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.redaction import rows
 
@@ -342,7 +344,7 @@ class AGoalOverTheGoalLimitIsOfferedCutTest(unittest.TestCase):
     def test_the_server_resolves_the_excerpt_and_never_the_whole_words_for_adoption(self) -> None:
         goal = read_goal([*set_goal(T0 + 5, self.LONG)])
         row = {"harness": "claude", "session_goal": goal}
-        text, at = annotation_store.prompt_candidate(row, "session-goal")
+        text, at = annotation_prompts.prompt_candidate(row, "session-goal")
         assert goal is not None
         self.assertEqual((goal["offered"], T0 + 5), (text, at))
 
@@ -818,7 +820,7 @@ class TheSourceIsInTheClosedVocabularyTest(unittest.TestCase):
         value = {"goal_source": "session-goal", "goal_source_at": 10.0, "at": 20.0}
         self.assertEqual(
             {"goal_source": "session-goal", "goal_source_at": 10.0},
-            annotation_store._provenance(value),
+            annotation_records._provenance(value),
         )
 
     def test_history_and_the_reading_window_accept_it(self) -> None:
@@ -843,20 +845,22 @@ class TheGoalIsAdoptableTest(unittest.TestCase):
 
     def test_the_server_resolves_the_goal_from_its_own_row(self) -> None:
         self.assertEqual(
-            (CONDITION, 10.0), annotation_store.prompt_candidate(self.ROW, "session-goal")
+            (CONDITION, 10.0), annotation_prompts.prompt_candidate(self.ROW, "session-goal")
         )
 
     def test_no_goal_on_the_row_resolves_to_nothing(self) -> None:
         row = {"harness": "claude", "session_goal": None}
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "session-goal"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "session-goal"))
 
     def test_a_codex_row_resolves_its_goal_the_same_way(self) -> None:
         row = {**self.ROW, "harness": "codex"}
-        self.assertEqual((CONDITION, 10.0), annotation_store.prompt_candidate(row, "session-goal"))
+        self.assertEqual(
+            (CONDITION, 10.0), annotation_prompts.prompt_candidate(row, "session-goal")
+        )
 
     def test_a_harness_that_publishes_no_goal_never_resolves_one(self) -> None:
         row = {**self.ROW, "harness": "pi"}
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "session-goal"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "session-goal"))
 
     def test_a_malformed_row_value_resolves_to_nothing(self) -> None:
         for bad in (
@@ -867,7 +871,7 @@ class TheGoalIsAdoptableTest(unittest.TestCase):
         ):
             with self.subTest(bad=bad):
                 row = {"harness": "claude", "session_goal": bad}
-                text, at = annotation_store.prompt_candidate(row, "session-goal")
+                text, at = annotation_prompts.prompt_candidate(row, "session-goal")
                 # An adoption refuses a candidate with no moment, as for every other source.
                 self.assertTrue(not text or at is None)
 

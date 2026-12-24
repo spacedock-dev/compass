@@ -20,9 +20,17 @@ import unittest
 from pathlib import Path
 from typing import Any, ClassVar
 
+from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
+    annotation_view,
+    annotation_words,
+    history,
+    project_context,
+    reading_records,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
-from compass_runtime import history, project_context, reading_records
 from compass_runtime.redaction import rows
 
 from . import test_copied_corrections as copied_tests
@@ -57,12 +65,12 @@ def _fact(n: int, words: str, **over: Any) -> dict[str, Any]:
 
 
 class WhichPromptsAreOffered(unittest.TestCase):
-    """`annotations.prompt_choices` over hand-built facts."""
+    """`annotation_prompts.prompt_choices` over hand-built facts."""
 
     ROW: ClassVar[dict[str, Any]] = {"harness": "claude", "sid": "s1"}
 
     def _texts(self, facts: list[dict[str, Any]]) -> list[str]:
-        return [c["text"] for c in annotation_store.prompt_choices(self.ROW, facts, CAP)]
+        return [c["text"] for c in annotation_prompts.prompt_choices(self.ROW, facts, CAP)]
 
     def test_the_first_prompt_comes_first_and_then_the_most_recent(self) -> None:
         facts = [_fact(n, f"prompt number {n}") for n in range(1, 9)]
@@ -86,8 +94,8 @@ class WhichPromptsAreOffered(unittest.TestCase):
         ]
         self.assertEqual(["ship the export", "add a test"], self._texts(facts))
         many = [_fact(n, f"distinct {n}") for n in range(1, 30)]
-        self.assertEqual(annotation_store.PROMPT_CHOICES_CAP, len(self._texts(many)))
-        self.assertEqual(5, annotation_store.PROMPT_CHOICES_CAP)
+        self.assertEqual(annotation_prompts.PROMPT_CHOICES_CAP, len(self._texts(many)))
+        self.assertEqual(5, annotation_prompts.PROMPT_CHOICES_CAP)
 
     def test_a_copied_correction_another_session_and_the_agent_are_never_offered(self) -> None:
         facts = [
@@ -113,20 +121,20 @@ class WhichPromptsAreOffered(unittest.TestCase):
             with self.subTest(harness=harness):
                 row = {"harness": harness, "sid": "s1"}
                 fact = _fact(1, "words", source_session=row)
-                self.assertEqual([], annotation_store.prompt_choices(row, [fact], CAP))
+                self.assertEqual([], annotation_prompts.prompt_choices(row, [fact], CAP))
 
     def test_a_long_prompt_is_offered_as_an_excerpt_that_says_so(self) -> None:
         words = "ship the export and " * 40
-        (choice,) = annotation_store.prompt_choices(self.ROW, [_fact(1, words)], CAP)
+        (choice,) = annotation_prompts.prompt_choices(self.ROW, [_fact(1, words)], CAP)
         self.assertLessEqual(len(choice["text"]), CAP)
         self.assertTrue(choice["cut"])
         self.assertTrue(words.startswith(choice["text"]))
-        (whole,) = annotation_store.prompt_choices(self.ROW, [_fact(1, "short")], CAP)
+        (whole,) = annotation_prompts.prompt_choices(self.ROW, [_fact(1, "short")], CAP)
         self.assertFalse(whole["cut"])
 
     def test_a_credential_in_a_prompt_is_redacted_before_it_is_offered(self) -> None:
         secret = "ghp_" + "a" * 36
-        (choice,) = annotation_store.prompt_choices(
+        (choice,) = annotation_prompts.prompt_choices(
             self.ROW, [_fact(1, f"use {secret} for the push")], CAP
         )
         self.assertNotIn("a" * 10, choice["text"])
@@ -136,7 +144,7 @@ class WhichPromptsAreOffered(unittest.TestCase):
         # `_adoption_matches` re-bounds the page's text with `safe_text`, so the
         # offered text must be a fixed point of it or a fair press is refused.
         words = "ship the export and " * 40
-        (choice,) = annotation_store.prompt_choices(self.ROW, [_fact(1, words)], CAP)
+        (choice,) = annotation_prompts.prompt_choices(self.ROW, [_fact(1, words)], CAP)
         self.assertEqual(choice["text"], rows.safe_text(choice["text"], CAP))
 
 
@@ -146,7 +154,7 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.config, self.state = make_runtime(state_home=home.name, state_dir=Path(home.name))
         self.row = {"harness": "claude", "sid": "s1"}
-        self.choice: annotation_store.PromptChoice = {
+        self.choice: annotation_prompts.PromptChoice = {
             "fact_id": "fact:1",
             "at": 10.0,
             "text": "Build the parser",
@@ -165,8 +173,8 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
         return annotation_store.adopt(self.config, self.state, self.row, **arguments)
 
     def test_the_choice_is_saved_under_its_own_source_and_time(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._adopt())
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._adopt())
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         revision = entry["revisions"][-1]
         self.assertEqual("Build the parser", revision["goal"])
@@ -174,17 +182,17 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
         self.assertEqual(10.0, revision["goal_source_at"])
         # Adopted words open the evidence at their own time, as the other two do.
         self.assertEqual(10.0, reading_records.baseline_at(revision))
-        published = annotation_store.published(entry)
+        published = annotation_view.published(entry)
         self.assertEqual(reading_records.PROMPT_CHOSEN, published["goal_source"])
 
     def test_without_the_servers_own_choice_nothing_is_adopted(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopt(chosen=None))
-        self.assertIsNone(annotation_store.find(annotation_store.load(self.config), "claude", "s1"))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._adopt(chosen=None))
+        self.assertIsNone(annotation_file.find(annotation_file.load(self.config), "claude", "s1"))
 
     def test_words_or_a_time_other_than_the_choices_are_refused(self) -> None:
         for over in ({"expected_text": "Build the parser now"}, {"expected_at": 11.0}):
             with self.subTest(over=over):
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopt(**over))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, self._adopt(**over))
 
     def test_the_choices_source_survives_in_session_history(self) -> None:
         row = {
@@ -282,10 +290,10 @@ class TheMenuOverARealSocket(_App):
             ):
                 with self.subTest(forged=forged):
                     answer = self._adopt(port, latest, **forged)
-                    self.assertEqual(annotation_store.OUTCOME_REFUSED, answer["outcome"])
+                    self.assertEqual(annotation_words.OUTCOME_REFUSED, answer["outcome"])
             answer = self._adopt(port, latest)
-        self.assertEqual(annotation_store.OUTCOME_STORED, answer["outcome"])
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        self.assertEqual(annotation_words.OUTCOME_STORED, answer["outcome"])
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         assert entry is not None
         revision = entry["revisions"][-1]
         self.assertEqual(OWN, revision["goal"])
@@ -302,10 +310,8 @@ class TheMenuOverARealSocket(_App):
                 port,
                 {"fact_id": pasted["fact_id"], "text": STORED, "at": pasted_at},
             )
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, answer["outcome"])
-        self.assertIsNone(
-            annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
-        )
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, answer["outcome"])
+        self.assertIsNone(annotation_file.find(annotation_file.load(self.config), "claude", SHORT))
 
     def test_a_repeat_press_after_the_record_was_replaced_or_cut_keeps_the_paste_out(
         self,
@@ -355,7 +361,7 @@ class ALongSessionsEarliestChoiceIsNotItsFirstPrompt(_Store):
         context = project_context.collect(
             self.config, self.state, [row], "billing", now=NOW, focus=("claude", SHORT)
         )
-        choices = annotation_store.prompt_choices(row, context["semantic"]["facts"], 240)
+        choices = annotation_prompts.prompt_choices(row, context["semantic"]["facts"], 240)
         self.assertTrue(choices)
         self.assertNotIn(FIRST, [choice["text"] for choice in choices])
         # The time the page compares against before it says "First prompt".

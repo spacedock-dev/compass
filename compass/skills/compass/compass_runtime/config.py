@@ -480,7 +480,7 @@ class RuntimeConfig:
     # seven-criterion reading (240-character details and widest cited ids), measure
     # 28,430,613 ASCII bytes in TheStoreNeverOutgrowsItsReadLimitTest. That is already
     # past 16 MiB; emoji escaped by ensure_ascii measure 310,819,093 bytes. No fixed
-    # cap clears every case: a write trims oldest-first (`annotations._kept`) and load
+    # cap clears every case: a write trims oldest-first (`annotation_file._kept`) and load
     # still refuses anything past it. Two count bounds and no time-to-live, again
     # for `dismissals._bounded`'s reason: a TTL would delete the reader's own
     # words while the session they describe is still on the board. 256 sessions

@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
     focused_context,
     goal_find,
     harness_registry,
@@ -51,7 +52,6 @@ from compass_runtime import (
     terminal_drift,
     transcript_lookup,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_route as runtime_reading_route
@@ -2255,7 +2255,7 @@ class FindGoalRouteTest(unittest.TestCase):
         config, state = self._runtime()
         with self._model() as _calls, self._serving(self._app(config, state)) as port:
             self._post(port, self._press())
-        self.assertIsNone(annotation_store.find(annotation_store.load(config), "claude", "s1"))
+        self.assertIsNone(annotation_file.find(annotation_file.load(config), "claude", "s1"))
 
 
 if __name__ == "__main__":

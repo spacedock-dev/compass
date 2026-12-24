@@ -8,13 +8,16 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_records,
+    annotation_words,
     footer_lines,
     terminal_client,
     terminal_project,
     terminal_sessions,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.board_explanations import expand
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -48,7 +51,7 @@ class BoardExplanationsTest(unittest.TestCase):
                 self.assertEqual(3750, len(payload["sessions"]))
                 self.assertLessEqual(len(wire), terminal_client.DATA_CAP_BYTES)
                 self.assertLess(len(wire), len(before) - 2_000_000)
-                sentence = annotation_store.NO_GOAL_TYPED
+                sentence = annotation_records.NO_GOAL_TYPED
                 self.assertEqual(1, wire.decode().count(sentence))
                 self.assertEqual(full["sessions"], expand(payload)["sessions"])
                 client = terminal_client.get(
@@ -125,14 +128,16 @@ class BoardExplanationsTest(unittest.TestCase):
                 goal="Build the parser",
                 now=regen.NOW - 600,
             )
-            annotation_store.clear(rig.config, rig.state, "claude", "a1b2c3d4", now=regen.NOW - 60)
+            annotation_discard.clear(
+                rig.config, rig.state, "claude", "a1b2c3d4", now=regen.NOW - 60
+            )
             _, wire = rig.application.collect_json(show_all=False)
-            self.assertEqual(1, wire.decode().count(json.dumps(annotation_store.DISCARD_RECORD)))
+            self.assertEqual(1, wire.decode().count(json.dumps(annotation_words.DISCARD_RECORD)))
             from_client = terminal_client.get(
                 rig.port, "/api/data", cap=terminal_client.DATA_CAP_BYTES
             ).data
             self.assertEqual(
-                annotation_store.DISCARD_RECORD, from_client["annotate_discard"]["record"]
+                annotation_words.DISCARD_RECORD, from_client["annotate_discard"]["record"]
             )
             row = next(row for row in from_client["sessions"] if row["sid"] == "a1b2c3d4")
-            self.assertEqual(annotation_store.DISCARD_RECORD, row["annotation_discarded_why"])
+            self.assertEqual(annotation_words.DISCARD_RECORD, row["annotation_discarded_why"])

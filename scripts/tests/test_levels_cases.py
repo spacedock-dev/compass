@@ -155,7 +155,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def a_reading(read_at: float, **criteria: dict[str, Any]) -> dict[str, Any]:
-    """A stored reading in the store's own shape, as `annotations._assessment` admits it."""
+    """A stored reading in the store's own shape, as `annotation_records._assessment` admits it."""
     return {
         "revision_read": 1,
         "revision_read_at": read_at - 600,
