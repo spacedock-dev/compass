@@ -102,6 +102,37 @@ class RemovalRefusalTest(TempDirTest):
         lens["watch"] = [f"{self.worktree.parent}-other"]
         self.assertIn("on no remote", self.refusals(state)[0])
 
+    def test_one_job_whose_work_did_not_land_keeps_a_shared_checkout(self) -> None:
+        commit(self.worktree, "feature.txt", "work\n", "work on no branch")
+        git(self.worktree, "checkout", "--detach")
+        here = {"worktree": str(self.worktree)}
+        probe = {"worktree": "/elsewhere/rv", "watch": [str(self.worktree.parent)]}
+        landed = {"state": "exited", "group": "g1", "started_at": 5.0}
+        groups = {
+            "g1": {"stage": "CLOSEOUT", "landed_at": 10.0},
+            "g2": {"stage": "STOPPED"},
+            "g3": {"stage": "REVIEW"},
+        }
+        others: dict[str, dict[str, Any]] = {
+            "a stopped layer of the same stack": {**landed, **here, "group": "g2"},
+            "a job started after the group was reopened": {**landed, **here, "started_at": 15.0},
+            "a running job with the same probe directory": {**landed, **probe, "state": "running"},
+            "another group's review in the same probe directory": {
+                **landed,
+                **probe,
+                "group": "g3",
+            },
+        }
+        for first in (here, probe):
+            jobs = {"first": {**landed, **first}}
+            self.assertEqual(self.refusals({"groups": groups, "jobs": jobs}), [])
+            for name, other in others.items():
+                # Either order: the answer must not depend on which job is read first.
+                for pair in ({**jobs, "other": other}, {"other": other, **jobs}):
+                    with self.subTest(other=name, order=list(pair)):
+                        reasons = self.refusals({"groups": groups, "jobs": pair})
+                        self.assertTrue(any("on no remote" in r for r in reasons), reasons)
+
     def test_a_review_checkout_is_kept_when_its_group_closed_without_landing(self) -> None:
         # A check-only group goes from APPROVED to VERIFY to CLOSEOUT and merges nothing.
         commit(self.worktree, "feature.txt", "work\n", "reviewed head")

@@ -675,5 +675,6 @@ A 24-issue board of module splits took 17.2 hours against an estimate of 27.
   restacked nine hours in. Stacks of five landed in 27 minutes, so a slice may hold five.
 - Of 15 fix rounds, 14 were never dispatched as jobs, so they had no cap and no recorded time.
 - At closeout `wt.py teardown` refused 41 finished review checkouts. It knew a landed group only as
-  LANDED or RECONCILED, and closeout had moved every group on to CLOSEOUT. It now goes by `landed_at`.
+  LANDED or RECONCILED, and closeout had moved every group on to CLOSEOUT. It now goes by
+  `landed_at`, for every job that used the checkout: groups can share one, and one can be reopened.
   Eight were base checkouts in a lens's probe directory, which no job named as its worktree.

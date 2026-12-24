@@ -140,23 +140,28 @@ def processes_using(
 
 
 def _landed_review(worktree: Path, state: dict[str, Any] | None) -> bool:
-    """A finished job's checkout whose group landed: a squash merge left its head on no remote.
+    """Whether every job that used this checkout ended with work that landed.
 
-    A lens's base checkout sits in its probe directory, which the job records in `watch`. In a
-    stack that base is the layer below, which landed first and was squashed too.
+    A squash merge leaves a reviewed head on no remote. A lens's base checkout sits in its probe
+    directory, which the job records in `watch`; in a stack that base is the layer below, squashed
+    too. One job that did not land is enough to keep the checkout: groups can share a worktree.
     """
+    landed = False
     for job in (state or {}).get("jobs", {}).values():
         probed = any(inside(str(worktree), Path(probe).resolve()) for probe in job.get("watch", []))
         if job.get("worktree") != str(worktree) and not probed:
             continue
-        if job.get("state") in bdlib.LIVE_JOB_STATES:
-            continue
         group = (state or {}).get("groups", {}).get(job.get("group") or "", {})
-        # Both: a check-only group closes without landing, and a landed one can be reopened.
         after = group.get("stage") in ("LANDED", "RECONCILED", "VERIFY", "CLOSEOUT")
-        if after and group.get("landed_at"):
-            return True
-    return False
+        # `landed_at` keeps the first landing, so a job of a reopened group starts after it.
+        if (
+            job.get("state") in bdlib.LIVE_JOB_STATES
+            or not after
+            or float(job.get("started_at") or 0) >= float(group.get("landed_at") or 0)
+        ):
+            return False
+        landed = True
+    return landed
 
 
 def removal_refusals(
