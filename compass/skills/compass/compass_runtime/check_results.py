@@ -625,8 +625,9 @@ def _flag_result(flag: object, *, last: bool, all_and: bool, alone: bool) -> str
 
 # Scrubbed tails held across collections. A refresh re-reads every transcript and rebuilds its
 # tally, so without this each call's tail compiled its value set again:
-# `value_scrub._scrub_patterns` keeps 2 sets and Python's regex cache 512 patterns (six per set), and 95 distinct sets took
-# 7.4 s per refresh. 4,096 tails of at most `TOOL_REPORT_TAIL_CHARS` characters is about 1 MB.
+# `value_scrub._scrub_patterns` keeps 2 sets and Python's regex cache 512 patterns (six per set),
+# and 95 distinct sets took 7.4 s per refresh. 4,096 tails of at most `TOOL_REPORT_TAIL_CHARS`
+# characters is about 1 MB.
 SCRUBBED_TAILS_MAX: Final = 4096
 
 
