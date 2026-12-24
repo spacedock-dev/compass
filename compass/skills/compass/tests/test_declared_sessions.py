@@ -24,6 +24,7 @@ from compass_runtime import (
     drift_view,
     events,
     focused_context,
+    harness_registry,
     live_monitor,
     observation,
     project_context,
@@ -352,7 +353,7 @@ class ParentDeclarations(unittest.TestCase):
             self.config,
             self.state,
             (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     "claude",
                     "Claude",
                     lambda *_: True,
@@ -544,7 +545,7 @@ class ParentDeclarations(unittest.TestCase):
             self.config,
             self.state,
             (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     "claude", "Claude", lambda *_: True, lambda *_: [dict(r) for r in current]
                 ),
             ),

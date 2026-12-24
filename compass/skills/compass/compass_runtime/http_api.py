@@ -46,7 +46,9 @@ from compass_runtime import (
     focused_reading,
     frozen_facts,
     goal_find,
+    guarded_model,
     harness_prompts,
+    lane_permission,
     live_lease,
     live_monitor,
     message_events,
@@ -4087,7 +4089,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 destination = answer["state"]["destination"]
                 # Record only a start whose receipt can be printed. A failed write leaves it due.
                 with contextlib.suppress(reading_policy.RefusedError):
-                    reading_policy.note(
+                    lane_permission.note(
                         config,
                         kind="monitor",
                         provider=live_monitor.PROVIDER,
@@ -4193,7 +4195,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         fetch and a body without the press are refused before anything is read. Every refusal
         that can be known without the model comes before the prompts are collected, so a pause,
         a spent day and a harness with no prompts to read send nothing and charge nothing; the
-        charge is the model seam's (`reading_policy.GuardedModel`), the same one Analyze pays at.
+        charge is the model seam's (`guarded_model.GuardedModel`), the same one Analyze pays at.
         An unknown session answers as a session with no prompts does, for `_focus`'s reason.
         """
         if not self._resource_admitted():
@@ -4285,7 +4287,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not prompts:
             return self._goal_found(None, goal_find.WHY_NO_PROMPTS, route=route)
         try:
-            notice = reading_policy.note(
+            notice = lane_permission.note(
                 config,
                 kind="goal",
                 provider=route["provider"],
@@ -4303,7 +4305,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 if route["provider"] == runtime_reading_route.CLAUDE
                 else runtime_reading.CodexReadingModel
             )
-            model = reading_policy.GuardedModel(
+            model = guarded_model.GuardedModel(
                 config,
                 adapter(
                     config,
@@ -4330,14 +4332,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
         except reading_policy.RefusedError as exc:
             # Another tab filled the day, or the pause landed, after this press was admitted.
             if notice is not None:
-                call.on_publish.append(functools.partial(reading_policy.retract, config, notice))
+                call.on_publish.append(functools.partial(lane_permission.retract, config, notice))
             return self._permission_response(exc.answer, route=route)
         # The charge changes what the board publishes, so the memoised board is not served.
         application.state.snapshot.clear()
         if not result.called:
             # Nothing was sent, so the notice is withdrawn and the next press shows it.
             if notice is not None:
-                call.on_publish.append(functools.partial(reading_policy.retract, config, notice))
+                call.on_publish.append(functools.partial(lane_permission.retract, config, notice))
             return self._goal_found(None, result.why, route=route, ok=False, status=503)
         found = (
             {**result.found, "found_at": application.clock()} if result.found is not None else None
@@ -4702,7 +4704,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         started = admitted.started
         job, route = started.context.active.job, started.context.route
         try:
-            notice = reading_policy.note(
+            notice = lane_permission.note(
                 application.config,
                 kind="reading",
                 provider=route.provider,
@@ -4721,7 +4723,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             reading_long_coordinator.launch(application, started)
         except RuntimeError:
             if notice is not None:
-                reading_policy.retract(application.config, notice)
+                lane_permission.retract(application.config, notice)
             self._send(
                 self._reading_json({"ok": False, "produced": False, "reason": "no-thread"}),
                 "application/json",
@@ -5453,7 +5455,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         config = application.config
         key = f"{job.harness}:{job.sid}"
         try:
-            notice = reading_policy.note(
+            notice = lane_permission.note(
                 config,
                 kind="reading",
                 provider=route["provider"],
@@ -5480,7 +5482,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # Nothing was sent either, so the notice is withdrawn and the next
             # press shows it.
             if notice is not None:
-                reading_policy.retract(config, notice)
+                lane_permission.retract(config, notice)
             if self._keep_outcome is None:
                 self._reject(503)
             else:
@@ -5913,7 +5915,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 f"{route['model']} · read at "
                 f"{time.strftime('%H:%M', time.localtime(application.clock()))}"
             ),
-            "model": reading_policy.GuardedModel(
+            "model": guarded_model.GuardedModel(
                 application.config,
                 runtime_reading.ClaudeReadingModel(
                     application.config,
@@ -6079,7 +6081,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _summary_start(self, payload: dict[str, Any]) -> None:
         application = self.server.application
         config = application.config
-        answer = reading_policy.summary_status(config, now=application.clock())
+        answer = lane_permission.summary_status(config, now=application.clock())
         if answer["reason"]:
             code = (
                 429

@@ -10,6 +10,7 @@ from . import (
     analyze_diagnostics,
     codex_holds,
     codex_reading,
+    guarded_model,
     reading,
     reading_goal_proof,
     reading_ledger,
@@ -558,7 +559,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
         raw, status = model(packet.prompt, output_cap_bytes=slot.reply_bytes)
     except reading_policy.RefusedError as refused:
         raw, status, refusal = "", "refused", True
-        refused_for = reading_policy.long_refusal_cause(refused)
+        refused_for = guarded_model.long_refusal_cause(refused)
     except Exception:  # noqa: BLE001 - no raw transport text or automatic retry
         raw, status = "", "error"
     finally:

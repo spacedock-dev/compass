@@ -1,4 +1,4 @@
-"""Harness registry, per-harness failure boundary, collection, and the application."""
+"""Per-harness failure boundary, collection, and the application."""
 
 from __future__ import annotations
 
@@ -6,14 +6,13 @@ import contextlib
 import hashlib
 import json
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
 from . import (
     board_explanations,
+    board_rows,
     ci_read,
     codex_holds,
     copied_corrections,
@@ -21,16 +20,12 @@ from . import (
     deliveries,
     departures,
     dismissals,
+    harness_registry,
     notifications,
-    observer,
     quota,
     reach,
-    reading_ledger,
-    reading_policy,
     reading_route,
     reading_slot,
-    reading_wording,
-    records,
     row_progress,
     session_outline,
     sessions,
@@ -48,795 +43,20 @@ from . import events as runtime_events
 from . import io as runtime_io
 from . import snapshot as runtime_snapshot
 from .collectors import codex
-from .redaction import rows as redaction_rows
 from .web import page as frontend_page
 
-# Transport tokens are closed here, over producer-owned sentences. The in-process rows and
-# focused session route stay self-contained, including the footer's collection below.
-_BOARD_EXPLANATIONS = {
-    "why:never-checked": departures.NEVER_CHECKED,
-    "why:nothing-departed": departures.NOTHING_DEPARTED,
-    "why:session-exhausted": departures.SESSION_EXHAUSTED,
-    "why:day-exhausted": departures.DAY_EXHAUSTED,
-    "why:goal-absent": annotation_store.NO_GOAL_TYPED,
-    "why:lines-absent": annotation_store.NO_LINES_TYPED,
-    "why:discarded": annotation_store.DISCARDED_GOAL,
-    "why:discard-record": annotation_store.DISCARD_RECORD,
-    "why:annotation-prefix": annotation_store.BINDING_BY_PREFIX,
-    "why:raise-unknown": deliveries.NO_RECORD,
-    "why:raise-absent": deliveries.NO_RAISE_RECORDED,
-    "why:departure-raise-absent": deliveries.NO_RAISE_BY_LANE[deliveries.LANE_DEPARTURE],
-    "why:raise-mixed": deliveries.MIXED_OUTCOMES,
-    "why:raise-prefix": deliveries.BINDING_BY_PREFIX,
-    "why:browser-unreported": deliveries.BROWSER_LANE_UNREPORTED,
-    **{f"why:delivery-{token}": sentence for token, sentence in deliveries.DELIVERY.items()},
-    **{
-        f"why:press-{reason}-{acquisition}": reading_ledger.withheld_sentence(
-            reason, {"harness": "claude", "acquisition": acquisition}
-        )
-        for reason in reading_ledger.PRESS_WITHHELD
-        for acquisition in ("event", "poll")
-    },
-}
-
-
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Mapping
 
+    from . import collection_lanes
     from .config import RuntimeConfig
     from .events import Overlay
-    from .git_status import GitStatus
     from .sessions import Session
     from .state import RuntimeState
     from .unasked import Lane as UnaskedLane
 
 
-_STATE_RANK: Final = {"needs_input": 0, "working": 1, "idle": 2}
-
-
-def row_order(session: Session) -> tuple[int, float, str]:
-    """Where a row sits in the published payload: state, then wait, then id.
-
-    Session id as the last tiebreaker (not last_activity) so rows don't reshuffle
-    on every refresh while sessions are generating.
-
-    The middle key is the gate queue: blocked rows arrive longest-blocked first,
-    because session id is an arbitrary order to be stopped in and the gate that
-    has held someone up longest is the one still costing something. It ranks on
-    the timestamp rather than on the elapsed wait so that the order cannot churn
-    as every row in it waits longer.
-
-    `last_activity` stands in where a wait carries no `blocked_since`: only the
-    Claude, Copilot and Cursor collectors and the event overlays set that field,
-    and a harness without it must still take a place in the queue rather than
-    sorting to the front on a zero.
-    """
-    wait = 0.0
-    if session["state"] == "needs_input":
-        wait = float(session.get("blocked_since") or session.get("last_activity") or 0)
-    return (_STATE_RANK.get(session["state"], 3), wait, str(session["sid"]))
-
-
-def _keep_wait_detail(session: Session, patch: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The patch, minus a `state_detail` that would blank a standing wait.
-
-    No overlay constructor sets `detail`, so every needs-input patch carries
-    None, and applying it erased whatever the collector had found. For a Claude
-    row that is the open question itself, which is the one thing a person
-    stopped at a gate wants to read.
-
-    Narrow on purpose. It applies only when the row was already Needs input and
-    stays Needs input, because the overlay is then agreeing about the state and
-    disagreeing about nothing. Working and Idle must keep clearing the field, or
-    a working detail such as `running Bash` follows the row into a wait, and a
-    question that has been answered outlives the overlay that retired it.
-    """
-    if session.get("state") != "needs_input" or patch.get("state") != "needs_input":
-        return patch
-    if patch.get("state_detail") is not None or not session.get("state_detail"):
-        return patch
-    return {key: value for key, value in patch.items() if key != "state_detail"}
-
-
-def _wait_popup_body(session: Session) -> str:
-    """The popup body for a gated row: its project, and what it is waiting on.
-
-    The page's notifier composes the same two fields with the same fallback, and the two
-    must agree because either layer may be the one that delivers a given gate.
-    The fallback is not decoration: no overlay constructor sets `detail`, so
-    every needs-input patch from the event lane carries None, and that lane is
-    the whole of how a Codex gate is detected. Composing here also means
-    `maybe_popup`'s own default can never fire — an f-string is truthy — so the
-    empty case has to be answered before the call.
-    """
-    return f"[{session.get('project')}] {session.get('state_detail') or 'needs your input'}"
-
-
-def _subtract_dismissed(
-    out_sessions: list[Session],
-    cleared_marks: tuple[dismissals.Dismissal, ...],
-) -> tuple[list[Session], int]:
-    """The rows no standing dismissal covers, and how many it removed.
-
-    Called after the overlays and before the display ids, and both halves
-    matter. After, because `_apply_overlays` ends in `note_rows`, which expires
-    any overlay whose key was not reported — subtract first and a dismissed
-    session that comes back has lost its pending permission overlay. Before
-    `assign_display_ids`, so the id widths describe the rows actually on screen.
-
-    A count and not a filtered flag, because a dismissal silences an alert
-    through `maybe_popup`'s own gate rather than by hiding the row from it. See
-    [D-3](docs/design-dismissals.md#d-3).
-    """
-    kept = [
-        session
-        for session in out_sessions
-        if not dismissals.holds(
-            cleared_marks,
-            str(session["harness"]),
-            str(session["sid"]),
-            float(session.get("last_activity") or 0.0),
-        )
-    ]
-    return kept, len(out_sessions) - len(kept)
-
-
-class HistoryLane(Protocol):
-    """The local history store, as the collection reaches it.
-
-    Declared here rather than imported for the reason `OverlaySource` is: the
-    dependency would otherwise run outward from the module that owns collection
-    toward one that owns a file. `history` is a leaf over `config` alone, and it
-    stays one.
-
-    Injected at assembly rather than reached through `overlays`, because that
-    source is None forever under `--no-events` and history's only off switch is
-    `--no-history`.
-    """
-
-    def record(self, rows: Iterable[Mapping[str, Any]], *, now: float) -> list[dict[str, Any]]: ...
-
-    def notice(self) -> str | None: ...
-
-
-class FooterLane(Protocol):
-    """The status line's file writer, as a collection reaches it.
-
-    A protocol for `HistoryLane`'s reason: `footer_lines` stays a leaf over `io`, and the module
-    that owns collection takes no edge toward a module that owns files.
-    """
-
-    def update(
-        self,
-        collection: Mapping[str, Any],
-        now: float,
-        *,
-        validate_progress: Callable[[float, tuple[str, str]], bool] | None = None,
-        validate_stores: Callable[[], bool] | None = None,
-        validate_prefixes: Callable[[], set[str]] | None = None,
-        on_progress_change: Callable[[], None] | None = None,
-    ) -> frozenset[str]: ...
-
-    def withheld_progress(self) -> frozenset[str]: ...
-
-    def touch(self, now: float) -> None: ...
-
-    def remove_all(self) -> None: ...
-
-
-class OverlaySource(Protocol):
-    """The narrow view of the coordinator that a collection needs.
-
-    The first two run the traffic both ways. A collection reads the overlays for
-    each row it produced, and then reports back which rows exist at all, which is
-    how an overlay for a session no collection has yet seen resolves or expires.
-    Stated as a Protocol so `aggregate` stays below `observation` and the
-    dependency does not invert.
-
-    `drop_counters` is neither: it is read only when a dispute is recorded, and
-    it is here because an envelope that arrived and was dropped leaves no overlay
-    to find. Without it a record cannot separate that from one never posted,
-    which is two of the four readings in
-    [N-5](docs/design-needs-input.md#n-5).
-
-    `finished_at` is separate from `overlays_for` because it deliberately
-    outlives the ledger: `session_ended` retires a session's overlays, and a
-    `claude -p` run that finished and exited is exactly the row the mark is for.
-
-    `ended_at` outlives it for the stronger version of that reason: the event
-    that sets it is the event that pops the ledger, so it could never have lived
-    there at all.
-    """
-
-    def overlays_for(self, harness: str, sid: str) -> list[Overlay]: ...
-
-    def finished_at(self, harness: str, sid: str) -> float: ...
-
-    def ended_at(self, harness: str, sid: str) -> float: ...
-
-    def git_for(self, harness: str, sid: str) -> GitStatus | None: ...
-
-    def focusable(self, harness: str, sid: str) -> bool: ...
-
-    def note_rows(self, keys: set[tuple[str, str]]) -> None: ...
-
-    def drop_counters(self) -> dict[str, int]: ...
-
-    def command_reports(self) -> list[dict[str, Any]]: ...
-
-
 type Collection = dict[str, Any]
-type Discoverer = Callable[["RuntimeConfig", "RuntimeState"], bool]
-type Collector = Callable[
-    ["RuntimeConfig", "RuntimeState", float, float, bool],
-    "list[Session]",
-]
-type UsageProvider = Callable[
-    ["RuntimeConfig", "RuntimeState", float, float],
-    "list[dict[str, Any]]",
-]
-
-
-@dataclass(frozen=True)
-class HarnessSpec:
-    """One supported harness: how to discover its store and how to read it.
-
-    ``usage`` is the optional quota reader. Most harnesses have none: the
-    survey behind [DEC-1](docs/design-usage-quota.md#design-the-usage-quota-surface) found Codex
-    alone writing quota to disk, and every other vendor keeping it behind an authenticated API.
-    The field is where
-    a quota source plugs in without widening the ``Collector`` contract.
-
-    ``usage_is_fetch`` marks a provider whose numbers come from the network
-    fetcher rather than from disk. Its presence on a discovered harness is
-    what raises the payload's ``usage_fetch`` capability flag, and that flag
-    is what wakes the page's first-run disclosure banner — a disk reader like
-    Codex's must never raise it.
-
-    ``reports_rate`` says whether this harness's collector can populate
-    ``rate_per_min`` at all. Four of the ten cannot: OpenCode, Cursor and Droid
-    read no token accounting, and Copilot's store carries only quota receipts.
-    Those rows publish null, while a reporting harness sends 0 for a session
-    that generated nothing in the window. Declaring the capability here keeps
-    collector defaults numeric while the application can still make the wire
-    value honest and consumers can rank a real zero.
-
-    ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Four of the ten cannot observe a gate at all, and their
-    silence is byte-identical to the silence of one that can when nothing is
-    waiting: no row, no count, no band. So a quiet board cannot say whether
-    nothing is waiting or nothing could have told you, and the
-    [gate inventory](docs/design-needs-input.md#n-1) notes that
-    a reader assumes the former because everything else here is harness-agnostic.
-    A `reports_rate` false row renders a dash; this one has nothing to draw a
-    dash on, which is why the disclosure has to be per harness rather than per
-    row.
-
-    ``reports_needs_input_when`` qualifies that capability on a row whose
-    mechanism can be switched off, and Codex is the one such row: its gate
-    arrives through a permission hook, so an operator running with approvals
-    disabled has a harness that reports a gate in principle and never will in
-    practice. That is the all-clear reading the flag above exists to prevent,
-    reaching the reader as silence rather than as a chip. Declared here rather
-    than read off the harness's own config, which was tried and ruled out:
-    `approval_policy` is overridable per invocation and per project, so a global
-    read cannot say whether a given session will ask, and being wrong publishes
-    "no gate observable here" over a session sitting at a prompt. It stays None
-    everywhere else, because a condition is a property of a mechanism and the
-    other mechanisms have none.
-
-    It answers "can a gate on this harness reach the board", by ANY path -- not
-    "can this collector detect one". The distinction is the whole of what the
-    first review of this field caught: Codex reports a gate through the event
-    overlay and has no collector detection at all, so a flag meaning the second
-    thing labelled Codex blind on the same screen where a Codex gate was red.
-    That is the inversion this field exists to prevent, shipped by the field
-    itself. `tests/test_harness_registry.py` derives the expected set instead of
-    listing it: every collector module is parsed for the state it actually
-    writes, unioned with every harness whose adapter maps `input_requested` and
-    which `events.IDENTITY_NORMALIZERS` will admit, because a hand-set bool
-    beside a hand-written literal pinned the bug green. That union used to read
-    `EVENTS_BY_HARNESS` alone, which is one adapter shape and not the table the
-    server admits on, so it refused a truthful declaration for Antigravity
-    (DRC-4440). The same file holds the count in the sentence above to the registry,
-    since nothing else does and it has been wrong twice.
-    """
-
-    key: str
-    label: str
-    discover: Discoverer
-    collect: Collector
-    reports_rate: bool = False
-    reports_needs_input: bool = False
-    reports_needs_input_when: str | None = None
-    reports_turn_bounds: bool = True
-    usage: UsageProvider | None = None
-    usage_is_fetch: bool = False
-
-
-def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec, ...]:
-    """Every supported harness, in display order.
-
-    No collector notifies. Claude's did until DRC-4192, and this function took
-    the popup notifier to bind that one row; the popup decision now belongs to
-    `Application`, which is the only place that sees a row's final state, so
-    ``Collector`` is one five-argument contract and every row is the collector
-    module's own attribute.
-
-    ``usage_fetch_enabled`` is ``--no-usage`` arriving at assembly: with the
-    fetch off, no row that depends on the fetch keeps a usage provider, so
-    nothing ever reads the fetch cache and the ``usage_fetch`` flag can never
-    rise. That covers Claude and Cursor, which fetch, and Antigravity, whose
-    quota is pushed rather than fetched but which the flag still drops because
-    turning usage off means the whole section.
-    """
-    from .collectors import (  # noqa: PLC0415 — deferred to keep import order acyclic
-        antigravity,
-        claude,
-        copilot,
-        cursor,
-        droid,
-        gemini,
-        goose,
-        opencode,
-        pi,
-    )
-
-    return (
-        HarnessSpec(
-            "claude",
-            "Claude",
-            claude.discover,
-            claude.collect,
-            reports_rate=True,
-            # Three paths, more than any other row: the bundled hook, an
-            # actionable Notification POST, and a pending input tool in the
-            # transcript. Codex, Copilot and Cursor have one apiece; the
-            # remaining six are tracked per harness in
-            # [gate inventory](docs/design-needs-input.md#n-1).
-            reports_needs_input=True,
-            usage=claude.usage if usage_fetch_enabled else None,
-            usage_is_fetch=True,
-        ),
-        HarnessSpec(
-            "codex",
-            "Codex",
-            codex.discover,
-            codex.collect,
-            reports_rate=True,
-            # Through the event overlay, not the collector: its bundled
-            # `PermissionRequest` hook maps to `input_requested`. Measured on
-            # 0.149.0 -- the hook fires with the prompt open, and a hook that
-            # prints nothing lets that prompt reach the human. A hook on a
-            # prompt that never opens never fires, so the same measurement
-            # bounds the capability: it holds where the operator asks to be
-            # asked, and nowhere else.
-            reports_needs_input=True,
-            reports_needs_input_when="where approvals are enabled",
-            usage=codex.usage,
-        ),
-        HarnessSpec(
-            "pi",
-            "Pi",
-            pi.discover,
-            pi.collect,
-            reports_rate=True,
-            reports_needs_input=True,
-            reports_needs_input_when=(
-                "extension UI prompts in persisted sessions; "
-                "installed adapter on Pi 0.85.1 required; "
-                "excludes startup trust; restart loses standing waits"
-            ),
-        ),
-        # Gemini CLI was retired on 2026-06-18 and Antigravity replaced it.
-        # They shared this row while both were Google's current surface; the
-        # legacy row stays so a machine that ran Gemini CLI keeps its history.
-        HarnessSpec("gemini", "Gemini", gemini.discover, gemini.collect, reports_rate=True),
-        # Antigravity's quota arrives as a pushed status-line receipt rather
-        # than a fetch, so `usage_is_fetch` stays False: there is no outbound
-        # request to disclose, and the first-run banner must not appear for it.
-        # `--no-usage` still drops the provider, because a user turning usage
-        # off means the whole section, not just the network half.
-        HarnessSpec(
-            "antigravity",
-            "Antigravity",
-            antigravity.discover,
-            antigravity.collect,
-            reports_rate=True,
-            usage=antigravity.usage if usage_fetch_enabled else None,
-        ),
-        # Copilot, OpenCode, Cursor and Droid leave `reports_rate` at False, and
-        # it is a reading of their stores rather than a gap in their collectors:
-        # OpenCode, Cursor and Droid record no token accounting, and Copilot's
-        # store carries AI-Unit quota receipts and no per-message token counts.
-        HarnessSpec(
-            "copilot",
-            "Copilot",
-            copilot.discover,
-            copilot.collect,
-            # The third route, and neither of the other two: its own collector
-            # reads the gate off the store. Copilot writes `permission.requested`
-            # to `events.jsonl` when the dialog opens and `permission.completed`
-            # only when the human answers, joined on `data.requestId`, so an
-            # unanswered pair in the tail IS the standing prompt. No hook, no
-            # adapter, nothing for the user to install.
-            reports_needs_input=True,
-            usage=copilot.usage,
-        ),
-        HarnessSpec(
-            "opencode",
-            "OpenCode",
-            opencode.discover,
-            opencode.collect,
-            reports_needs_input=True,
-            reports_needs_input_when=(
-                "for parent sessions where the project adapter is installed and events are enabled"
-            ),
-        ),
-        # Cursor's allowance is money against a monthly billing cycle, fetched
-        # from the RPC its own CLI calls, so this is a second `usage_is_fetch`
-        # row: the disclosure banner must cover it exactly as it covers Claude.
-        HarnessSpec(
-            "cursor",
-            "Cursor",
-            cursor.discover,
-            cursor.collect,
-            # Copilot's route, on a different store: the collector reads it, no
-            # hook and nothing to install. A standing tool-call gate leaves a
-            # non-empty `pendingToolExecutionContracts` on the newest blob of the
-            # chat's SQLite store, and the answer appends one with the map
-            # emptied. The hook surface is a decided negative and stays one:
-            # `beforeShellExecution` runs BEFORE the permission decision and
-            # feeds into it, so a wait posted from there would paint every Cursor
-            # row on its first command.
-            reports_needs_input=True,
-            reports_turn_bounds=False,
-            usage=cursor.usage if usage_fetch_enabled else None,
-            usage_is_fetch=True,
-        ),
-        HarnessSpec("goose", "Goose", goose.discover, goose.collect, reports_rate=True),
-        HarnessSpec("droid", "Droid", droid.discover, droid.collect),
-    )
-
-
-# The published fields that never pass through `rows.safe_text`, and the
-# nested lists that hold more of them. A table rather than a block per field:
-# four blocks are what let `state_detail` and `subagents[].name` be forgotten,
-# and a line in a list is harder to leave out than a paragraph of loop.
-#
-# `state_detail` earns its place twice over. It is built by hand from the same
-# transcript text — an in-progress task's `activeForm` is copied into it BEFORE
-# the sweep runs — and it is read at ten render sites across six web files,
-# including notification text, which can leave the page through the native or
-# browser notifier.
-_RAW_ROW_TEXT: Final = (
-    "title",
-    "last_prompt",
-    "state_detail",
-    "project",
-    "project_key",
-    "project_name",
-    "worktree",
-)
-
-# `(the row field holding a list of dicts, the keys inside each one)`.
-#
-# A task subject is the agent's wording rather than the operator's, so it is not
-# prompt-derived in the sense DRC-4267 uses; it is here because a todo written
-# from a prompt that held a key can quote it. A subagent name is operator text
-# outright on four harnesses: opencode publishes the child session's own TITLE
-# there, the same string this sweep redacts when that session is a parent row,
-# and goose, codex and claude slice theirs out of the record with no `safe_text`
-# in the way.
-#
-# `parent` is the same string as `name` one key over: DRC-4344 added it from the
-# same `agentName` slice and did not add it here, so one key came back redacted
-# and the other raw. That is the third field on this element left out on a
-# second reading, after `state_detail` and `name`, which is the whole argument
-# for the table.
-_RAW_NESTED_TEXT: Final = (
-    ("tasks", ("subject", "activeForm")),
-    ("subagents", ("name", "parent")),
-)
-
-
-def _redact_in_place(holder: dict[str, Any], keys: tuple[str, ...]) -> None:
-    for key in keys:
-        value = holder.get(key)
-        if isinstance(value, str) and value:
-            holder[key] = redaction_rows.redact_secrets(value)
-
-
-def _harness_row(spec: HarnessSpec, *, found: bool) -> dict[str, Any]:
-    """One harness's published row, before its collector has run.
-
-    Lifted out of `collect` rather than inlined there: the coverage fields are
-    properties of the store rather than of this pass, so they read better beside
-    the spec than in the middle of a loop that is also collecting sessions,
-    quota and overlays.
-    """
-    return {
-        "key": spec.key,
-        "label": spec.label,
-        "discovered": found,
-        # Whether a `rate_per_min` from this harness is a measurement at all.
-        # Stated per harness because it is a property of the store; the matching
-        # session field is null when the answer is no.
-        "reports_rate": spec.reports_rate,
-        # Whether this harness can report a gate at all, for the same reason
-        # `reports_rate` is here: the page cannot derive it, and the absence of a
-        # needs-input row is not evidence of quiet.
-        "reports_needs_input": spec.reports_needs_input,
-        # What that capability depends on, where it depends on anything. Null on
-        # every row whose gate mechanism cannot be turned off, which is all but
-        # one; the page cannot derive either half.
-        "reports_needs_input_when": spec.reports_needs_input_when,
-        # Whether this harness can report turn bounds at all. Stated per
-        # harness because it is a property of the store and its collector;
-        # a non-working row distinguishes "no turn in progress" from a harness
-        # that never reports them (DRC-4548).
-        "reports_turn_bounds": spec.reports_turn_bounds,
-        "error": None,
-    }
-
-
-def _redact_published_text(rows: list[Session]) -> list[Session]:
-    """Credential shapes out of the row fields that carry operator text.
-
-    `rows.safe_text` redacts on the way through and most published strings
-    pass through it, but the fields swept here do not: the collectors build them
-    out of the transcript by hand and bound them with a slice. Ten call sites
-    would be ten chances for the eleventh harness to be forgotten, which is how
-    `last_prompt` came to be published raw in the first place, so the sweep runs
-    once over the assembled rows instead. A collector added later is covered
-    without being asked.
-
-    Adding a field to the tables above is cheap and leaving one out is not, so
-    the bar is "could a collector ever put transcript text in it", not "does one
-    today". `state_detail` and `subagents[].name` were both left out on that
-    second reading and both were measured publishing a credential run unmarked.
-
-    Placed before the overlays only because it can be: an overlay patches state,
-    never a title (see `events`). It is before `_notify_waits` deliberately — a
-    native popup is a screen exposure exactly as the card is.
-
-    `redact_secrets` rather than `safe_text`, because these fields are published
-    raw by design and this is not the change that starts scrubbing their control
-    characters.
-
-    It mutates, and returns the list it was handed so the caller can chain. The
-    return value exists for that and nothing else.
-    """
-    for row in rows:
-        _redact_in_place(row, _RAW_ROW_TEXT)
-        instruction = row.get("instruction")
-        if isinstance(instruction, dict):
-            _redact_in_place(instruction, ("text",))
-        for field, keys in _RAW_NESTED_TEXT:
-            for item in row.get(field) or ():
-                if isinstance(item, dict):
-                    _redact_in_place(item, keys)
-    return rows
-
-
-# The width `sessions.base_session` truncates a display id to. An identity no
-# longer than this is display-length, which is not proof it was truncated but is
-# proof it cannot be shown to be unique.
-_DISPLAY_ID_FLOOR = annotation_store.DISPLAY_ID_FLOOR
-
-
-def _withdraw_stale_finality(row: Session, assessment: object) -> None:
-    """Retract a `final` reading whose session end is no longer published.
-
-    Derived at publish time rather than stored, so it corrects itself in both
-    directions: `events.reduce_overlays` nulls `ended_at` on a working overlay
-    by design, and an `ended_at` that comes back restores finality on the next
-    collection. A stored flag would have to be un-stored by something, and
-    nothing would.
-
-    "Final" is a durable claim about a session id, not a terminal state of the
-    page. A reading that called a session finished, on a row that no longer
-    says it finished, is the one claim here a reader cannot check for
-    themselves.
-    """
-    if not isinstance(assessment, dict) or assessment.get("scope") != reading_wording.SCOPE_FINAL:
-        return
-    ended = records.norm_epoch(row.get("ended_at"))
-    if ended and ended == records.norm_epoch(assessment.get("ended_at_read")):
-        return
-    assessment["scope"] = reading_wording.SCOPE_WITHDRAWN
-    assessment["scope_text"] = reading_wording.SCOPE_TEXT[reading_wording.SCOPE_WITHDRAWN]
-
-
-def _identity_is_a_prefix(row: Session) -> bool:
-    """Whether this row's `sid` is a truncation rather than a whole identity.
-
-    Two ways an identity fails to be provably unique, and the second is the one
-    a length comparison alone missed. `resume_id` is the harness's own full
-    identity where it publishes one, and a longer one that starts with the sid
-    means the sid is a truncation: `collectors/claude.py` hands `base_session`
-    the transcript stem's first eight characters, so every Claude row is this
-    case, which is the hazard DRC-4508 named. A Claude row that reached the
-    collector loop from the task store has no transcript and therefore no
-    `resume_id` at all, while its sid is still the display prefix, so an
-    identity at most display-length is the second arm.
-
-    Shared by the annotation and the delivery attach, because both bind stored
-    records to a row by the same key and two copies of this rule would drift.
-    """
-    sid = row.get("sid")
-    resume = row.get("resume_id")
-    return isinstance(sid, str) and (
-        (isinstance(resume, str) and len(resume) > len(sid) and resume.startswith(sid))
-        or len(sid) <= _DISPLAY_ID_FLOOR
-    )
-
-
-def _attach_cached_goals(config: RuntimeConfig, rows: list[Session]) -> None:
-    # Only published board rows incur a bounded sidecar read. The saved line
-    # never participates in annotation history or in a freshness assessment.
-    for row in rows:
-        row["cached_deterministic_goal"] = observer.cached_deterministic_goal(
-            config, row["harness"], row["sid"]
-        )
-
-
-def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent store refusals
-    rows: list[Session],
-    entries: tuple[annotation_store.Annotation, ...],
-    *,
-    now: float | None = None,
-    settle_sec: float = 0.0,
-    held: frozenset[tuple[str, str]] = frozenset(),
-    damaged: frozenset[tuple[str, str]] = frozenset(),
-    codex_collisions: frozenset[str] = frozenset(),
-    codex_unverified: frozenset[str] = frozenset(),
-    codex_undeclared: frozenset[str] = frozenset(),
-    unproven: frozenset[str] = frozenset(),
-    claude_owners: Mapping[str, str | None] | None = None,
-    configured_prompt_bytes: int | None = None,
-) -> None:
-    """Put what the reader typed onto every row, including the rows with none.
-
-    Every row, not only the annotated ones. A missing key renders as
-    `undefined`, which is the blank the board's first rule forbids; an absence
-    has to arrive as an absence carrying its reason. `annotations.published`
-    owns that wording so three surfaces cannot word it three ways.
-
-    Claude Code publishes a short `sid`. Check the stored owner against the
-    row too, since collection and reading the store can see different files.
-
-    `now` also publishes `reading_eligibility`, the press-time withhold the
-    reading route would answer with (`reading_ledger.press_eligibility`). Here and not
-    earlier because it reads `state`, `finished_at` and `ended_at`, which only
-    `_apply_overlays` writes, and the entry's revisions, which this pass finds.
-    The stop it rests on is `reading_ledger.observed_stop`'s, which also reads the
-    collector's `turn_end_at`, so the board, the press and the job read one.
-    None leaves the declared None: annotations are off and nothing can be read.
-    """
-    for row in rows:
-        sid = row.get("sid", "")
-        harness = row.get("harness")
-        entry = annotation_store.find(entries, harness, sid)
-        unreadable = entry is None and annotation_store.held_key(held, harness, sid)
-        binding = annotation_store.BINDING_EXACT
-        if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
-            entry, binding, unreadable = None, annotation_store.CODEX_ID_COLLISION, True
-        elif harness == "codex" and sid in codex_unverified:
-            entry, unreadable = None, True
-            binding = annotation_store.codex_advice(sid, codex_undeclared)
-        elif refusal := annotation_store.session_id_refusal(harness, sid):
-            binding, unreadable = refusal, True
-        elif annotation_store.claude_prefix(harness, sid) and (
-            claude_owners is not None or entry or unreadable
-        ):
-            native = row.get("resume_id")
-            if (
-                sid in unproven
-                or (claude_owners is not None and (not native or not claude_owners.get(sid)))
-                or (
-                    entry
-                    and (not entry.get("claude_id") or (native and entry["claude_id"] != native))
-                )
-            ):
-                entry = None
-                binding, unreadable = annotation_store.CLAUDE_ID_UNPROVEN, True
-        elif _identity_is_a_prefix(row):
-            binding = annotation_store.BINDING_BY_PREFIX
-        if now is not None:
-            row["reading_eligibility"] = reading_ledger.press_eligibility(
-                row,
-                entry["revisions"] if entry else (),
-                now=now,
-                settle_sec=settle_sec,
-                has_reading=bool(entry and entry.get("assessment")),
-            )
-        published = annotation_store.published(
-            entry,
-            binding_why=binding,
-            held=unreadable,
-            damaged=unreadable and annotation_store.held_key(damaged, harness, sid),
-            configured_prompt_bytes=configured_prompt_bytes,
-        )
-        _withdraw_stale_finality(row, published.get("assessment"))
-        # Prefixed and flat rather than nested, for the reason `base_session`
-        # declares them that way: the history allowlist admits field names, and
-        # a name cannot reach inside a mapping.
-        for name, value in published.items():
-            row[f"annotation_{name}"] = value
-        row.update(annotation_store.published_group(entry))
-
-
-def _settle_stopped_session(session: Session) -> None:
-    harness = session["harness"]
-    if harness not in {"claude", "codex"}:
-        return
-    stopped_states = {"working", "idle"} if harness == "codex" else {"working"}
-    if session.get("ended_at") or (
-        session.get("finished_at") and session["state"] in stopped_states
-    ):
-        # The reducer guards remembered Stops and lets acknowledged background
-        # work retire them. An unanswered foreground tool cannot do that.
-        detail = (
-            session["state_detail"]
-            if harness == "codex" and session["state"] == "idle"
-            else "awaiting your message"
-        )
-        session.update(
-            state="idle",
-            state_detail=detail,
-            active=False,
-            blocked_since=None,
-            work_in_flight_until=None,
-        )
-
-
-def _work_activity(session: Session) -> float:
-    """The activity that retires an observed stop or end: `work_activity`, else `last_activity`.
-
-    Claude's collector publishes `work_activity`, which reads the parent
-    transcript by its newest conversation record so a bookkeeping append does
-    not retire a stop (DRC-4770). A collector that does not publish it leaves
-    None, and the whole-tree `last_activity` stands, as it always did.
-    """
-    work = session.get("work_activity")
-    if isinstance(work, (int, float)) and not isinstance(work, bool):
-        return float(work)
-    return float(session.get("last_activity") or 0.0)
-
-
-def _hide_unmeasured_rates(rows: list[Session], harnesses: tuple[HarnessSpec, ...]) -> None:
-    """Replace a rate-blind collector's numeric placeholder with wire-level unknown."""
-    reporting = {spec.key for spec in harnesses if spec.reports_rate}
-    for row in rows:
-        if row["harness"] not in reporting:
-            row["rate_per_min"] = None
-
-
-def _reading_permissions(config: RuntimeConfig, rows: list[Session], now: float) -> dict[str, Any]:
-    answer = reading_policy.status(config, now=now, destinations=reading_route.destinations())
-    routes = reading_route.resolve_all(
-        (str(row.get("harness") or "") for row in rows), config=config
-    )
-    return {
-        "reading": answer,
-        "reading_routes": {
-            harness: {
-                **route,
-                "notice_due": reading_policy.notice_due(
-                    answer,
-                    kind="reading",
-                    provider=str(route.get("provider") or ""),
-                    destination=str(route.get("words_destination") or ""),
-                    tool_output=str(route.get("destination") or ""),
-                    content=reading_policy.CONTENT_VERSION
-                    if harness in reading_route.AGENT_MESSAGE_HARNESSES
-                    else reading_policy.WORDS_CONTENT_VERSION,
-                ),
-            }
-            for harness, route in routes.items()
-        },
-    }
 
 
 class Application:
@@ -850,14 +70,14 @@ class Application:
         self,
         config: RuntimeConfig,
         state: RuntimeState,
-        harnesses: tuple[HarnessSpec, ...],
+        harnesses: tuple[harness_registry.HarnessSpec, ...],
         *,
         native_notifier: Callable[[str], str],
         popup_notifier: Callable[[str, str], str | None],
         diagnostic_sink: Callable[[str], None],
         clock: Callable[[], float] = time.time,
         monotonic: Callable[[], float] = time.monotonic,
-        overlays: OverlaySource | None = None,
+        overlays: collection_lanes.OverlaySource | None = None,
         frontend_page_bytes: bytes | None = None,
     ) -> None:
         self.config = config
@@ -882,7 +102,7 @@ class Application:
         # Attached after construction, exactly as `overlays` above is, and for
         # the same reason: the assembly point owns which services exist. None
         # means no lane, which is the behaviour that shipped before history did.
-        self.history_lane: HistoryLane | None = None
+        self.history_lane: collection_lanes.HistoryLane | None = None
         # Serving startup supplies the independent owner/process probes. Their absence
         # permits history reads but never proves that a job may be discarded.
         self.long_recovery_probes: (
@@ -896,7 +116,7 @@ class Application:
         # Attached by the serving path alone, so `--diagnose`, a save and every test collect
         # without writing a file into the reader's home. Written from `collect_json`, the one
         # place the page-default snapshot is made.
-        self.footer_lines: FooterLane | None = None
+        self.footer_lines: collection_lanes.FooterLane | None = None
         self._footer_prefixes = row_progress.ClaudePrefixes(config)
         self.warm_row_progress: Callable[[Collection], object] | None = None
         # Created on the first Live monitor start, so a board nobody monitors holds no table and
@@ -922,7 +142,7 @@ class Application:
 
     def _usage_for(
         self,
-        spec: HarnessSpec,
+        spec: harness_registry.HarnessSpec,
         now: float,
         window_hours: float,
     ) -> list[dict[str, Any]]:
@@ -962,7 +182,7 @@ class Application:
                 except OSError:
                     store_coverage.mark_unread()
                     found = False
-                harness = _harness_row(spec, found=found)
+                harness = harness_registry._harness_row(spec, found=found)  # noqa: SLF001
                 harnesses.append(harness)
                 if not found:
                     continue
@@ -1084,7 +304,7 @@ class Application:
         # every value it keeps is one this payload already carries.
         quota.observe_windows(config, state, usage)
 
-        out_sessions = _redact_published_text(sessions.dedupe_sessions(out_sessions))
+        out_sessions = board_rows._redact_published_text(sessions.dedupe_sessions(out_sessions))  # noqa: SLF001
         collisions = self._codex_collisions(
             out_sessions,
             show_all=show_all,
@@ -1106,7 +326,7 @@ class Application:
         annotation_entries = annotation_store.without_codex_collisions(
             annotation_entries, collisions | unverified
         )
-        _hide_unmeasured_rates(out_sessions, self.harnesses)
+        harness_registry._hide_unmeasured_rates(out_sessions, self.harnesses)  # noqa: SLF001
         self._mark_unreachable_by_events(out_sessions)
         # Between dedupe and the sort, deliberately. Dedupe keys on
         # (harness, sid), which no overlay changes, and the sort ranks on `state`,
@@ -1137,7 +357,7 @@ class Application:
         # first meant every row read None and every `final` reading was
         # retracted, on every collection, with a sentence saying the end was no
         # longer published about an end published seconds later.
-        _attach_annotations(
+        board_rows._attach_annotations(  # noqa: SLF001
             out_sessions,
             annotation_entries,
             now=now if config.annotations_enabled else None,
@@ -1181,7 +401,7 @@ class Application:
             self.popup_notifier,
             notify=notify and not in_quiet,
         )
-        out_sessions, cleared = _subtract_dismissed(out_sessions, cleared_marks)
+        out_sessions, cleared = board_rows._subtract_dismissed(out_sessions, cleared_marks)  # noqa: SLF001
         if notify and not in_quiet:
             reach.maybe_reach_nudge(config, state, out_sessions, now=now)
         source = self.overlays
@@ -1189,9 +409,9 @@ class Application:
             source, "parent_declarations", dict
         )()
         declared_sessions.attach(out_sessions, declarations, config=config, now=now)
-        _attach_cached_goals(config, out_sessions)
+        board_rows._attach_cached_goals(config, out_sessions)  # noqa: SLF001
         sessions.assign_display_ids(config, out_sessions)
-        out_sessions.sort(key=row_order)
+        out_sessions.sort(key=board_rows.row_order)
         active_sessions = [x for x in out_sessions if x["active"]]
         total_tasks = sum(x["total"] for x in out_sessions)
         total_done = sum(x["done"] for x in out_sessions)
@@ -1266,7 +486,7 @@ class Application:
                         # receivers, and a sentence naming the wrong one under
                         # a button that sends a reader's words is the failure
                         # the disclosure exists to prevent.
-                        **_reading_permissions(config, out_sessions, now),
+                        **board_rows._reading_permissions(config, out_sessions, now),  # noqa: SLF001
                         # The reader's running analyses, board-wide rather than
                         # per row so a job is never a session field or history
                         # (DRC-4686). A reload reads the job from here.
@@ -1347,7 +567,7 @@ class Application:
         lane_reported_at = self.state.lane_reported_at
         for row in rows:
             harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
-            by_prefix = _identity_is_a_prefix(row)
+            by_prefix = board_rows._identity_is_a_prefix(row)  # noqa: SLF001
             row.update(
                 deliveries.published(
                     entries,
@@ -1619,7 +839,7 @@ class Application:
                     activity=float(session.get("last_activity") or 0.0),
                 ),
                 state,
-                _wait_popup_body(session) if state == "needs_input" else None,
+                board_rows._wait_popup_body(session) if state == "needs_input" else None,  # noqa: SLF001
                 expect_generation=generations.get(sid, 0),
                 popup_notifier=self.popup_notifier,
             )
@@ -1715,7 +935,8 @@ class Application:
             overlays = source.overlays_for(harness, sid)
             finished_at = source.finished_at(harness, sid)
             ended_at = source.ended_at(harness, sid) or self._restored_end(
-                _work_activity(session), stored_ends.get((harness, sid), 0.0)
+                board_rows._work_activity(session),  # noqa: SLF001
+                stored_ends.get((harness, sid), 0.0),
             )
             git = source.git_for(harness, sid)
             # Written straight onto the row rather than reduced through the
@@ -1737,7 +958,7 @@ class Application:
                     # what retires a stop no `turn_started` ever follows. A
                     # parked parent with a running child is working, so idle
                     # cannot key on `own_activity` the way a wait does.
-                    session_activity=_work_activity(session),
+                    session_activity=board_rows._work_activity(session),  # noqa: SLF001
                     activity_grace_sec=self.config.overlay_wait_activity_grace_sec,
                     # Reduced rather than written straight onto the row, so the
                     # mark passes the same activity guard the idle overlay does
@@ -1764,8 +985,8 @@ class Application:
                         duration = sessions.fmt_duration(max(0, now - since))
                         patch["state_detail"] = f"Waiting for input · {duration}"
                 self._note_dispute(session, patch, overlays, now=now)
-                runtime_events.apply_patch(session, _keep_wait_detail(session, patch))
-                _settle_stopped_session(session)
+                runtime_events.apply_patch(session, board_rows._keep_wait_detail(session, patch))  # noqa: SLF001
+                board_rows._settle_stopped_session(session)  # noqa: SLF001
                 if (
                     harness in {"pi", "opencode"}
                     and patch.get("acquisition") == runtime_events.ACQUISITION_EVENT
@@ -2017,7 +1238,8 @@ class Application:
             snapshot_check = validate.prepare_snapshot(withheld) if validate else None
             # Whitespace alone can push a long history over the terminal's board limit.
             body = json.dumps(
-                board_explanations.compact(collection, _BOARD_EXPLANATIONS), separators=(",", ":")
+                board_explanations.compact(collection, board_rows._BOARD_EXPLANATIONS),  # noqa: SLF001
+                separators=(",", ":"),
             ).encode()
             if owners:
                 board = codex.Board(body)

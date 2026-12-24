@@ -369,7 +369,7 @@ def published_agent(
     # assembled rows, so a cut landing inside a key leaves a run too short to
     # match and publishes it unmarked. Redacting first is the order
     # `rows.redact_clip` exists to own, and the callers hand this the full
-    # string for that reason. `aggregate._redact_published_text` still sweeps
+    # string for that reason. `board_rows._redact_published_text` still sweeps
     # both keys: it covers every harness, and redacting an already-marked
     # string is a no-op.
     return {

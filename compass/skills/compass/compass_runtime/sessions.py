@@ -875,7 +875,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "annotation_reading_refused": False,
         # Whether a press could start a reading now, `{ok, reason, until}`
         # from `reading_ledger.press_eligibility`, filled by
-        # `aggregate._attach_annotations`. None is not computed (annotations
+        # `board_rows._attach_annotations`. None is not computed (annotations
         # off), which is a different reading from `{"ok": False}`. Nested, and
         # never in session history, for the reason `delivery_departure` gives.
         "reading_eligibility": None,

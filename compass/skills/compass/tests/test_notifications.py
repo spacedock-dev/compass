@@ -21,6 +21,7 @@ from compass_runtime import (
     claude_data,
     departures,
     dismissals,
+    harness_registry,
     notifications,
     records,
     terminal_sessions,
@@ -1800,7 +1801,7 @@ class AskPopupTest(unittest.TestCase):
                 notifications.AskSubject(**fields)
 
 
-def _popup_spec(key: str, label: str, rows: list[dict[str, Any]]) -> aggregate.HarnessSpec:
+def _popup_spec(key: str, label: str, rows: list[dict[str, Any]]) -> harness_registry.HarnessSpec:
     """A stub harness publishing exactly the rows it was handed."""
 
     def discover(config: Any, state: Any) -> bool:
@@ -1826,7 +1827,7 @@ def _popup_spec(key: str, label: str, rows: list[dict[str, Any]]) -> aggregate.H
             out.append(session)
         return out
 
-    return aggregate.HarnessSpec(key=key, label=label, discover=discover, collect=collect)
+    return harness_registry.HarnessSpec(key=key, label=label, discover=discover, collect=collect)
 
 
 class _StubOverlays:
@@ -1891,7 +1892,7 @@ class ApplicationPopupTest(unittest.TestCase):
 
     def application(
         self,
-        harnesses: tuple[aggregate.HarnessSpec, ...],
+        harnesses: tuple[harness_registry.HarnessSpec, ...],
         *,
         config: Any,
         state: Any,

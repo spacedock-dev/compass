@@ -954,7 +954,7 @@ class ProjectContextTest(unittest.TestCase):
     def test_a_childs_goal_call_publishes_the_notice_it_recorded(self) -> None:
         # The child is observed before its parent, so its call is the one that
         # records the notice; the parent then finds none due.
-        from compass_runtime import reading_policy  # noqa: PLC0415
+        from compass_runtime import lane_permission, reading_policy  # noqa: PLC0415
 
         reading_policy.store_path(self.config).unlink(missing_ok=True)
         state = build_runtime_state(self.config, started=self.NOW)
@@ -974,7 +974,7 @@ class ProjectContextTest(unittest.TestCase):
                 reading_policy.set_consent(self.config, True, now=self.NOW)
 
                 def observe_child(*_args: Any, child_goal: str = goal, **_kwargs: Any) -> Any:
-                    notice = reading_policy.note(
+                    notice = lane_permission.note(
                         self.config,
                         kind="goal",
                         provider="codex",

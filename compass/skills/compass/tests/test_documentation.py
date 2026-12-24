@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 from compass_runtime import (
-    aggregate,
+    board_rows,
     check_results,
     claude_data,
     cli,
@@ -2377,8 +2377,8 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
 
     The list read as exhaustive and was not. It named five things — a session
     title, "the line beneath it", `last_prompt`, the observer goal and a Codex
-    title — while `aggregate` redacts seven raw carriers, four of them nested in
-    `tasks` and `subagents`, and `aggregate`'s own table comment records that
+    title — while `board_rows` redacts seven raw carriers, four of them nested in
+    `tasks` and `subagents`, and `board_rows`'s own table comment records that
     `state_detail` and `subagents[].name` were each forgotten once already. So
     the count in prose was a claim about a set that nothing read.
 
@@ -2419,8 +2419,8 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
 
     @classmethod
     def carriers(cls) -> set[str]:
-        return set(aggregate._RAW_ROW_TEXT) | {
-            f"{field}[].{key}" for field, keys in aggregate._RAW_NESTED_TEXT for key in keys
+        return set(board_rows._RAW_ROW_TEXT) | {
+            f"{field}[].{key}" for field, keys in board_rows._RAW_NESTED_TEXT for key in keys
         }
 
     def test_the_named_carriers_are_exactly_the_fields_the_sweep_redacts(self) -> None:

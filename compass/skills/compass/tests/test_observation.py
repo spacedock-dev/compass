@@ -20,11 +20,13 @@ from unittest import mock
 import event_hook
 from compass_runtime import (
     aggregate,
+    board_rows,
     cli,
     ends,
     events,
     frozen_facts,
     git_status,
+    harness_registry,
     http_api,
     lifecycle,
     observation,
@@ -1442,7 +1444,7 @@ class RowOrderTest(unittest.TestCase):
         return {"sid": sid, "state": state, "last_activity": 1000, **extra}
 
     def _sorted(self, rows: list[dict[str, Any]]) -> list[str]:
-        return [r["sid"] for r in sorted(rows, key=aggregate.row_order)]
+        return [r["sid"] for r in sorted(rows, key=board_rows.row_order)]
 
     def test_blocked_rows_come_out_longest_blocked_first(self) -> None:
         # Session id is an arbitrary order to be stopped in. The gate that has
@@ -1492,10 +1494,10 @@ class RowOrderTest(unittest.TestCase):
         # sorted order, because any monotonic function of `blocked_since` sorts
         # the same and only the raw value is stable across refreshes.
         row = self._row("aaa", "needs_input", blocked_since=1_700_000_042.5)
-        self.assertEqual(1_700_000_042.5, aggregate.row_order(row)[1])
+        self.assertEqual(1_700_000_042.5, board_rows.row_order(row)[1])
         # And nothing in the key can vary while the row does not: two calls
         # separated by real time agree.
-        self.assertEqual(aggregate.row_order(row), aggregate.row_order(dict(row)))
+        self.assertEqual(board_rows.row_order(row), board_rows.row_order(dict(row)))
 
 
 class StateDisputeTest(unittest.TestCase):
@@ -2149,7 +2151,7 @@ class ApplicationOverlayTest(support.RuntimeTestCase):
             config,
             state,
             tuple(
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     key=key, label=key, discover=lambda *_: True, collect=collect_one(key)
                 )
                 for key in ("claude", "goose")

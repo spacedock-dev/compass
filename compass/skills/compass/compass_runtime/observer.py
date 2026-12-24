@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from . import (
     claude_settings,
     harness_prompts,
+    lane_permission,
     reading_capacity,
     reading_policy,
     records,
@@ -1396,7 +1397,7 @@ class CodexGoalModel:
         answer = reading_policy.status(self.config, now=self.clock())
         if not answer["consent"]:
             raise reading_policy.RefusedError(answer)
-        notice = reading_policy.note(
+        notice = lane_permission.note(
             self.config,
             kind="goal",
             provider="codex",

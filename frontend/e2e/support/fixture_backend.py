@@ -17,7 +17,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "compass/skills/compass"))
 
-from compass_runtime import aggregate, cli, sessions
+from compass_runtime import cli, harness_registry, sessions
 
 # Fixed at start, so the board's revision does not move on its own and a test can tell a read it
 # caused from one the stream announced.
@@ -56,9 +56,9 @@ def collect(harness: str) -> Any:
     return run
 
 
-def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
+def fixture_harnesses(**_kwargs: Any) -> tuple[harness_registry.HarnessSpec, ...]:
     return tuple(
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             name,
             name.title(),
             lambda *_: True,
@@ -70,5 +70,5 @@ def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
 
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = fixture_harnesses
+    cli.harness_registry.default_harnesses = fixture_harnesses
     raise SystemExit(cli.main())

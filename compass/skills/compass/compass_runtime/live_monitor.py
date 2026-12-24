@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING, Any
 
 from . import config as runtime_config
 from . import (
+    guarded_model,
     harness_prompts,
+    lane_permission,
     levels,
     live_estimate,
     observer,
@@ -255,7 +257,7 @@ def disclosure(destination: str, *, terminal: bool = False, sid: str = "ID") -> 
 
 def board(config: RuntimeConfig, *, now: float) -> dict[str, Any]:
     """The monitor's own answer for a page or a lease: its ledger, and whether its notice is due."""
-    answer = reading_policy.monitor_status(config, now=now)
+    answer = lane_permission.monitor_status(config, now=now)
     where = reading_route.destination(PROVIDER)
     return {
         name: answer[name] for name in ("consent", "off", "used", "limit", "retry_at", "reason")
@@ -680,7 +682,7 @@ def _gate(config: RuntimeConfig, session_key: str, now: float) -> tuple[str, _Se
         return "run-disabled", session
     if session is None:
         return "not-monitored", None
-    answer = reading_policy.monitor_status(config, now=now)
+    answer = lane_permission.monitor_status(config, now=now)
     if answer["reason"] in _REFUSED_BY_STATUS:
         return answer["reason"], session
     with session.accounting.lock, _LOCK:
@@ -838,7 +840,7 @@ def tick(  # noqa: PLR0911, PLR0913 - one admission order, each exit a named rea
     notice: reading_policy.Notice | None = None
     try:
         try:
-            notice = reading_policy.note(
+            notice = lane_permission.note(
                 config,
                 kind="monitor",
                 provider=PROVIDER,
@@ -921,7 +923,7 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
                 _advance_bucket(config, session, now)
                 if session.accounting.ticks >= config.live_monitor_session_tick_cap:
                     raise reading_policy.RefusedError(reading_policy._answer(reason="cap"))  # noqa: SLF001
-            answer = reading_policy.reserve_monitor(config, now=now)
+            answer = lane_permission.reserve_monitor(config, now=now)
             if not answer["reason"]:
                 reserved()
             return answer
@@ -933,7 +935,7 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
             binary_resolver=binary_resolver,
             on_spawn=running.attach,
         ) as prepared:
-            guarded = reading_policy.GuardedModel(
+            guarded = guarded_model.GuardedModel(
                 config,
                 prepared,
                 clock,
@@ -975,7 +977,7 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
 def _withdraw(config: RuntimeConfig, notice: reading_policy.Notice | None) -> None:
     """A call that never left shows its notice again at the next one."""
     if notice is not None:
-        reading_policy.retract(config, notice)
+        lane_permission.retract(config, notice)
 
 
 def _settle(  # noqa: PLR0913 - one exit per outcome of a call, each a named reason

@@ -29,8 +29,10 @@ from compass_runtime import (
     footer_lines,
     frontend_dev,
     frozen_facts,
+    harness_registry,
     history,
     http_api,
+    lane_permission,
     lifecycle,
     notifications,
     observation,
@@ -810,7 +812,7 @@ def build_application(
     application = aggregate.Application(
         config,
         state,
-        aggregate.default_harnesses(usage_fetch_enabled=config.usage_fetch_enabled),
+        harness_registry.default_harnesses(usage_fetch_enabled=config.usage_fetch_enabled),
         native_notifier=(lambda _: "")
         if config.frontend_dev is not None
         else notifications.native_notifier,
@@ -1118,7 +1120,7 @@ def _forget_stores(config: RuntimeConfig) -> int:
         else "Compass: could not forget parent declarations; the store is unavailable",
         print,
     )
-    permission_forgotten = reading_policy.forget(config)
+    permission_forgotten = lane_permission.forget(config)
     runtime_io.diag(
         "Compass: forgot reading permission; unexpired spend timestamps remain"
         if permission_forgotten

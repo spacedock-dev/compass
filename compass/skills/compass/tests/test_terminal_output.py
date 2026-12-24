@@ -21,8 +21,8 @@ from compass_runtime import (
     frontend_dev,
     history,
     interaction_prototype,
+    lane_permission,
     lifecycle,
-    reading_policy,
     summary_store,
     terminal_sessions,
 )
@@ -146,7 +146,7 @@ class ForgetOutputTest(unittest.TestCase):
                         mock.patch.object(copied_corrections, "forget", return_value=deleted),
                         mock.patch.object(summary_store, "forget", return_value="unwritable"),
                         mock.patch.object(declared_parent_store, "forget", return_value=False),
-                        mock.patch.object(reading_policy, "forget", return_value=False),
+                        mock.patch.object(lane_permission, "forget", return_value=False),
                         contextlib.redirect_stdout(io.StringIO()) as output,
                     ):
                         cli._forget_stores(config)

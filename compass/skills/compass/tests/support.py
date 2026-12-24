@@ -38,6 +38,7 @@ from compass_runtime import (
     cli,
     diagnostics,
     focused_context,
+    harness_registry,
     http_api,
     notifications,
     observer,
@@ -856,7 +857,7 @@ class HarnessContractTestCase(unittest.TestCase):
 
 # The registry as the runtime declares it, for tests that only read keys/labels.
 # Named distinctly from fixtures.HARNESSES, which is (key, builder) pairs.
-REGISTRY = aggregate.default_harnesses()
+REGISTRY = harness_registry.default_harnesses()
 
 
 def process_alive(pid: int) -> bool:

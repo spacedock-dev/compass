@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
 from . import (
+    guarded_model,
     reading_ci_acquire,
     reading_long_context,
     reading_long_control,
@@ -21,7 +22,6 @@ from . import (
     reading_long_progress,
     reading_map_series,
     reading_native,
-    reading_policy,
     reading_preparation,
     reading_records,
     reading_slot,
@@ -121,7 +121,7 @@ class _Passes:
         self.reason = ""
         self.post = ExitStack()
         self.post_open = False
-        self.current_model: reading_policy.GuardedModel | None = None
+        self.current_model: guarded_model.GuardedModel | None = None
         self.withheld_reason = ""
 
     def remember_failure(self, observation: dict[str, Any]) -> None:
@@ -227,7 +227,7 @@ class _Passes:
             self.progress["evidence"].update(ended=ordinal, current=None)
         return self.publish()
 
-    def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
+    def model_for(self, ordinal: int) -> guarded_model.GuardedModel:
         self.close_post()
         if self.reason or self.source.current():
             reading_long_execution._refuse(self.reason or self.source.reason)  # noqa: SLF001

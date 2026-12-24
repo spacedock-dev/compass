@@ -14,6 +14,8 @@ from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
     claude_settings,
+    guarded_model,
+    lane_permission,
     observer,
     reading,
 )
@@ -50,7 +52,7 @@ class LongGuardTest(unittest.TestCase):
         return self.module.reserve(self.config, self.owner, request=request, now=100)
 
     def guard(self, **changes: Any) -> Any:
-        self.assertIn("reserve_prompt", inspect.signature(policy.GuardedModel).parameters)
+        self.assertIn("reserve_prompt", inspect.signature(guarded_model.GuardedModel).parameters)
         options = {
             "provider": "claude",
             "reserve_prompt": self.reserve_prompt,
@@ -60,7 +62,7 @@ class LongGuardTest(unittest.TestCase):
             "on_reserved": lambda: self.reservations.append(True),
             **changes,
         }
-        return policy.GuardedModel(
+        return guarded_model.GuardedModel(
             self.config, options.pop("model", self.model), lambda: 100, **options
         )
 
@@ -177,7 +179,7 @@ class LongGuardTest(unittest.TestCase):
     def test_incompatible_reservation_hooks_and_unasked_fail_at_construction(self) -> None:
         for options in (
             {"before_reserve": lambda: "job"},
-            {"reserve_with": policy.reserve_monitor},
+            {"reserve_with": lane_permission.reserve_monitor},
             {"unasked": True},
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):

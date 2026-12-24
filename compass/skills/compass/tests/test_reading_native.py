@@ -12,6 +12,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    guarded_model,
     reading,
     reading_final_call,
     reading_ledger,
@@ -21,7 +22,6 @@ from compass_runtime import (
     reading_native,
     reading_pass_context,
     reading_passes,
-    reading_policy,
     reading_prompt,
     reading_reconcile_packet,
     reading_records,
@@ -433,7 +433,7 @@ class NativeProducerTest(unittest.TestCase):
         self.assertIn(self.copied_id, prepared.context.value()["settlement"]["uncitable"])
         original_factory = self.fixture.model_for
 
-        def factory(ordinal: int) -> reading_policy.GuardedModel:
+        def factory(ordinal: int) -> guarded_model.GuardedModel:
             guard = original_factory(ordinal)
             original_transport = guard.model
 

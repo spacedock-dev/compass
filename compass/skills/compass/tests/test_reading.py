@@ -1875,13 +1875,13 @@ class TheWarningIsOnThePageAndNotOnlyInAConstant(unittest.TestCase):
     WEB = pathlib.Path(__file__).resolve().parents[1] / "compass_runtime" / "web"
 
     def test_the_collection_publishes_the_warning_beside_the_gate_it_belongs_to(self) -> None:
-        source = (
-            pathlib.Path(__file__).resolve().parents[1] / "compass_runtime" / "aggregate.py"
-        ).read_text(encoding="utf-8")
+        runtime = pathlib.Path(__file__).resolve().parents[1] / "compass_runtime"
+        source = (runtime / "aggregate.py").read_text(encoding="utf-8")
+        rows = (runtime / "board_rows.py").read_text(encoding="utf-8")
         # Each route carries its notice due beside it (DEC-28), so a helper builds them.
-        self.assertIn("routes = reading_route.resolve_all(", source)
-        self.assertIn('"reading_routes": {', source)
-        self.assertIn("**_reading_permissions(config, out_sessions, now)", source)
+        self.assertIn("routes = reading_route.resolve_all(", rows)
+        self.assertIn('"reading_routes": {', rows)
+        self.assertIn("**board_rows._reading_permissions(config, out_sessions, now)", source)
         # Beside the check, because a reader who cannot press still needs to
         # know what pressing would do.
         self.assertIn('"reading_check"', source)

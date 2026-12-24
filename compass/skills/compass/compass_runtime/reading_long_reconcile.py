@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from . import (
+    guarded_model,
     reading_final_call,
     reading_long_context,
     reading_long_diagnostics,
@@ -109,7 +110,7 @@ class _Final(reading_long_worker._Passes):  # noqa: SLF001 - shared registered p
             self.progress["reconciliation"]["state"] = "ended"
         return self.publish() if diagnostic["input"] is not None else True
 
-    def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
+    def model_for(self, ordinal: int) -> guarded_model.GuardedModel:
         if ordinal != self.budget.plan["max_calls"]:
             raise ValueError("Only the reserved final ordinal may run")
         if self.reason or self.source.current():

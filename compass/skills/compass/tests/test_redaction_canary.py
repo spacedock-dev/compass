@@ -25,6 +25,7 @@ from compass_runtime import (
     claude_settings,
     cli,
     config,
+    harness_registry,
     http_api,
     interaction_prototype,
     lifecycle,
@@ -132,7 +133,7 @@ class RedactionCanaryTest(unittest.TestCase):
 
     def check_collection(self, data: dict[str, Any]) -> None:
         self.scan("collection", data)
-        expected = {spec.key for spec in aggregate.default_harnesses()}
+        expected = {spec.key for spec in harness_registry.default_harnesses()}
         self.assertTrue(all(not h["error"] for h in data["harnesses"]))
         self.assertEqual(len(expected), len(data["sessions"]))
         self.assertEqual(len(expected), len(data["history"]))

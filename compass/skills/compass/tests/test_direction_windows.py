@@ -17,6 +17,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     focused_context,
+    harness_registry,
     http_api,
     levels,
     message_events,
@@ -655,7 +656,7 @@ class TheServerVerifiesAnExplicitDirection(_ClaudeSession):
 
     @contextlib.contextmanager
     def serving(self) -> Any:
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude",
             label="Claude",
             discover=lambda *_: True,

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
 from . import (
+    lane_permission,
     observer,
     reading_jobs,
     reading_policy,
@@ -168,7 +169,7 @@ def disclosure(destination: str) -> str:
 
 
 def board(config: RuntimeConfig, *, now: float) -> dict[str, Any]:
-    answer = reading_policy.summary_status(config, now=now, include_pause=True)
+    answer = lane_permission.summary_status(config, now=now, include_pause=True)
     destination = reading_route.destination("claude")
     return {
         name: answer[name] for name in ("consent", "off", "used", "limit", "retry_at", "reason")
@@ -215,7 +216,7 @@ def start(
     destination: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
     config = application.config
-    answer = reading_policy.summary_status(config, now=application.clock())
+    answer = lane_permission.summary_status(config, now=application.clock())
     if answer["reason"]:
         return _refusal(answer["reason"])
     if page.state != "ok" or page.coverage is None or page.snapshot is None:
@@ -260,7 +261,7 @@ def start_source(
 ) -> tuple[int, dict[str, Any]]:
     """Admit before reading: collection and planning share the cancellable job's lifetime."""
     config = application.config
-    answer = reading_policy.summary_status(config, now=application.clock())
+    answer = lane_permission.summary_status(config, now=application.clock())
     if answer["reason"]:
         return _refusal(answer["reason"])
     if harness != "claude":
@@ -327,7 +328,7 @@ def _admit(
                 "reason": "in-flight",
                 "job": published(application, page.harness, page.sid),
             }
-        answer = reading_policy.summary_job_status(config, now=application.clock(), admit=True)
+        answer = lane_permission.summary_job_status(config, now=application.clock(), admit=True)
         if answer["reason"]:
             return _refusal(answer["reason"])
         job = Job(
@@ -341,7 +342,7 @@ def _admit(
             pause_id=answer["pause_id"],
         )
         try:
-            job.notice = reading_policy.note(
+            job.notice = lane_permission.note(
                 config,
                 kind="summary",
                 provider="claude",
@@ -356,7 +357,7 @@ def _admit(
             _write(application, job)
         except OSError:
             if job.notice is not None:
-                reading_policy.retract(config, job.notice)
+                lane_permission.retract(config, job.notice)
             raise
         _remember(application, job)
         started = job.as_dict()
@@ -374,7 +375,7 @@ def _admit(
             job.state, job.reason = "refused", "no-thread"
             marker.unlink(missing_ok=True)
             if job.notice is not None:
-                reading_policy.retract(config, job.notice)
+                lane_permission.retract(config, job.notice)
         return _refusal("no-thread")
     # The notice is recorded before launch, so even a job that finishes before the response
     # leaves its first disclosure in this reply and in the published job.
@@ -394,10 +395,10 @@ def _eligible(application: reading_jobs.Application, job: Job) -> str:
         marker = json.load(handle)
     if marker.get("reason"):
         return str(marker["reason"])
-    answer = reading_policy.summary_job_status(application.config, now=application.clock())
+    answer = lane_permission.summary_job_status(application.config, now=application.clock())
     if answer["reason"] and answer["reason"] != "daily-cap":
         return answer["reason"]
-    if reason := reading_policy.summary_permission_change(
+    if reason := lane_permission.summary_permission_change(
         job.pause_id, answer.get("pause_id", "0")
     ):
         return reason
@@ -430,7 +431,10 @@ class GuardedSummaryModel:
             if reason:
                 job.reason = reason
                 raise reading_policy.RefusedError(
-                    {**reading_policy.summary_status(app.config, now=app.clock()), "reason": reason}
+                    {
+                        **lane_permission.summary_status(app.config, now=app.clock()),
+                        "reason": reason,
+                    }
                 )
             if supervise.closed():
                 job.reason = "stopping"
@@ -447,7 +451,7 @@ class GuardedSummaryModel:
             # job with zero attempts rather than losing a charged attempt.
             job.part = min(job.parts, len(job.finished_parts) + 1)
             _write(app, job)
-            answer = reading_policy.reserve_summary(
+            answer = lane_permission.reserve_summary(
                 app.config,
                 now=app.clock(),
                 receipt=f"{job.id}:{job.attempts + 1}",
@@ -863,7 +867,7 @@ def stop_running(
 
 def set_consent(application: reading_jobs.Application, allowed: bool) -> reading_policy.Status:
     with _locked(application):
-        answer = reading_policy.set_summary_consent(
+        answer = lane_permission.set_summary_consent(
             application.config, allowed, now=application.clock()
         )
         if not allowed and answer["reason"] != "model-calls-paused":
@@ -940,7 +944,7 @@ def recover(application: reading_jobs.Application, *, alive: Callable[[int], boo
                     finished_parts=marker["finished_parts"],
                     attempts=max(
                         marker["attempts"],
-                        reading_policy.summary_receipts(application.config, marker["id"]) or 0,
+                        lane_permission.summary_receipts(application.config, marker["id"]) or 0,
                     ),
                     notice=marker["notice"],
                     source=marker.get("source"),

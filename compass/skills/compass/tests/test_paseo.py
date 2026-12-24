@@ -15,6 +15,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     analyze_capacity,
+    board_rows,
     codex_holds,
     drift_evidence,
     drift_steps,
@@ -22,6 +23,9 @@ from compass_runtime import (
     events,
     focused_context,
     focused_reading,
+    guarded_model,
+    harness_registry,
+    lane_permission,
     levels,
     live_lease,
     message_events,
@@ -2228,7 +2232,7 @@ class PaseoTest(RuntimeTestCase):
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             mock.patch.object(reading_policy, "reserve") as spend,
             mock.patch.object(observer, "claude_exec") as claude,
             mock.patch.object(observer, "codex_exec") as codex,
@@ -2760,7 +2764,7 @@ class PaseoProgressTest(_RowProgress):
             },
         )
         app.harnesses += (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex",
                 label="Codex",
                 discover=lambda *_: True,
@@ -2778,7 +2782,7 @@ class PaseoProgressTest(_RowProgress):
         )
         assert job is not None
         self.addCleanup(reading_slot.end_job, self.config, key, expected_job=job)
-        job.notice = reading_policy.note(
+        job.notice = lane_permission.note(
             self.config,
             kind="reading",
             provider="claude",
@@ -3115,7 +3119,7 @@ class PaseoTranscriptTest(LeaseRoute):
                 row.update(state="idle", last_activity=scenario.now)
                 app = scenario.app()
                 app.harnesses = (
-                    aggregate.HarnessSpec(
+                    harness_registry.HarnessSpec(
                         key="claude",
                         label="Claude",
                         discover=lambda *_: True,
@@ -3200,7 +3204,7 @@ class PaseoTranscriptTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -3289,7 +3293,7 @@ class PaseoTranscriptTest(LeaseRoute):
             ),
         }
         self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
         )
         app = aggregate.Application(
@@ -3363,7 +3367,7 @@ class PaseoTranscriptTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -3390,7 +3394,7 @@ class PaseoTranscriptTest(LeaseRoute):
         self.session.call("Write", {"file_path": "unfinished.py"})
         self.session.save(self.path)
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             mock.patch.object(reading_policy, "reserve") as spend,
             self.serving(self.app(resume_id=SID)) as port,
         ):
@@ -3406,7 +3410,7 @@ class PaseoTranscriptTest(LeaseRoute):
 
     def test_a_reader_gets_the_saved_goal_and_page_view_without_starting_a_check(self) -> None:
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             self.serving(self.app(resume_id=SID)) as port,
         ):
             status, panel = self.call(port, "GET", PANEL + SID)
@@ -3429,7 +3433,7 @@ class _CodexPanel(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -3487,7 +3491,7 @@ class PanelKeepTest(_CodexPanel):
         return cast("dict[str, Any]", panel["keep_goal"])
 
     def test_a_reader_keeps_the_saved_goal_after_reviewing_every_later_message(self) -> None:
-        with mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts:
+        with mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts:
             keep = self.target()
             self.assertEqual(list(self.WORDS), [m["text"] for m in keep["messages"]])
             self.assertEqual(2, len({m["fact_id"] for m in keep["messages"]}))
@@ -4032,7 +4036,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
                 owner = (
                     None if case == "missing path" else str(self.path.with_name(native + ".jsonl"))
                 )
-                aggregate._attach_annotations([row], (cached,), claude_owners={SID[:8]: owner})
+                board_rows._attach_annotations([row], (cached,), claude_owners={SID[:8]: owner})
                 self.assertEqual("", row["annotation_goal"])
                 self.assertTrue(row["annotation_goal_unreadable"])
                 self.assertIn("Keep a copy", row["annotation_binding_why"])
@@ -4363,7 +4367,7 @@ class FirstMessageDraftTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )

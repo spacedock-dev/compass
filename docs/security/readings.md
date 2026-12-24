@@ -124,7 +124,7 @@ owner's acceptance opened the gate on 2026-10-02.** `annotations.CLAUDE_ABSTENTI
 `reading_route` selects it for a Claude Code session when an absolute `claude` is on PATH, and for
 another harness's session only when `codex` is not. Unasked checks resolve with Claude Code
 first on a harness that has no producer of its own (owner, 2026-10-20), and sends through
-`reading_policy.GuardedModel`. Goal summaries never invoke it. Outside the runtime, only the qualification scorer builds one,
+`guarded_model.GuardedModel`. Goal summaries never invoke it. Outside the runtime, only the qualification scorer builds one,
 through its verified, pinned copy of the CLI, and a test holds that list. Set back to `not-run`, the gate is read before the CLI is looked for, so no route,
 fallback or forged request can invoke it.
 
@@ -1676,7 +1676,7 @@ agent said: a pressed reading of a Claude Code session carries the agent's own m
 2026-10-03 (Observer model calls), and the lane leaves them out, entry and words alike. Your expected outcome lines are never sent by it, and a session with lines
 and no goal is not read by it at all (item 12 of
 [DEC-24](../design-reading-a-session.md#dec-24-your-intent-is-a-drafted-goal-and-a-checklist-and-a-correction-is-yours-to-copy)).
-The lane uses `reading_policy.GuardedModel`, the same guarded model seam as a requested reading.
+The lane uses `guarded_model.GuardedModel`, the same guarded model seam as a requested reading.
 It sends no outcome lines or agent messages, and no tool output but one kind: on Claude Code, reading a
 Claude Code session where Compass can name the destination, a check or command that failed goes with its masked
 line, its exit status and the last 180 characters of its output, as for a pressed reading, except from a shell call that ran more than one thing, which sends the line and exit status alone. A check that passed,

@@ -36,9 +36,9 @@ sys.path.insert(0, str(HERE.parent / "e2e" / "support"))
 
 import terminal_backend as terminal  # noqa: E402
 from compass_runtime import (  # noqa: E402
-    aggregate,
     asks,
     cli,
+    harness_registry,
     history,
     observation,
     project_context,
@@ -173,9 +173,9 @@ def quota(_config: Any, _state: Any, now: float, _window_hours: float) -> list[d
     ]
 
 
-def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
+def fixture_harnesses(**_kwargs: Any) -> tuple[harness_registry.HarnessSpec, ...]:
     return (
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "claude",
             "Claude Code",
             lambda *_: True,
@@ -184,7 +184,7 @@ def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
             reports_rate=True,
             usage=quota,
         ),
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "codex",
             "Codex",
             lambda *_: True,
@@ -292,7 +292,7 @@ def build_seeded(config: Any, *, started: float) -> state.RuntimeState:
 
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = fixture_harnesses
+    cli.harness_registry.default_harnesses = fixture_harnesses
     cli.validate_frontend_args = lift_opt_outs
     cli.observation.Observation = InertObservation
     cli.runtime_state.build_runtime_state = build_seeded

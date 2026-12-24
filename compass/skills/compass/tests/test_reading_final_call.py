@@ -13,6 +13,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    guarded_model,
     reading_final_call,
     reading_ledger,
     reading_long_diagnostics,
@@ -203,7 +204,7 @@ class FinalCallTest(unittest.TestCase):
             self.context,
         )
 
-    def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
+    def model_for(self, ordinal: int) -> guarded_model.GuardedModel:
         self.factories.append(ordinal)
         if self.failure:
             raise self.failure
@@ -227,7 +228,7 @@ class FinalCallTest(unittest.TestCase):
                 self.after_transport()
             return self.raw, self.status
 
-        return reading_policy.GuardedModel(
+        return guarded_model.GuardedModel(
             self.fixture.fixture.config,
             transport,
             lambda: 100,
@@ -698,7 +699,7 @@ class FinalCallTest(unittest.TestCase):
             clock[0] += 0.025
             return build(*args, **kwargs)
 
-        def make_model(ordinal: int) -> reading_policy.GuardedModel:
+        def make_model(ordinal: int) -> guarded_model.GuardedModel:
             clock[0] += 100
             return factory(ordinal)
 

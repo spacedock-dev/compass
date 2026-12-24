@@ -30,7 +30,9 @@ from compass_runtime import (
     aggregate,
     focused_context,
     goal_find,
+    harness_registry,
     http_api,
+    lane_permission,
     live_monitor,
     message_events,
     project_context,
@@ -349,7 +351,7 @@ class FindGoalRouteTest(unittest.TestCase):
             )
             return [row]
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
         )
 
@@ -1430,7 +1432,7 @@ class FindGoalRouteTest(unittest.TestCase):
         def replace(*args: Any, **kwargs: Any) -> Any:
             answer = pause(*args, **kwargs)
             reading_policy.store_path(config).unlink()
-            grant = reading_policy.summary_job_status(config, now=NOW, admit=True)
+            grant = lane_permission.summary_job_status(config, now=NOW, admit=True)
             state.summary_jobs["claude:s1"] = summary_jobs.Job(
                 "new", "claude", "s1", NOW, "", 0, 1, pause_id=grant["pause_id"]
             )
@@ -1449,7 +1451,7 @@ class FindGoalRouteTest(unittest.TestCase):
     def test_pause_finds_a_summary_writing_from_a_replaced_store(self) -> None:
         config, state = self._runtime(collect_memo_sec=0)
         app = self._app(config, state)
-        grant = reading_policy.summary_job_status(config, now=NOW, admit=True)
+        grant = lane_permission.summary_job_status(config, now=NOW, admit=True)
         job = summary_jobs.Job("old", "claude", "s1", NOW, "", 0, 1, pause_id=grant["pause_id"])
         state.summary_jobs["claude:s1"] = job
         group = runtime_supervise.Group(mock.Mock())

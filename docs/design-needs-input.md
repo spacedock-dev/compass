@@ -563,7 +563,7 @@ second one: a pending ask is keyed on its registration id, so the key a question
 way a session's does and the one cursor walks both.
 
 The same reasoning is why the queue's order is published by the server rather than derived in the
-page. `row_order()` in `aggregate.py` ranks blocked rows by `blocked_since`; both views render that
+page. `row_order()` in `board_rows.py` ranks blocked rows by `blocked_since`; both views render that
 order rather than each re-deriving it, so the band and the ledger cannot name a different gate at the
 head. `waitingQueue()` merges the pending questions into that order without re-sorting either list,
 which is what let the page hold one order over both kinds without the page inventing a ranking of its
@@ -985,7 +985,7 @@ its other gates. One uninterrupted silent tool call can yield one false quiet si
 crossings require renewed working evidence. The floor limits interruptions, not turns: a later real
 turn inside it can be suppressed, and a long turn with renewed activity can nudge again after it.
 Constructor counts are what the tests measure, not operating-system banner alerts. Dismissed rows
-are already removed in `aggregate._subtract_dismissed` before assembly; the browser reads no
+are already removed in `board_rows._subtract_dismissed` before assembly; the browser reads no
 dismissal store.
 
 ### Rejected

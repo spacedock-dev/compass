@@ -27,6 +27,7 @@ from compass_runtime import (
     aggregate,
     claude_data,
     correction,
+    harness_registry,
     message_events,
     observer,
     project_context,
@@ -295,7 +296,7 @@ class ACommandIsNeverShownWholeWhenItWasCutTest(_SlashSession):
         def collect(*_: Any) -> list[dict[str, Any]]:
             return [_row()]
 
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude", label="Claude", discover=lambda *_: True, collect=collect
         )
         application = aggregate.Application(

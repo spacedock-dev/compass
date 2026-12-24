@@ -20,7 +20,14 @@ from typing import Any, override
 from unittest import mock
 from urllib.parse import urlparse
 
-from compass_runtime import http_api, live_lease, live_monitor, monitor_store, reading_policy
+from compass_runtime import (
+    http_api,
+    lane_permission,
+    live_lease,
+    live_monitor,
+    monitor_store,
+    reading_policy,
+)
 from compass_runtime import terminal_client as client
 from compass_runtime.state import build_runtime_state
 
@@ -109,7 +116,7 @@ class ProcessTest(unittest.TestCase):
                     outer.accepted_beats.append(payload["tab_id"])
                 if payload["action"] == "start" and answer["ok"]:
                     where = answer["state"]["destination"]
-                    notice = reading_policy.note(
+                    notice = lane_permission.note(
                         config,
                         kind="monitor",
                         provider=live_monitor.PROVIDER,

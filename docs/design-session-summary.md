@@ -342,13 +342,13 @@ until a later change adds their record they say they cannot be summarized.
 
 | Part | Where |
 | -- | -- |
-| The notice, the default-on grants and the off switches for every reader-started call | `reading_policy.py`, `reading_route.py` and the session page's "What is sent" popover |
+| The notice, the default-on grants and the off switches for every reader-started call | `reading_policy.py`, `lane_permission.py`, `reading_route.py` and the session page's "What is sent" popover |
 | The in-order, paged read with fact ids and fingerprints | `session_source.py`, reusing `record_pages.py` message facts and the tool classification in `check_results.py` and `tool_tally.py` |
 | The deterministic outline | `session_outline.py`, served on `/api/project-context` as `sources.outline` for a focused session only |
 | The What the session has done card and the outline drawn in it | `frontend/src/sessions/WhatItDid.tsx` and `outline.ts`, parsing `sources.outline` in `frontend/src/api/outline.ts` |
 | The summary drawn in that card, its controls, its notice and the departure marks | `frontend/src/sessions/SummaryParts.tsx`, `summary.ts`, `summaryState.ts`, `summaryActions.ts`, `summaryHeld.ts` and `summaryMarks.ts`, parsing `sources.summary` and the board's `summaries` block in `frontend/src/api/summary.ts` |
 | The summary producer and its closed-shape parser | `session_summary.py` |
-| The multi-part job, its ceilings and its own rolling cap | `summary_jobs.py`, `session_summary.py`, `reading_policy.py` and `config.py` |
+| The multi-part job, its ceilings and its own rolling cap | `summary_jobs.py`, `session_summary.py`, `lane_permission.py`, `reading_policy.py` and `config.py` |
 | The summary store, Delete summary and `--forget` | `summary_store.py`, `summary_jobs.py`, `http_api.py` and `cli.py` |
 | The one-column page and the retired More | `frontend/src/sessions/SessionDetail.tsx` |
 | The ceilings' numbers | The measurement of a model summary against a deterministic outline |
@@ -530,7 +530,7 @@ supported. Every other harness returns `unsupported`, reason `harness_not_suppor
 model call. This does not widen the source's admission rules for Codex or any other harness.
 
 The producer reads no transcript and owns no store, cache, thread or subprocess. The caller keeps
-the frozen result. The production seam is **not** the reading policy's `GuardedModel`: its
+the frozen result. The production seam is **not** `guarded_model.GuardedModel`: its
 `__call__` always calls `reading_policy.reserve()`, which charges Analyze's one rolling ledger and
 refuses on Analyze's off switch and daily cap, both of which
 [Session summary calls](security/readings.md#session-summary-calls) forbids a summary to touch. The

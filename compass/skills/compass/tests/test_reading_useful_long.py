@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import (
     analyze_capacity,
+    guarded_model,
     reading_final_call,
     reading_ledger,
     reading_long_markers,
     reading_map_series,
     reading_passes,
-    reading_policy,
     reading_records,
     reading_source_collect,
     reading_wording,
@@ -133,7 +133,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
             if o.row.get("subject") == reading_records.CHECK_SUBJECT
         )
 
-    def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
+    def model_for(self, ordinal: int) -> guarded_model.GuardedModel:
         def reserve(prompt: str, cap: int) -> reading_long_markers.Permit:
             self.assertEqual(8192, cap)
             request = self.marker.fixture.request(self.marker.owner, ordinal)
@@ -187,7 +187,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
                 }
             ), "ok"
 
-        return reading_policy.GuardedModel(
+        return guarded_model.GuardedModel(
             self.marker.fixture.config,
             transport,
             lambda: 100,

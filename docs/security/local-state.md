@@ -856,7 +856,7 @@ rule in [Tool output in a Claude Code reading](readings.md#tool-output-in-a-clau
 
 ## Published text (credential redaction)
 
-Transcripts keep prompts verbatim, including pasted keys. In `aggregate`'s two tables,
+Transcripts keep prompts verbatim, including pasted keys. In `board_rows`'s two tables,
 the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. The same sweep checks the instruction line's `text`.
@@ -915,7 +915,7 @@ assignments. Their kind stays visible as `sk-lf-…REDACTED` or
 
 `rows.redact_secrets` runs through `rows.safe_text` for most published strings,
 `rows.redact_clip` for the other nine collectors' hand-built `title` and `last_prompt`,
-and the `aggregate` row sweep. Ask answers index agent-written options.
+and the `board_rows` row sweep. Ask answers index agent-written options.
 
 Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe signing,
 SendGrid, Slack rotation, GitLab, Supabase, Vault, Groq, xAI, Replicate, Perplexity, age,

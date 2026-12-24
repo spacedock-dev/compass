@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, observer, reading_ledger, reading_wording, records
+from compass_runtime import (
+    aggregate,
+    harness_registry,
+    observer,
+    reading_ledger,
+    reading_wording,
+    records,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import events as runtime_events
 from compass_runtime import sessions as runtime_sessions
@@ -1904,7 +1911,7 @@ class PublishedSessionFieldSetTest(HarnessContractTestCase):
             config, state = make_runtime(
                 state_dir=Path(tmp), annotations_enabled=False, dismissals_enabled=False
             )
-            spec = aggregate.HarnessSpec(
+            spec = harness_registry.HarnessSpec(
                 key="pi",
                 label="Pi",
                 discover=lambda *_: True,

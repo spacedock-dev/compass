@@ -35,7 +35,9 @@ from compass_runtime import (
     codex_reading,
     departures,
     focused_context,
+    harness_registry,
     http_api,
+    lane_permission,
     lifecycle,
     live_monitor,
     notifications,
@@ -457,7 +459,7 @@ class CompassServerTest(RuntimeTestCase):
         # report the window it was asked for, not the configured default.
         # Mutation-checked: dropping build_app()'s window override, so every
         # request silently used the configured window, passed the suite.
-        with mock.patch.object(aggregate, "default_harnesses", lambda **_kw: ()):
+        with mock.patch.object(harness_registry, "default_harnesses", lambda **_kw: ()):
             requested = json.loads(collect_json(6, False))
             default = json.loads(collect_json(24, False))
 
@@ -471,9 +473,11 @@ class CompassServerTest(RuntimeTestCase):
         def fail(*_args: object) -> list[dict[str, Any]]:
             raise RuntimeError("broken store")
 
-        harnesses = (aggregate.HarnessSpec("test", "Test", lambda _config, _state: True, fail),)
+        harnesses = (
+            harness_registry.HarnessSpec("test", "Test", lambda _config, _state: True, fail),
+        )
         with (
-            mock.patch.object(aggregate, "default_harnesses", lambda **_kw: harnesses),
+            mock.patch.object(harness_registry, "default_harnesses", lambda **_kw: harnesses),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             result = collect(24, False)
@@ -1881,7 +1885,7 @@ class AskEndpointTest(RuntimeTestCase):
         application = aggregate.Application(
             config,
             state,
-            aggregate.default_harnesses(),
+            harness_registry.default_harnesses(),
             native_notifier=notifications.native_notifier,
             popup_notifier=boom,
             diagnostic_sink=lambda _line: None,
@@ -6000,7 +6004,7 @@ class ReadingRouteTest(unittest.TestCase):
             row.update(row_over)
             return [row]
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
         )
 
@@ -6468,7 +6472,7 @@ class ReadingRouteTest(unittest.TestCase):
             ) as permission,
             mock.patch.object(annotation_store, "adopt", return_value="refused") as adopt,
             mock.patch.object(live_monitor, "start_with_priority") as slot,
-            mock.patch.object(reading_policy, "note") as note,
+            mock.patch.object(lane_permission, "note") as note,
             mock.patch.object(focused_context, "_read_ci") as ci,
         ):
             status, raw = self._post(port, payload)
@@ -12286,7 +12290,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
                 self.assertEqual("", error.getvalue())
             model.assert_not_called()
             start.assert_not_called()
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=time.time())["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=time.time())["used"])
 
     def test_a_person_cancel_request_names_only_the_job_their_terminal_started(self) -> None:
         handler = self.handler(body=b'{"harness":"claude","sid":"root","expected_job":"old"}')
@@ -12573,7 +12577,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             self.assertEqual(202, first._send.call_args.args[2])
             wait_job(self.application, "claude", "root", timeout=WAIT_SEC)
             calls = len(model.prompts)
-            used = reading_policy.summary_status(self.config, now=self.application.clock())["used"]
+            used = lane_permission.summary_status(self.config, now=self.application.clock())["used"]
             second = self.request_summary()
             self.assertEqual("summary-exists", json.loads(second._send.call_args.args[0])["reason"])
             focused = self.handler()
@@ -12587,7 +12591,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             self.assertEqual(calls, len(model.prompts))
             self.assertEqual(
                 used,
-                reading_policy.summary_status(self.config, now=self.application.clock())["used"],
+                lane_permission.summary_status(self.config, now=self.application.clock())["used"],
             )
             self.assertEqual(2, used)
 
@@ -12678,7 +12682,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         self.assertEqual("planned_calls", job["reason"])
         self.assertEqual(1, job["largest_read"]["calls"])
         self.assertEqual(
-            0, reading_policy.summary_status(self.config, now=self.application.clock())["used"]
+            0, lane_permission.summary_status(self.config, now=self.application.clock())["used"]
         )
 
     def test_limited_update_keeps_the_saved_summary_and_makes_no_call(self) -> None:
@@ -13039,7 +13043,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
         self.assertTrue(annotation_store.is_discarded(entry))
 
     def test_consent_route_does_not_touch_reading_or_goal_and_off_survives_restart(self) -> None:
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="goal",
             provider="codex",
@@ -13056,13 +13060,13 @@ class SummaryJobHTTPTest(unittest.TestCase):
             self.assertEqual(before, reading_policy.status(self.config, now=100.0))
         config, _ = make_runtime(state_home=self.temp.name, state_dir=Path(self.temp.name))
         self.assertEqual(
-            "summaries-off", reading_policy.summary_status(config, now=100.0)["reason"]
+            "summaries-off", lane_permission.summary_status(config, now=100.0)["reason"]
         )
 
     def test_pause_and_resume_leave_the_summary_switch_exactly_as_stored(self) -> None:
         for allowed in (False, True):
             reading_policy.set_consent(self.config, True, now=100.0)
-            original = reading_policy.set_summary_consent(self.config, allowed, now=100.0)
+            original = lane_permission.set_summary_consent(self.config, allowed, now=100.0)
             pause = self.handler(
                 "/api/reading",
                 b'{"consent":"off","press":true,"observer_model":1}',
@@ -13091,7 +13095,7 @@ class SummaryJobHTTPTest(unittest.TestCase):
             resume.do_POST()
             self.assertEqual(200, resume._send.call_args.args[2])
             self.assertEqual({}, self.state.summary_jobs)
-            self.assertEqual(original, reading_policy.summary_status(self.config, now=100.0))
+            self.assertEqual(original, lane_permission.summary_status(self.config, now=100.0))
 
     def test_malformed_summary_values_are_refused_without_model_work(self) -> None:
         payload: dict[str, Any]

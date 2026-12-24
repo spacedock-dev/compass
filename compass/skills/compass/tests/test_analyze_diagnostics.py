@@ -19,9 +19,9 @@ from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
     claude_settings,
+    guarded_model,
     reading,
     reading_jobs,
-    reading_policy,
     reading_prompt,
     reading_records,
     reading_wording,
@@ -245,7 +245,7 @@ class ProducerDiagnosticTest(unittest.TestCase):
             self.prompts.append(prompt)
             return "{}", "ok"
 
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config,
             model,
             lambda: 200.0,
@@ -962,7 +962,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
 
     def test_the_closed_copy_rides_the_guard_into_the_producer_snapshot(self) -> None:
         snapshots: list[dict[str, Any]] = []
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config,
             self.model(stdout=CLI_OVERFLOW),
             lambda: 200.0,
@@ -994,7 +994,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
     def test_a_guard_whose_model_never_ran_reports_no_failure(self) -> None:
         model = self.model(stdout=CLI_OVERFLOW)
         model("x", output_cap_bytes=64)
-        guarded = reading_policy.GuardedModel(self.config, model, lambda: 200.0)
+        guarded = guarded_model.GuardedModel(self.config, model, lambda: 200.0)
         self.assertIsNone(guarded.cli_failure)
 
     def test_the_sized_sentence_is_chosen_only_for_a_context_limit(self) -> None:

@@ -25,6 +25,7 @@ from compass_runtime import (
     cli,
     focused_context,
     footer_lines,
+    harness_registry,
     observation,
     project_context,
     reading_evidence,
@@ -1100,7 +1101,7 @@ class FooterRowProgressTest(_RowProgress):
         app = self.cold()
         app.harnesses = tuple(
             spec
-            for spec in aggregate.default_harnesses(usage_fetch_enabled=False)
+            for spec in harness_registry.default_harnesses(usage_fetch_enabled=False)
             if spec.key == "claude"
         )
         (session,) = [row for row in app.collect(show_all=False)["sessions"] if row["sid"] == sid]

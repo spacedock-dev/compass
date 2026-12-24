@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import analyze_diagnostics, reading_long_jobs, supervise
+from compass_runtime import analyze_diagnostics, lane_permission, reading_long_jobs, supervise
 from compass_runtime import io as runtime_io
 from compass_runtime import reading_policy as policy
 
@@ -321,7 +321,7 @@ class LongMarkerTest(unittest.TestCase):
 
     def test_malformed_observation_and_private_extra_fields_never_reach_disk(self) -> None:
         module = self.module()
-        policy.note(
+        lane_permission.note(
             self.config,
             kind="reading",
             provider="claude",

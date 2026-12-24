@@ -15,7 +15,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import aggregate, cli, declared_sessions, lifecycle, observation
+from compass_runtime import (
+    aggregate,
+    cli,
+    declared_sessions,
+    harness_registry,
+    lifecycle,
+    observation,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import declared_parent_store as store
 from compass_runtime import io as runtime_io
@@ -394,7 +401,7 @@ class DurableClaims(unittest.TestCase):
             self.config,
             self.state,
             (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     "claude",
                     "Claude",
                     lambda *_: True,

@@ -30,7 +30,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Self
 from unittest import mock
 
-from compass_runtime import aggregate, cli, diagnostics, http_api, quota, sessions
+from compass_runtime import aggregate, cli, diagnostics, harness_registry, http_api, quota, sessions
 from compass_runtime.collectors import claude as claude_collector
 from compass_runtime.collectors import codex as codex_collector
 from compass_runtime.collectors import cursor as cursor_collector
@@ -1466,7 +1466,7 @@ class NoFetchWithoutConsentTest(RuntimeTestCase):
             application = aggregate.Application(
                 config,
                 state,
-                aggregate.default_harnesses(),
+                harness_registry.default_harnesses(),
                 native_notifier=lambda _p: "",
                 popup_notifier=lambda _t, _m: None,
                 diagnostic_sink=lambda _line: None,
@@ -2295,7 +2295,7 @@ class ClaudeReceiptDisclosureTest(unittest.TestCase):
             application = aggregate.Application(
                 config,
                 state,
-                aggregate.default_harnesses(),
+                harness_registry.default_harnesses(),
                 native_notifier=lambda _p: "",
                 popup_notifier=lambda _t, _m: None,
                 diagnostic_sink=sink.append,

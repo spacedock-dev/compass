@@ -18,9 +18,11 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    board_rows,
     command_reads,
     entry,
     harness_prompts,
+    harness_registry,
     http_api,
     link_hosts,
     notifications,
@@ -90,7 +92,7 @@ class ApplicationIsolationTest(unittest.TestCase):
         usage_entries: list[dict[str, Any]] | None = None,
         usage_error: BaseException | None = None,
         usage_is_fetch: bool = False,
-    ) -> aggregate.HarnessSpec:
+    ) -> harness_registry.HarnessSpec:
         """A runtime-native harness: it reads the config and state it is given."""
 
         def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
@@ -118,7 +120,7 @@ class ApplicationIsolationTest(unittest.TestCase):
                 rows.append(row)
             return rows
 
-        usage: aggregate.UsageProvider | None = None
+        usage: harness_registry.UsageProvider | None = None
         if usage_entries is not None or usage_error is not None:
 
             def usage(
@@ -132,7 +134,7 @@ class ApplicationIsolationTest(unittest.TestCase):
                     raise usage_error
                 return list(usage_entries or [])
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=key,
             label=key.title(),
             discover=discover,
@@ -148,7 +150,7 @@ class ApplicationIsolationTest(unittest.TestCase):
         reports_rate: bool,
         rate_per_min: int = 0,
         active: bool = False,
-    ) -> aggregate.HarnessSpec:
+    ) -> harness_registry.HarnessSpec:
         def collect(
             config: RuntimeConfig,
             state: RuntimeState,
@@ -166,7 +168,7 @@ class ApplicationIsolationTest(unittest.TestCase):
             )
             return [row]
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=key,
             label=key.title(),
             discover=lambda _config, _state: True,
@@ -181,7 +183,7 @@ class ApplicationIsolationTest(unittest.TestCase):
         started: float,
         clock: float,
         notifier: str,
-        harnesses: tuple[aggregate.HarnessSpec, ...],
+        harnesses: tuple[harness_registry.HarnessSpec, ...],
         platform_name: str = "linux",
     ) -> tuple[aggregate.Application, RuntimeConfig, RuntimeState, list[str], list[str]]:
         config, state = make_runtime(started=started, home=home, platform_name=platform_name)
@@ -485,7 +487,11 @@ class ApplicationIsolationTest(unittest.TestCase):
         application = aggregate.Application(
             config,
             state,
-            (aggregate.HarnessSpec(key="a", label="A", discover=lambda *_: True, collect=collect),),
+            (
+                harness_registry.HarnessSpec(
+                    key="a", label="A", discover=lambda *_: True, collect=collect
+                ),
+            ),
             native_notifier=lambda _platform: "",
             popup_notifier=lambda *_: None,
             diagnostic_sink=lambda _message: None,
@@ -587,7 +593,9 @@ class ApplicationIsolationTest(unittest.TestCase):
         # --no-usage. Antigravity is included by name: its quota is pushed in
         # rather than fetched, but the flag still drops it, because turning
         # usage off means the whole section.
-        rows = {spec.key: spec for spec in aggregate.default_harnesses(usage_fetch_enabled=False)}
+        rows = {
+            spec.key: spec for spec in harness_registry.default_harnesses(usage_fetch_enabled=False)
+        }
         default_rows = {spec.key: spec for spec in REGISTRY}
         gated = {key for key, spec in default_rows.items() if spec.usage_is_fetch} | {"antigravity"}
         self.assertEqual({"claude", "cursor", "antigravity"}, gated)
@@ -861,7 +869,7 @@ class HarnessRegistryTest(RuntimeTestCase):
                 config, state = runtime()
                 with state.hook_lock:
                     state.hook_notifications[prefix] = {"ts": now, "message": "permission"}
-                spec = next(s for s in aggregate.default_harnesses() if s.key == "claude")
+                spec = next(s for s in harness_registry.default_harnesses() if s.key == "claude")
                 application = aggregate.Application(
                     config,
                     state,
@@ -891,7 +899,7 @@ class HarnessRegistryTest(RuntimeTestCase):
         # common case here "unknown is asking you".
         application = aggregate.Application(
             *make_runtime(),
-            aggregate.default_harnesses(),
+            harness_registry.default_harnesses(),
             native_notifier=lambda _platform: "",
             popup_notifier=lambda _title, _message: None,
             diagnostic_sink=lambda _line: None,
@@ -904,7 +912,7 @@ class HarnessRegistryTest(RuntimeTestCase):
 
     def test_the_registry_keys_and_labels_match_the_runtime_default(self) -> None:
         # Nothing downstream may rewrite the registry the runtime declares.
-        runtime_registry = aggregate.default_harnesses()
+        runtime_registry = harness_registry.default_harnesses()
         self.assertEqual(
             [(spec.key, spec.label) for spec in runtime_registry],
             [(spec.key, spec.label) for spec in REGISTRY],
@@ -935,7 +943,7 @@ class PublishedTextSweepTest(unittest.TestCase):
             "state_detail": f"{self.FAKE}…",
             "tasks": [{"subject": self.FAKE, "activeForm": self.FAKE, "status": "in_progress"}],
         }
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertNotIn("A" * 20, json.dumps(row))
         self.assertIn(self.MARKER, row["state_detail"])
 
@@ -950,7 +958,7 @@ class PublishedTextSweepTest(unittest.TestCase):
                 make_config(), row, str(main / ".claude" / "worktrees" / self.FAKE)
             )
         self.assertEqual(self.FAKE, row["worktree"])
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertNotIn("A" * 20, json.dumps(row))
         self.assertIn(self.MARKER, row["worktree"])
 
@@ -958,7 +966,7 @@ class PublishedTextSweepTest(unittest.TestCase):
         # On opencode this is the child session's own TITLE, which is the same
         # string the sweep redacts when that session is a parent row.
         row: Any = {"subagents": [{"name": f"reviewing {self.FAKE}", "model": None}]}
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertNotIn("A" * 20, json.dumps(row))
         self.assertIn(self.MARKER, row["subagents"][0]["name"])
 
@@ -972,7 +980,7 @@ class PublishedTextSweepTest(unittest.TestCase):
         row: Any = {
             "subagents": [{"name": f"reviewing {self.FAKE}", "parent": f"lead {self.FAKE}"}]
         }
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertNotIn("A" * 20, json.dumps(row))
         self.assertIn(self.MARKER, row["subagents"][0]["parent"])
 
@@ -1043,7 +1051,7 @@ class PublishedTextSweepTest(unittest.TestCase):
                 parent=arguments["parent"],
             )
             strings |= {key for key, value in element.items() if isinstance(value, str)}
-        swept = set(dict(aggregate._RAW_NESTED_TEXT)["subagents"])
+        swept = set(dict(board_rows._RAW_NESTED_TEXT)["subagents"])
         unaccounted = strings - swept - self.SAFE_TEXTED_ELEMENT_KEYS
         self.assertEqual(
             set(),
@@ -1060,7 +1068,7 @@ class PublishedTextSweepTest(unittest.TestCase):
         # collector that starts writing one is covered without being asked, and
         # this is the assertion that says so.
         row: Any = {"instruction": {"label": "asked", "text": f"deploy with {self.FAKE}"}}
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertNotIn("A" * 20, json.dumps(row))
         self.assertIn(self.MARKER, row["instruction"]["text"])
 
@@ -1068,7 +1076,7 @@ class PublishedTextSweepTest(unittest.TestCase):
         # Collectors are a failure boundary, so the sweep has to survive a row
         # whose lists hold something other than dicts.
         row: Any = {"tasks": ["not a task", None], "subagents": [42], "title": self.FAKE}
-        aggregate._redact_published_text([row])
+        board_rows._redact_published_text([row])
         self.assertIn(self.MARKER, row["title"])
 
 
@@ -1080,7 +1088,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `events` arrived with the overlay patch. `aggregate` applies overlays to
         # the rows it just collected and stays below `observation`, which owns the
         # ledger: the coordinator is reached through the `OverlaySource` protocol
-        # declared here, so the dependency does not invert.
+        # in `collection_lanes`, so the dependency does not invert.
         # `dismissals` arrived with the handled control. `aggregate` is the one
         # place that can subtract a cleared row before `summary` is counted, so
         # this edge is what keeps every published total honest; `dismissals` is a
@@ -1091,14 +1099,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # holds that. The alternative was one caller per collector, which is the
         # arrangement that left nine harnesses notifying nobody. `notifications`
         # imports no module that imports aggregate, so this stays inward.
-        # The credential filter arrived here through `records` (DRC-4267) and now comes
-        # from `redaction`. `safe_text` redacts every string that passes through it,
-        # and the hand-built row fields do not: the collectors slice `title`,
-        # `last_prompt`, `state_detail` and a subagent name straight out of the transcript.
-        # Aggregate is the one place that holds every row from every harness
-        # before it is published, so the sweep lives there rather than in ten
-        # collectors and whichever one is added next. `redaction` imports nothing
-        # above itself, so this stays inward.
         "compass_runtime.aggregate": {
             # A kept board can report an end after the reader closes the session page.
             "compass_runtime.session_outline",
@@ -1117,7 +1117,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.summary_store",
             # The summary grant on the board and each row's `summary.job` metadata.
             "compass_runtime.summary_jobs",
-            "compass_runtime.reading_policy",
             # The served page's build, so an open tab can tell it is stale
             # (regressions major 1, ui5).
             "compass_runtime.web",
@@ -1135,21 +1134,18 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.dismissals",
             "compass_runtime.ends",
             "compass_runtime.events",
-            "compass_runtime.git_status",
             "compass_runtime.io",
             "compass_runtime.notifications",
-            "compass_runtime.observer",
             "compass_runtime.quota",
             "compass_runtime.reach",
-            "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.snapshot",
             "compass_runtime.state",
             "compass_runtime.unasked",
-            "compass_runtime.redaction",
-            "compass_runtime.reading_ledger",
             "compass_runtime.reading_slot",
-            "compass_runtime.reading_wording",
+            "compass_runtime.board_rows",
+            "compass_runtime.collection_lanes",
+            "compass_runtime.harness_registry",
         },
         # Not a leaf: it re-reads a Claude Code transcript and recomputes fact
         # ids through `project_context`, as `direction_text` does, rather than
@@ -1312,6 +1308,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
+            "compass_runtime.guarded_model",
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
@@ -1363,6 +1360,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.web",
             # Startup asks the cut producer to remove abandoned private copies.
             "compass_runtime.frozen_facts",
+            "compass_runtime.harness_registry",
+            "compass_runtime.lane_permission",
         },
         # What `server.py` runs. `cli` is a function-local import by design: a short operation
         # must not load it (R-1). The walk counts that edge, so it is listed.
@@ -1781,6 +1780,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_wording",
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_verdict",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_map_series": {
             "compass_runtime.analyze_diagnostics",
@@ -1791,6 +1791,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_passes",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_records",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_map_call": {
             "compass_runtime.analyze_diagnostics",
@@ -1800,6 +1801,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_policy",
             "compass_runtime.reading_records",
             "compass_runtime.reading_prompt",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_maps": {
             "compass_runtime.reading_pass_context",
@@ -1904,6 +1906,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_route",
             "compass_runtime.supervise",
             "compass_runtime.reading_slot",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_long_history": {
             "compass_runtime.config",
@@ -1989,6 +1992,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_long_admission": {
             "compass_runtime.aggregate",
@@ -2025,7 +2029,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_map_series",
             "compass_runtime.reading_native",
             "compass_runtime.reading_passes",
-            "compass_runtime.reading_policy",
             "compass_runtime.reading_preparation",
             "compass_runtime.reading_source_collect",
             "compass_runtime.reading_source_inventory",
@@ -2033,6 +2036,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_preparation": {
             "compass_runtime.reading_pass_types",
@@ -2136,7 +2140,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # optional SQLite loading, and the runner says whether Compass is
         # stopping. It reaches no session or model producer.
         "compass_runtime.reading_policy": {
-            "compass_runtime.analyze_diagnostics",
             "compass_runtime.reading_long_jobs",
             "compass_runtime.config",
             "compass_runtime.io",
@@ -2250,6 +2253,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
+            "compass_runtime.lane_permission",
         },
         # The quota fetch: the whole outbound network surface, kept below the
         # collectors so the one provider that fetches shares nothing with the
@@ -2470,6 +2474,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
             "compass_runtime.harness_prompts",
+            "compass_runtime.guarded_model",
+            "compass_runtime.lane_permission",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2590,14 +2596,16 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.live_monitor",
-            "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
             "compass_runtime.supervise",
+            "compass_runtime.lane_permission",
         },
         # The Live monitor's check: the model-free level as its floor, the envelope the readings
         # use, the guarded model seam and its own ledger. It never imports the unasked lane or
         # notifications; `test_live_monitor` holds that.
         "compass_runtime.live_monitor": {
+            "compass_runtime.lane_permission",
+            "compass_runtime.guarded_model",
             "compass_runtime.config",
             "compass_runtime.levels",
             "compass_runtime.live_estimate",
@@ -2682,6 +2690,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.summary_source",
             "compass_runtime.summary_store",
             "compass_runtime.supervise",
+            "compass_runtime.lane_permission",
         },
         # A summary job's bounded collector owns no store or model. Its inputs and
         # cancellation/publication callbacks come from the job that runs it.
@@ -3422,6 +3431,51 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.recorded_departures",
             "compass_runtime.redaction",
             "compass_runtime.verdict_words",
+        },
+        "compass_runtime.harness_registry": {
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+        },
+        # The credential filter arrived here through `records` (DRC-4267) and now comes
+        # from `redaction`. `safe_text` redacts every string that passes through it,
+        # and the hand-built row fields do not: the collectors slice `title`,
+        # `last_prompt`, `state_detail` and a subagent name straight out of the transcript.
+        # This file is the one place that sees every row from every harness
+        # before it is published, so the sweep lives there rather than in ten
+        # collectors and whichever one is added next. `redaction` imports nothing
+        # above itself, so this stays inward.
+        "compass_runtime.board_rows": {
+            "compass_runtime.reading_wording",
+            "compass_runtime.reading_ledger",
+            "compass_runtime.annotations",
+            "compass_runtime.config",
+            "compass_runtime.deliveries",
+            "compass_runtime.departures",
+            "compass_runtime.dismissals",
+            "compass_runtime.observer",
+            "compass_runtime.reading_policy",
+            "compass_runtime.reading_route",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.sessions",
+        },
+        "compass_runtime.collection_lanes": {
+            "compass_runtime.events",
+            "compass_runtime.git_status",
+        },
+        "compass_runtime.guarded_model": {
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.config",
+            "compass_runtime.reading_policy",
+            "compass_runtime.supervise",
+        },
+        "compass_runtime.lane_permission": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.reading_policy",
+            "compass_runtime.supervise",
         },
     }
 
@@ -4262,7 +4316,7 @@ class RepeatingSourceContractsTest(unittest.TestCase):
     """DRC-4203 / AC-5: Registry/coverage makes no native AGY reporting claim, and statusline hook maps no wait."""
 
     def test_antigravity_does_not_claim_needs_input_reporting(self) -> None:
-        spec = next(h for h in aggregate.default_harnesses() if h.key == "antigravity")
+        spec = next(h for h in harness_registry.default_harnesses() if h.key == "antigravity")
         self.assertFalse(spec.reports_needs_input)
 
     def test_statusline_envelope_identifies_repeating_source(self) -> None:

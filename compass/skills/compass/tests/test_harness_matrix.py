@@ -21,8 +21,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import event_hook
 import statusline_hook
-from compass_runtime import aggregate, observer, reading_route, terminal_sessions
 from compass_runtime import collectors as collector_package
+from compass_runtime import harness_registry, observer, reading_route, terminal_sessions
 
 from .fixtures import _iso, _jsonl, build_codex, build_copilot, build_pi
 from .support import SERVER_PATH, HarnessContractTestCase
@@ -77,14 +77,14 @@ def read(relative: str) -> str:
 
 class HarnessMatrixTest(unittest.TestCase):
     def test_a_reader_finds_one_row_for_each_harness_the_board_supports(self) -> None:
-        keys = [spec.key for spec in aggregate.default_harnesses()]
+        keys = [spec.key for spec in harness_registry.default_harnesses()]
         self.assertEqual([NAMES[key] for key in keys], list(matrix()))
 
     def test_a_reader_is_told_a_harness_reports_waits_exactly_when_the_registry_says_it_does(
         self,
     ) -> None:
         rows = matrix()
-        for spec in aggregate.default_harnesses():
+        for spec in harness_registry.default_harnesses():
             cell = rows[NAMES[spec.key]]["Waits reported"]
             with self.subTest(harness=spec.key):
                 self.assertEqual(spec.reports_needs_input, cell.startswith("Yes"), cell)
@@ -95,7 +95,7 @@ class HarnessMatrixTest(unittest.TestCase):
         self,
     ) -> None:
         rows = matrix()
-        for spec in aggregate.default_harnesses():
+        for spec in harness_registry.default_harnesses():
             cell = rows[NAMES[spec.key]]["Desktop notification"]
             with self.subTest(harness=spec.key):
                 self.assertEqual(spec.reports_needs_input, not cell.startswith("None"), cell)

@@ -188,6 +188,7 @@ def main() -> int:
             "cli",
             "state",
             "aggregate",
+            "harness_registry",
             "http_api",
             "sessions",
             "interaction_prototype",
@@ -232,7 +233,7 @@ def main() -> int:
         row.update(active=True, state="idle", last_activity=time.time())
         harnesses = (
             (
-                modules["aggregate"].HarnessSpec(
+                modules["harness_registry"].HarnessSpec(
                     "codex", "Codex", lambda *_: True, lambda *_: [dict(row)]
                 ),
             )

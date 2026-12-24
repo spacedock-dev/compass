@@ -248,7 +248,7 @@ def build_server(*args: Any, **kwargs: Any) -> Any:
 
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = board.fixture_harnesses
+    cli.harness_registry.default_harnesses = board.fixture_harnesses
     cli.build_server = build_server
     project_context.collect = collect
     raise SystemExit(cli.main())

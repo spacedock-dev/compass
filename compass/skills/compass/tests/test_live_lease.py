@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import live_lease, live_monitor, reading_policy, reading_route
+from compass_runtime import lane_permission, live_lease, live_monitor, reading_policy, reading_route
 
 from .support import make_config
 from .test_live_monitor import GOAL, FakeRunner, facts
@@ -838,7 +838,7 @@ class ATerminalReaderGetsRealChecks(Rig):
         finally:
             leases.stop_all("stopped")
             worker.join(timeout=5)
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=self.now)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=self.now)["used"])
 
     def test_a_terminal_reader_in_a_working_loop_stops_at_the_boards_rolling_day_cap(self) -> None:
         leases, runner = self.make_real()
@@ -847,7 +847,7 @@ class ATerminalReaderGetsRealChecks(Rig):
         state = leases.state(HARNESS, SID)
         self.assertEqual((False, "cap"), (state["on"], state["last_end"]["reason"]))
         self.assertEqual(240, len(runner.calls))
-        self.assertEqual(240, reading_policy.monitor_status(self.config, now=self.now)["used"])
+        self.assertEqual(240, lane_permission.monitor_status(self.config, now=self.now)["used"])
 
 
 class TheTickerThread(Rig):

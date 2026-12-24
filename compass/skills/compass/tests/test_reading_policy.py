@@ -15,8 +15,15 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
+from compass_runtime import (
+    guarded_model,
+    lane_permission,
+    reading,
+    reading_policy,
+    reading_route,
+    supervise,
+)
 from compass_runtime import io as runtime_io
-from compass_runtime import reading, reading_policy, reading_route, supervise
 
 from .support import make_runtime
 
@@ -72,7 +79,7 @@ class ReadingPolicyTest(unittest.TestCase):
                         )
                     self.assertEqual("store-unavailable", answer["reason"])
                     self.assertFalse(answer["consent"])
-                    guarded = reading_policy.GuardedModel(
+                    guarded = guarded_model.GuardedModel(
                         self.config, self._unexpected_model_call, lambda: 101.0
                     )
                     with (
@@ -95,21 +102,21 @@ class ReadingPolicyTest(unittest.TestCase):
         for allowed in (False, True):
             with self.subTest(allowed=allowed):
                 reading_policy.set_consent(self.config, True, now=100.0)
-                before = reading_policy.set_summary_consent(self.config, allowed, now=100.0)
+                before = lane_permission.set_summary_consent(self.config, allowed, now=100.0)
                 reading_policy.set_consent(self.config, False, now=101.0)
                 for press in (True, False):
-                    paused = reading_policy.set_summary_consent(self.config, press, now=102.0)
+                    paused = lane_permission.set_summary_consent(self.config, press, now=102.0)
                     self.assertEqual("model-calls-paused", paused["reason"])
                     self.assertEqual(not allowed, paused["off"])
                     self.assertEqual(before["generation"], paused["generation"])
                 self.assertEqual(
                     "model-calls-paused",
-                    reading_policy.reserve_summary(self.config, now=103.0, receipt="paused")[
+                    lane_permission.reserve_summary(self.config, now=103.0, receipt="paused")[
                         "reason"
                     ],
                 )
                 reading_policy.set_consent(self.config, True, now=104.0)
-                self.assertEqual(before, reading_policy.summary_status(self.config, now=100.0))
+                self.assertEqual(before, lane_permission.summary_status(self.config, now=100.0))
 
     def test_damaged_lineage_never_advertises_a_pause_id(self) -> None:
         reading_policy.pause(self.config, now=100)
@@ -171,14 +178,14 @@ class ReadingPolicyTest(unittest.TestCase):
         self.assertTrue(answer["consent"])
         self.assertEqual(dict.fromkeys(reading_policy.PROVIDERS, False), answer["providers"])
         self.assertEqual("", reading_policy.reserve(self.config, now=102.0)["reason"])
-        self.assertEqual("", reading_policy.summary_status(self.config, now=102.0)["reason"])
+        self.assertEqual("", lane_permission.summary_status(self.config, now=102.0)["reason"])
 
     def test_forget_stores_summaries_off_through_a_later_resume(self) -> None:
         for paused_first in (False, True):
             with self.subTest(paused_first=paused_first):
                 reading_policy.set_consent(self.config, True, now=100.0)
-                reading_policy.set_summary_consent(self.config, True, now=100.0)
-                reading_policy.note(
+                lane_permission.set_summary_consent(self.config, True, now=100.0)
+                lane_permission.note(
                     self.config,
                     kind="summary",
                     provider="claude",
@@ -189,15 +196,15 @@ class ReadingPolicyTest(unittest.TestCase):
                 )
                 if paused_first:
                     reading_policy.set_consent(self.config, False, now=100.5)
-                self.assertTrue(reading_policy.forget(self.config, now=101.0))
+                self.assertTrue(lane_permission.forget(self.config, now=101.0))
                 reading_policy.resume(self.config, now=102.0)
-                answer = reading_policy.summary_status(self.config, now=103.0)
+                answer = lane_permission.summary_status(self.config, now=103.0)
                 self.assertTrue(answer["off"])
                 self.assertEqual("summaries-off", answer["reason"])
                 self.assertNotIn("summary", answer["notices"])
                 self.assertEqual(
                     "summaries-off",
-                    reading_policy.reserve_summary(self.config, now=103.0, receipt="forgot")[
+                    lane_permission.reserve_summary(self.config, now=103.0, receipt="forgot")[
                         "reason"
                     ],
                 )
@@ -236,7 +243,7 @@ class ReadingPolicyTest(unittest.TestCase):
             db.execute("INSERT INTO permission VALUES (1, 0)")
             db.commit()
         self.assertEqual(
-            "model-calls-paused", reading_policy.summary_status(self.config, now=100.0)["reason"]
+            "model-calls-paused", lane_permission.summary_status(self.config, now=100.0)["reason"]
         )
         answer = reading_policy.resume(self.config, now=101.0)
         self.assertFalse(answer["off"])
@@ -252,7 +259,7 @@ class ReadingPolicyTest(unittest.TestCase):
             destination="Anthropic",
             tool_output="Anthropic",
         )
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="goal",
             provider="codex",
@@ -263,7 +270,7 @@ class ReadingPolicyTest(unittest.TestCase):
         )
         before = reading_policy.status(self.config, now=100.0)
         for allowed in (False, True):
-            reading_policy.set_summary_consent(self.config, allowed, now=101.0)
+            lane_permission.set_summary_consent(self.config, allowed, now=101.0)
             self.assertEqual(before, reading_policy.status(self.config, now=100.0))
 
     def test_summary_status_reads_without_a_write_lock_or_schema_writes(self) -> None:
@@ -273,22 +280,22 @@ class ReadingPolicyTest(unittest.TestCase):
         with contextlib.closing(runtime_io.sqlite_module.connect(path)) as db:
             before = sorted(row[0] for row in db.execute("SELECT name FROM sqlite_master"))
         self.assertNotIn("summary_spends", before)
-        answer = reading_policy.summary_status(self.config, now=100.0)
+        answer = lane_permission.summary_status(self.config, now=100.0)
         self.assertEqual(("", 0, True), (answer["reason"], answer["used"], answer["consent"]))
         with contextlib.closing(runtime_io.sqlite_module.connect(path)) as db:
             after = sorted(row[0] for row in db.execute("SELECT name FROM sqlite_master"))
         self.assertEqual(before, after)
         # Another dashboard holding the write lock does not hold up a board read.
-        reading_policy.reserve_summary(self.config, now=100.0, receipt="one")
+        lane_permission.reserve_summary(self.config, now=100.0, receipt="one")
         with contextlib.closing(
             runtime_io.sqlite_module.connect(path, isolation_level=None, timeout=0)
         ) as writer:
             writer.execute("BEGIN IMMEDIATE")
-            answer = reading_policy.summary_status(self.config, now=100.0)
+            answer = lane_permission.summary_status(self.config, now=100.0)
             writer.execute("ROLLBACK")
         self.assertEqual(("", 1), (answer["reason"], answer["used"]))
         # The window is the read's own filter; pruning stays on the write paths.
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=100.0 + 86_401)["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=100.0 + 86_401)["used"])
 
     def test_pause_then_resume_shows_the_summary_notice_again(self) -> None:
         # SECURITY.md: Pause model calls clears the notices and Resume shows each again on the
@@ -315,8 +322,8 @@ class ReadingPolicyTest(unittest.TestCase):
             "content": 1,
             "tool_output": "",
         }
-        self.assertIsNotNone(reading_policy.note(self.config, **args, now=100.0))
-        reading_policy.note(
+        self.assertIsNotNone(lane_permission.note(self.config, **args, now=100.0))
+        lane_permission.note(
             self.config,
             kind="reading",
             provider="claude",
@@ -326,11 +333,13 @@ class ReadingPolicyTest(unittest.TestCase):
             now=100.0,
         )
         reading_policy.set_consent(self.config, False, now=101.0)
-        self.assertEqual({}, reading_policy.summary_status(self.config, now=102.0)["notices"])
+        self.assertEqual({}, lane_permission.summary_status(self.config, now=102.0)["notices"])
         answer = reading_policy.resume(self.config, now=103.0)
         self.assertEqual({}, answer["notices"])
         self.assertTrue(
-            reading_policy.notice_due(reading_policy.summary_status(self.config, now=104.0), **args)
+            reading_policy.notice_due(
+                lane_permission.summary_status(self.config, now=104.0), **args
+            )
         )
 
     def test_fresh_store_is_on_without_explicit_unasked_coverage(self) -> None:
@@ -380,7 +389,7 @@ class ReadingPolicyTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     "model-calls-paused",
-                    reading_policy.reserve_summary(self.config, now=100.0, receipt="upgrade")[
+                    lane_permission.reserve_summary(self.config, now=100.0, receipt="upgrade")[
                         "reason"
                     ],
                 )
@@ -399,7 +408,7 @@ class ReadingPolicyTest(unittest.TestCase):
                 "tool_output": "Anthropic",
                 "now": 100.0,
             }
-            return reading_policy.note(self.config, **{**args, **changes})
+            return lane_permission.note(self.config, **{**args, **changes})
 
         first = note()
         self.assertEqual("Anthropic", first["destination"])
@@ -432,11 +441,11 @@ class ReadingPolicyTest(unittest.TestCase):
         }
         reading_policy.store_path(self.config).write_bytes(b"not sqlite")
         with self.assertRaises(reading_policy.RefusedError) as caught:
-            reading_policy.note(self.config, **args)
+            lane_permission.note(self.config, **args)
         self.assertEqual("store-unavailable", caught.exception.answer["reason"])
         reading_policy.store_path(self.config).unlink()
         config, _ = make_runtime(state_dir=self.config.state_dir, model_calls_disabled=True)
-        self.assertIsNone(reading_policy.note(config, **args))
+        self.assertIsNone(lane_permission.note(config, **args))
         self.assertFalse(reading_policy.store_path(config).exists())
 
     def test_either_legacy_or_provider_off_alone_blocks_reader_calls(self) -> None:
@@ -461,7 +470,7 @@ class ReadingPolicyTest(unittest.TestCase):
                 reading_policy.store_path(self.config).unlink()
 
     def test_old_build_turn_off_also_clears_the_notice_rows(self) -> None:
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="reading",
             provider="codex",
@@ -480,7 +489,7 @@ class ReadingPolicyTest(unittest.TestCase):
         ):
             with self.subTest(table=table):
                 reading_policy.set_consent(self.config, True, now=101.0)
-                reading_policy.note(
+                lane_permission.note(
                     self.config,
                     kind="goal",
                     provider="codex",
@@ -545,7 +554,7 @@ class ReadingPolicyTest(unittest.TestCase):
             (reading_policy.WORDS_CONTENT_VERSION, ""),
         ) * 2
         shown = [
-            reading_policy.note(
+            lane_permission.note(
                 self.config,
                 kind="reading",
                 provider="claude",
@@ -562,7 +571,7 @@ class ReadingPolicyTest(unittest.TestCase):
             state_dir=Path(self.home.name) / "narrow", state_home=self.home.name
         )[0]
         shown = [
-            reading_policy.note(
+            lane_permission.note(
                 narrow_first,
                 kind="reading",
                 provider="claude",
@@ -577,7 +586,7 @@ class ReadingPolicyTest(unittest.TestCase):
         self.assertEqual([True, True, False], shown)
 
     def test_a_tampered_notice_row_is_not_published(self) -> None:
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="goal",
             provider="codex",
@@ -612,13 +621,13 @@ class ReadingPolicyTest(unittest.TestCase):
             "content": reading_policy.WORDS_CONTENT_VERSION,
             "tool_output": "",
         }
-        first = reading_policy.note(self.config, **args, now=100.0)
+        first = lane_permission.note(self.config, **args, now=100.0)
         assert first is not None
-        reading_policy.retract(self.config, first)
+        lane_permission.retract(self.config, first)
         self.assertEqual({}, reading_policy.status(self.config, now=101.0)["notices"])
-        again = reading_policy.note(self.config, **args, now=102.0)
+        again = lane_permission.note(self.config, **args, now=102.0)
         self.assertIsNotNone(again)
-        reading_policy.retract(self.config, first)
+        lane_permission.retract(self.config, first)
         self.assertEqual(
             again, reading_policy.status(self.config, now=103.0)["notices"]["reading"]["codex"]
         )
@@ -631,7 +640,7 @@ class ReadingPolicyTest(unittest.TestCase):
         answer = reading_policy.set_consent(self.config, False, now=102.0)
         self.assertFalse(answer["consent"])
         self.assertEqual(1, answer["used"])
-        self.assertTrue(reading_policy.forget(self.config, now=103.0))
+        self.assertTrue(lane_permission.forget(self.config, now=103.0))
         self.assertEqual(1, reading_policy.status(self.config, now=103.0)["used"])
 
     def test_a_narrow_allow_retains_a_wider_allow_only_at_the_same_destination(self) -> None:
@@ -755,7 +764,7 @@ class ReadingPolicyTest(unittest.TestCase):
                 model = reading.CodexReadingModel(
                     self.config, binary_resolver=mock.Mock(return_value=binary)
                 )
-                guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0)
+                guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0)
                 self.assertEqual(("", "unavailable"), guarded("prompt", output_cap_bytes=100))
                 self.assertEqual(0, reading_policy.status(self.config, now=100.0)["used"])
 
@@ -771,7 +780,7 @@ class ReadingPolicyTest(unittest.TestCase):
     def test_failed_model_attempt_is_charged_without_a_refund(self) -> None:
         reading_policy.set_consent(self.config, True, now=100.0)
         model = mock.Mock(side_effect=TimeoutError)
-        guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0)
+        guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0)
         with self.assertRaises(TimeoutError):
             guarded("prompt", output_cap_bytes=100)
         self.assertEqual(1, reading_policy.status(self.config, now=100.0)["used"])
@@ -788,7 +797,7 @@ class ReadingPolicyTest(unittest.TestCase):
             used_when_told.append(reading_policy.status(self.config, now=100.0)["used"])
 
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, on_reserved=reserved
         )
         reading_policy.set_consent(self.config, False, now=100.0)
@@ -806,7 +815,7 @@ class ReadingPolicyTest(unittest.TestCase):
     def test_a_marker_that_cannot_be_written_stops_the_call_before_it_spends(self) -> None:
         reading_policy.set_consent(self.config, True, now=100.0)
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, before_reserve=mock.Mock(side_effect=OSError)
         )
         with self.assertRaises(OSError):
@@ -821,7 +830,7 @@ class ReadingPolicyTest(unittest.TestCase):
         stopping = threading.Event()
         stopping.set()
         with mock.patch.object(supervise, "_SHUTDOWN", stopping):
-            guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0)
+            guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0)
             self.assertEqual(("", "closed"), guarded("prompt", output_cap_bytes=100))
         self.assertEqual(0, reading_policy.status(self.config, now=100.0)["used"])
         model.assert_not_called()
@@ -966,7 +975,7 @@ class PermissionIsPerProviderTest(unittest.TestCase):
                 if revoke == "off":
                     reading_policy.set_consent(self.config, False, now=100.0)
                 else:
-                    self.assertTrue(reading_policy.forget(self.config, now=100.0))
+                    self.assertTrue(lane_permission.forget(self.config, now=100.0))
                 self.assertFalse(self._consent("codex"))
                 self.assertFalse(self._consent("claude"))
                 self.assertEqual(used, reading_policy.status(self.config, now=100.0)["used"])
@@ -1015,7 +1024,7 @@ class PermissionIsPerProviderTest(unittest.TestCase):
 
     def test_a_guarded_claude_code_model_runs_without_explicit_permission(self) -> None:
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0, provider="claude")
+        guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0, provider="claude")
         self.assertEqual(("{}", "ok"), guarded("prompt", output_cap_bytes=100))
         self.assertEqual(1, model.call_count)
 
@@ -1024,7 +1033,7 @@ class PermissionIsPerProviderTest(unittest.TestCase):
         model = reading.ClaudeReadingModel(
             self.config, binary_resolver=mock.Mock(return_value=None)
         )
-        guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0, provider="claude")
+        guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0, provider="claude")
         self.assertEqual(("", "unavailable"), guarded("prompt", output_cap_bytes=100))
         self.assertEqual(0, reading_policy.status(self.config, now=100.0)["used"])
 
@@ -1079,7 +1088,7 @@ class AnAllowGivenBeforeToolOutputWasNamedDoesNotCoverIt(unittest.TestCase):
                 if revoke == "off":
                     reading_policy.set_consent(self.config, False, now=100.0)
                 else:
-                    reading_policy.forget(self.config, now=100.0)
+                    lane_permission.forget(self.config, now=100.0)
                 self.assertFalse(self._granted("codex", "OpenAI"))
 
     def test_a_store_that_cannot_be_read_grants_nothing(self) -> None:
@@ -1224,7 +1233,7 @@ class TheReservationIsTheStopsLineTest(unittest.TestCase):
 
     def test_the_guarded_seam_answers_a_stop_at_the_reservation_as_closed(self) -> None:
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(self.config, model, lambda: 100.0)
+        guarded = guarded_model.GuardedModel(self.config, model, lambda: 100.0)
         with self._stop_inside_the_transaction():
             self.assertEqual(("", "closed"), guarded("prompt", output_cap_bytes=100))
         model.assert_not_called()
@@ -1347,7 +1356,7 @@ class TheJobLedgerTest(unittest.TestCase):
 
     def test_the_guarded_seam_charges_under_the_id_its_marker_hook_names(self) -> None:
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, before_reserve=lambda: "j9"
         )
         guarded("prompt", output_cap_bytes=100)
@@ -1546,7 +1555,7 @@ class TheAllowForTheWordsIsBoundToItsDestination(unittest.TestCase):
     def test_the_job_admits_a_new_destination_without_an_allow(self) -> None:
         self._allow("Anthropic")
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, provider="claude", destination="gw.corp.example"
         )
         self.assertEqual(("{}", "ok"), guarded("prompt", output_cap_bytes=100))
@@ -1560,7 +1569,7 @@ class TheAllowForTheWordsIsBoundToItsDestination(unittest.TestCase):
         marked = mock.Mock(return_value="job-1")
         for now, refused in (("gw.corp.example", True), ("", True), ("Anthropic", False)):
             with self.subTest(now=now):
-                guarded = reading_policy.GuardedModel(
+                guarded = guarded_model.GuardedModel(
                     self.config,
                     model,
                     lambda: 100.0,

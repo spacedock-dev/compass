@@ -9,8 +9,9 @@ from importlib import import_module
 from pathlib import Path
 from unittest import mock
 
+from compass_runtime import annotations as annotation_store
 from compass_runtime import (
-    aggregate,
+    board_rows,
     deliveries,
     departures,
     levels,
@@ -21,7 +22,6 @@ from compass_runtime import (
     reading_wording,
     summary_jobs,
 )
-from compass_runtime import annotations as annotation_store
 
 from .support import make_runtime
 
@@ -122,7 +122,7 @@ def _sentences() -> dict[str, str]:
     state.annotations_trusted = False
     return {
         **reading_wording.WITHHELD,
-        **aggregate._BOARD_EXPLANATIONS,
+        **board_rows._BOARD_EXPLANATIONS,
         "idle without events": reading_ledger.withheld_sentence(
             reading_wording.WITHHELD_IDLE_UNKNOWN, {"harness": "claude", "acquisition": "poll"}
         ),
@@ -135,7 +135,7 @@ def _sentences() -> dict[str, str]:
         "direction unavailable": annotation_store.DIRECTION_UNAVAILABLE,
         "live estimate": levels.LIVE_SOURCE_LINE,
         "stored level": levels.ANALYSIS_SOURCE_LINE,
-        "desktop waiting body": aggregate._wait_popup_body(
+        "desktop waiting body": board_rows._wait_popup_body(
             {"project": "demo/app", "state_detail": ""}
         ),
         "waiting title": notifications.waiting_title("Claude Code"),

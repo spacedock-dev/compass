@@ -13,7 +13,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import io as runtime_io
-from compass_runtime import reading_policy, supervise
+from compass_runtime import lane_permission, reading_policy, supervise
 
 from .support import make_runtime
 
@@ -61,7 +61,7 @@ class LongPermissionTest(unittest.TestCase):
                 if operation == "pause":
                     reading_policy.set_consent(self.config, False, now=100.0)
                 else:
-                    self.assertTrue(reading_policy.forget(self.config, now=100.0))
+                    self.assertTrue(lane_permission.forget(self.config, now=100.0))
                 self.assertIsNone(self.capture())
                 self.assertEqual("model-calls-paused", self.reserve(token)["reason"])
                 reading_policy.resume(self.config, now=100.0)
@@ -158,7 +158,7 @@ class LongPermissionTest(unittest.TestCase):
             destination="Anthropic",
             tool_output="Anthropic",
         )
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="reading",
             provider="claude",
@@ -170,14 +170,14 @@ class LongPermissionTest(unittest.TestCase):
         before = reading_policy.status(self.config, now=100.0)
         token = self.capture()
         self.assertEqual(before, reading_policy.status(self.config, now=100.0))
-        summary = reading_policy.summary_status(self.config, now=100.0)
+        summary = lane_permission.summary_status(self.config, now=100.0)
         self.assertNotIn("generation", before)
         for allowed in (False, True):
-            reading_policy.set_summary_consent(self.config, allowed, now=100.0)
+            lane_permission.set_summary_consent(self.config, allowed, now=100.0)
             self.assertEqual(token, self.capture())
             self.assertEqual(before, reading_policy.status(self.config, now=100.0))
         self.assertGreater(
-            reading_policy.summary_status(self.config, now=100.0)["generation"],
+            lane_permission.summary_status(self.config, now=100.0)["generation"],
             summary["generation"],
         )
         self.assertEqual("", self.reserve(token)["reason"])

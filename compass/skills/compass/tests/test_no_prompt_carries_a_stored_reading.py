@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+from compass_runtime import annotations as annotation_store
 from compass_runtime import (
-    aggregate,
+    board_rows,
     goal_find,
     live_estimate,
     live_monitor,
@@ -49,7 +50,6 @@ from compass_runtime import (
     session_source,
     session_summary,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -128,7 +128,7 @@ def _seed(config: Any) -> tuple[Any, Any, dict[str, Any]]:
         "last_activity": LAST_ACTIVITY,
     }
     rows: list[Any] = [row]
-    aggregate._attach_annotations(rows, entries)
+    board_rows._attach_annotations(rows, entries)
     return state, found, row
 
 

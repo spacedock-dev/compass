@@ -63,6 +63,11 @@ from pathlib import Path
 from compass_runtime import reading_policy
 from compass_runtime.summary_jobs import GuardedSummaryModel
 
+try:
+    from compass_runtime import guarded_model
+except ImportError:
+    guarded_model = reading_policy
+
 ANSWERS = Path(os.environ["FAKE_ANSWERS"])
 
 
@@ -83,7 +88,7 @@ def main(argv):
             result = model("prompt", output_cap_bytes=256)
             note("denied", str(result == ("", "unavailable")))
         else:
-            reading_policy.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
+            guarded_model.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -207,7 +212,8 @@ def fake_tree(root: Path) -> Path:
     package = tree / replay.SKILL_DIR / "compass_runtime"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "reading_policy.py").write_text(textwrap.dedent(FAKE_POLICY), encoding="utf-8")
+    (package / "reading_policy.py").write_text("", encoding="utf-8")
+    (package / "guarded_model.py").write_text(textwrap.dedent(FAKE_POLICY), encoding="utf-8")
     (package / "summary_jobs.py").write_text(textwrap.dedent(FAKE_SUMMARY), encoding="utf-8")
     (package / "cli.py").write_text(textwrap.dedent(FAKE_CLI), encoding="utf-8")
     return tree
@@ -464,6 +470,32 @@ class GuardTest(ReplayTest):
         log = [json.loads(line) for line in (out / "serve.log").read_text().splitlines()]
         refused = [r for r in log if r.get("model_call_refused")]
         self.assertEqual((refused[0]["provider"], refused[0]["unasked"]), ("claude", True))
+
+    def test_the_reader_is_still_refused_a_model_call_in_an_archive_from_before_the_move(
+        self,
+    ) -> None:
+        tree = fake_tree(self.root)
+        package = tree / replay.SKILL_DIR / "compass_runtime"
+        (package / "guarded_model.py").replace(package / "reading_policy.py")
+        with mock.patch.dict(os.environ, {"FAKE_MODEL_CALL": "1"}):
+            code, printed = self.run_replay(self.root / "out", tree)
+        self.assertEqual(code, 1)
+        self.assertIn("model calls attempted: 1", printed)
+        self.assertEqual(self.note("model-ran"), [])
+
+    def test_the_reader_gets_a_startup_refusal_when_no_module_has_the_guarded_model(self) -> None:
+        tree = fake_tree(self.root)
+        (tree / replay.SKILL_DIR / "compass_runtime" / "guarded_model.py").write_text(
+            "", encoding="utf-8"
+        )
+        out, port = self.root / "out", free_port()
+        out.mkdir()
+        with (
+            replay.serving(tree / replay.SKILL_DIR, self.copy(), port, out, []) as board,
+            self.assertRaises(replay.ReplayError),
+        ):
+            replay.wait_ready(board, port, 30, out)
+        self.assertEqual(self.note("argv"), [])
 
     def test_the_reader_sees_one_refusal_and_no_provider_call_for_a_summary_without_post(
         self,

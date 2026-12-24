@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, ends, transcripts
+from compass_runtime import aggregate, ends, harness_registry, transcripts
 from compass_runtime.collectors import codex
 
 from .support import RuntimeTestCase, runtime, store_patch
@@ -354,7 +354,7 @@ class CodexInFlightTest(RuntimeTestCase):
         app = aggregate.Application(
             config,
             state,
-            (aggregate.HarnessSpec("codex", "Codex", codex.discover, codex.collect),),
+            (harness_registry.HarnessSpec("codex", "Codex", codex.discover, codex.collect),),
             overlays=source,
             clock=lambda: self.now,
             native_notifier=lambda _: "",

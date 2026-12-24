@@ -503,6 +503,7 @@ class RouteSidecarGuards(unittest.TestCase):
         _annotations, observer, reading, policy, _route = self.route._runtime()
         from compass_runtime import (  # noqa: PLC0415 - real runtime seams
             cli,
+            guarded_model,
             rooted_path,
             supervise,
         )
@@ -578,7 +579,7 @@ class RouteSidecarGuards(unittest.TestCase):
                 model = reading.ClaudeReadingModel(
                     config, binary_resolver=rooted_path.which, on_spawn=spawned
                 )
-                guarded = policy.GuardedModel(
+                guarded = guarded_model.GuardedModel(
                     config,
                     model,
                     app.clock,

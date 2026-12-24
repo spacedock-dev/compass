@@ -106,7 +106,7 @@ def loaded_row(state: str = "working", *, last_activity: float = 1_000.0) -> dic
 
 def stub_spec(rows: list[dict[str, Any]]) -> Any:
     """A harness whose collector returns these rows, shaped as a real one shapes."""
-    from compass_runtime import aggregate  # noqa: PLC0415
+    from compass_runtime import harness_registry  # noqa: PLC0415
     from compass_runtime import sessions as rs  # noqa: PLC0415
 
     def discover(config: Any, state: Any) -> bool:
@@ -124,7 +124,9 @@ def stub_spec(rows: list[dict[str, Any]]) -> Any:
             out.append(session)
         return out
 
-    return aggregate.HarnessSpec(key="claude", label="Claude", discover=discover, collect=collect)
+    return harness_registry.HarnessSpec(
+        key="claude", label="Claude", discover=discover, collect=collect
+    )
 
 
 def stub_application(
@@ -1122,7 +1124,7 @@ class NoOperatorTextSurvivesTheRealCollectionTest(HistoryStoreTestCase):
     """
 
     def application(self, config: RuntimeConfig) -> Any:
-        from compass_runtime import aggregate  # noqa: PLC0415
+        from compass_runtime import aggregate, harness_registry  # noqa: PLC0415
         from compass_runtime import history as h  # noqa: PLC0415
         from compass_runtime import sessions as rs  # noqa: PLC0415
         from compass_runtime.state import build_runtime_state  # noqa: PLC0415
@@ -1163,7 +1165,7 @@ class NoOperatorTextSurvivesTheRealCollectionTest(HistoryStoreTestCase):
             config,
             state,
             (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     key="claude", label="Claude", discover=discover, collect=collect
                 ),
             ),
@@ -1613,8 +1615,8 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
             daemon_log,
             declared_parent_store,
             ends,
+            lane_permission,
             lifecycle,
-            reading_policy,
             summary_store,
         )
 
@@ -1640,7 +1642,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
             copied_corrections,
             summary_store,
             declared_parent_store,
-            reading_policy,
+            lane_permission,
         )
         with contextlib.ExitStack() as stack:
             for module in modules:
@@ -1654,8 +1656,8 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
 
     def test_an_interaction_start_refused_during_cleanup_cannot_recreate_history(self) -> None:
         from compass_runtime import (  # noqa: PLC0415
-            aggregate,
             cli,
+            harness_registry,
             http_api,
             lifecycle,
             update_check,
@@ -1680,7 +1682,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         def start_interaction() -> int:
             with (
                 mock.patch.object(
-                    aggregate,
+                    harness_registry,
                     "default_harnesses",
                     return_value=(stub_spec([loaded_row(last_activity=time.time())]),),
                 ),

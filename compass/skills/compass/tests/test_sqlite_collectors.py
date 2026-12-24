@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
-from compass_runtime import aggregate, diagnostics
+from compass_runtime import board_rows, diagnostics
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.collectors import antigravity as agy_collector
@@ -1493,7 +1493,7 @@ class SqliteCollectorTest(RuntimeTestCase):
         # The contract entry carries `outerToolName`, `toolIdentifier` and
         # `allowedToolNames`, any of which can be a tool or a command. None of
         # them may reach a rendered field: the row's detail is the popup body
-        # (`aggregate._wait_popup_body`), so a value read here is a value on a
+        # (`board_rows._wait_popup_body`), so a value read here is a value on a
         # desktop notification. Asserted over the whole serialized row rather
         # than over `state_detail`, because the title and the project are on the
         # same card.
@@ -1514,7 +1514,7 @@ class SqliteCollectorTest(RuntimeTestCase):
         self.assertNotIn(self.CURSOR_CONTRACT_ID, json.dumps(rows[0]))
         # The banner text itself, composed the way the application composes it,
         # since that is the surface DRC-4192 pointed at every harness.
-        self.assertNotIn("NEVER-RENDER", aggregate._wait_popup_body(rows[0]))
+        self.assertNotIn("NEVER-RENDER", board_rows._wait_popup_body(rows[0]))
 
     def test_cursor_reads_an_answered_gate_as_nobody_waiting(self) -> None:
         # The stamp survives the answer and the map is emptied, so a reader that

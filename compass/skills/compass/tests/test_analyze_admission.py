@@ -18,6 +18,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_diagnostics,
     claude_settings,
+    guarded_model,
     observer,
     reading,
     reading_policy,
@@ -40,8 +41,8 @@ class AnalyzeAdmissionTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def guard(self, model: Any, **kwargs: Any) -> Any:
-        self.assertIn("admit_prompt", inspect.signature(reading_policy.GuardedModel).parameters)
-        return reading_policy.GuardedModel(self.config, model, lambda: 100.0, **kwargs)
+        self.assertIn("admit_prompt", inspect.signature(guarded_model.GuardedModel).parameters)
+        return guarded_model.GuardedModel(self.config, model, lambda: 100.0, **kwargs)
 
     def module(self) -> Any:
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.analyze_capacity"))
@@ -359,9 +360,7 @@ class AnalyzeAdmissionTest(unittest.TestCase):
     def test_trace_counts_exact_assembled_bytes_and_elapsed_seam_time(self) -> None:
         admission = self.module().Admission("codex", "unknown", "", requested_maximum=2_097_152)
         guarded = self.guard(lambda *_a, **_k: ("private reply", "ok"), admit_prompt=admission)
-        with mock.patch(
-            "compass_runtime.reading_policy.time.monotonic", side_effect=(10.0, 10.125)
-        ):
+        with mock.patch("compass_runtime.guarded_model.time.monotonic", side_effect=(10.0, 10.125)):
             guarded('A"界🙂\\', output_cap_bytes=1)
         self.assertEqual(
             {
@@ -383,7 +382,7 @@ class AnalyzeAdmissionTest(unittest.TestCase):
         guarded("first private prompt", output_cap_bytes=1)
         self.assertIsNotNone(admission.measurement)
         model.available.return_value = False
-        with mock.patch("compass_runtime.reading_policy.time.monotonic", side_effect=(20.0, 20.25)):
+        with mock.patch("compass_runtime.guarded_model.time.monotonic", side_effect=(20.0, 20.25)):
             self.assertEqual(("", "unavailable"), guarded("界🙂", output_cap_bytes=1))
         self.assertIsNone(admission.measurement, "a preflight refusal cannot retain prior capacity")
         trace = self.trace(guarded)

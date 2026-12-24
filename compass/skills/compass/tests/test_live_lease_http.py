@@ -22,6 +22,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     focused_context,
+    lane_permission,
     live_lease,
     live_monitor,
     reading_jobs,
@@ -410,7 +411,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         with (
             self.serving() as port,
             mock.patch.object(
-                reading_policy,
+                lane_permission,
                 "note",
                 side_effect=reading_policy.RefusedError(
                     {
@@ -459,7 +460,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         self.assertTrue(seen[0])
         self.assertEqual("adopted", answer["terminal"]["goal_status"])
         self.assertEqual(saved["n"], answer["terminal"]["goal"]["saved_revision"])
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW)["used"])
 
     def test_a_person_sees_the_notice_once_then_again_for_a_new_destination_or_wider_tier(
         self,
@@ -478,7 +479,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
                     _, wider = self.lease(port, "start", holder_kind="terminal")
                     self.assertTrue(wider["terminal"]["notice_due"])
         self.assertIn("--monitor --off", first["state"]["disclosure"])
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW)["used"])
 
     def test_a_person_without_a_draft_has_an_on_monitor_and_no_charge(self) -> None:
         with (
@@ -493,7 +494,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
             with mock.patch.object(self.application.live_leases, "_runner") as model:
                 self.application.live_leases.step()
                 model.assert_not_called()
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW)["used"])
 
     def test_a_person_who_pauses_and_resumes_gets_the_disclosure_again(self) -> None:
         with self.serving() as port:
@@ -562,7 +563,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         self.assertFalse(answer["state"]["on"])
         self.assertTrue(
             reading_policy.notice_due(
-                reading_policy.monitor_status(self.config, now=NOW),
+                lane_permission.monitor_status(self.config, now=NOW),
                 kind="monitor",
                 provider="claude",
                 destination="api.anthropic.com",

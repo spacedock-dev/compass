@@ -2277,7 +2277,7 @@ that session from the permission queue. A stored Codex grant still keeps its rev
 the note. `UNASKED_REASONS` adds this reason to the requested-route `REASONS` domain.
 
 Claude Code uses the owner's 2026-10-02 producer acceptance, never described as a passed check,
-through `reading_policy.GuardedModel`, the same guarded seam as Codex and requested readings.
+through `guarded_model.GuardedModel`, the same guarded seam as Codex and requested readings.
 The prompt remains words-only: typed goal and bounded reader messages, no agent messages, expected
 outcome lines. The one exception is a failed check or command on Claude Code, which goes with its masked
 line, exit status and output tail ([the amendment](#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). All eligibility gates, observed state-change trigger, quiet hours,
@@ -7930,7 +7930,7 @@ and offers the goal when it can tie it to the reader's own words.
 
 - The call is the reader's. It runs only on a press, one call per press, and never on a render, a poll, a
   focus change or a revision save. It is refused with the pause and counted against the same rolling cap as a
-  reading, at the same model seam (`reading_policy.GuardedModel`), so a press that finds nothing is charged
+  reading, at the same model seam (`guarded_model.GuardedModel`), so a press that finds nothing is charged
   because the call was made. A press that sends nothing (no prompts, a missing CLI, a refusal known beforehand)
   is not.
 - It reads the reader's prompts and nothing else: the person-authored messages `_prompt_facts` already

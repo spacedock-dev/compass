@@ -142,9 +142,9 @@ git diff "$LAST"..HEAD -- '*/cli.py' | grep -E '^[+-].*add_argument\('
 # New or changed HTTP routes, GET ladder and POST table alike
 git diff "$LAST"..HEAD -- '*/http_api.py' | grep -E '^[+-].*"/(api|")'
 # A harness added or dropped from the registry
-git diff "$LAST"..HEAD -- '*/aggregate.py' | grep -E '^[+-].*HarnessSpec\('
+git diff "$LAST"..HEAD -- '*/aggregate.py' '*/harness_registry.py' | grep -E '^[+-].*HarnessSpec\('
 # New or removed payload fields every consumer sees
-git diff "$LAST"..HEAD -- '*/sessions.py' '*/aggregate.py' | grep -E '^[+-] +"[a-z_]+":'
+git diff "$LAST"..HEAD -- '*/sessions.py' '*/aggregate.py' '*/board_rows.py' '*/harness_registry.py' | grep -E '^[+-] +"[a-z_]+":'
 # New or changed hook events, and the stdio MCP tool
 git diff --stat "$LAST"..HEAD -- compass/hooks compass/hooks.json '*/notify_hook.py' '*/mcp_server.py'
 # The runtime floor (`fail_under` rides along; it is a CI knob, not a surface)
