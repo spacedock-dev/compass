@@ -1290,6 +1290,9 @@ class ReadingTestCase(SubagentChecksTestCase):
             command_counts_lookup=lambda: http_press._command_counts_of(
                 self.context, "claude", SHORT
             ),
+            helper_counts_lookup=lambda: http_press._helper_counts_of(
+                self.context, "claude", SHORT
+            ),
         )
         self.assertEqual("", why)
         assert got is not None
