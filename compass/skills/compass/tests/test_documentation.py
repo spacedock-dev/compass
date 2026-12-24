@@ -3370,6 +3370,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "codex.py": 1,
                 # Includes the local Codex dispatch match for a helper citation.
                 "codex_checks.py": 3,
+                "codex_transcripts.py": 4,
                 "compass_turns.py": 2,
                 # `spawn_agent` arguments, joined to a readable dispatch artifact.
                 "project_timeline.py": 1,
@@ -3377,7 +3378,6 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
                 "reading_long_worker.py": 3,
-                "transcripts.py": 4,
                 # Pi `bash` and `subagent` arguments.
                 "work_evidence.py": 2,
             },
@@ -3426,7 +3426,6 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             {
                 # A PreToolUse hook's `stdout` and the command it rewrote.
                 "check_results.py": 2,
-                "claude_data.py": 1,
                 "codex_checks.py": 3,
                 "compass_turns.py": 2,
                 "declared_scripts.py": 1,
