@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import functools
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -198,6 +197,38 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
         2,
         "_RequestHandler._interaction_asset: Bundled terminal assets verified against shipped SHA-256 digests.",
     ),
+    ("compass_runtime/held_directories.py", "_windows_directory"): (
+        2,
+        "_windows_directory: Creates the configured root and missing descendants only when asked; each is checked as a non-reparse directory and held by a Windows handle.",
+    ),
+    ("compass_runtime/held_directories.py", "_directory_child"): (
+        3,
+        "_directory_child: Two NOFOLLOW directory opens and one mkdir under the held parent; it bounds the links it resolves, and _directory_fd checks ownership.",
+    ),
+    ("compass_runtime/held_directories.py", "_check_unlisted"): (
+        1,
+        "_check_unlisted: Lookup-only NOFOLLOW open of a directory under its held parent, for a privacy refusal; no content read.",
+    ),
+    ("compass_runtime/held_directories.py", "_directory_fd"): (
+        1,
+        "_directory_fd: Opens fixed filesystem root for the checked held-directory walk, no content read.",
+    ),
+    ("compass_runtime/held_directories.py", "_lookup_fd"): (
+        1,
+        "_lookup_fd: NOFOLLOW open of one directory under its held parent, for lookups; no content read.",
+    ),
+    ("compass_runtime/plan_files.py", "open_plan_source"): (
+        1,
+        "open_plan_source: NOFOLLOW/NONBLOCK leaf under a held parent; _check_plan_leaf checks type, owner, links, size and identity on the descriptor.",
+    ),
+    ("compass_runtime/plan_files.py", "_read_plan_leaf_at"): (
+        1,
+        "_read_plan_leaf_at: NOFOLLOW/NONBLOCK leaf under a held directory, with _check_plan_leaf's descriptor checks and byte cap; the owner check is waived only for protected Git config.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_checkout_root"): (
+        1,
+        "_checkout_root: Opens the parent of a held directory with NOFOLLOW, refused unless the privacy walk admitted it; no content read.",
+    ),
     ("compass_runtime/https_transport.py", "open_bounded"): (
         1,
         "open_bounded: HTTP opener.open, not a filesystem operation.",
@@ -382,12 +413,31 @@ PLAN_UNMETERED_PRIMITIVES = frozenset(
     }
 )
 
-IO_MODULE = ROOT / "compass_runtime" / "io.py"
+# The modules that hold the guarded file primitives. `io.py` held them all until its plan reads and
+# its directory walk moved out; it stays here, so a plan read added to it again is still found.
+GUARDED_MODULES = {
+    f"compass_runtime.{name}": ROOT / "compass_runtime" / f"{name}.py"
+    for name in ("io", "held_directories", "plan_files", "plan_checkouts")
+}
+
+
+# Where a plan read can be called through. `io` holds none now, and a call through it still needs review.
+PLAN_READ_MODULES = ("io", "plan_files", "plan_checkouts")
+
+
+def _guarded_name(name: str) -> str | None:
+    """What a dotted name reaches in a guarded module: "" for the module itself, None outside one."""
+    for module in GUARDED_MODULES:
+        if name == module:
+            return ""
+        if name.startswith(module + "."):
+            return name.removeprefix(module + ".")
+    return None
 
 
 @functools.cache
 def _plan_primitives(path: Path) -> frozenset[str]:
-    """Public io functions with 'plan' in the name, found in the source rather than the inventory.
+    """Public functions with 'plan' in the name, found in the source rather than the inventory.
 
     Learning names from PLAN_FILE_CALLS left a primitive no row named unscanned, so its first
     production call passed with zero findings.
@@ -431,8 +481,8 @@ def _name(node: ast.expr, imports: dict[str, str]) -> str:
 
 def _sensitive_name(name: str) -> bool:
     return (
-        name in {"open", "compass_runtime.io"}
-        or name.startswith("compass_runtime.io.")
+        name == "open"
+        or _guarded_name(name) is not None
         or name.split(".", maxsplit=1)[0]
         in {
             "subprocess",
@@ -546,9 +596,12 @@ def violations(source: str, module: str) -> list[str]:
     counts: dict[tuple[str, str], int] = {}
     process_counts: dict[tuple[str, str], int] = {}
     plan_counts: dict[tuple[str, str, str], int] = {}
-    # Discovery finds public io functions with "plan" in the name; a name a row inventories
-    # counts too, so a reviewed call to a name discovery cannot see is not read as stale.
-    inventoried = {name for _, _, name in PLAN_FILE_CALLS}
+    # Discovery finds public functions with "plan" in the name in every guarded module; a name a
+    # row inventories counts too, so a reviewed call to a name discovery cannot see is not read as
+    # stale. A primitive counts through any guarded module, not only the one that defines it.
+    metered = {name for _, _, name in PLAN_FILE_CALLS}.union(
+        *map(_plan_primitives, GUARDED_MODULES.values())
+    ) - PLAN_UNMETERED_PRIMITIVES
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -556,12 +609,8 @@ def violations(source: str, module: str) -> list[str]:
         key = module, function
         name = _name(node.func, imports)
         prefix = f"{module}:{node.lineno} {function}: "
-        plan_primitive = name.removeprefix("compass_runtime.io.")
-        if (
-            name.startswith("compass_runtime.io.")
-            and (plan_primitive in _plan_primitives(IO_MODULE) or plan_primitive in inventoried)
-            and plan_primitive not in PLAN_UNMETERED_PRIMITIVES
-        ):
+        plan_primitive = _guarded_name(name)
+        if plan_primitive in metered:
             found.extend(_count_plan_call(plan_counts, (*key, plan_primitive), prefix))
         resolved = _name(node, imports)
         if any(
@@ -659,102 +708,139 @@ class SecurityPrimitivesTest(unittest.TestCase):
                 self.assertIn(detail, rationale)
 
     def test_plan_primitive_requires_a_reviewed_caller(self) -> None:
-        found = violations(
-            "from compass_runtime import io; io.read_plan_source('/tmp/value', policy, 7)",
-            "compass_runtime/new.py",
-        )
-        self.assertTrue(any("unreviewed plan file operation" in error for error in found))
+        for module in PLAN_READ_MODULES:
+            for call in (
+                f"{module}.read_plan_source('/tmp/value', policy, 7)",
+                f"{module}.plan_session_checkout('/tmp/value', policy)",
+                f"getattr({module}, 'read_plan_source')('/tmp/value', policy, 7)",
+                f"if ready:\n {module}.read_plan_source('/tmp/value', policy, 7)",
+            ):
+                with self.subTest(call=call):
+                    found = violations(
+                        f"from compass_runtime import {module}\n{call}", "compass_runtime/new.py"
+                    )
+                    self.assertTrue(any("unreviewed plan file operation" in e for e in found))
 
     def test_the_protected_git_config_reader_requires_a_reviewed_caller(self) -> None:
-        source = "from .. import io\ndef payload():\n io.plan_bare_repository_allowed(policy)"
-        self.assertTrue(
-            any(
-                "unreviewed plan file operation" in error
-                for error in violations(source, "compass_runtime/plan/new.py")
-            )
-        )
-        published = source + "\n io.plan_session_checkout(folder, policy)"
-        self.assertEqual([], violations(published, "compass_runtime/plan/publish.py"))
-        self.assertTrue(
-            any(
-                "unreviewed plan file operation" in error
-                for error in violations(
-                    published + "\n io.plan_bare_repository_allowed(policy)",
-                    "compass_runtime/plan/publish.py",
+        for module in ("io", "plan_checkouts"):
+            with self.subTest(module=module):
+                config_read = f"\n {module}.plan_bare_repository_allowed(policy)"
+                source = f"from .. import {module}\ndef payload():{config_read}"
+                self.assertTrue(
+                    any(
+                        "unreviewed plan file operation" in error
+                        for error in violations(source, "compass_runtime/plan/new.py")
+                    )
                 )
-            )
-        )
+                published = source + f"\n {module}.plan_session_checkout(folder, policy)"
+                self.assertEqual([], violations(published, "compass_runtime/plan/publish.py"))
+                self.assertTrue(
+                    any(
+                        "unreviewed plan file operation" in error
+                        for error in violations(
+                            published + config_read, "compass_runtime/plan/publish.py"
+                        )
+                    )
+                )
 
     def test_a_relative_import_of_a_plan_primitive_requires_review(self) -> None:
-        for source, module in (
-            (
-                "from .. import io; io.read_plan_source('/p', policy, 7)",
-                "compass_runtime/plan/new.py",
-            ),
-            (
-                "from ..io import read_plan_source as r; r('/p', policy, 7)",
-                "compass_runtime/plan/new.py",
-            ),
-            ("from . import io; io.open_plan_source('/p', policy, 7)", "compass_runtime/new.py"),
-        ):
-            with self.subTest(source=source):
-                found = violations(source, module)
-                self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
+        for guarded in PLAN_READ_MODULES:
+            for source, module in (
+                (
+                    f"from .. import {guarded}; {guarded}.read_plan_source('/p', policy, 7)",
+                    "compass_runtime/plan/new.py",
+                ),
+                (
+                    f"from ..{guarded} import read_plan_source as r; r('/p', policy, 7)",
+                    "compass_runtime/plan/new.py",
+                ),
+                (
+                    f"from . import {guarded}; {guarded}.open_plan_source('/p', policy, 7)",
+                    "compass_runtime/new.py",
+                ),
+            ):
+                with self.subTest(source=source):
+                    found = violations(source, module)
+                    self.assertTrue(
+                        any("unreviewed plan file operation" in e for e in found), found
+                    )
 
     def test_an_assigned_alias_of_a_plan_primitive_requires_review(self) -> None:
-        for source in (
-            "from compass_runtime import io\nfn = io.read_plan_source\nfn('/p', policy, 7)",
-            "from compass_runtime import io\nmod = io\nfn = mod.list_plan_names\nfn('/p', 1)",
-            "from .. import io\nfn: object = getattr(io, 'read_plan_source')\nfn('/p', policy, 7)",
-            "from compass_runtime import io\ndef f(cb=None):\n fn = cb or io.read_plan_source\n fn('/p', policy, 7)",
-        ):
-            with self.subTest(source=source):
-                found = violations(source, "compass_runtime/plan/new.py")
-                self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
-        found = violations(
-            "from .. import io\ndef f(m): return getattr(io, m)('/p')",
-            "compass_runtime/plan/new.py",
-        )
-        self.assertTrue(any("unresolved primitive attribute" in e for e in found), found)
+        for module in PLAN_READ_MODULES:
+            for source in (
+                f"from compass_runtime import {module}\nfn = {module}.read_plan_source\nfn('/p', policy, 7)",
+                f"from compass_runtime import {module}\nmod = {module}\nfn = mod.list_plan_names\nfn('/p', 1)",
+                f"from .. import {module}\nfn: object = getattr({module}, 'read_plan_source')\nfn('/p', policy, 7)",
+                f"from compass_runtime import {module}\ndef f(cb=None):\n fn = cb or {module}.read_plan_source\n fn('/p', policy, 7)",
+            ):
+                with self.subTest(source=source):
+                    found = violations(source, "compass_runtime/plan/new.py")
+                    self.assertTrue(
+                        any("unreviewed plan file operation" in e for e in found), found
+                    )
+        # The directory walk has no plan read to count, and a name chosen at run time hides which
+        # of its functions is called.
+        for module in (*PLAN_READ_MODULES, "held_directories"):
+            with self.subTest(dynamic=module):
+                found = violations(
+                    f"from .. import {module}\ndef f(m): return getattr({module}, m)('/p')",
+                    "compass_runtime/plan/new.py",
+                )
+                self.assertTrue(any("unresolved primitive attribute" in e for e in found), found)
 
     def test_a_second_plan_call_from_a_reviewed_owner_requires_review(self) -> None:
-        source = (
-            "from compass_runtime import io\n"
-            "def _read_settings():\n io.read_plan_settings('/a', 1)\n io.read_plan_settings('/b', 1)"
-        )
-        found = violations(source, "compass_runtime/plan/settings.py")
-        self.assertTrue(
-            any("_read_settings: unreviewed plan file operation" in e for e in found), found
-        )
-        self.assertFalse(any("_read_settings" in e and "stale" in e for e in found), found)
+        # The two calls share one count, so spreading them over two modules is still a second call.
+        for first, second in (("io", "io"), ("plan_files", "plan_files"), ("io", "plan_files")):
+            source = (
+                "from compass_runtime import io, plan_files\ndef _read_settings():\n"
+                f" {first}.read_plan_settings('/a', 1)\n {second}.read_plan_settings('/b', 1)"
+            )
+            with self.subTest(first=first, second=second):
+                found = violations(source, "compass_runtime/plan/settings.py")
+                self.assertTrue(
+                    any("_read_settings: unreviewed plan file operation" in e for e in found), found
+                )
+                self.assertFalse(any("_read_settings" in e and "stale" in e for e in found), found)
 
     def test_a_stale_plan_inventory_entry_is_refused(self) -> None:
         found = violations("def load():\n return None", "compass_runtime/plan/settings.py")
         self.assertTrue(any("stale plan-file inventory" in e for e in found), found)
 
     def test_a_new_plan_primitive_no_inventory_row_names_is_still_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            fake_io = Path(folder) / "io.py"
-            fake_io.write_text("def read_plan_brand_new(path):\n    return b''\n")
-            source = "from compass_runtime import io\ndef f():\n io.read_plan_brand_new('/p')"
-            with mock.patch.object(sys.modules[__name__], "IO_MODULE", fake_io):
-                found = violations(source, "compass_runtime/plan/new.py")
-        self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
+        for name, path in GUARDED_MODULES.items():
+            module = name.rpartition(".")[2]
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as folder:
+                fake = Path(folder) / path.name
+                fake.write_text("def read_plan_brand_new(path):\n    return b''\n")
+                source = f"from compass_runtime import {module}\ndef f():\n {module}.read_plan_brand_new('/p')"
+                with mock.patch.dict(GUARDED_MODULES, {name: fake}):
+                    found = violations(source, "compass_runtime/plan/new.py")
+                self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
 
     def test_a_new_call_to_a_git_byte_reader_requires_review(self) -> None:
-        for primitive in ("inspect_plan_git", "plan_private_prefixes"):
-            with self.subTest(primitive=primitive):
-                source = f"from compass_runtime import io\ndef f():\n io.{primitive}(1, 2)"
-                found = violations(source, "compass_runtime/plan/new.py")
-                self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
+        for module in ("io", "plan_files"):
+            for primitive in ("inspect_plan_git", "plan_private_prefixes"):
+                with self.subTest(module=module, primitive=primitive):
+                    source = f"from compass_runtime import {module}\ndef f():\n {module}.{primitive}(1, 2)"
+                    found = violations(source, "compass_runtime/plan/new.py")
+                    self.assertTrue(
+                        any("unreviewed plan file operation" in e for e in found), found
+                    )
 
     def test_an_inventoried_name_without_plan_in_it_is_counted(self) -> None:
         key = ("compass_runtime/plan/new.py", "f", "read_lane_lens")
-        one = "from compass_runtime import io\ndef f():\n io.read_lane_lens('/p')"
-        with mock.patch.dict(PLAN_FILE_CALLS, {key: (1, "one reviewed call")}):
-            self.assertEqual([], violations(one, "compass_runtime/plan/new.py"))
-            found = violations(one + "\n io.read_lane_lens('/q')", "compass_runtime/plan/new.py")
-        self.assertEqual(["compass_runtime/plan/new.py:4 f: unreviewed plan file operation"], found)
+        for module in PLAN_READ_MODULES:
+            one = f"from compass_runtime import {module}\ndef f():\n {module}.read_lane_lens('/p')"
+            two = one + f"\n {module}.read_lane_lens('/q')"
+            with (
+                self.subTest(module=module),
+                mock.patch.dict(PLAN_FILE_CALLS, {key: (1, "one reviewed call")}),
+            ):
+                self.assertEqual([], violations(one, "compass_runtime/plan/new.py"))
+                self.assertEqual(
+                    ["compass_runtime/plan/new.py:4 f: unreviewed plan file operation"],
+                    violations(two, "compass_runtime/plan/new.py"),
+                )
 
     def test_a_plan_entry_for_a_missing_module_is_refused(self) -> None:
         key = ("compass_runtime/plan/missing.py", "load", "read_plan_settings")
@@ -923,6 +1009,18 @@ class SecurityPrimitivesTest(unittest.TestCase):
                         "from pathlib import Path\nimport os\n" + call, "compass_runtime/new.py"
                     )
                 )
+
+    def test_the_files_split_from_io_have_no_blanket_exemption_for_raw_opens(self) -> None:
+        for name in ("held_directories", "plan_files", "plan_checkouts"):
+            with self.subTest(module=name):
+                source = GUARDED_MODULES[f"compass_runtime.{name}"].read_text(encoding="utf-8")
+                module = f"compass_runtime/{name}.py"
+                self.assertEqual([], violations(source, module))
+                found = violations(
+                    source + "\ndef planted():\n    return os.open('/tmp/x', 0)\n", module
+                )
+                self.assertEqual(1, len(found), found)
+                self.assertIn("planted: unreviewed raw file operation", found[0])
 
     def test_an_unreviewed_supervised_tracker_launch_is_refused(self) -> None:
         source = "from compass_runtime import supervise\ndef launch():\n supervise.run(['gh'])"

@@ -23,16 +23,18 @@ from compass_runtime import (
     diagnostics,
     events,
     git_status,
+    held_directories,
     history,
     http_api,
     lifecycle,
     link_hosts,
     loopback_transport,
+    plan_checkouts,
+    plan_files,
     records,
     sessions,
     state,
 )
-from compass_runtime import io as runtime_io
 from compass_runtime.plan import (
     markdown,
     model,
@@ -2377,9 +2379,9 @@ class PlanPublicationTest(PlanRepoTestCase):
         with (
             mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)),
             mock.patch.object(
-                runtime_io,
+                plan_checkouts,
                 "plan_session_checkout",
-                return_value=runtime_io.PlanCheckout(
+                return_value=plan_checkouts.PlanCheckout(
                     "7-fold-the-dome", ("github.com", "owner/repo")
                 ),
             ) as checkout,
@@ -2433,9 +2435,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.subTest(branch=branch),
                 mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)),
                 mock.patch.object(
-                    runtime_io,
+                    plan_checkouts,
                     "plan_session_checkout",
-                    return_value=runtime_io.PlanCheckout(branch, ("github.com", "owner/repo")),
+                    return_value=plan_checkouts.PlanCheckout(branch, ("github.com", "owner/repo")),
                 ),
             ):
                 (row,) = self.payload(app)[0]["lanes"]
@@ -2465,9 +2467,11 @@ class PlanPublicationTest(PlanRepoTestCase):
                 with (
                     self.subTest(branch=branch[:30]),
                     mock.patch.object(
-                        runtime_io,
+                        plan_checkouts,
                         "plan_session_checkout",
-                        return_value=runtime_io.PlanCheckout(branch, ("github.com", "owner/repo")),
+                        return_value=plan_checkouts.PlanCheckout(
+                            branch, ("github.com", "owner/repo")
+                        ),
                     ),
                 ):
                     (row,) = self.payload(app)[0]["lanes"]
@@ -3904,14 +3908,14 @@ class PlanPublicationTest(PlanRepoTestCase):
         locked, _ = self.unlistable_session_folders()
         folder = locked / "deeper" / "public" / "inner"
         empty = self.lanes_with_session_folder()
-        directory_fd = runtime_io._directory_fd
+        directory_fd = held_directories._directory_fd
 
         def check_owner(path: str, **options: Any) -> int:
             if path == str(folder):
-                raise runtime_io.NotOwnedError(errno.EPERM, "Synthetic ownership refusal")
+                raise held_directories.NotOwnedError(errno.EPERM, "Synthetic ownership refusal")
             return directory_fd(path, **options)
 
-        with mock.patch.object(runtime_io, "_directory_fd", side_effect=check_owner):
+        with mock.patch.object(held_directories, "_directory_fd", side_effect=check_owner):
             self.assertEqual(self.lanes_with_session_folder(folder), empty)
 
     def test_a_reader_sees_no_change_from_a_private_session_behind_a_link(self) -> None:
@@ -4084,13 +4088,13 @@ class PlanPublicationTest(PlanRepoTestCase):
         # and is told the list may be incomplete.
         self.assertEqual(lanes(locked / "inner"), public)
         self.assertEqual("cannot-match", reasons[-1])
-        self.assertIsNone(runtime_io.plan_session_ancestry(str(locked / "inner"), policy))
+        self.assertIsNone(plan_files.plan_session_ancestry(str(locked / "inner"), policy))
         # A private folder is excluded rather than unexamined, even when it cannot be listed.
         sealed.chmod(0o111)
         self.addCleanup(sealed.chmod, 0o700)
         self.assertEqual(lanes(sealed / "inner"), public)
         self.assertEqual(
-            runtime_io.plan_session_ancestry(str(sealed / "inner"), policy), frozenset()
+            plan_files.plan_session_ancestry(str(sealed / "inner"), policy), frozenset()
         )
         # A folder that can be entered but not listed cannot be cleared of marker files, so it
         # is not examined, unless an exact marker name or a private identity settles it.
@@ -4100,7 +4104,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.addCleanup(listed_only.chmod, 0o700)
         self.assertEqual(lanes(listed_only / "inner"), public)
         self.assertEqual("cannot-match", reasons[-1])
-        self.assertIsNone(runtime_io.plan_session_ancestry(str(listed_only / "inner"), policy))
+        self.assertIsNone(plan_files.plan_session_ancestry(str(listed_only / "inner"), policy))
         listed_only.chmod(0o700)
         (listed_only / ".restricted").touch()
         listed_only.chmod(0o111)
@@ -4109,7 +4113,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         sealed.chmod(0)
         self.assertEqual(lanes(sealed, sealed / "inner"), public)
         for folder in (sealed, sealed / "inner"):
-            self.assertEqual(runtime_io.plan_session_ancestry(str(folder), policy), frozenset())
+            self.assertEqual(plan_files.plan_session_ancestry(str(folder), policy), frozenset())
 
     def test_root_owned_and_crowded_ancestors_keep_the_join_measured(self) -> None:
         (self.briefs / "hull.md").write_text("## Goal\nBuild the hull\n")
@@ -4134,9 +4138,9 @@ class PlanPublicationTest(PlanRepoTestCase):
             session_reference_keys(lanes[0]["sessions"]), ['session:["claude","public"]']
         )
         for folder in ("/", "/tmp"):
-            self.assertIsNotNone(runtime_io.plan_session_ancestry(folder, policy))
+            self.assertIsNotNone(plan_files.plan_session_ancestry(folder, policy))
         # The root folder is examined, not merely excluded.
-        self.assertTrue(runtime_io.plan_session_ancestry("/", policy))
+        self.assertTrue(plan_files.plan_session_ancestry("/", policy))
         # Only a lookup the system refuses leaves the join unmeasured.
         for error, expected in (
             (errno.EMFILE, None),
@@ -4148,13 +4152,13 @@ class PlanPublicationTest(PlanRepoTestCase):
             with (
                 self.subTest(errno=errno.errorcode[error]),
                 mock.patch.object(
-                    runtime_io, "_session_identities", side_effect=OSError(error, "probe")
+                    plan_files, "_session_identities", side_effect=OSError(error, "probe")
                 ),
             ):
-                self.assertEqual(runtime_io.plan_session_ancestry("/", policy), expected)
+                self.assertEqual(plan_files.plan_session_ancestry("/", policy), expected)
         # A marker scan over the cap cannot clear the folder, so it joins no lane.
         self.assertEqual(
-            runtime_io.plan_session_ancestry(str(crowded / "inner"), policy), frozenset()
+            plan_files.plan_session_ancestry(str(crowded / "inner"), policy), frozenset()
         )
 
     def test_refused_lane_folder_has_a_path_free_reason(self) -> None:
@@ -4559,7 +4563,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.configure()
         app = self.application(plan_enabled=False)
         with mock.patch.object(
-            runtime_io, "read_plan_settings", wraps=runtime_io.read_plan_settings
+            plan_files, "read_plan_settings", wraps=plan_files.read_plan_settings
         ) as read:
             self.assertEqual(
                 publish.payload(app.config, app.state),

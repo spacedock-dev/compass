@@ -45,7 +45,7 @@ def codex_stamp(info: os.stat_result) -> CodexStamp:
 
 
 def _plan_trackers(state_home: str) -> TrackerRefresh:
-    # Plan readers use io, which imports state before any runtime exists.
+    # The tracker commands use io, which imports state before any runtime exists.
     from compass_runtime.plan.tracker_refresh import TrackerRefresh  # noqa: PLC0415
 
     return TrackerRefresh(state_home=state_home)

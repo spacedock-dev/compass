@@ -182,6 +182,11 @@ PLATFORM_PATHS = (
     "compass/skills/compass/compass_runtime/lifecycle.py",
     # File locks.
     "compass/skills/compass/compass_runtime/io.py",
+    # macOS's own `/tmp` and `/var` links and its lookup-only open flag, which the plan reads walk
+    # through, and the system Git config each OS keeps in its own place.
+    "compass/skills/compass/compass_runtime/held_directories.py",
+    "compass/skills/compass/compass_runtime/plan_files.py",
+    "compass/skills/compass/compass_runtime/plan_checkouts.py",
     # osascript notifications.
     "compass/skills/compass/compass_runtime/notifications.py",
     # The owned development server `pnpm test:dev` starts and supervises.

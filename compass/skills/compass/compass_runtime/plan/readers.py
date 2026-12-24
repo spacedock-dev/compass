@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from compass_runtime import git_status, io
+from compass_runtime import git_status, plan_files
 
 from . import dates, grammar, markdown, model, sources
 
@@ -172,7 +172,7 @@ def _repo_files(
     try:
         with config.sources.hold_repository(repo) as directory:
             return _read_repository(repo, config, timeout_sec, state, git_deadline, directory)
-    except io.PlanReadError as exc:
+    except plan_files.PlanReadError as exc:
         return [
             _FileRows(replace(source, reason=source.reason or exc.reason)) for source in declared
         ]
@@ -195,7 +195,7 @@ def _read_repository(
     def verify_cwd(args: tuple[str, ...]) -> None:
         try:
             config.sources.verify_repository(repo, args)
-        except io.PlanReadError as exc:
+        except plan_files.PlanReadError as exc:
             raise git_status.PlanGitError(exc.reason) from None
 
     tree = replace(

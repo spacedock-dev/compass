@@ -1,8 +1,8 @@
 """What a session checkout's branch names, for the lane session join.
 
 The owner ruled (2026-12-01) that a session with no lane folder joins the one tracker lane its
-branch names. `io.plan_session_checkout` supplies the branch and remote. The remote stays
-in process. A matched branch may appear in the publisher's session explanation.
+branch names. `plan_checkouts.plan_session_checkout` supplies the branch and remote. The remote
+stays in process. A matched branch may appear in the publisher's session explanation.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from compass_runtime.io import PlanCheckout
+    from compass_runtime.plan_checkouts import PlanCheckout
 
     from .model import IssueRef
 

@@ -520,9 +520,9 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/terminal_dispatch.py",
     "skills/compass/compass_runtime/terminal_footer.py",
     "skills/compass/compass_runtime/loopback_transport.py",
-    # `io.py` and `plan/sources.py` both read Git config through it.
+    # `plan_checkouts.py` and `plan/sources.py` both read Git config through it.
     "skills/compass/compass_runtime/git_config.py",
-    # `io.py` reads a reftable checkout's branch through it.
+    # `plan_checkouts.py` reads a reftable checkout's branch through it.
     "skills/compass/compass_runtime/reftable.py",
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
@@ -546,6 +546,10 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/stream.py",
     "skills/compass/compass_runtime/asks.py",
     "skills/compass/compass_runtime/io.py",
+    # The held directory walk and the guarded plan reads that were part of `io.py`.
+    "skills/compass/compass_runtime/held_directories.py",
+    "skills/compass/compass_runtime/plan_files.py",
+    "skills/compass/compass_runtime/plan_checkouts.py",
     "skills/compass/compass_runtime/probe.py",
     "skills/compass/compass_runtime/records.py",
     "skills/compass/compass_runtime/link_hosts.py",

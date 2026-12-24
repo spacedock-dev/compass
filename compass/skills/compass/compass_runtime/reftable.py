@@ -7,9 +7,10 @@ table that holds the ref decides. It follows Git's description of the format
 (Documentation/technical/reftable.adoc) and, where that is silent, Git's lookup in `reftable/`; see
 [the reftable decision](../../../../docs/design-plan-tracker-links.md#reading-reftable-2026-12-03).
 
-Bytes only, no file access and no runtime imports: `io.py` reads the files under its guards and
-passes them in. Every length and offset is checked against the bytes it points into, every loop
-is bounded by them, and anything this read cannot place answers None rather than a guess.
+Bytes only, no file access and no runtime imports: `plan_checkouts.py` reads the files under the
+plan guards and passes them in. Every length and offset is checked against the bytes it points
+into, every loop is bounded by them, and anything this read cannot place answers None rather than a
+guess.
 """
 
 from __future__ import annotations

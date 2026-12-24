@@ -370,9 +370,9 @@ pin, edit the source and regenerate with the command in the generated file's hea
 hash by hand.
 
 The suite also checks the security boundaries a new path could miss. Prefer the transport helpers,
-`rooted_path` executable lookup and `io` file helpers. `test_security_primitives.py` rejects a new
-opener, process launch or raw runtime file operation until its module and function have a reviewed
-entry with a one-line reason. Process entries include argv shapes; file entries include call counts,
+`rooted_path` executable lookup and `io` file helpers, and the `plan_files` readers for a plan's own
+files. `test_security_primitives.py` rejects a new opener, process launch, plan read or raw runtime
+file operation until its module and function have a reviewed entry with a one-line reason. Process entries include argv shapes; file entries include call counts,
 so a twin inside an existing function also needs review. Inspect the actual executable and file
 source before adding an entry. The entries marked `KNOWN GAP` record existing debt, not approved
 patterns to copy. Other file entries must name the function owning the checks or exemption.

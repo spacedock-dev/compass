@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from compass_runtime import config as runtime_config
 from compass_runtime import (
     daemon_log,
+    held_directories,
     http_api,
     http_server,
     reading_jobs,
@@ -312,7 +313,7 @@ def forget_logs(config: RuntimeConfig) -> bool:
             parent = None
             if os.name == "nt":
                 home = stack.enter_context(
-                    runtime_io._windows_directory(home, root=home, create=False)  # noqa: SLF001
+                    held_directories._windows_directory(home, root=home, create=False)  # noqa: SLF001
                 )
             else:
                 parent = runtime_io._owner_directory_fd(home, create=False)  # noqa: SLF001
@@ -324,7 +325,7 @@ def forget_logs(config: RuntimeConfig) -> bool:
                 path = os.path.join(home, name) if parent is None else name
                 try:
                     info = os.stat(path, dir_fd=parent, follow_symlinks=False)
-                    runtime_io._check_regular(info, path)  # noqa: SLF001
+                    held_directories._check_regular(info, path)  # noqa: SLF001
                     if info.st_nlink != 1:
                         ok = False
                         continue
