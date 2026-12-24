@@ -2444,7 +2444,7 @@ def _scrub_before_the_budget(text: str, values: list[str], *, prose: bool = Fals
 
 @contextmanager
 def _counted_compiles() -> Iterator[list[str]]:
-    """Every pattern source `records` compiles inside the block, its cache emptied first."""
+    """Every pattern source `value_scrub` compiles inside the block, its cache emptied first."""
     sources: list[str] = []
     real = re.compile
 

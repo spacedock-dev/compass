@@ -77,7 +77,7 @@ class TypedPressCase(unittest.TestCase):
 
         `test_claude.ClaudeInstructionTest` records the measured compaction flag;
         `test_compass_skill_action` and `test_delegated_work` carry the non-meta notification
-        as a string and text blocks respectively. `records` documents the corpus derivation.
+        as a string and text blocks respectively. `harness_prompts` documents the corpus derivation.
         """
         if kind == "compaction":
             self.session._text("compaction summary", isCompactSummary=True)
