@@ -3687,7 +3687,8 @@ class AScoreFromAnotherParserIsRefusedBeforeAnyChargeTest(_Ledgered):
         self.assertFalse(self.summary.exists())
         self.assertFalse(self.result.exists())
         for words in (
-            "io.py, project_context.py or reading.py differs from the one these cases were frozen on",
+            "this checkout's parser files (listed in scripts/mark_abstention.py) differ from the ones",
+            "the ones these cases were frozen on",
             "every one of them would be demoted",
             "check out the commit the packet was frozen on",
             "re-freeze",
@@ -3708,7 +3709,10 @@ class AScoreFromAnotherParserIsRefusedBeforeAnyChargeTest(_Ledgered):
         with mock.patch("builtins.print", side_effect=_collect_into(printed)):
             score_abstention.report(self.corpus(), None, vouch=self.as_the_machine_would)
         said = "\n".join(printed)
-        self.assertIn("--score will refuse: this checkout's io.py", said)
+        self.assertIn(
+            "--score will refuse: this checkout's parser files (listed in scripts/mark_abstention.py)",
+            said,
+        )
         self.assertIn("1 of 2 cases carry another parser digest", said)
 
     def sentinel_ledger(self) -> Any:

@@ -5,8 +5,9 @@ that is often a repository Compass does not trust (a git probe, a Spacedock disc
 a daemon whose own working directory nobody chose. A relative, empty or `.` PATH element
 resolves against that directory, so the repository could supply the program.
 
-The rule was first written in `git_status` (DRC-4454, DRC-4469) and restated in `observer`;
-it lives here so the two, `project_context`, `focus` and `interaction_prototype` hold one copy.
+The rule was first written in `git_status` (DRC-4454, DRC-4469) and restated in `observer`,
+in the part that is now `model_runners`. It lives here so those two, `project_context`, `focus`
+and `interaction_prototype` hold one copy.
 `launch.py` keeps its own restatement, because it must parse on Python 3.6 and runs before the
 version check, so it cannot import this package.
 """

@@ -1029,7 +1029,7 @@ def press_eligibility(
     """The press-time half of `_readable`, on the arguments the reading route passes it.
 
     The same `eligibility` call the job makes, with `admit_turn_stop` from the
-    row's harness exactly as `http_api._compose_reading` sets it, so the board,
+    row's harness exactly as `http_press._compose_reading` sets it, so the board,
     the press check and the job agree by construction; a test holds them to it
     over a shared table. No revision is a draft a press would adopt, and then
     there is no saved moment to hold against an end, so `revision-after-end`

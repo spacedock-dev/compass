@@ -1706,7 +1706,7 @@ class WhetherAPressCouldReadIsSaidBeforeThePress(unittest.TestCase):
                     stamp_text="",
                     model=model,
                     read_lines=True,
-                    # As `http_api._compose_reading` passes it.
+                    # As `http_press._compose_reading` passes it.
                     admit_turn_stop=row["harness"] in reading_wording.TURN_STOP_HARNESSES,
                 )
                 published = self._press(row, revisions=revisions)

@@ -384,9 +384,11 @@ newly silence, so it is recorded here rather than made here.
   mid-flight pairs, and Codex crosses a compaction boundary in 28.2% of them. A labelled older
   line is admissible where a silent substitution is not, which is the whole difference between
   this and the substitution `observer.py` already refuses to make.
-- **Deriving the line in `turns.scan_turns`.** The scanner's import graph is pinned and excludes
-  `transcripts`, so `prompt_title` is unreachable from it, and its over-budget branch loses the
-  prompt permanently across a restart.
+- **Deriving the line in `turns.scan_turns`.** Its over-budget branch loses the prompt permanently
+  across a restart. When this was ruled out the scanner's imports also excluded the module that
+  held `prompt_title`. That stopped being true on 2026-12-20: the scanner now imports
+  `codex_transcripts`, which imports `prompt_words`, where `prompt_title` lives. The restart loss
+  is the reason that still holds.
 - **Reusing `last_prompt` for the second line.** It is read at ten render sites, two of which are
   not the session card, and `rows.safe_text` (in `redaction/rows.py`) collapses newlines so two lines cannot share one
   string field anyway.

@@ -60,7 +60,7 @@ class ReadingRoutes(http_server.RouteBase):
         """The status this press must be refused with, or None to proceed.
 
         Its own function rather than a ladder inside the handler, because
-        `http_api.py` carries no complexity exemption in `pyproject.toml` and
+        `http_readings.py` carries no complexity exemption in `pyproject.toml` and
         because every condition here is then unit-testable without a socket.
 
         Ordered cheapest-first and ALL of it before anything reaches the

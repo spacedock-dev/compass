@@ -512,7 +512,7 @@ def _scan(
             # (DRC-4920), so the digest reads the words between them.
             pasted = harness_prompts.strip_paste_wrapper(text)
             cap = harness_prompts.INSTRUCTION_CAP_CHARS
-            # `claude_data.latest_instruction`'s line, and `transcripts.first_prompt`'s.
+            # `claude_data.session_instruction`'s line, and `transcripts.first_prompt`'s.
             line = harness_prompts.instruction_line(
                 "asked", prompt_words.prompt_title(config, text.strip(), cap), 1.0
             )
