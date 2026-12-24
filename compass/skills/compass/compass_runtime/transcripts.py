@@ -429,8 +429,8 @@ def first_prompt(
     it (DRC-4766) offers nothing rather than the command. The read stops there
     either way: a later record is never called first.
 
-    On Claude Code a message another local session sent (`records.peer_prompt`) counts too, and
-    `first_prompt_sender` names that session, so nothing downstream can mistake it for words the
+    On Claude Code a message another local session sent (`harness_prompts.peer_prompt`) counts too,
+    and `first_prompt_sender` names that session, so nothing downstream can mistake it for words the
     reader typed (#1354). It is None for a typed prompt. A peer's text that would be a control
     if typed is passed over rather than stopping the read: the harness does not run it.
     """
@@ -476,7 +476,7 @@ def first_prompt_record(
     it came from and that record's length in bytes, or None.
 
     The record is never cached here: one line can be the whole 2 MiB scan. Only the Paseo
-    panel's first-message words ask (`project_context.first_prompt_words`), which keeps its
+    panel's first-message words ask (`transcript_words.first_prompt_words`), which keeps its
     bounded, masked result instead.
     """
     found = _scan_first_prompt(config, state, path, harness, sid, refs=True)
@@ -557,8 +557,8 @@ def _first_prompt_record(
     record: dict[str, Any], harness: str, *, cap: int = records.EXTRACT_TEXT_CAP_CHARS
 ) -> tuple[str, float, str] | None:
     """A record's prompt as (text, time, sender), or None. The sender is "" unless the text is
-    a verified local peer's (`records.peer_prompt`), which only a Claude Code transcript has.
-    The text is bounded at `cap`, without a mark; a verified peer's body is never bounded."""
+    a verified local peer's (`harness_prompts.peer_prompt`), which only a Claude Code transcript
+    has. The text is bounded at `cap`, without a mark; a verified peer's body is never bounded."""
     sender = ""
     if harness == "codex":
         kind, body, at = codex_transcripts._codex_scan_record(record, cap=cap)  # noqa: SLF001

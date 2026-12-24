@@ -1383,7 +1383,7 @@ class CodexInstructionRowTest(RuntimeTestCase):
         self.assertNotIn("\u202e", session["last_prompt"])
         self.assertNotIn("\x07", session["last_prompt"])
         assert session["title"] is not None
-        # `transcripts.clip` appends the ellipsis after cutting to the cap.
+        # `prompt_words.clip` appends the ellipsis after cutting to the cap.
         self.assertLessEqual(len(session["title"]), harness_prompts.PROMPT_TITLE_CAP_CHARS + 1)
         self.assertNotIn("\u202e", session["title"])
 

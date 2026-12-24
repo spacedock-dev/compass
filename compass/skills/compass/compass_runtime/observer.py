@@ -2096,7 +2096,7 @@ def _derive_goal_deterministic(
     if not goal:
         return NO_GOAL, None
     # Cap plus one, for the reason `harness_prompts.instruction_line` carries the same
-    # `+ 1`: `transcripts.clip` appends its ellipsis AFTER cutting to the cap, so
+    # `+ 1`: `prompt_words.clip` appends its ellipsis AFTER cutting to the cap, so
     # a clipped goal is cap + 1 characters and a scrub at the cap took the `…`
     # straight back off — an unmarked mid-token cut on 8 of the 1,295 goals the
     # local Claude corpus publishes (269 of which clip at all). `safe_text` only

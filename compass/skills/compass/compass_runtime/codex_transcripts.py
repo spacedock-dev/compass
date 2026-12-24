@@ -11,11 +11,9 @@ from typing import TYPE_CHECKING, Any, Final
 from . import (
     harness_prompts,
     prompt_words,
-    record_text,
     records,
     sessions,
     store_coverage,
-    transcript_words,
 )
 from . import io as runtime_io
 from . import state as runtime_state
@@ -406,6 +404,7 @@ def _codex_prompt_ref(
 def _codex_mirror_source(
     config: RuntimeConfig, state: RuntimeState, path: str, record: dict[str, Any], sid: str
 ) -> dict[str, Any] | None:
+    from . import record_text, transcript_words  # noqa: PLC0415 - the parser reads transcripts
 
     _, text, displayed_at = _codex_scan_record(record)
     if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:

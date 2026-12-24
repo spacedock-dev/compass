@@ -2594,7 +2594,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_timeline",
             "compass_runtime.semantic_graph",
             "compass_runtime.codex_transcripts",
-            "compass_runtime.prompt_words",
         },
         # The message index, a small cache keyed by transcript. It reads messages through the record pages'
         # own reader, imported locally.
@@ -3107,6 +3106,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_refresh",
         },
         "compass_runtime.transcripts": {
+            "compass_runtime.harness_prompts",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -3116,8 +3116,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.prompt_words",
         },
         "compass_runtime.prompt_words": {
+            "compass_runtime.harness_prompts",
             "compass_runtime.config",
-            "compass_runtime.records",
             "compass_runtime.redaction",
         },
         "compass_runtime.codex_transcripts": {
@@ -3173,11 +3173,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.completion_claims": set(),
         "compass_runtime.record_text": {
+            "compass_runtime.prompt_words",
             "compass_runtime.config",
             "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.redaction",
-            "compass_runtime.transcripts",
         },
         "compass_runtime.shell_lexer": {
             "compass_runtime.command_reads",
@@ -3229,6 +3229,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_entries",
         },
         "compass_runtime.message_events": {
+            "compass_runtime.prompt_words",
             "compass_runtime.command_reads",
             "compass_runtime.claude_data",
             "compass_runtime.config",
@@ -3247,6 +3248,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.semantic_history",
         },
         "compass_runtime.transcript_words": {
+            "compass_runtime.prompt_words",
+            "compass_runtime.codex_transcripts",
             "compass_runtime.harness_prompts",
             "compass_runtime.config",
             # Exact parent-source binding shares the canonical collector-key normalizer.
@@ -3308,6 +3311,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_tally",
         },
         "compass_runtime.codex_checks": {
+            "compass_runtime.codex_transcripts",
             "compass_runtime.check_results",
             "compass_runtime.claude_checks",
             "compass_runtime.config",
@@ -3320,9 +3324,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.tool_entries",
             "compass_runtime.tool_tally",
-            "compass_runtime.transcripts",
         },
         "compass_runtime.frozen_facts": {
+            "compass_runtime.codex_transcripts",
             "compass_runtime.claude_checks",
             "compass_runtime.codex_checks",
             "compass_runtime.config",
@@ -3340,7 +3344,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_entries",
             "compass_runtime.tool_tally",
             "compass_runtime.transcript_words",
-            "compass_runtime.transcripts",
         },
         "compass_runtime.press_checks": {
             "compass_runtime.claude_checks",

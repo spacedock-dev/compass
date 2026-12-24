@@ -184,7 +184,7 @@ def harness_control_prompt(config: RuntimeConfig, text: str) -> bool:
     (`observer._user_directives`) and the instruction line (`states_work`) read,
     so the three cannot disagree about a command again. A local command is a
     control by the tag it opens with, arguments or none: `/compact keep notes`
-    rendered past `records.harness_control`'s bare-token match and was published
+    rendered past `harness_prompts.harness_control`'s bare-token match and was published
     as both a goal and the work asked for. A prompt command is a control only by
     name on that list (`/insights`). Anything else, a Codex `/login` typed as
     plain text included, is asked of the list on the line `prompt_title` renders.
@@ -276,7 +276,7 @@ def command_cut(text: str) -> bool:
 # The label is not decoration either. It is what makes a second-hand line
 # survivable: "agent" says an agent said this about itself, "earlier" says this
 # is not the newest thing asked. Without one, the same text is a claim the
-# runtime cannot support, which is why `records.instruction_line` refuses to
+# runtime cannot support, which is why `harness_prompts.instruction_line` refuses to
 # publish an unlabelled reading.
 
 
