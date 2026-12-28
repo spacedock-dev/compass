@@ -349,7 +349,7 @@ export const QuietBackgroundWork: Story = {
     says(canvasElement, [
       'Background work with no recent activity',
       '1 background task this session started has no recorded end. Nothing recorded for 47 minutes. A server left running can also show here.',
-      'Check whether anything it started is still running on this computer.',
+      'Check whether anything this session started is still running on this computer.',
     ]),
 };
 

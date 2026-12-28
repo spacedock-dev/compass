@@ -145,7 +145,10 @@ describe('a session Needs you lists says why on its page', () => {
 
   it.each([
     [{ headless: false }, 'Look in the session’s terminal to see whether it is still running.'],
-    [{ headless: true }, 'Check whether anything it started is still running on this computer.'],
+    [
+      { headless: true },
+      'Check whether anything this session started is still running on this computer.',
+    ],
   ])('a reader of background work can do the step: %o', (fields, step) => {
     expect(reasons({ ...launch, ...fields })[0]?.step).toBe(step);
   });

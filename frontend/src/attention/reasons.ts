@@ -136,7 +136,7 @@ function said(kind: string, from: ReasonSource): Omit<SessionReason, 'kind'> {
         detail: quietLaunch(source, generated),
         step: hasTerminal(from)
           ? 'Look in the session’s terminal to see whether it is still running.'
-          : 'Check whether anything it started is still running on this computer.',
+          : 'Check whether anything this session started is still running on this computer.',
         log: null,
       };
     case 'long-turn':
