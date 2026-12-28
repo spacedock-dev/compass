@@ -782,15 +782,37 @@ def warm_bench_rows(server: Any, collection: dict[str, Any], count: int) -> list
 
 
 def timed_pass(
-    server: Any, collection: dict[str, Any], pairs: list[Any], failures: list[BaseException]
+    server: Any,
+    collection: dict[str, Any],
+    pairs: list[Any],
+    failures: list[BaseException],
+    completed: list[tuple[float, float]],
 ) -> threading.Thread:
-    """The pass on a thread of its own, keeping what it raised for the caller."""
+    """The pass on a thread of its own, keeping what it raised and when each row was done.
+
+    The pass catches a row's error and stops at its own time budget, so a live thread is no
+    proof that row work happened: only an assembly that returned is one.
+    """
+    from compass_runtime import focused_context  # noqa: PLC0415
 
     def run() -> None:
+        assemble = focused_context.assemble_project_drift
+        timed = threading.current_thread()
+
+        def recording(*args: Any, **kwargs: Any) -> Any:
+            began = time.perf_counter()
+            result = assemble(*args, **kwargs)
+            if threading.current_thread() is timed:
+                completed.append((began, time.perf_counter()))
+            return result
+
+        focused_context.assemble_project_drift = recording
         try:
             server._warm_row_progress_pass(collection, pairs)  # noqa: SLF001 - the server's pass
         except BaseException as error:  # noqa: BLE001 - raised again by the caller
             failures.append(error)
+        finally:
+            focused_context.assemble_project_drift = assemble
 
     return threading.Thread(target=run, name=TIMED_ROW_THREAD)
 
@@ -822,21 +844,27 @@ def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> d
             app.snapshot.clear()
             worker = None
             failures: list[BaseException] = []
+            completed: list[tuple[float, float]] = []
             if during and has_warmer:
                 worker = timed_pass(
-                    server, initial, pairs[: http_server.ROW_PROGRESS_PASS_ROWS], failures
+                    server,
+                    initial,
+                    pairs[: http_server.ROW_PROGRESS_PASS_ROWS],
+                    failures,
+                    completed,
                 )
                 worker.start()
             try:
-                overlaps += worker is not None and worker.is_alive()
                 started = time.perf_counter()
                 _, body = app.collect_json(show_all=False)
-                times.append((time.perf_counter() - started) * 1000.0)
+                ended = time.perf_counter()
+                times.append((ended - started) * 1000.0)
             finally:
                 if worker is not None:
                     worker.join()
             if failures:
                 raise RuntimeError("bench_collect: the row-progress pass raised") from failures[0]
+            overlaps += any(began < ended and done > started for began, done in completed)
             proven = sum(
                 row.get("stored_progress") is not None for row in json.loads(body)["sessions"]
             )
@@ -844,7 +872,7 @@ def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> d
         if proven != expected or (during and overlaps != repeat):
             raise RuntimeError(
                 f"bench_collect: expected {expected} held rows, got {proven}; "
-                f"{overlaps}/{repeat} samples overlapped a pass"
+                f"{overlaps}/{repeat} samples overlapped a pass that completed row work"
             )
         return {
             "median_ms": round(statistics.median(times), 3),
