@@ -372,15 +372,22 @@ class FailedAttemptsTest(unittest.TestCase):
             }
         )
 
-    def _use(self, call_id: str) -> None:
+    def _use(self, call_id: str, message_id: str | None = None) -> None:
         self._append(
             "assistant",
             [{"type": "tool_use", "id": call_id, "name": "Bash", "input": {}}],
-            id=f"msg_{self.messages}",
+            id=f"msg_{self.messages}" if message_id is None else message_id,
         )
 
     def _result(self, call_id: str, failed: bool) -> None:
         self._append("user", [{"type": "tool_result", "tool_use_id": call_id, "is_error": failed}])
+
+    def _helper(self, call_id: str, failed: bool) -> None:
+        """A call and its result in a subagent's records inside the parent transcript."""
+        self._use(call_id, f"msg_{call_id}")
+        self.rows[-1]["isSidechain"] = True
+        self._result(call_id, failed)
+        self.rows[-1]["isSidechain"] = True
 
     def together(self, *outcomes: bool, interleaved: bool = False) -> None:
         """One message's calls, each outcome True where the call failed."""
@@ -557,3 +564,147 @@ class FailedAttemptsTest(unittest.TestCase):
         signal = runtime_turns.loop_signal(scan, config)
         assert signal is not None
         self.assertNotIn("recovered", signal)
+
+    def assert_recovered(self, expected: bool) -> dict[str, Any]:
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(expected, signal.get("recovered", False))
+        return signal
+
+    def test_a_late_success_of_an_older_call_is_not_recovery(self) -> None:
+        self._use("toolu_old")
+        for _ in range(4):
+            self.together(True)
+        self._result("toolu_old", False)
+        self.assert_recovered(False)
+
+    def test_a_late_failure_of_an_older_call_does_not_take_recovery_back(self) -> None:
+        self.together(False)
+        self._use("toolu_old")
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self._result("toolu_old", True)
+        self.assert_recovered(True)
+
+    def test_a_subagent_call_that_worked_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self._helper("toolu_child", False)
+        self.assert_recovered(False)
+
+    def test_a_subagent_call_between_siblings_does_not_hide_that_one_worked(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_mine")
+        self._helper("toolu_child", True)
+        self._result("toolu_mine", False)
+        self.assert_recovered(True)
+
+    def test_a_call_still_waiting_for_its_result_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self.messages += 1
+        self._use("toolu_waiting")
+        self.assert_recovered(False)
+
+    def test_an_attempt_with_a_call_that_worked_stays_recovered_as_it_grows(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False, True, interleaved=True)
+        self.assert_recovered(True)
+
+    def test_a_partly_worked_attempt_keeps_the_run_that_other_failures_made(self) -> None:
+        for _ in range(7):
+            self.together(False)
+        self._use("toolu_old")
+        for _ in range(3):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_fails")
+        self._use("toolu_works")
+        self._result("toolu_fails", True)
+        self._result("toolu_old", True)
+        self._result("toolu_works", False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((4, 5), (signal["errors"], signal["failures"]))
+
+    def test_a_success_between_siblings_still_ends_the_run_they_are_taken_out_of(self) -> None:
+        for _ in range(12):
+            self.together(False)
+        for call_id in ("toolu_a", "toolu_b", "toolu_c"):
+            self._use(call_id, f"msg_{call_id}")
+        for _ in range(3):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_fails")
+        self._use("toolu_works")
+        self._result("toolu_fails", True)
+        self._result("toolu_a", False)
+        self._result("toolu_b", True)
+        self._result("toolu_c", True)
+        self._result("toolu_works", False)
+        self.assertIsNone(self.signal())
+
+    def test_a_reader_is_told_tries_were_grouped_once_a_sibling_worked(self) -> None:
+        self.together(True, False)
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertIs(True, signal.get("together"))
+
+    def test_messages_with_an_empty_id_are_separate_attempts(self) -> None:
+        self.together(False)
+        for index in range(4):
+            self._use(f"toolu_{index}", "")
+            self._result(f"toolu_{index}", True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+
+    def test_a_new_request_alone_forgets_that_calls_had_worked(self) -> None:
+        self.together(False)
+        self._append("user", [{"type": "text", "text": "again"}])
+        for _ in range(4):
+            self._result("toolu_earlier", True)
+        self.assert_recovered(False)
+
+    def test_a_call_read_before_skipped_bytes_cannot_recover_the_session(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self._use("toolu_waiting", "msg_waiting")
+        config_all, state = make_runtime()
+        config, _ = make_runtime(turn_scan_max_bytes=600)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            body = "".join(json.dumps(row) + "\n" for row in self.rows)
+            path.write_text(body, encoding="utf-8")
+            runtime_turns.scan_turns(config_all, state, str(path), "claude")
+            self.rows.clear()
+            self._result("toolu_waiting", False)
+            filler = json.dumps({"type": "x", "pad": "p" * 700}) + "\n"
+            tail = json.dumps(self.rows[0]) + "\n"
+            path.write_text(body + filler + tail, encoding="utf-8")
+            scan = runtime_turns.scan_turns(config, state, str(path), "claude")
+        signal = runtime_turns.loop_signal(scan, config)
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+
+    def test_a_waiting_call_with_no_message_id_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self._use("toolu_worked", "")
+        self._result("toolu_worked", False)
+        self._use("toolu_waiting", "")
+        self.assert_recovered(False)
+
+    def test_a_first_sibling_that_worked_after_the_others_were_sent_is_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False, True)
+        self.assert_recovered(True)

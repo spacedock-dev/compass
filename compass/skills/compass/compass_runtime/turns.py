@@ -68,15 +68,24 @@ def _note_calls(st: dict[str, Any], record: Any, calls: dict[str, str]) -> None:
 
     Claude Code writes one record per call and may write a result between two
     of them, so the message id they share, not the record, is what groups them.
-    Only the newest message's ids can still be looked up, which bounds this map
-    with no cap and no eviction rule to get wrong.
+    An empty id is no id. Only the newest message's ids can still be looked up,
+    which bounds these maps with no cap and no eviction rule to get wrong.
+
+    The session's own newest attempt is kept apart from a subagent's records:
+    only one of its own calls can say the session recovered.
     """
     message_id = records.message_dict(record).get("id")
-    if isinstance(message_id, str) and message_id == st["batch_id"]:
+    message_id = message_id if isinstance(message_id, str) and message_id else None
+    if record.get("isSidechain") is not True:
+        if message_id is None or message_id != st["own_id"]:
+            st["own_id"], st["own_calls"] = message_id, set()
+            st["recovered"] = False
+        st["own_calls"] |= calls.keys()
+    if message_id is not None and message_id == st["batch_id"]:
         st["tool_names"] = {**st["tool_names"], **calls}
         return
     st["tool_names"] = calls
-    st["batch_id"] = message_id if isinstance(message_id, str) else None
+    st["batch_id"] = message_id
     st["batch_counted"] = st["batch_worked"] = False
 
 
@@ -95,12 +104,13 @@ def _apply_tool_outcome(st: dict[str, Any], record: Any, harness: str) -> None:
         sent_together = tool_id in st["tool_names"]
         if not failed:
             st["ok_total"] += 1
-            st["err_run"] = 0
-            st["recovered"] = True
+            st["err_run"] = st["uncounted_run"] = 0
+            if tool_id in st["own_calls"]:
+                st["recovered"] = True
             if sent_together:
                 # A lone call has no sibling whose success could answer for it.
                 if st["batch_counted"] and len(st["tool_names"]) > 1:
-                    st["err_peak"] = st["batch_peak"]
+                    st["err_peak"] = st["uncounted_peak"]
                     st["together"] = True
                     st["batch_counted"] = False
                 st["batch_worked"] = True
@@ -114,10 +124,14 @@ def _apply_tool_outcome(st: dict[str, Any], record: Any, harness: str) -> None:
         if sent_together and (st["batch_worked"] or st["batch_counted"]):
             st["together"] = True
             continue
-        st["recovered"] = False
         if sent_together:
+            # The run and peak as they would be had this attempt never counted,
+            # for a sibling that then works. Other failures still move them.
             st["batch_counted"] = True
-            st["batch_peak"] = st["err_peak"]
+            st["uncounted_run"], st["uncounted_peak"] = st["err_run"], st["err_peak"]
+        else:
+            st["uncounted_run"] += 1
+            st["uncounted_peak"] = max(st["uncounted_peak"], st["uncounted_run"])
         st["err_run"] += 1
         # The peak, not the live run, is what the turn publishes.
         st["err_peak"] = max(st["err_peak"], st["err_run"])
@@ -422,15 +436,20 @@ def scan_turns(
                 "ok_total": 0,
                 "err_tool": None,
                 "tool_names": {},
-                # Whether the latest attempt worked, whether any failure shared
-                # an attempt, and the newest message's attempt: its id, whether
-                # it has counted or worked, and the peak before it counted.
+                # Whether the session's own newest attempt has a call that
+                # worked, and that attempt's message id and calls.
                 "recovered": False,
+                "own_id": None,
+                "own_calls": set(),
+                # Whether any failure shared an attempt, and the newest message's
+                # attempt: its id, whether it has counted or worked, and the run
+                # and peak had it never counted.
                 "together": False,
                 "batch_id": None,
                 "batch_counted": False,
                 "batch_worked": False,
-                "batch_peak": 0,
+                "uncounted_run": 0,
+                "uncounted_peak": 0,
                 # Untimestamped records seen since the last timestamped one:
                 # whether any was a known idle bookkeeping type, and whether any
                 # was something else (including an unreadable line).
@@ -450,10 +469,11 @@ def scan_turns(
             st["scanned_from_zero"] = False
             # The skipped bytes may contain usage. Withhold rather than publish
             # a partial session total or a smaller current-turn count.
-            st["session_output_tokens"] = None
-            st["turn_output_tokens"] = None
-            # `recovered` too: a failure in the skipped bytes would make it false.
+            st["session_output_tokens"] = st["turn_output_tokens"] = None
+            # `recovered` too: a newer attempt in the skipped bytes would make it
+            # false, so no call read before them can set it again.
             st["turn_complete"] = st["recovered"] = False
+            st["own_calls"] = set()
             tail_start = size - config.turn_scan_max_bytes
             st.update(_latest_turn_context(config, path, tail_start, harness))
             st["pos"] = tail_start
@@ -530,8 +550,9 @@ def loop_signal(scan: dict[str, Any] | None, config: RuntimeConfig) -> dict[str,
 
     `errors` stays the peak run of failed attempts, because the page says
     "in a row" about it. Where calls sent together make it differ from the
-    calls, `together` says so, and `recovered` says the latest attempt worked:
-    a reader of an ended session does not list that. `failures` is the turn
+    calls, `together` says so, and `recovered` says the session's own newest
+    attempt has a call that worked: a reader of an ended session does not list
+    that. An attempt with no result yet has not worked. `failures` is the turn
     total, which no success resets, and it carries its own higher threshold:
     four scattered failures through a productive turn is ordinary work, and
     reusing the run threshold here would have fired on it.
