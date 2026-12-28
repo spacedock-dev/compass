@@ -293,7 +293,15 @@ class TheLiveEstimateTest(_Replay):
                 raise AssertionError("a process")
             return real_run(argv, **kwargs)
 
+        # A call to either returns quietly when its program is not found, and a caller may
+        # catch what a refusal raises, so each is also read back once the estimate is done.
+        launches = [
+            mock.patch.object(model_runners, name, side_effect=AssertionError("a model"))
+            for name in ("claude_exec", "codex_exec")
+        ]
         with (
+            launches[0] as claude,
+            launches[1] as codex,
             mock.patch.object(subprocess, "Popen", side_effect=only_a_committed_file_read),
             mock.patch.object(socket, "create_connection", side_effect=AssertionError("a socket")),
             # Every model class the runtime can start: the goal summary and both reading
@@ -308,15 +316,13 @@ class TheLiveEstimateTest(_Replay):
             mock.patch.object(
                 reading.ClaudeReadingModel, "__call__", side_effect=AssertionError("a model")
             ),
-            # The two functions every CLI launch passes through. Without them the Claude class
-            # above passes on a machine with no `claude` on PATH, where its lookup returns
-            # before anything is started.
-            mock.patch.object(model_runners, "claude_exec", side_effect=AssertionError("a model")),
             mock.patch.object(supervise, "run", side_effect=only_supervised_git),
         ):
             answer = live_estimate.for_session(
                 self.config, saved_row(), str(self.path), [], floor=None, now=1.0
             )
+        claude.assert_not_called()
+        codex.assert_not_called()
         self.assertEqual(levels.HIGH, answer["level"])
         self.assertEqual(before, sorted(p.name for p in self.root.rglob("*")))
 
