@@ -880,8 +880,7 @@ readable. Other trailing-character rules still apply.
 Independent scans catch prefixed credentials, URL passwords and cued values even when an
 adjacent match takes their first letters before reaching its cap. A complete key in an assignment
 name does not cancel the mask on its value. Compass checks the original text and bounded copies
-where earlier masks can reveal new cues. It maps matches back to the source and merges overlaps
-before publication.
+where earlier masks can reveal new cues.
 A key inside an assignment name or a quoted setup value, including one with line breaks,
 therefore cannot disable a later command's password flag.
 Existing matches stay masked, including lowercase generic `sk-` bodies after whitespace,
@@ -941,7 +940,9 @@ decodes with a colon. Other cues include XML password text, CDATA and attributes
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
 Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
 `-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
-Split lines and nested quotes can defeat it. Header names include `X-Api-Key`,
+A dash before a header name or a value folded onto the next line changes nothing,
+unless that line reads as words, a list item, a path or a setting.
+Nested quotes can defeat this. Header names include `X-Api-Key`,
 `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY`, `anthropic-api-key`,
 `X-Auth-Key`, `X-Functions-Key`, `X-Master-Key`, `X-Secret-Key`, `X-N8N-API-KEY`,
 `X-Consumer-Key`, `X-RapidAPI-Key`, `X-Registry-Auth`, `Fastly-Key` and `X-Honeycomb-Team`.
@@ -958,7 +959,7 @@ The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
 Compass also looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
-extend the mask. Keep deeper encodings out of shared text.
+extend the mask. Never share deeper encodings.
 
 Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
@@ -969,12 +970,12 @@ is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
 case: `sort_key`, `table_primary_key` and `Cache_Key` do not cue credential masking. A name ending
 in `api_key` or `apikey` still cues masking. `hotkey` and `monkey` stay ordinary names. Existing uppercase cues, including fragments found in the
 original text, retain their protection. Names split by invisible characters or inline formatting
-such as `<wbr>` are also judged in the view with that formatting removed. When sanitizing controls
+such as `<wbr>` are also judged without it. When sanitizing controls
 in an ordinary structural name, `safe_text` joins its role component and `_key` suffix so a second
 pass cannot mistake the remaining fragment for a credential name. `mask_prose` keeps the original
 controls inside name fragments while recognizing credentials, including when formatting splits
 `_key` or precedes the separator. Controls inside tags and comments are sanitized independently,
-so credentials there keep their protection. Sanitizing name controls does not create a new
+so credentials there keep their protection. That does not create a new
 credential cue.
 
 Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
@@ -1044,7 +1045,7 @@ and remove the end that identifies the shape. Clipping first once exposed a URL 
 cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
-Since 2026-10-05 Compass checks across inline tags and inside attributes.
+Compass checks across inline tags and inside attributes.
 Spaces, newlines and harmless formatting stay. It reads opening, closing and self-closing `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`, `s`,
 `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, with quoted attributes.
 Slash-command arguments get masks before tags become spaces.

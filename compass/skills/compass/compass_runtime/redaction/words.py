@@ -51,6 +51,7 @@ from .headers import (
     _HEADER_SCHEME_WORD,
     _WRAPPED_SCHEME,
     _auth_scheme,
+    _bare_authorization,
     _has_non_ascii_letter,
     _mark_secret,
     _unknown_scheme_argument,
@@ -516,7 +517,7 @@ def _pasted_words(
     # Keep argv boundaries. A quoted document may be one argument, or a
     # pasted command may have been split at every space before we see it.
     text = result.text
-    found = list(_pasted_matches(text))
+    found = list(_pasted_matches(text, earlier=result.is_earlier))
     if not _printable_ascii(text) or "<" in text:
         removed_spans = _markup_spans(text) if "<" in text else []
         removed_spans.extend(run.span() for run in _HIDDEN_CHARS_RE.finditer(text))
@@ -555,9 +556,12 @@ def _owed_argument(words: list[str], i: int, left: int) -> bool:
     return i > 0 and _OWED.fullmatch(words[i - 1]) is not None
 
 
-def _pasted_matches(text: str) -> Iterable[_SecretSpan]:
+def _pasted_matches(text: str, *, earlier: bool = False) -> Iterable[_SecretSpan]:
     yield from _file_matches(text)
-    yield from _request_matches(text)
+    yield from _request_matches(text, laid_out=not earlier)
+    if not earlier:
+        for first, last in _bare_authorization(text):
+            yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
     yield from _vendor_matches(text)
     if (
         "AKIA" in text

@@ -125,6 +125,22 @@ joins as new entries, because an edited one no longer matches the merge base's r
 sample can miss a case the full run finds, and a shape nobody listed is not covered. A password or
 key typed as a plain sentence ("my password is ...") is an accepted limit, so no case holds one.
 
+## A header behind a dash or folded onto the next line
+
+The header patterns refuse a name after a dash, because `my-cookie:` is another name, and most of
+them stop at a line break. Widening either one changes what every other reading sees. So the filter
+reads a copy of the same length, with the dashes and the break before a value turned into spaces,
+and adds the masks it finds there to the source. These masks never feed a later reading.
+
+The break only goes when the next word reads as a value. Words, list items, settings, addresses,
+dates and paths stay. An indented line needs a digit, a symbol, an irregular capital or sixteen
+characters. An unindented one is a new line, so it needs twelve characters with a digit, or
+sixteen. A short value made only of letters stays visible under an empty header, as it was before.
+
+An added mask ends before a joined separator with another cue after it, because that cue can own
+the next value. A command's earlier reading leaves these masks out, so its title still hides every
+word it used to.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.

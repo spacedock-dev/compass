@@ -86,6 +86,11 @@ _ROWS: Final = {
         ("service-header", "X-Auth-Key: {}"),
         ("service-plain", "X-Honeycomb-Team: {}"),
         ("service-quoted", "curl -H 'X-Registry-Auth: {}'"),
+        ("api-dashed", "-X-Api-Key: {}"),
+        ("api-tabbed", "X-Goog-Api-Key:\n\t{}"),
+        ("auth-dashed", "--Authorization: {}"),
+        ("auth-folded", "Authorization:\r\n {}"),
+        ("auth-proxy", "Proxy-Authorization: {}"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),
@@ -94,6 +99,8 @@ _ROWS: Final = {
         ("cookie-wrapped-word", "Cookie: id=\r\n{}", "word"),
         ("cookie-wrapped", "Cookie: id=\n{}"),
         ("set-cookie", "Set-Cookie: id={}; Path=/"),
+        ("cookie-dashed", "-Cookie: id={}"),
+        ("cookie-folded", "Cookie:\n id={}"),
         ("cookie-map", 'cookies: {"theme": null, "id": "{}"}'),
     ),
     "flag": (

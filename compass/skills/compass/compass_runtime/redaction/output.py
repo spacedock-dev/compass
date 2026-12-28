@@ -6,6 +6,7 @@ import re
 from typing import TYPE_CHECKING
 
 from .flags import _additional_matches
+from .headers import _laid_flat
 from .patterns import _SECRET_MARKER, _SERVICE_HEADERS, _alternatives
 from .recognition import Redactions
 from .recognizers import (
@@ -43,6 +44,7 @@ def _wrapped_key(text: str) -> bool:
             for header in _API_HEADER.finditer(text)
         )
         or _SERVICE_VALUE.search(text) is not None
+        or _laid_flat(text)[0] != text
         or any(_KEY_CONTINUATION.match(text, field.end()) for field in _CLOUD_FIELD.finditer(text))
         or (
             # An endpoint with a query is newly hidden whole. Its shorter

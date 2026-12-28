@@ -9,11 +9,13 @@ from urllib.parse import unquote
 
 from .flags import _CURL_EXAMPLES
 from .headers import (
+    _HEADER_NAME,
     _NAMED_AUTH_PARAMETER,
     _WRAPPED_PARAMS,
     _auth_scheme,
     _credential_name_lower,
     _decodes_to_login,
+    _laid_flat,
     _mark_secret,
     _may_wrap_header,
     _wrapped_values,
@@ -596,8 +598,45 @@ def _decoded_requests(text: str) -> Iterator[_SecretSpan]:
         yield from _webhooks(text)
 
 
+_JOINED = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};)++")
+_BEFORE_NAME = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};|[^\w%])++$")
+
+
+def _before_next_cue(text: str, first: int, last: int) -> int:
+    """Where a value ends when another cue is joined to it.
+
+    That cue can owe a value of its own, so its name has to stay in view."""
+    if name := _HEADER_NAME.search(text, first, last + 1):
+        start = max(first, name.start() - 32)
+        join = _BEFORE_NAME.search(text[start : name.start()])
+        last = start + join.start() if join else name.start()
+    if (joined := _JOINED.search(text, first, last)) and _SHORT_CUES.search(
+        text[joined.end() : last].lower()
+    ):
+        return joined.start()
+    return last
+
+
+def _laid_out_matches(
+    text: str, source_slice: Callable[[int, int], str] | None
+) -> Iterator[_SecretSpan]:
+    """A header value behind a dash or on the folded line, read as one plain line would be."""
+    flat, bare = _laid_flat(text, source_slice)
+    found = (
+        _secret_matches(flat, source_slice=source_slice or (lambda first, last: text[first:last]))
+        if flat != text
+        else ()
+    )
+    for first, last in itertools.chain(((s.body_first, s.body_last) for s in found), bare):
+        if (end := _before_next_cue(text, first, last)) > first:
+            yield _secret_span(first, end, _SECRET_MARKER, contextual=True)
+
+
 def _request_matches(
-    text: str, source_slice: Callable[[int, int], str] | None = None
+    text: str,
+    source_slice: Callable[[int, int], str] | None = None,
+    *,
+    laid_out: bool = True,
 ) -> Iterator[_SecretSpan]:
     lower = text.lower()
     if "headers={" in lower or "cookies={" in lower:
@@ -666,6 +705,10 @@ def _request_matches(
                 )
     if "cookie" in lower or ("curl" in lower and "=" in text):
         yield from _cookies(text, source_slice)
+    # An earlier reading of a command leaves these out, so that hiding one keeps every word
+    # the title hid beside it.
+    if laid_out and ("cookie" in lower or any(map(lower.__contains__, _API_HINTS))):
+        yield from _laid_out_matches(text, source_slice)
 
 
 # Without a delimiter only a standalone scheme or netrc password

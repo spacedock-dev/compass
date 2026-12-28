@@ -45,6 +45,7 @@ from .patterns import (
     _STRUCTURAL_KEY_ROLES,
     _TOKEN_CHARS,
     _names,
+    _pattern,
 )
 from .spans import (
     _secret_span,
@@ -592,6 +593,110 @@ def _wrapped_value_is_secret(
 
 
 _AUTH_LITERAL = re.compile(_names("header", "scheme")[0], re.IGNORECASE)
+
+
+# A header whose value a dash or a line break keeps from the readings below it.
+_LAID_OUT = re.compile(
+    rf"""(?i)(?<![\w-])(?:-H|(?P<dash>--?))?(?:(?P<pairs>{_pattern("header", "pairs")})"""
+    rf"""|(?P<scheme>{_pattern("header", "scheme")})|{_pattern("header", "api")})["']?[ \t]*+:"""
+    rf"""(?P<gap>[ \t]*+(?:(?:\r\n|[{_BREAK_CHARS}])[ \t]*+)?)"""
+    rf"""(?P<value>[^\s"',;]++)?(?P<rest>[ \t]++[^\W\d_])?"""
+)
+_HEADER_NAME = re.compile(
+    rf"""(?i)(?:-H|--?)?{_pattern("header", "scheme", "pairs", "api")}["']?[ \t]*+:"""
+)
+# What a line under a header name says when it is not the value.
+_LINE_OPENER = re.compile(
+    r"""[\w.-]+["']?:$|(?:[*+\u2022-]|[0-9]{1,3}[.)])$|\w+://|[a-zA-Z_]\w*=[^=]"""
+)
+_WORD = r"(?:[A-Z]?[a-z]++|[A-Z]++)"
+_WORDS = rf"{_WORD}(?:['\u2019._-]{_WORD})*+"
+_PLAIN_VALUE = re.compile(
+    rf"(?:{_WORDS}|[a-z]{{2,}}(?:[A-Z][a-z]{{2,}})+|v?[0-9]{{1,4}}(?:[.:/-][0-9]{{1,4}})*)[.!?)]*"
+)
+_COUNTED_WORD = re.compile(
+    r"(?:[A-Za-z]{2,}-?[0-9]{1,3}|[A-Z][a-z]+[A-Z][a-z]+|v[0-9]{1,2}(?:/[a-z]{2,})+)[.!?)]*"
+)
+_WHOLE_WORDS = re.compile(_WORDS)
+# Whole words between slashes: two slashes, or one and a file extension.
+_WORD_PATH = re.compile(
+    rf"(?=[^/]*+/[^/]*+(?:/|\.[a-z]{{1,5}}$))"
+    rf"/?(?:{_WORDS}|v[0-9]{{1,2}})(?:/(?:{_WORDS}|v[0-9]{{1,2}}))*+/?"
+)
+# In a command split into words the quotes are gone. A file to search is not a header's value,
+# an escape can spell a scheme, and a joined separator can start another command.
+_SPLIT_VALUE = re.compile(r"(?![\w./~-]*\.[a-z]{1,5}$)[A-Za-z0-9_+/=.~-]+")
+_COOKIE_VALUE = re.compile(r"[\w!#$%&'*+.^\x60|~-]++=(?!=)(.*)")
+
+
+def _reads_as_value(header: re.Match[str], gap: str) -> bool:
+    """Whether the word after a header is its value and not the start of a line of its own."""
+    value = header["value"] or ""
+    folded = _MASK_PROSE_LINE_BREAK.search(gap) is not None
+    if folded and header["pairs"]:
+        if (pair := _COOKIE_VALUE.match(value)) is None:
+            return False
+        value = pair[1]
+        if value and gap[-1] in " \t":
+            return True
+    elif (
+        not value
+        or _LINE_OPENER.match(value)
+        or _CODE_VALUE_RE.match(value)
+        or _AUTH_PLACEHOLDER.fullmatch(value)
+    ):
+        return False
+    if folded and _WORD_PATH.fullmatch(value):
+        return False
+    if folded and gap[-1] not in " \t":
+        # Without an indent the next line is a new one, so ask for more.
+        return _WHOLE_WORDS.fullmatch(value) is None and (
+            len(value) >= 16 or (len(value) >= 12 and value.isalnum() and not value.isalpha())
+        )
+    if len(value) >= 16 or not (
+        _PLAIN_VALUE.fullmatch(value) or (header["rest"] and _COUNTED_WORD.fullmatch(value))
+    ):
+        return True
+    return not (folded or header["scheme"] or header["rest"])
+
+
+def _laid_flat(
+    text: str, source_slice: Callable[[int, int], str] | None = None
+) -> tuple[str, list[tuple[int, int]]]:
+    """The text with a header's dashes and the break before its value as spaces, and the
+    authorization values that stand alone there.
+
+    The length stays the same, so a match is at the same place in the source."""
+    parts: list[str] = []
+    bare: list[tuple[int, int]] = []
+    at = 0
+    for header in _LAID_OUT.finditer(text):
+        first, last = header.span("gap")
+        gap = source_slice(first, last) if source_slice else header["gap"]
+        if not (header["dash"] or _MASK_PROSE_LINE_BREAK.search(gap)):
+            continue
+        value = _reads_as_value(header, gap)
+        if header["dash"] and (value or header["scheme"] or header["pairs"]):
+            parts.extend((text[at : header.start("dash")], " " * len(header["dash"])))
+            at = header.end("dash")
+        if value and _MASK_PROSE_LINE_BREAK.search(header["gap"]):
+            parts.extend((text[at:first], " " * (last - first)))
+            at = last
+        # With a setting after it, the grammar takes a bare value for the name of a scheme.
+        if value and header["scheme"]:
+            bare.append(header.span("value"))
+    return ("".join((*parts, text[at:])) if parts else text), bare
+
+
+def _bare_authorization(text: str) -> Iterator[tuple[int, int]]:
+    """An authorization value with no scheme, in a command already split into words."""
+    for header in _LAID_OUT.finditer(text):
+        if (
+            header["scheme"]
+            and _SPLIT_VALUE.fullmatch(header["value"] or "")
+            and _reads_as_value(header, header["gap"])
+        ):
+            yield header.span("value")
 
 
 def _may_wrap_header(text: str) -> bool:

@@ -22,6 +22,7 @@ from .flags import (
     _MASK_HEADER_NARROW,
 )
 from .headers import (
+    _HEADER_NAME,
     _SCHEME_WORD,
     _auth_scheme,
     _auth_value_is_secret,
@@ -45,7 +46,6 @@ from .recognition import (
     _plain_line,
     _redaction_spans,
 )
-from .recognizers import _SHORT_CUES
 from .rows import _ordinary_key_name_spans
 from .spans import (
     _after_view_cut,
@@ -176,19 +176,15 @@ def _direction_prior(context: str, found: list[_SecretSpan]) -> str:
             for flag in _ADDITIONAL_START.finditer(context)
             if (operand := _LINE_END_OPERAND.match(context, flag.end()))
         )
-    # The review ends as one line. A mask can cover the name of the next header, so read that
-    # line for the value under it while the name is still there. Only when a mask covers a
-    # name: an earlier mask anywhere else can take the quote a later reading ends at.
+    # The review ends as one line. A mask can cover the name of a header joined to the value, so
+    # read that line for what the header owes while its name is still there. Only then: an extra
+    # mask anywhere else can take the quote a later reading ends at.
     if _MASK_PROSE_LINE_BREAK.search(context) and any(
-        _SHORT_CUES.search(context[span.body_first : span.body_last].lower()) for span in found
+        (name := _HEADER_NAME.search(context, span.body_first, span.body_last))
+        and name.start() > span.body_first
+        for span in found
     ):
-        found.extend(
-            _secret_span(span.body_first, span.body_last, _SECRET_MARKER, contextual=True)
-            for span in _redaction_spans(
-                _MASK_PROSE_LINE_BREAK.sub(" ", context),
-                source_slice=lambda first, last: context[first:last],
-            )
-        )
+        found.extend(Redactions().read(_MASK_PROSE_LINE_BREAK.sub(" ", context)).bodies())
     return " ".join(_write_marked(context, found).split())
 
 
