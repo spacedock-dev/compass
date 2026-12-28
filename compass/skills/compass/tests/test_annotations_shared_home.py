@@ -14,6 +14,7 @@ lost the race is refused with the stale-revision answer it already had.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import errno
 import io
@@ -511,11 +512,67 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         self.assertFalse(os.path.exists(annotation_locks.store_path(self.config)))
         self.assertTrue(any("annotation store" in line for line in said), said)
 
+    # One session per writer that needs the store in a state no other writer's seed leaves.
+    LONG = "long-receipt-session"
+    CAPTURE = "capture-session"
+    RECEIPT = "a" * 32
+    READ_AT = START + 10
+
+    def seed_every_writer(self) -> None:
+        """What each writer needs on disk to have something to write."""
+        config, state = self.config, self.first
+        for sid, goal in ((SID, "Seed"), (self.LONG, "Long"), (self.CAPTURE, "Capture")):
+            annotation_store.annotate(config, state, "claude", sid, goal=goal, now=START)
+        annotation_readings.record_reading(
+            config, state, "claude", SID, assessment=_assessment(read_at=self.READ_AT)
+        )
+        target = annotation_readings.capture_long_target(config, state, "claude", self.LONG)
+        assert target is not None
+        annotation_readings.record_reading(
+            config,
+            state,
+            "claude",
+            self.LONG,
+            assessment=_assessment(),
+            job_id=self.RECEIPT,
+            long_target=target,
+            long_publication=True,
+        )
+        self.incarnation = target.incarnation
+        annotation_store.annotate(config, state, "claude", self.OTHER, goal="Gone", now=START)
+        annotation_discard.clear(config, state, "claude", self.OTHER, now=START + 1)
+
     def writers(self) -> dict[str, Callable[[], str]]:
-        """Every writer, each one that would store if the lock were free."""
+        """Every writer, each one that would store if the lock were free.
+
+        `long_receipt_acknowledged` and `long_target_invalidated` also take the lock and are
+        left out on purpose: they write nothing, so no lock they took wrongly could lose a
+        save. `test_the_busy_store_test_runs_every_function_that_writes_the_store` adds either
+        to this list the day it writes.
+        """
         config, state = self.config, self.first
         fresh = _row(sid="fresh-session")
+        stored, unwritable = annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNWRITABLE
         return {
+            "group": lambda: annotation_store.set_group(
+                config, state, "claude", SID, group="A group", now=START + 200
+            ),
+            "not accurate": lambda: annotation_store.mark_not_accurate(
+                config, state, "claude", SID, read_at=self.READ_AT, on=True
+            ),
+            "release long receipt": lambda: annotation_readings.release_long_receipt(
+                config,
+                state,
+                "claude",
+                self.LONG,
+                job_id=self.RECEIPT,
+                incarnation=self.incarnation,
+            ),
+            "capture long target": lambda: (
+                stored
+                if annotation_readings.capture_long_target(config, state, "claude", self.CAPTURE)
+                else unwritable
+            ),
             "goal": lambda: annotation_store.annotate(
                 config, state, "claude", SID, goal="A newer goal", now=START + 200
             ),
@@ -574,14 +631,9 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         }
 
     def test_every_writer_refuses_while_another_process_holds_the_store(self) -> None:
-        annotation_store.annotate(self.config, self.first, "claude", SID, goal="Seed", now=START)
-        annotation_store.annotate(
-            self.config, self.first, "claude", self.OTHER, goal="Gone", now=START
-        )
-        annotation_discard.clear(self.config, self.first, "claude", self.OTHER, now=START + 1)
+        self.seed_every_writer()
         store = Path(annotation_locks.store_path(self.config))
-        before = store.read_bytes()
-        cached = annotation_file.refresh(self.config, self.first)
+        annotation_file.refresh(self.config, self.first)
         self.hold()
         refusals = {
             "--forget": annotation_words.FORGET_UNWRITABLE,
@@ -592,6 +644,9 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         ):
             for name, write in self.writers().items():
                 with self.subTest(writer=name):
+                    # Taken per writer, so one that writes through is the one named.
+                    before = store.read_bytes()
+                    cached = annotation_file.active(self.config, self.first)
                     outcome = write()
                     self.assertEqual(
                         refusals.get(name, annotation_words.OUTCOME_UNWRITABLE), outcome
@@ -605,20 +660,35 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
         for name in self.writers():
             with self.subTest(writer=name):
                 self.setUp()
-                annotation_store.annotate(
-                    self.config, self.first, "claude", SID, goal="Seed", now=START
-                )
-                annotation_store.annotate(
-                    self.config, self.first, "claude", self.OTHER, goal="Gone", now=START
-                )
-                annotation_discard.clear(
-                    self.config, self.first, "claude", self.OTHER, now=START + 1
-                )
+                self.seed_every_writer()
                 with contextlib.redirect_stdout(io.StringIO()):
                     outcome = self.writers()[name]()
                 self.assertIn(
                     outcome, (annotation_words.OUTCOME_STORED, annotation_words.FORGET_SWEPT)
                 )
+
+    def test_the_busy_store_test_runs_every_function_that_writes_the_store(self) -> None:
+        written = _store_writers()
+        entered: set[tuple[str, str]] = set()
+
+        def watch(frame: Any, event: str, _arg: Any) -> None:
+            if event == "call":
+                code = frame.f_code
+                entered.add((Path(code.co_filename).stem, code.co_name))
+
+        for name in self.writers():
+            self.setUp()
+            self.seed_every_writer()
+            write = self.writers()[name]
+            previous = sys.getprofile()
+            sys.setprofile(watch)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    write()
+            finally:
+                sys.setprofile(previous)
+        self.assertGreater(len(written), 8, written)
+        self.assertEqual(set(), written - entered, "add each of these to `writers()`")
 
     def test_a_stuck_holder_costs_each_waiting_save_one_wait_and_readers_none(self) -> None:
         annotation_store.annotate(self.config, self.first, "claude", SID, goal="Seed", now=START)
@@ -1358,7 +1428,55 @@ def _two_processes_save(home: str, saves: int, script: str = "") -> tuple[list[s
     return outcomes, "\n".join(said)
 
 
-def _assessment() -> Any:
+# The store's own write calls. `_repair_locked` rewrites masking during a read, and is left out
+# with them: it saves nothing a reader asked to have saved.
+_SINKS = frozenset({"_commit", "_write", "save"})
+
+
+def _called_by_function() -> dict[tuple[str, str], set[str]]:
+    """The names each runtime function calls, by module and function.
+
+    Outside the annotation modules only calls on `annotation_file` are kept, so a `save` or a
+    `_commit` belonging to something else is not read as the goal store's.
+    """
+    calls: dict[tuple[str, str], set[str]] = {}
+    for path in (SKILL_DIR / "compass_runtime").rglob("*.py"):
+        own = path.stem.startswith("annotation")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            names = calls.setdefault((path.stem, node.name), set())
+            for func in (call.func for call in ast.walk(node) if isinstance(call, ast.Call)):
+                if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                    if own or func.value.id == "annotation_file":
+                        names.add(func.attr)
+                elif own and isinstance(func, ast.Name):
+                    names.add(func.id)
+    return calls
+
+
+def _store_writers() -> set[tuple[str, str]]:
+    """Every public function that writes the goal store, read off the source.
+
+    A function writes if it calls one of `_SINKS`, or a private function that writes. Read from
+    every runtime module, so a writer added outside the annotation modules is found too.
+    """
+    calls = _called_by_function()
+    plumbing = {("annotation_file", name) for name in (*_SINKS, "_repair_locked")}
+    writing = {key for key, names in calls.items() if key not in plumbing and names & _SINKS}
+    while True:
+        private = {name for stem, name in writing if name.startswith("_")}
+        more = {
+            key
+            for key, names in calls.items()
+            if key not in plumbing | writing and key[0].startswith("annotation") and names & private
+        }
+        if not more:
+            return {key for key in writing if not key[1].startswith("_")}
+        writing |= more
+
+
+def _assessment(**more: Any) -> Any:
     return {
         "revision_read": 1,
         "stamp": "read at 10:00",
@@ -1374,6 +1492,7 @@ def _assessment() -> Any:
                 "clause": "Seed",
             },
         },
+        **more,
     }
 
 
