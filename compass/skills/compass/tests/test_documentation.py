@@ -567,20 +567,27 @@ class APersonKnowsTheTerminalConsentLimitsTest(unittest.TestCase):
             source,
         )
 
-    @unittest.skipUnless(shutil.which("awk"), "the docs-sync block is a shell script")
+    @unittest.skipUnless(
+        shutil.which("sh") and shutil.which("awk"), "the docs-sync block is a shell script"
+    )
     def test_a_person_reconciling_docs_sees_every_configuration_default(self) -> None:
         source = (SERVER_PATH.parents[3] / ".claude/skills/sync-docs/SKILL.md").read_text(
             encoding="utf-8"
         )
-        line = next(row for row in source.splitlines() if row.startswith("awk '/return Runtime"))
-        program = shlex.split(line)[1]
-        config = Path(runtime_config.__file__)
+        rows = source.splitlines()
+        block = [row for row in rows if row.startswith(("C=", "awk '/return Runtime"))]
+        root = SERVER_PATH.parents[3]
+        # The lines as published, with nothing supplied to them: a command that lost its file
+        # argument reads the closed stdin and prints nothing.
         printed = subprocess.run(
-            [str(shutil.which("awk")), program, str(config)],
+            [str(shutil.which("sh")), "-c", "\n".join(block)],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
         )
+        config = Path(runtime_config.__file__)
         call = next(
             node
             for node in ast.walk(ast.parse(config.read_text(encoding="utf-8")))
