@@ -6,6 +6,7 @@ import { asPayload, payloadSessionRows, type Row } from '../observed/values';
 import { stopRecord } from '../observed/landing';
 import { measuredLocation } from '../observed/location';
 import { attentionModel, type AttentionModel, type Signal, type Subject } from './model';
+import { SHARED_LABEL, sessionReason, type SessionReason } from './reasons';
 import { kindLabel } from './text';
 
 const byBody = new WeakMap<object, AttentionModel>();
@@ -31,6 +32,8 @@ export function selectAttention(snapshot: BoardSnapshot): AttentionModel | null 
 export interface AttentionSelection {
   readonly waitingOnYou: readonly ObservedSession[];
   readonly worthALook: ReadonlyMap<ObservedSession, string>;
+  /** Why each session in `worthALook` is there, by `sessionKey`. The first is the one that lists it. */
+  readonly reasons: ReadonlyMap<string, readonly SessionReason[]>;
   readonly worthALookNotices: readonly Subject[];
   readonly readyToWrapUp: readonly ObservedSession[];
   readonly working: readonly ObservedSession[];
@@ -87,7 +90,7 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
     if (copies) copies.push(row);
     else byIdentity.set(key, [row]);
   }
-  const sessionReasons = new Map<ObservedSession, string>();
+  const sessionSignals = new Map<ObservedSession, { label: string; signal: Signal }[]>();
   // The legacy queue can move a signal onto a waiting subject. Its source index still names the row
   // that carried the evidence. Use that occurrence before applying this selector's waiting rule.
   for (const subject of [...model.risk, ...model.needs]) {
@@ -96,13 +99,17 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
     for (const signal of subject.signals) {
       const row = observed.sessions[signal.sourceIndex];
       const source = sources[signal.sourceIndex];
-      if (!row || !source || sessionReasons.has(row)) continue;
-      const reason = sessionRiskReason(signal, source, ended);
-      if (reason) sessionReasons.set(row, reason);
+      if (!row || !source) continue;
+      const label = sessionRiskReason(signal, source, ended);
+      if (!label) continue;
+      const held = sessionSignals.get(row);
+      if (held) held.push({ label, signal });
+      else sessionSignals.set(row, [{ label, signal }]);
     }
   }
 
   const sharedLabelMembers = new Set<Row>();
+  const sharedWarnings = new Map<Row, string>();
   const worthALookNotices: Subject[] = [];
   const offCountRisks =
     payload['ask'] === true ? model.needs.filter((subject) => !subject.session) : [];
@@ -123,7 +130,10 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
         offCountRisks.push(subject);
         continue;
       }
-      for (const member of members) sharedLabelMembers.add(member);
+      for (const member of members) {
+        sharedLabelMembers.add(member);
+        sharedWarnings.set(member, String(subject.signals[0]?.detail.text ?? ''));
+      }
     }
   }
 
@@ -133,7 +143,48 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
   const working: ObservedSession[] = [];
   const quiet: ObservedSession[] = [];
   const ended: ObservedSession[] = [];
+  const reasons = new Map<string, readonly SessionReason[]>();
   let limitedStateCount = 0;
+  /* Every reason the session carries, led by the one that lists it, so its page can say them all. */
+  const listed = (row: ObservedSession, label: string, copies: readonly ObservedSession[]) => {
+    worthALook.set(row, label);
+    const found: SessionReason[] = [];
+    const add = (reason: SessionReason) => {
+      if (!found.some(({ kind }) => kind === reason.kind)) found.push(reason);
+    };
+    const reasonFor = (
+      kind: string,
+      from: ObservedSession,
+      risk?: { label: string; signal: Signal },
+    ) => {
+      const source = sourceByRow.get(from) ?? {};
+      return sessionReason(kind, {
+        row: from,
+        source,
+        label: risk?.label ?? '',
+        signal: risk?.signal,
+        warning: sharedWarnings.get(source) ?? '',
+        generated: model.generated,
+      });
+    };
+    for (const copy of copies) {
+      if (copy.isEnded && sourceByRow.get(copy)?.['dirty'] === true)
+        add(reasonFor('end-dirty', copy));
+    }
+    for (const copy of copies) {
+      for (const risk of sessionSignals.get(copy) ?? [])
+        add(reasonFor(risk.signal.kind, copy, risk));
+    }
+    for (const copy of copies) {
+      if (sharedWarnings.has(sourceByRow.get(copy) ?? {})) add(reasonFor('collision', copy));
+    }
+    // A stop with uncommitted work lists nothing by itself; a listed row still says what is left there.
+    for (const copy of copies) {
+      if (!copy.isEnded && copy.outcomeKnown && sourceByRow.get(copy)?.['dirty'] === true)
+        add(reasonFor('stop-dirty', copy));
+    }
+    reasons.set(sessionKey(row), found);
+  };
   for (const copies of byIdentity.values()) {
     const wait = copies.find((row) => row.isNeeds || row.askKnown);
     const row = wait ?? copies[0];
@@ -151,13 +202,13 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
     const dirty = copies.find((row) => row.isEnded && sourceByRow.get(row)?.['dirty'] === true);
     const dirtySource = dirty && sourceByRow.get(dirty);
     if (dirty && dirtySource) {
-      worthALook.set(dirty, dirtyEndReason(dirtySource, model.generated));
+      listed(dirty, dirtyEndReason(dirtySource, model.generated), copies);
       continue;
     }
-    const risky = copies.find((row) => sessionReasons.has(row));
-    const reason = risky && sessionReasons.get(risky);
+    const risky = copies.find((row) => sessionSignals.has(row));
+    const reason = risky && sessionSignals.get(risky)?.[0]?.label;
     if (risky && reason) {
-      worthALook.set(risky, reason);
+      listed(risky, reason, copies);
       continue;
     }
     const shared = copies.find((row) => {
@@ -165,7 +216,7 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
       return source && sharedLabelMembers.has(source);
     });
     if (shared) {
-      worthALook.set(shared, 'Shared project label');
+      listed(shared, SHARED_LABEL, copies);
       continue;
     }
     const clean = copies.find((row) => row.isEnded && sourceByRow.get(row)?.['dirty'] === false);
@@ -176,6 +227,7 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
   return {
     waitingOnYou,
     worthALook,
+    reasons,
     worthALookNotices,
     readyToWrapUp,
     working,

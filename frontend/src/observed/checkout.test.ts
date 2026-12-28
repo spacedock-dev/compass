@@ -16,31 +16,29 @@ const row = (extra: Record<string, unknown> = {}) => ({
 
 describe('what a reader is told about uncommitted work', () => {
   it('counts one entry and many entries with the right noun', () => {
-    expect(changedEntries(1)).toBe('1 changed entry');
-    expect(changedEntries(2)).toBe('2 changed entries');
+    expect(changedEntries(1)).toBe('1 change');
+    expect(changedEntries(2)).toBe('2 changes');
   });
 
   it('names one file', () => {
-    expect(checkoutText(row({ checkout_names: ['notes.txt'] }), NOW)).toBe(
-      '1 changed entry: notes.txt',
-    );
+    expect(checkoutText(row({ checkout_names: ['notes.txt'] }), NOW)).toBe('1 change: notes.txt');
   });
 
   it('names the first files and counts the rest', () => {
     const many = row({ changed: 5, checkout_names: ['a.txt', 'b.py', 'c.md'] });
-    expect(checkoutText(many, NOW)).toBe('5 changed entries: a.txt, b.py, c.md and 2 more');
+    expect(checkoutText(many, NOW)).toBe('5 changes: a.txt, b.py, c.md and 2 more');
   });
 
   it('says how old the reading is when the checkout cannot be read', () => {
     const old = row({ git_reading: { read_at: NOW - 10_800, state: 'unreadable' } });
     expect(checkoutText(old, NOW)).toBe(
-      '1 changed entry · the checkout could not be read; last read 3 hours ago',
+      '1 change · the checkout could not be read; last read 3 hours ago',
     );
   });
 
   it('says when a reading is no longer current', () => {
     const old = row({ git_reading: { read_at: NOW - 300, state: 'read' } });
-    expect(checkoutText(old, NOW)).toBe('1 changed entry · read 5 minutes ago');
+    expect(checkoutText(old, NOW)).toBe('1 change · read 5 minutes ago');
   });
 
   it('gives no count it was not sent', () => {
@@ -98,7 +96,7 @@ describe('what each surface says about an ended session', () => {
       git_reading: { read_at: NOW - 10_800, state: 'unreadable' },
     });
     expect(boardText(unreadable).join()).toContain(
-      '1 changed entry: notes.txt · the checkout could not be read; last read 3 hours ago',
+      '1 change: notes.txt · the checkout could not be read; last read 3 hours ago',
     );
   });
 

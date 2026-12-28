@@ -101,7 +101,7 @@ Quiet  Claude Code  beta-api
   Goal · your first prompt: Add a page cursor to the API response.
   Not checked yet
   Now: last active 8 minutes ago
-  Stop observed with uncommitted work · 3 changed entries
+  Stop observed with uncommitted work · 3 changes
   Resume: claude --resume d4e5f6a7-11111111-2222-4333-8444-555500000004
 ```
 

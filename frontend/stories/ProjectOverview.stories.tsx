@@ -188,7 +188,7 @@ export const Overview: Story = {
     const end = within(canvas.getByRole('region', { name: 'How today’s sessions ended' }));
     await expect(end.getByRole('heading', { name: 'Worth a look' })).toBeVisible();
     await expect(
-      end.getByText('Ended with uncommitted work (2 changed entries)', { exact: true }),
+      end.getByText('Ended with uncommitted work (2 changes)', { exact: true }),
     ).toBeVisible();
     await expect(end.getByRole('heading', { name: 'Ready to wrap up' })).toBeVisible();
     await expect(end.getByText('Ended with a clean working tree', { exact: true })).toBeVisible();
@@ -334,7 +334,7 @@ function endStory(
       for (const other of [
         'No outcome was published',
         'No session ends were reported today.',
-        'Ended with uncommitted work (2 changed entries)',
+        'Ended with uncommitted work (2 changes)',
         'Ended with a clean working tree',
       ].filter((text) => text !== answer))
         await expect(end.queryByText(other, { exact: true })).toBeNull();
@@ -349,7 +349,7 @@ const askFor = (row: ReturnType<typeof session>) => ({
 
 export const DirtyEndWithOpenRequest = endStory(
   dirty,
-  'Ended with uncommitted work (2 changed entries)',
+  'Ended with uncommitted work (2 changes)',
   askFor(dirty),
 );
 export const CleanEndWithOpenRequest = endStory(
@@ -359,7 +359,7 @@ export const CleanEndWithOpenRequest = endStory(
 );
 export const EndWithNoBoardTimestamp = endStory(
   dirty,
-  'Ended with uncommitted work (2 changed entries)',
+  'Ended with uncommitted work (2 changes)',
   { generated: null },
   'The board has no timestamp to determine which sessions ended today.',
 );

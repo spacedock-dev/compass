@@ -676,8 +676,8 @@ class SessionsRenderTest(unittest.TestCase):
     def test_the_changed_entry_count_prints_where_the_probe_published_one(self) -> None:
         text = "\n".join(self.render())
 
-        self.assertIn("3 changed entries", text)
-        self.assertIn("2 changed entries", text)
+        self.assertIn("3 changes", text)
+        self.assertIn("2 changes", text)
 
     def test_group_headings_match_the_board_through_the_list_projection(self) -> None:
         for heading in GROUPS["headings"]:
@@ -905,13 +905,13 @@ class CheckoutReadingRenderTest(unittest.TestCase):
 
     def test_a_reader_sees_one_changed_entry_named(self) -> None:
         self.assertIn(
-            "Session ended with uncommitted work \u00b7 1 changed entry: notes.txt\n",
+            "Session ended with uncommitted work \u00b7 1 change: notes.txt\n",
             self.render(names=["notes.txt"]) + "\n",
         )
 
     def test_a_reader_sees_the_first_files_and_how_many_more(self) -> None:
         self.assertIn(
-            "\u00b7 5 changed entries: a.txt, b.py, c.md and 2 more\n",
+            "\u00b7 5 changes: a.txt, b.py, c.md and 2 more\n",
             self.render(changed=5, names=["a.txt", "b.py", "c.md"]) + "\n",
         )
 
@@ -920,14 +920,12 @@ class CheckoutReadingRenderTest(unittest.TestCase):
 
     def test_a_reader_is_told_how_old_an_unreadable_checkouts_reading_is(self) -> None:
         self.assertIn(
-            "1 changed entry: notes.txt \u00b7 the checkout could not be read; last read 3 hours ago",
+            "1 change: notes.txt \u00b7 the checkout could not be read; last read 3 hours ago",
             self.render(names=["notes.txt"], age=10_800, state="unreadable"),
         )
 
     def test_a_reader_is_told_when_a_reading_is_no_longer_current(self) -> None:
-        self.assertIn(
-            "2 changed entries \u00b7 read 5 minutes ago", self.render(changed=2, age=300)
-        )
+        self.assertIn("2 changes \u00b7 read 5 minutes ago", self.render(changed=2, age=300))
 
     def test_a_reader_is_told_a_gone_checkout_is_gone_and_nothing_more(self) -> None:
         text = self.render(dirty=None, changed=None, state="gone")

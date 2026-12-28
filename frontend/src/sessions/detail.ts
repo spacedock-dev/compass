@@ -15,7 +15,10 @@ import {
   type Row,
 } from '../observed';
 import { standingLoop } from '../observed/values';
+import { humanTool } from '../observed/toolName';
 import { revisionSuperseded } from './rows';
+
+export { humanTool };
 
 /* The pure half of the session page: every sentence, count and ordering it prints, derived from the
    payload row and the model read from it. `next-session.js` is the oracle; the rendered text of both
@@ -204,20 +207,6 @@ export function sessionFacts(observed: ObservedSession, asks: readonly Row[]): F
       ? `Session facts: ${observed.outcomeText}`
       : `Session facts: ${observed.outcomeText} · ${observed.gitText}`,
   };
-}
-
-const MCP_TOOL = /\bmcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*?)__([A-Za-z0-9_-]+)/g;
-const MCP_HOST_PREFIX = /^(?:claude_ai_|claude_code_|plugin_)/;
-
-/* A tool name as a person reads it: the service, then what it does. Kept beside the page that prints it
-   rather than in a shared helper, because no other page names a tool. */
-export function humanTool(text: string): string {
-  return text.replace(MCP_TOOL, (whole, server: string, tool: string) => {
-    const service = server.replace(MCP_HOST_PREFIX, '').replace(/_+/g, ' ').trim();
-    const action = tool.replace(/_+/g, ' ').trim();
-    if (!action) return whole;
-    return (service ? `${service} · ` : '') + action;
-  });
 }
 
 /* Three readings of one turn, and each sentence says which one fired. Saying "in a row" about a total

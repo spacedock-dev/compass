@@ -713,6 +713,28 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'At risk',
       'label',
     ),
+    backgroundQuiet: ruled(
+      [
+        'Background work with no recent activity',
+        'Quiet delegated launch',
+        'Unpaired delegated launches and how long nothing was recorded',
+        'A process check or a failure',
+        'Needs you, the session page and Sessions',
+      ],
+      null,
+      /Quiet delegated launch/i,
+    ),
+    uncommittedChanges: ruled(
+      [
+        '{count} changes',
+        '{count} changed entries',
+        'Lines of `git status --porcelain`, one of which may be an untracked folder',
+        'A count of changed files',
+        'Needs you, the session page, Sessions and the terminal',
+      ],
+      null,
+      /\bchanged entr(?:y|ies)\b/i,
+    ),
     readyToWrapUp: ruled(
       [
         'Ready to wrap up',

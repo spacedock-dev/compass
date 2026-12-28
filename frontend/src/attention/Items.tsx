@@ -8,6 +8,7 @@ import { StatusTile } from '../ui/status-tile';
 import { endedAt, sessionKey, type BoardRisk, type ObservedSession } from '../observed';
 import { expandDurationUnits, formatDurationWords, formatTimestamp } from '../shell/format';
 import { AttentionLink } from './AttentionLink';
+import { AUTHORED_REASONS, type SessionReason } from './reasons';
 import { subjectAge, type AttentionModel, type Subject } from './model';
 import { riskRow } from './subjects';
 import {
@@ -69,6 +70,7 @@ export function SessionItem({
   subject,
   risk,
   reason,
+  uncommitted,
   onMark,
   markDisabled,
   markPending,
@@ -81,7 +83,9 @@ export function SessionItem({
   readonly hidden: boolean;
   readonly subject?: Subject | undefined;
   readonly risk?: BoardRisk;
-  readonly reason?: string;
+  readonly reason?: SessionReason;
+  /** A stopped session's uncommitted work, kept on the row under the reason that lists it. */
+  readonly uncommitted?: string | undefined;
   readonly onMark?: (() => void) | undefined;
   readonly markDisabled?: boolean;
   readonly markPending?: boolean;
@@ -111,7 +115,6 @@ export function SessionItem({
   const wait = row.isNeeds && subject ? inputNow(subject.session) : null;
   const age = subject && formatDurationWords(subjectAge(subject, model.generated));
   const evidence = risk ? riskRow(risk, model, false, subject) : null;
-  const shortRisk = risk?.nowText === reason;
   const started =
     member && formatTimestamp(member['started_at'], model.generated, { style: 'clock' });
   const outcome = subject && subjectOutcome(subject, model);
@@ -166,16 +169,13 @@ export function SessionItem({
           ) : null}
           {section === 'risk' && reason ? (
             <div className="next-attention-reason next-attention-risk-observation">
-              <WorthALookFlag reason={reason} />
-              {risk && !shortRisk ? (
-                <p data-authored>
-                  {risk.delegatedSession
-                    ? delegatedAttentionText(risk.delegatedSession, model.generated)
-                    : risk.kind === 'long-turn'
-                      ? expandDurationUnits(risk.nowText)
-                      : risk.nowText}
+              <WorthALookFlag reason={reason.label} />
+              {reason.detail ? (
+                <p data-authored={AUTHORED_REASONS.has(reason.kind) || undefined}>
+                  {reason.detail}
                 </p>
               ) : null}
+              {uncommitted ? <p data-authored>{uncommitted}</p> : null}
             </div>
           ) : null}
         </div>

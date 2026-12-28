@@ -10,7 +10,8 @@ const STALE_SECONDS = 120;
 export const CHECKOUT_GONE = 'The checkout read at the end is no longer there';
 
 export function changedEntries(count: number): string {
-  return `${String(count)} changed ${count === 1 ? 'entry' : 'entries'}`;
+  /* One `git status --porcelain` line is a change and not always a file: an untracked folder is one line. */
+  return `${String(count)} ${count === 1 ? 'change' : 'changes'}`;
 }
 
 export function checkoutGone(source: Row): boolean {

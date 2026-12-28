@@ -442,9 +442,7 @@ export const WaitingWithDirtyEnd: Story = {
     await canvas.findByRole('heading', { name: 'Waiting on you (1)' });
     const waiting = lane(canvasElement, 'needs');
     await expect(waiting.getByText('Review the report?')).toBeVisible();
-    await expect(
-      waiting.getByText('Session ended with uncommitted work: 2 changed entries'),
-    ).toBeVisible();
+    await expect(waiting.getByText('Session ended with uncommitted work: 2 changes')).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'Needs you 1' })).toBeVisible();
     await expect(canvas.queryByRole('heading', { name: /Worth a look/ })).toBeNull();
   },
@@ -528,7 +526,7 @@ export const RecoveredFailuresSayLaterCallsWorked: Story = {
     const rowOf = (name: string) =>
       within(worth.getByRole('heading', { name }).closest('article') as HTMLElement);
     const [said] = rowOf('Run the checks').getAllByText(
-      '4 tool failures in a row · later calls worked',
+      '4 tool calls failed in a row, most recently Bash. Later calls worked.',
     );
     await expect(said).toBeVisible();
     await expect(rowOf('Deploy the preview').queryByText(/later calls worked/i)).toBeNull();
@@ -554,9 +552,9 @@ export const PartlyReadTurnCountsOnlyTries: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole('heading', { name: 'Run the checks' });
     const worth = lane(canvasElement, 'risk');
-    const [said] = worth.getAllByText('4 failed tries in a row');
+    const [said] = worth.getAllByText('4 failed tries in a row (most recently Bash).');
     await expect(said).toBeVisible();
-    await expect(worth.queryByText(/this turn|failed 4 times/i)).toBeNull();
+    await expect(worth.queryByText(/this turn|tool calls? failed|failed 4 times/i)).toBeNull();
   },
 };
 
@@ -825,9 +823,9 @@ export const DismissAndUndo: Story = {
       .closest('article');
     if (!article) throw new Error('Missing the flagged session');
     const row = within(article);
-    await expect(
-      row.getByText('Worth a look: Ended with uncommitted work (2 changed entries)'),
-    ).toBeVisible();
+    await expect(row.getByText('Worth a look: Ended with uncommitted work')).toBeVisible();
+    const [facts] = row.getAllByText('2 changes');
+    await expect(facts).toBeVisible();
     await userEvent.click(row.getByRole('button', { name: 'Show technical details' }));
     await expect(row.getByRole('button', { name: 'Hide technical details' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: "What Compass can't see" })).toHaveAttribute(
@@ -1388,24 +1386,28 @@ const dirtyEnd = {
 };
 const namesFor = (...names: string[]) => [{ harness: claude.harness, sid: 'left', names }];
 
+/* The flag, then the facts, on the lines the session's page uses. */
 const uncommittedSays =
-  (sentence: string): NonNullable<Story['play']> =>
+  (facts: string): NonNullable<Story['play']> =>
   async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole('heading', { name: 'Tidy the parser' });
-    await expect(lane(canvasElement, 'risk').getByText(sentence, { exact: true })).toBeVisible();
+    const risk = lane(canvasElement, 'risk');
+    await expect(
+      risk.getByText('Worth a look: Ended with uncommitted work', { exact: true }),
+    ).toBeVisible();
+    const [line] = risk.getAllByText(facts, { exact: true });
+    await expect(line).toBeVisible();
   };
 
 export const UncommittedWorkNamesOneFile: Story = {
   args: { rows: [dirtyEnd], files: namesFor('notes.txt') },
-  play: uncommittedSays('Worth a look: Ended with uncommitted work (1 changed entry: notes.txt)'),
+  play: uncommittedSays('1 change: notes.txt'),
 };
 
 export const UncommittedWorkNamesTheFirstFiles: Story = {
   args: { rows: [{ ...dirtyEnd, changed: 5 }], files: namesFor('a.txt', 'b.py', 'c.md') },
-  play: uncommittedSays(
-    'Worth a look: Ended with uncommitted work (5 changed entries: a.txt, b.py, c.md and 2 more)',
-  ),
+  play: uncommittedSays('5 changes: a.txt, b.py, c.md and 2 more'),
 };
 
 export const UnreadableCheckoutGivesItsAge: Story = {
@@ -1414,7 +1416,7 @@ export const UnreadableCheckoutGivesItsAge: Story = {
     files: namesFor('notes.txt'),
   },
   play: uncommittedSays(
-    'Worth a look: Ended with uncommitted work (1 changed entry: notes.txt) · the checkout could not be read; last read 3 hours ago',
+    '1 change: notes.txt · the checkout could not be read; last read 3 hours ago',
   ),
 };
 
@@ -1435,7 +1437,7 @@ export const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
     await within(canvasElement).findByRole('heading', { name: 'Tidy the parser' });
     await expect(
       lane(canvasElement, 'needs').getByText(
-        /: 1 changed entry: notes\.txt · the checkout could not be read; last read 3 hours ago$/,
+        /: 1 change: notes\.txt · the checkout could not be read; last read 3 hours ago$/,
       ),
     ).toBeVisible();
   },
@@ -1443,16 +1445,14 @@ export const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
 
 export const OldReadingSaysWhenItWasRead: Story = {
   args: { rows: [{ ...dirtyEnd, git_reading: { read_at: generated - 300, state: 'read' } }] },
-  play: uncommittedSays(
-    'Worth a look: Ended with uncommitted work (1 changed entry) · read 5 minutes ago',
-  ),
+  play: uncommittedSays('1 change · read 5 minutes ago'),
 };
 
 const noLongerListed: NonNullable<Story['play']> = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await canvas.findByRole('link', { name: /^Needs you/ });
   await waitFor(() => expect(canvasElement.querySelector('[aria-busy="true"]')).toBeNull());
-  await expect(canvas.queryByText(/with uncommitted work|changed entr|\bsaved\b/i)).toBeNull();
+  await expect(canvas.queryByText(/with uncommitted work|\d changes?\b|\bsaved\b/i)).toBeNull();
 };
 
 export const GoneCheckoutIsNotListed: Story = {
