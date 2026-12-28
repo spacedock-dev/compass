@@ -69,6 +69,12 @@ def _withheld_reason(
     return call.unattributed_reason(index) if lifted != "not-recorded" else ""
 
 
+def _has_task_id(found: _Result | None) -> bool:
+    """Whether a launch's result names a background task, which Claude Code watches to its end."""
+    meta = found.meta if found is not None else None
+    return meta is not None and isinstance(meta.get("backgroundTaskId"), str)
+
+
 class _ToolReportTally:
     """The full scan of one transcript's calls, and the entries chosen from it."""
 
@@ -445,7 +451,8 @@ class _ToolReportTally:
                     worker,
                     stream,
                     explicit_background=tool_input.get("run_in_background") is True,
-                    unwatched=not launch_call.all_background,
+                    # Claude Code gives a call it watches a task id, however it got moved.
+                    unwatched=not (launch_call.all_background or _has_task_id(launch_found)),
                 )
         if result is not None and result.get("is_error") is True and not self._exited(found, text):
             # V3: the call never ran, so it is no run and supersedes nothing.

@@ -60,6 +60,22 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         )
         self.assertEqual(3, self.summary()["delegated_unpaired"])
 
+    def test_a_reader_still_sees_a_shell_job_claude_code_moved_to_the_background(self) -> None:
+        for text in (
+            (
+                "Command was moved to the background (ID: b1) so that a message that arrived "
+                "while it was running can reach you; it was not interrupted."
+            ),
+            "Command was manually backgrounded by user with ID: b1. ",
+        ):
+            with self.subTest(text):
+                self.setUp()
+                call = self.session.call("Bash", {"command": "npm run dev & npm run test:watch"})
+                self.session.result(call, text, tool_use_result={"backgroundTaskId": "b1"})
+                row = self.summary()
+                self.assertEqual(1, row["delegated_launches"])
+                self.assertEqual(1, row["delegated_unpaired"])
+
     def test_a_reader_still_sees_a_background_call_with_no_ending_after_30_minutes(self) -> None:
         self.session.bash(
             "server", "Command running in background with ID: b1", run_in_background=True
@@ -89,6 +105,29 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
             text='{"message":"Successfully stopped task: b1 (server)","task_id":"b1"}',
         )
         self.assertEqual(0, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_told_a_plain_text_stop_that_names_the_task_finished_it(self) -> None:
+        self.background()
+        self.stop("b1", is_error=False, text="Successfully stopped task: b1 (server)")
+        self.assertEqual(0, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_a_stop_only_quotes_success_for(self) -> None:
+        for text in (
+            '{"message":"Could not stop b1. Expected: Successfully stopped task","task_id":"b1"}',
+            '{"message":"Successfully stopped task: b9 (server)","task_id":"b9"}',
+            '{"message":"Successfully stopped task: b1 (server)"}',
+            '{"task_id":"b1"}',
+            '["Successfully stopped task: b1"]',
+            "Could not stop b1. Expected: Successfully stopped task: b1",
+            "Successfully stopped task: b10 (server)",
+            "Successfully stopped task",
+            "[" * 100_000,
+        ):
+            with self.subTest(text[:80]):
+                self.setUp()
+                self.background()
+                self.stop("b1", is_error=False, text=text)
+                self.assertEqual(1, self.summary()["delegated_unpaired"])
 
     def test_a_reader_is_still_told_of_a_launch_a_stop_failed_on(self) -> None:
         self.background()
@@ -134,6 +173,55 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
             "What does this mean? " + self.session.rows[-1]["content"]
         )
         self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_a_person_queued_a_notice_about(self) -> None:
+        for name, before, after in (
+            ("text after", "", "\nDoes this look like the right format?"),
+            ("two notices", "", "\n<task-notification>\n</task-notification>"),
+            ("an opening tag inside", "<task-notification>\n", ""),
+            ("a closing tag inside", "", "\n</task-notification>"),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self.queued(self.background())
+                row = self.session.rows[-1]
+                row["content"] = before + row["content"] + after
+                self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_a_queued_notice_has_no_task_id_for(self) -> None:
+        for name, old, new in (
+            ("no task id", "<task-id>b1</task-id>\n", ""),
+            ("another task id", "<task-id>b1</task-id>", "<task-id>b9</task-id>"),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self.queued(self.background())
+                row = self.session.rows[-1]
+                row["content"] = row["content"].replace(old, new)
+                self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_queued_notice_for_a_launch_with_no_task_id(self) -> None:
+        call = self.session.call("Bash", {"command": "server", "run_in_background": True})
+        self.session.result(call, "Command running in background with ID: b1.")
+        self.queued(call)
+        self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_told_a_queued_notice_with_space_around_it_finished_the_launch(
+        self,
+    ) -> None:
+        self.queued(self.background())
+        row = self.session.rows[-1]
+        row["content"] = "\n  " + row["content"] + "\n"
+        self.assertEqual(0, self.summary()["delegated_unpaired"])
+
+    def test_a_queue_record_with_no_text_is_passed_over(self) -> None:
+        self.queued(self.background(), operation="dequeue")
+        del self.session.rows[-1]["content"]
+        self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_not_told_of_a_shell_job_with_no_result_yet(self) -> None:
+        self.session.call("Bash", {"command": "worker &"})
+        self.assertEqual(0, self.summary()["delegated_unpaired"])
 
     def test_a_replayed_estimate_keeps_a_shell_job_holding_back_the_floor(self) -> None:
         self.session.bash("worker &", "")

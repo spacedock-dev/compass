@@ -866,6 +866,24 @@ def _launch_task_calls(
 _STOPPED_TASK = "Successfully stopped task"
 
 
+def _stopped_task(text: str, task_id: str) -> bool:
+    """Whether a `TaskStop` result says it stopped this task.
+
+    Claude Code writes a JSON object holding `message` and `task_id`. Plain text
+    counts only if it opens with the phrase and names the task, so a result that
+    merely quotes it keeps the launch listed.
+    """
+    try:
+        found = json.loads(text)
+    except (ValueError, RecursionError):
+        named = rf"(?<![\w-]){re.escape(task_id)}(?![\w-])"
+        return text.startswith(_STOPPED_TASK) and re.search(named, text) is not None
+    if not isinstance(found, dict) or found.get("task_id") != task_id:
+        return False
+    message = found.get("message")
+    return isinstance(message, str) and message.startswith(_STOPPED_TASK)
+
+
 def _task_output_completions(
     parent: list[dict[str, Any]],
     task_calls: dict[str, str],
@@ -886,7 +904,8 @@ def _task_output_completions(
         if not paired or result is None or result.block.get("is_error") is True:
             continue
         if name == "TaskStop":
-            ended = _STOPPED_TASK in check_results._tool_result_text(result.block)  # noqa: SLF001
+            stopped = check_results._tool_result_text(result.block)  # noqa: SLF001
+            ended = _stopped_task(stopped, str(task_id))
         else:
             task = metadata.get(call_id, {}).get("task")
             ended = isinstance(task, dict) and task.get("status") in {
@@ -897,6 +916,20 @@ def _task_output_completions(
         if ended:
             found[paired] = result.at or at
     return found
+
+
+def _queued_notice(record: dict[str, Any]) -> str | None:
+    """A queue record's text, where it is one task notification with nothing after it.
+
+    A notice the session closed on is recorded here and nowhere else. A person's queued message
+    has the same shape, so only one whole notice counts; the caller requires it to open the text.
+    """
+    text = record.get("content")
+    if not isinstance(text, str):
+        return None
+    opening, closing = "<task-notification>", "</task-notification>"
+    one = text.count(opening) == text.count(closing) == 1
+    return text if one and text.rstrip().endswith(closing) else None
 
 
 def _notification_completions(
@@ -912,15 +945,15 @@ def _notification_completions(
             continue
         at = record_text._record_timestamp(record)  # noqa: SLF001
         attachment = record.get("attachment")
+        queued = record.get("type") == "queue-operation"
         if (
             record.get("type") == "attachment"
             and isinstance(attachment, dict)
             and attachment.get("commandMode") == "task-notification"
         ):
             text = attachment.get("prompt")
-        elif record.get("type") == "queue-operation":
-            # A notice the session closed on is recorded here and nowhere else.
-            text = record.get("content")
+        elif queued:
+            text = _queued_notice(record)
         elif record.get("type") == "user":
             text = check_results._tool_result_text(records.message_dict(record))  # noqa: SLF001
         else:
@@ -939,11 +972,13 @@ def _notification_completions(
             if task_id and expected_task is not None and task_id != expected_task:
                 continue
             call_id = tool_id or task_calls.get(task_id, "")
+            # A queued record must also name the task its launch recorded.
+            unnamed = queued and call_tasks.get(call_id) != task_id
             status = _notification_field(block, "status")
             terminal = status in {"completed", "failed", "killed"} or (
                 not status and "<result>" in block and "</result>" in block
             )
-            if call_id and terminal:
+            if call_id and terminal and not unnamed:
                 found[call_id] = at
     return found
 
