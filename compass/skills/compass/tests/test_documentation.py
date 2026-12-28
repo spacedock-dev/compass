@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -564,6 +565,40 @@ class APersonKnowsTheTerminalConsentLimitsTest(unittest.TestCase):
             "status command against stubs; real harness configuration and external integrations "
             "still need manual verification",
             source,
+        )
+
+    @unittest.skipUnless(
+        shutil.which("sh") and shutil.which("awk"), "the docs-sync block is a shell script"
+    )
+    def test_a_person_reconciling_docs_sees_every_configuration_default(self) -> None:
+        source = (SERVER_PATH.parents[3] / ".claude/skills/sync-docs/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        rows = source.splitlines()
+        block = [row for row in rows if row.startswith(("C=", "awk '/return Runtime"))]
+        root = SERVER_PATH.parents[3]
+        # The lines as published, with nothing supplied to them: a command that lost its file
+        # argument reads the closed stdin and prints nothing.
+        printed = subprocess.run(
+            [str(shutil.which("sh")), "-c", "\n".join(block)],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        config = Path(runtime_config.__file__)
+        call = next(
+            node
+            for node in ast.walk(ast.parse(config.read_text(encoding="utf-8")))
+            if isinstance(node, ast.Return)
+            and isinstance(node.value, ast.Call)
+            and ast.unparse(node.value.func) == "RuntimeConfig"
+        )
+        self.assertEqual(printed.stderr, "")
+        self.assertEqual(
+            printed.stdout.splitlines(),
+            config.read_text(encoding="utf-8").splitlines()[call.lineno - 1 : call.end_lineno],
         )
 
 

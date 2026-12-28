@@ -1627,6 +1627,17 @@ Claude Code packet frozen before this change needs the commit it was frozen on, 
 after every split. `scripts/tests/test_codex_parser_stamp.py` freezes one case of each kind without the
 two files, and fails when another module starts using either.
 
+On 2026-12-28 the list Claude Code cases use grew. It now holds every runtime file a Claude freeze
+or check was measured to call, message parser and screening included. It also holds two files a
+freeze reads a value from, the model call's prompt cap and the list of harnesses whose words are
+kept, and the two stores a case's lifecycle is vouched from. An edit to any of them ages a Claude
+packet as well as a Codex one. The session's folder was a real checkout for that measurement, because
+the reads that run Git against it do nothing otherwise. `scripts/tests/test_codex_parser_stamp.py`
+says why each other file a freeze loads cannot change a case, separately for the two lists: its
+`UNSTAMPED` covers both, and `CODEX_ONLY` the files only a Codex case needs. The tests beside them
+fail when a freeze calls one of those files or a stamped file reads a new name from one. No packet
+was frozen at the time.
+
 Owner ruling, 2026-12-24: there is no Codex packet to freeze again, and the first packet waits until the
 study resumes. This closes the 2026-12-23 freeze.
 

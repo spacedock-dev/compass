@@ -18,8 +18,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mark_abstention as marker
 
-# Room for the twenty Codex files, four named Claude inputs and fixture edits.
-cached_ast = lru_cache(maxsize=32)(marker.parser_ast)
+# Room for every stamped file twice (the two parsers pass different arguments) and fixture edits.
+# Below that they read in one order each and evict every entry before its next use.
+cached_ast = lru_cache(maxsize=256)(marker.parser_ast)
 _patch = mock.patch.object(marker, "parser_ast", cached_ast)
 
 

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import codex_case_source_compat
 import codex_case_sources
 import codex_parser_stamp as stamp
+import mark_abstention
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_COMPAT = Path(codex_case_source_compat.__file__)
@@ -25,8 +26,12 @@ A12, A13, A15 = ("a" * 64, "b" * 64, "c" * 64)
 F12, F13, F15 = ("1" * 64, "2" * 64, "3" * 64)
 R12, R13, R15 = ("d" * 64, "e" * 64, "f" * 64)
 FREEZE_WITHOUT = '''
-"""Freeze and check one Claude and one Codex case while argv[2:] cannot be imported."""
-import importlib.abc, json, sys
+"""Freeze and check one Claude and one Codex case while argv[2:] cannot be imported.
+
+The session's folder is a real checkout, so the reads that run git against it run. What the
+freezes and checks call, and what is loaded after them, goes to root/trace.json.
+"""
+import importlib.abc, json, os, subprocess, sys, threading
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -42,9 +47,40 @@ class Refuse(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, Refuse())
 sys.path[:0] = ["scripts", "scripts/tests"]
-import codex_case_sources as sources
+RUNTIME = os.path.join(os.getcwd(), "compass", "skills", "compass", "compass_runtime") + os.sep
+FROZEN = ("freeze_case", "content_refusal", "provenance", "_observed_stores")
+SCRIPTS = os.path.join(os.getcwd(), "scripts") + os.sep
+open_calls, called, harness = [], {"claude": set(), "codex": set()}, ["claude"]
+
+
+def inside(path, root):
+    return path[len(root) :].replace(os.sep, "/")
+
+
+def loaded():
+    return [
+        inside(os.path.abspath(module.__file__), RUNTIME)
+        for name, module in list(sys.modules.items())
+        if name.startswith("compass_runtime") and getattr(module, "__file__", None)
+    ]
+
+
+def profile(frame, event, arg):
+    code = frame.f_code
+    if code.co_name in FROZEN and code.co_filename.startswith(SCRIPTS):
+        if event == "call":
+            open_calls.append(1)
+        elif event == "return":
+            open_calls.pop()
+    # Functions only: a module or class body running is an import, which `loaded` records.
+    elif event == "call" and open_calls and code.co_flags & 1:
+        if code.co_filename.startswith(RUNTIME):
+            called[harness[0]].add(inside(code.co_filename, RUNTIME))
+
+
 import mark_abstention as marker
-from codex_source_support import config, entry, rollout
+
+sys.path.insert(0, marker._SKILL)
 from compass_runtime.config import build_runtime_config
 
 SID, START = "c1a2b3c4-0000-4000-8000-000000000001", 1790218800
@@ -53,13 +89,28 @@ SID, START = "c1a2b3c4-0000-4000-8000-000000000001", 1790218800
 def record(kind, offset, content, **more):
     stamp = datetime.fromtimestamp(START + offset, UTC).isoformat().replace("+00:00", "Z")
     message = {"role": kind, "content": content}
-    base = {"type": kind, "isSidechain": False, "cwd": "/w", "sessionId": SID}
+    base = {"type": kind, "isSidechain": False, "cwd": str(repo), "sessionId": SID}
+    message.update(more.pop("message", {}))
     return json.dumps({**base, "uuid": f"u{offset}", "timestamp": stamp, "message": message, **more})
 
 
-call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "python3 -m pytest -q"}}
+repo = root / "repo"
+repo.mkdir()
+(repo / "package.json").write_text('{"scripts": {"verify": "node check.js"}}\\n')
+early = {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+alone = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+for args in (["init", "-q"], ["add", "."], [*who, "commit", "-qm", "a"]):
+    git = ["git", "-C", str(repo), *args]
+    subprocess.run(git, check=True, capture_output=True, env={**os.environ, **early, **alone})
+call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "npm run verify"}}
 said = {"type": "tool_result", "tool_use_id": "b1", "content": "3 passed in 0.1s", "is_error": False}
 result = {"stdout": "3 passed in 0.1s", "stderr": "", "interrupted": False}
+listed = "bazel test //fixture:check"
+(root / "compass-project-checks.json").write_text(json.dumps({"projects": {str(repo): [listed]}}))
+listed_call = {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": listed}}
+helper = {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"prompt": "verify the fixture"}}
+pasted = "Please check this pasted text.\\n\\n" + "alpha beta gamma delta fixture.\\n" * 220
 transcript = root / f"{SID}.jsonl"
 transcript.write_text(
     "\\n".join(
@@ -67,6 +118,16 @@ transcript.write_text(
             record("user", 5, "make the tests pass"),
             record("assistant", 8, [call]),
             record("user", 9, [said], toolUseResult=result),
+            record("user", 10, pasted),
+            record("assistant", 11, [listed_call]),
+            record("user", 12, [{**said, "tool_use_id": "b2"}], toolUseResult=result),
+            record("assistant", 13, [helper]),
+            record(
+                "user",
+                14,
+                [{**said, "tool_use_id": "a1"}],
+                toolUseResult={"agentId": "abc123", "status": "completed"},
+            ),
         ]
     )
     + "\\n"
@@ -75,7 +136,12 @@ home = {"HOME": str(root), "COMPASS_HOME": str(root)}
 runtime = build_runtime_config(
     environ=home, platform_name="linux", os_name="posix", launcher_path=root / "server.py"
 )
-seen = [{"harness": "claude", "sid": SID, "state": "idle", "last_activity": START + 20}]
+# The dashboard's own stores, read as the scorer reads them.
+who_and_when = {"harness": "claude", "sid": SID}
+stored = {**who_and_when, "project": "p", "state": "idle", "last_activity": START + 20}
+(root / "compass-history.json").write_text(json.dumps({"v": 1, "entries": [stored]}))
+ended = {**who_and_when, "at": START + 21}
+(root / "compass-ends.json").write_text(json.dumps({"v": 1, "entries": [ended]}))
 spec = {
     "harness": "claude",
     "sid": SID,
@@ -85,15 +151,272 @@ spec = {
     "intent": {"goal": "make the tests pass", "lines": [{"text": "the tests pass"}]},
     "transcript": str(transcript),
 }
+index = {SID[:8]: str(transcript)}
+threading.setprofile(profile)
+sys.setprofile(profile)
 with mock.patch.object(marker, "CLAUDE_PROJECTS_ROOT", str(root)):
-    case = marker.freeze_case(runtime, spec, [], observations=seen)
-    index = {SID[:8]: str(transcript)}
-    refusal = marker.provenance(case, observations=seen, ends=[], index=index, config=runtime)
-print("claude", case["origin"], refusal)
+    seen, ends = marker._observed_stores(str(root))
+    for production, row in ((False, {}), (True, {}), (False, {"ended_at": START + 21})):
+        case = marker.freeze_case(
+            runtime,
+            {**spec, "row": {**spec["row"], **row}},
+            [],
+            observations=seen,
+            ends=ends,
+            production_reading=production,
+        )
+        refusal = marker.provenance(
+            case, observations=seen, ends=ends, index=index, config=runtime
+        )
+        print("claude", case["origin"], refusal)
+claude_loaded = loaded()
+harness[0] = "codex"
+sys.setprofile(None)
+threading.setprofile(None)
+# Imported here, so what only a Codex case loads is not counted for Claude.
+import codex_case_sources as sources
+from codex_source_support import config, entry, rollout
+
 path = rollout(root / "codex/sessions/2026/11/07")
+path.write_text(path.read_text().replace("/synthetic/project", str(repo).replace(os.sep, "/")))
+threading.setprofile(profile)
+sys.setprofile(profile)
 case = sources.freeze_case(config(root), entry(root / "codex/sessions", path))
 print("codex", case["origin"], sources.content_refusal(config(root), case, str(path)))
+sys.setprofile(None)
+threading.setprofile(None)
+trace = {"claude_loaded": claude_loaded, "codex_loaded": loaded()}
+trace.update({name: sorted(files) for name, files in called.items()})
+(root / "trace.json").write_text(json.dumps(trace))
 '''
+# Runtime files a freeze loads that neither stamp names: why each cannot change a case, and every
+# name a stamped file may read from it. The test below fails if a freeze calls into one.
+RUNTIME_PREFIX = "compass/skills/compass/compass_runtime/"
+UNSTAMPED: dict[str, tuple[str, frozenset[str]]] = {
+    "__init__.py": ("The package marker.", frozenset()),
+    "collectors/__init__.py": ("The package marker.", frozenset()),
+    "asks.py": ("Questions a live session asks the reader; no stamped file reads it.", frozenset()),
+    "collectors/pi.py": (
+        (
+            "The board's Pi collector. transcript_lookup.py finds a Pi session with it, and no case "
+            "is a Pi session."
+        ),
+        frozenset({"session_copies"}),
+    ),
+    "irreversible.py": (
+        (
+            "The board's warning on a live command. events.py reads these to admit a hook's "
+            "report, which a freeze does not receive."
+        ),
+        frozenset({"PATTERNS", "REPORT_FIELDS"}),
+    ),
+    "reading_pass_types.py": ("Types for a long reading's passes; unread.", frozenset()),
+    "snapshot.py": ("The board's cache of its last answer; unread.", frozenset()),
+    "stream.py": ("The board's live updates; unread.", frozenset()),
+    "terminal_sessions.py": (
+        (
+            "What --sessions prints. io.py cleans text for the terminal with it, and "
+            "declared_sessions.py matches a launch's parent for the board."
+        ),
+        frozenset({"names", "printable", "printable_text"}),
+    ),
+    "claude_settings.py": (
+        "Decides whether a model call may start. A freeze starts none.",
+        frozenset({"lane_refusal", "managed_mcp_present", "resolve", "verified_folder"}),
+    ),
+    "reading_capacity.py": (
+        "Sizes a prompt for a model call as it is sent. A freeze sends none.",
+        frozenset({"assess"}),
+    ),
+    "reading_long_progress.py": (
+        "The saved progress of a long reading a press is running, never a case's input.",
+        frozenset({"follows", "initial", "validate"}),
+    ),
+    "state.py": (
+        "In-memory caches: what is dropped from one is read again, to the same value.",
+        frozenset(
+            {"CODEX_CHECK_CACHE_ENTRIES", "CODEX_CHECK_CACHE_SEC", "bounded_put", "codex_stamp"}
+        ),
+    ),
+    "store_coverage.py": (
+        "Records which stores the board could not read, for the board's notice about them.",
+        frozenset(
+            {
+                "_account_for_store",
+                "any_store_dir",
+                "capture",
+                "glob_stores",
+                "keep_row",
+                "mark_unread",
+                "mtime",
+                "tracking",
+            }
+        ),
+    ),
+    "turns.py": (
+        (
+            "The board's turn progress for the Codex collector's rows; a case takes its row's "
+            "stop from the transcript reader instead."
+        ),
+        frozenset({"scan_turns", "started_at", "turn_progress"}),
+    ),
+}
+
+
+# Files only the Codex list names, held to the same rule for a Claude case.
+CODEX_ONLY: dict[str, tuple[str, frozenset[str]]] = {
+    "codex_transcripts.py": (
+        "Reads Codex rollouts; every read of it is on a Codex path.",
+        frozenset(
+            {
+                "_codex_non_turn_record",
+                "_codex_scan_record",
+                "codex_child_head",
+                "codex_meta",
+                "codex_parent",
+            }
+        ),
+    ),
+    "collectors/codex.py": ("The board's Codex collector.", frozenset()),
+    "entry_numbers.py": (
+        "Numbers the entries on a session's page; a case holds no number.",
+        frozenset({"message_index", "tool_positions"}),
+    ),
+    "link_hosts.py": (
+        "Says which hosts a link in the Work map or a reading's route may name; no case holds one.",
+        frozenset(),
+    ),
+    "redaction/__init__.py": ("The package marker.", frozenset()),
+    "redaction/direction.py": (
+        (
+            "Masks for a direction review, which annotation_prompts.py alone asks redaction/prose.py "
+            "for, and no freeze loads it."
+        ),
+        frozenset({"_direction_logins", "_direction_masks", "_direction_paths"}),
+    ),
+    "spacedock.py": (
+        (
+            "A Codex freeze binds a dispatch to its work item with it. Its Claude readers are the "
+            "board's project views, which a Claude freeze never calls."
+        ),
+        frozenset(
+            {
+                "SD_STAGE_RE",
+                "SdMismatchError",
+                "boot_entity_dir",
+                "dispatch_artifact_identity",
+                "dispatch_candidates",
+                "dispatch_directories",
+                "entity_files",
+                "is_fresh",
+                "read_dispatch_artifact",
+                "read_frontmatter",
+                "read_workflow",
+                "transcript_boot",
+                "workflow_dirs",
+            }
+        ),
+    ),
+    "observer.py": (
+        "The board's observed goals, read by project_context.py, which a Claude freeze never calls.",
+        frozenset(
+            {
+                "CodexGoalModel",
+                "NO_GOAL",
+                "analyze",
+                "derive_child_assignment",
+                "publish_family",
+                "publish_sidecar",
+                "read_sidecar",
+            }
+        ),
+    ),
+    "reading_maps.py": ("No file on the Claude list reads it.", frozenset()),
+    "semantic_history.py": (
+        (
+            "The board's stored timeline. A work item is named for a Spacedock dispatch or gate, "
+            "and a case's facts are messages and tool reports."
+        ),
+        frozenset(
+            {
+                "HISTORY_WINDOW_SEC",
+                "backfill_plan",
+                "read",
+                "reconcile_directions",
+                "reconcile_project",
+                "update",
+                "workflow_work_item_id",
+            }
+        ),
+    ),
+    "session_goals.py": (
+        "The `/goal` a board row is named with; a case takes its row and intent from its spec.",
+        frozenset({"goal_history_known", "session_goal"}),
+    ),
+    "settings.py": ("No file on the Claude list reads it.", frozenset()),
+    "transcripts.py": (
+        (
+            "The Antigravity and Pi readers, and the first message the board offers as a goal; a "
+            "case's intent is written in its spec."
+        ),
+        frozenset(
+            {"antigravity_direction", "antigravity_transcript", "first_prompt_record", "pi_meta"}
+        ),
+    ),
+}
+
+
+def imported_from(node: ast.ImportFrom, path: str) -> str:
+    """The dotted module an import in the runtime file `path` names, relative ones resolved."""
+    if not node.level:
+        return node.module or ""
+    package = ["compass_runtime", *path.split("/")[:-1]]
+    return ".".join([*package[: len(package) - node.level + 1], *filter(None, [node.module])])
+
+
+def bound_names(tree: ast.Module, path: str) -> dict[str, str]:
+    """What each name an import binds in `path` stands for, as a dotted path."""
+    bound: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                # `import a.b` binds `a`, and `import a.b as c` binds `c` to all of `a.b`.
+                written = alias.name if alias.asname else alias.name.partition(".")[0]
+                bound[alias.asname or written] = written
+        elif isinstance(node, ast.ImportFrom):
+            written = imported_from(node, path)
+            bound.update({a.asname or a.name: f"{written}.{a.name}" for a in node.names})
+    return bound
+
+
+def runtime_names_read(source: str, path: str, module: str) -> set[str]:
+    """The names a file reads from `compass_runtime.<module>`, type annotations aside."""
+    tree = ast.parse(source)
+    prefix = "".join(f"{part}." for part in ("compass_runtime", module) if part)
+    bound = bound_names(tree, path)
+    annotations: set[int] = set()
+    for node in ast.walk(tree):
+        for field in ("annotation", "returns"):
+            written = getattr(node, field, None)
+            if isinstance(written, ast.AST):
+                annotations |= {id(part) for part in ast.walk(written)}
+    read: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) in annotations or not isinstance(node, ast.Name | ast.Attribute):
+            continue
+        parts: list[str] = []
+        base: ast.expr = node
+        while isinstance(base, ast.Attribute):
+            parts.append(base.attr)
+            base = base.value
+        if not isinstance(base, ast.Name) or base.id not in bound:
+            continue
+        dotted = ".".join([bound[base.id], *reversed(parts)])
+        if dotted.startswith(prefix):
+            read.add(dotted.removeprefix(prefix).partition(".")[0])
+    return read
+
+
 SEED = f'''"""Prior stamps."""
 
 # note
@@ -247,6 +570,93 @@ class StampHelperTest(unittest.TestCase):
         self.assertEqual(whole.stdout, without.stdout)
         # The block works: these cases do need the file that stayed on the list.
         self.assertIn("REFUSED", freeze("held_directories").stderr)
+
+    def test_a_scorer_is_not_left_unwarned_when_a_freeze_starts_using_another_file(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            done = subprocess.run(
+                [sys.executable, "-B", "-c", FREEZE_WITHOUT, str(root)],
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertIn("claude recorded []", done.stdout)
+            trace = json.loads((root / "trace.json").read_text())
+        claude = set(mark_abstention._PARSER_FILES)
+        codex = {
+            name.removeprefix(RUNTIME_PREFIX)
+            for name in stamp.fingerprinted_files()
+            if name.startswith(RUNTIME_PREFIX)
+        }
+        # The trace saw the message parser and the git reads of the session's folder.
+        for harness in ("claude", "codex"):
+            self.assertLessEqual({"message_records.py", "rooted_path.py"}, set(trace[harness]))
+        # The lifecycle came from the stores on disk, so their readers are in the trace.
+        self.assertEqual(3, done.stdout.count("claude recorded []"), done.stdout)
+        self.assertLessEqual({"ends.py", "history.py"}, set(trace["claude"]))
+        advice = "stamp the file, or add it to UNSTAMPED with why it cannot change a case"
+        self.assertEqual(set(), set(trace["claude"]) - claude, advice)
+        self.assertEqual(set(), set(trace["codex"]) - codex, advice)
+        unread = set(UNSTAMPED)
+        self.assertEqual(
+            set(), set(trace["claude_loaded"]) - claude - unread - set(CODEX_ONLY), advice
+        )
+        self.assertEqual(set(), set(trace["codex_loaded"]) - codex - unread, advice)
+
+    def test_a_new_read_of_an_unstamped_file_is_seen_however_it_is_imported(self) -> None:
+        for source in (
+            "import compass_runtime.turns as turns\nturns.IDLE_TYPES",
+            "import compass_runtime.turns\ncompass_runtime.turns.IDLE_TYPES",
+            "import compass_runtime as runtime\nruntime.turns.IDLE_TYPES",
+            "from compass_runtime import turns as t\nt.IDLE_TYPES",
+            "from . import turns\nturns.IDLE_TYPES",
+            "from .turns import IDLE_TYPES\nIDLE_TYPES",
+            "def read():\n    import compass_runtime.turns as turns\n\n    return turns.IDLE_TYPES",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual({"IDLE_TYPES"}, runtime_names_read(source, "io.py", "turns"))
+        nested = "import compass_runtime.collectors.pi as pi\npi.session_copies"
+        self.assertEqual({"session_copies"}, runtime_names_read(nested, "io.py", "collectors.pi"))
+        typed = "from . import turns\n\n\ndef read(one: turns.TurnState) -> turns.TurnState: ...\n"
+        self.assertEqual(set(), runtime_names_read(typed, "io.py", "turns"))
+
+    def test_a_stamped_file_cannot_start_reading_an_unstamped_one_unnoticed(self) -> None:
+        claude = {RUNTIME_PREFIX + name for name in mark_abstention._PARSER_FILES}
+        codex = {n for n in stamp.fingerprinted_files() if n.startswith(RUNTIME_PREFIX)}
+        # Each list is audited alone: a file on one of them is unstamped for the other.
+        self.assertEqual({RUNTIME_PREFIX + name for name in CODEX_ONLY}, codex - claude)
+        self.assertEqual(set(), claude - codex)
+        for harness, listed, unstamped in (
+            ("claude", claude, {**UNSTAMPED, **CODEX_ONLY}),
+            ("codex", codex, UNSTAMPED),
+        ):
+            stamped = [REPO / name for name in sorted(listed)]
+            for name, (reason, allowed) in unstamped.items():
+                with self.subTest(harness=harness, name=name):
+                    self.assertTrue(reason)
+                    self.assertTrue((REPO / RUNTIME_PREFIX / name).is_file())
+                    self.assertNotIn(REPO / RUNTIME_PREFIX / name, stamped)
+                    module = name.removesuffix(".py").removesuffix("__init__")
+                    module = module.strip("/").replace("/", ".")
+                    read = set().union(
+                        *(
+                            runtime_names_read(
+                                path.read_text(encoding="utf-8"),
+                                path.relative_to(REPO / RUNTIME_PREFIX).as_posix(),
+                                module,
+                            )
+                            for path in stamped
+                        )
+                    )
+                    # A submodule imported from its package is that file's own entry, not a name
+                    # in it.
+                    if name.endswith("__init__.py"):
+                        package = REPO / RUNTIME_PREFIX / name.removesuffix("__init__.py")
+                        read -= {path.stem for path in package.iterdir()}
+                    self.assertEqual(set(), read - allowed)
 
     def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
         out = io.StringIO()

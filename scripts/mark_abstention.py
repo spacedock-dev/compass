@@ -2305,6 +2305,8 @@ _PARSER_FILES = (
     "tool_entries.py",
     "tool_tally.py",
     # The rest of what was part of it.
+    # A Claude case takes its words through the message parser.
+    "message_records.py",
     "message_events.py",
     "semantic_facts.py",
     "transcript_words.py",
@@ -2331,6 +2333,45 @@ _PARSER_FILES = (
     "reading_prompt.py",
     "reading_verdict.py",
     "compass_turns.py",
+    # What a freeze also calls, measured: the screening that masks a case's words, then what
+    # reads the session's folder, its declared checks and its row.
+    "records.py",
+    "command_reads.py",
+    "harness_prompts.py",
+    "value_scrub.py",
+    "redaction/flags.py",
+    "redaction/headers.py",
+    "redaction/lexer.py",
+    "redaction/logins.py",
+    "redaction/output.py",
+    "redaction/patterns.py",
+    "redaction/programs.py",
+    "redaction/prose.py",
+    "redaction/recognition.py",
+    "redaction/recognizers.py",
+    "redaction/rows.py",
+    "redaction/spans.py",
+    "redaction/view.py",
+    "redaction/words.py",
+    "prompt_words.py",
+    "reader_checks.py",
+    "project_scripts.py",
+    "ci_read.py",
+    "config.py",
+    "git_status.py",
+    "claude_data.py",
+    "analyze_diagnostics.py",
+    "declared_sessions.py",
+    "events.py",
+    "rooted_path.py",
+    "sessions.py",
+    "supervise.py",
+    # The prompt cap a production case is held to, and which harnesses keep the reader's words.
+    "model_runners.py",
+    "transcript_lookup.py",
+    # The stores a case's lifecycle is vouched from.
+    "history.py",
+    "ends.py",
 )
 
 
