@@ -469,7 +469,7 @@ class FrontendWiringControlsTest(unittest.TestCase):
             step for step in steps if step.get("uses", "").startswith("actions/setup-node@")
         )
         self.assertEqual(
-            "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", node["uses"]
+            "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", node["uses"]
         )
         self.assertEqual(".node-version", node["with"]["node-version-file"])
         self.assertFalse(node["with"]["check-latest"])
