@@ -259,6 +259,40 @@ of a first pair has to be such words too, or all capitals, because a padded valu
 stay, as in a label. In a `Cookie:` or `Cookie2:` header a pair's value is always hidden, as it is
 on one line. Matching a session runs before any of this and reads the selector as it was sent.
 
+## Small words in an explanation
+
+Owner ruling, 2026-12-28: Compass never masks a few short function words, such as "with", on their
+own. The list is `with`, `from`, `this`, `that`, `have` and `into`, in lowercase or with a capital
+first letter. Do not add a noun, an adjective or a verb with content: someone could pick one for a
+passphrase.
+
+`-p` is read as a password option, so `agy -p "Reply with ..."` makes the whole prompt a masked
+value. A masked value is also searched for word by word, so every "with" in that session's
+explanations was masked. In the sample session that was more than a third of the printed readings.
+
+The rule covers a listed word that is one piece of a longer masked value. The longer value is still
+masked whole, and so is every other piece of it. The word stays masked when it is a masked value of
+its own, follows an auth scheme such as `Bearer`, or comes from a value made only of listed words. It
+also stays masked where a password would stand: `-pwith`, `alice:with`, `MODE=with`.
+
+Leaving the word out of the search is not safe by itself. A passphrase typed without its spaces is
+found as a run of its words, and the run breaks at the missing one. A cue such as `api_key=` before a
+quoted `'with'` takes only that word, where it took the marker and the text joined to it. So the
+explanation is scrubbed both ways, and both results go through the shape filter. The one with the
+words is used only when nothing else differs. Otherwise the whole explanation keeps its masks. The
+second scrub compiles its own search, 0.5 s of CPU at 4,000 masked values, and runs only when the
+explanation holds one of the words.
+
+What it gives up: someone who reads a passphrase split up in an explanation can tell that a listed
+word was in it, and where. A listed word with punctuation inside the prompt, such as `with,`, is
+still masked in that exact form.
+
+Only a reading's explanation changes. The command line, the output tail and a long check's notes for
+its next model call keep every mask. The explanation is stored as it is shown, and Steer back copies
+it from there, so both carry the word too. Not done: an exemption for `-p`, which can hold a real
+password, and skipping every lowercase word, which showed a word of all 2,000
+generated passphrases.
+
 ## Which scans remain
 
 On 2026-12-22 the full spelling product against 3cc92b197 had 1,440
