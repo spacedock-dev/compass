@@ -42,8 +42,9 @@ _SMALL_WORDS: Final = frozenset(
 
 
 class MaskedValues(frozenset[str]):
-    """The values a call or a session masked. `added` holds those of request headers, which are
-    searched for after the rest, so the older search runs as if they were not here."""
+    """The values a call or a session masked. `added` holds those of request headers and nested
+    logins, which are searched for after the rest, so the older search runs as if they were not
+    here."""
 
     added: frozenset[str]
 
@@ -212,7 +213,7 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
 
 
 def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
-    """`shown`, which every older filter has read, with the header values covered: those in the
+    """`shown`, which every older filter has read, with the last values covered: those in the
     `added` list of `values`, and those `source` names a header for."""
     echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
     if not echoed.complete:

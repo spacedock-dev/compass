@@ -169,8 +169,8 @@ class _ToolReportTally:
         self.removed: dict[str, dict[str, Any]] = {}
         # Every value any shell call masked, oldest first, for the press's explanation scrub.
         self.masked_values = _KeptValues()
-        # The request header values, which the scrub searches for after the rest. Their own bound,
-        # so that a run of headers never pushes an older value out.
+        # The request header and nested login values, which the scrub searches for after the rest.
+        # Their own bound, so that a run of them never pushes an older value out.
         self.masked_added = _KeptValues()
         self.masked_values_partial = False
         # (time, call id) of every recorded write and fixer run. A pass is aged

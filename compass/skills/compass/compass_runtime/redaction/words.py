@@ -57,7 +57,7 @@ from .headers import (
     _wrapped_value_is_secret,
     _wrapped_values,
 )
-from .logins import _LOGIN_START, _pasted_logins
+from .logins import _LOGIN_START, _open_quote_parts, _pasted_logins
 from .patterns import (
     _CODE_VALUE_RE,
     _ENCODED_HEADER,
@@ -736,8 +736,9 @@ def _mask_userinfo(word: str) -> str:
 
 
 class EchoValues(list[str]):
-    # Request header values, searched for after the rest. The older search and the cut it decides
-    # then run as if these were not here.
+    # Request header values, and the logins inside a value that ran past its option's closing quote.
+    # Searched for after the rest, so the older search and the cut it decides run as if these were
+    # not here.
     added: frozenset[str] = frozenset()
 
     def __init__(self, values: list[str], earlier: list[str]) -> None:
@@ -747,8 +748,10 @@ class EchoValues(list[str]):
 
 
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
+    results = results or Redactions()
     values = _base_values(words, results=results)
-    values.added = frozenset(HEADERS.values(words).difference(values))
+    nested = _open_quote_parts(results.read(" ".join(words)).text, values)
+    values.added = frozenset(HEADERS.values(words).union(nested).difference(values))
     return values
 
 

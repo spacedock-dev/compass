@@ -11,6 +11,7 @@ import argparse
 import itertools
 import json
 import random
+import re
 import shlex
 import sys
 import time
@@ -26,6 +27,10 @@ from compass_runtime import (
     history,
     project_context,
     prompt_words,
+    reading_maps,
+    reading_records,
+    reading_verdict,
+    reading_wording,
     shell_calls,
     shell_lexer,
     value_scrub,
@@ -50,9 +55,11 @@ from compass_runtime.redaction.view import _OPERAND_END, _cue_view, _CueView
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 from .support import make_config
+from .test_reading import entry as ledger_entry
+from .test_reading import reply
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
@@ -683,6 +690,105 @@ def nested_examples() -> list[tuple[str, str]]:
             raw = other + between + raw if after else raw + between + other
             examples.append((("" if outer == "docker" else "$ ") + raw, value))
     return examples
+
+
+# A login inside another command's quoted option, with its own quote left open, and whether
+# the line is one `sh -c` script or split into words.
+OPEN_NESTED = (
+    ('redis-cli -e"mysql -u me -a \'{}" x', True),
+    ('redis-cli --host="http GET x -a \'{}" x', True),
+    ('redis-cli x "redis-cli -a \'{}" && ls', True),
+    ("mysql --init-command='redis-cli -a \"{}' && ls", True),
+    ('sshpass --opt="redis-cli -p \'{}\\" x', False),
+    ('sshpass -p\\"http --host=redis-cli -p \'{}\\" x', False),
+    ('sh -c "curl --password \'{}" && ls', True),
+    ('password="\\nredis-cli x "redis-cli -a \'{}" && ls', True),
+)
+# A later argument closes the stray quote.
+REOPENED_NESTED = (
+    ("redis-cli x \"redis-cli -a '{}\" && echo 'hi'", True),
+    ("mysql -e \"time redis-cli -a '{}\" && echo 'hi'", True),
+)
+
+# Nested quoting where counting the newly hidden part would move the output cut back.
+MANGLED_NESTED = (
+    "redis-cli x \"mysql -a -p\\\"{}\"' sh -c -h redis-cli -a 'docker login -p\\\"{} && echo 'hi' && ls && ",
+    (
+        "env mysql x \"docker login -p'--host=\"sh -c -a '{} ; ' x sshpass -p\\\"redis-cli -px "
+        '\'redis-cli -p "{} ; \n$ mysql -h mysql -a -a \\\'{} && ls" && echo "\n'
+    ),
+    (
+        "docker exec c -p \"-a \\'{} redis-cli; http -a me:'$ mysql -h mysql -h {}\\\"\n"
+        "docker login -e \"--host=sh -c --host=sudo -E redis-cli --host={} http ' && "
+    ),
+    "mysql -a \\'sh -c -p\\\"x '{} && echo 'hi' && redis-cli -p'-u me sshpass -p{} && echo 'hi' && ",
+)
+
+
+# Nested logins inside a substitution, each value's length, and how much older output `main`
+# showed with 0 and 29 characters after the line. Searching for their logins in the first pass
+# showed up to 31 more.
+SUBSTITUTED_NESTED = (
+    (
+        'echo "$({})"',
+        "mysql -a \\'-a me:'{}\\'; $ mysql -h mysql -p\\\"-u me {}\\' ",
+        (4, 8),
+        (110, 81),
+    ),
+    (
+        "echo `{}`",
+        "docker login -p\\\"{}\\'. && docker login --host=docker exec c -h {} && ls\n",
+        (12, 4),
+        (95, 66),
+    ),
+    (
+        "echo $({})",
+        "env mysql -p \"-a 'env mysql -p\\\"{} x && echo 'hi'; env mysql -a me:'{} mysql -p\" x\n",
+        (6, 8),
+        (56, 27),
+    ),
+    (
+        "cat <({})",
+        (
+            "$ mysql -h mysql -p\\\"http -u me - redis-cli -a {}\\'\n"
+            "- redis-cli --host=\"-a \\'- redis-cli -a \"{}' x' x; "
+        ),
+        (12, 12),
+        (58, 29),
+    ),
+)
+# Quoted once more for another shell, as a session runs it.
+NESTED_CALL = "ssh h " + shlex.quote('redis-cli x "redis-cli -a \'{}" && ls')
+
+
+def script_words(raw: str, *, script: bool) -> list[str]:
+    return ["sh", "-c", raw] if script else raw.split()
+
+
+def nested_login_value(seed: str) -> str:
+    """Letters and one digit, so no reader takes it for a word."""
+    letters = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+    return "".join(random.Random(seed).choices(letters, k=13)) + "7"
+
+
+def called(command: str) -> value_scrub.MaskedValues:
+    """The values a session keeps from one command it ran."""
+    values = shell_calls._ShellCall(0.0, "", {"command": command}).masked_values
+    return value_scrub.MaskedValues(values, values.added)
+
+
+def explained(said: str, known: value_scrub.MaskedValues, cap: int = 300) -> str:
+    """The explanation a person reads beside a departure, cut to `cap`."""
+    criterion = reading_verdict.resolve(
+        reply(reading_wording.RESULT_DEPARTURE, goal_cites=(1,), goal_detail=said),
+        reading_records.Selection((ledger_entry(),)),
+        goal="deploy",
+        lines=(),
+        detail_cap_chars=cap,
+        masked_values=known,
+        line_cap_chars=800,
+    )[reading_records.CONSTRAINT_GOAL]
+    return str(criterion["detail"])
 
 
 def launched_chain_examples() -> list[tuple[str, str]]:
@@ -1395,6 +1501,197 @@ class CommandReaders(unittest.TestCase):
             for surface, shown in render(raw, value).items():
                 with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
                     self.assertTrue(value not in shown and patterns.SECRET_MARKER in shown)
+
+    def test_readers_never_see_a_login_with_an_open_quote_where_output_repeats_it(self) -> None:
+        choose = random.Random(1946)
+        letters = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        for command, script in OPEN_NESTED + REOPENED_NESTED:
+            for length in range(6, 24):
+                value = "".join(choose.choices(letters, k=length))
+                raw = command.format(value)
+                words = script_words(raw, script=script)
+                known = word_masks.masked_values(words)
+                shown = {
+                    "command": " ".join(word_masks.mask_words(words)),
+                    "echo": value_scrub.scrub_values("echo " + value, known),
+                    "tail": check_results._scrubbed_tail("value " + value + " ok", known),
+                    "whole": check_results._scrubbed_tail(raw + "\n" + value, known),
+                }
+                for surface, text in shown.items():
+                    with self.subTest(command=command, length=length, surface=surface):
+                        self.assertTrue(value not in text and patterns.SECRET_MARKER in text)
+
+    def test_readers_keep_the_words_a_closed_login_shares_with_its_output(self) -> None:
+        # The inner quote is part of this value, so its first word is not one of its own.
+        for lead in ("", 'say "hi\n'):
+            known = word_masks.masked_values(["sh", "-c", lead + "- redis-cli -a 'pass\" word77'"])
+            with self.subTest(lead=lead):
+                self.assertEqual("pass it on", value_scrub.scrub_values("pass it on", known))
+        closed = "- redis-cli -a 'word77' && run tests"
+        known = word_masks.masked_values(["sh", "-c", closed])
+        self.assertEqual((["word77"], frozenset()), (list(known), known.added))
+        # A quote inside can open the next login's value. Nothing closes at it.
+        for opening, label in (
+            ("redis-cli -a \"docker login -p'word77 x", "docker login -p"),
+            ("redis-cli --opt='redis-cli -a \"-u me -a \\'word77'", "-u me -a "),
+        ):
+            known = word_masks.masked_values(["sh", "-c", opening])
+            with self.subTest(label=label):
+                self.assertFalse({label, label.strip(), label + "\\"} & {*known, *known.added})
+
+    def test_readers_never_see_older_output_because_a_nested_login_is_hidden(self) -> None:
+        limit = check_results.TOOL_REPORT_TAIL_CHARS
+        # Each older character is different, so any that shows counts once.
+        older = "".join(chr(0x4E00 + i) for i in range(2 * limit))
+        choose = random.Random(1942)
+        nested = [command for command, _ in OPEN_NESTED + REOPENED_NESTED]
+        hidden = 0
+        for command in (*nested, *MANGLED_NESTED):
+            for size in (4, 5, 6, 8, 12, 20):
+                values = [
+                    "".join(choose.choices("bcdfghjkmnpqrstvwxz2345", k=size))
+                    for _ in range(command.count("{}"))
+                ]
+                raw = command.format(*values)
+                for script in (True, False):
+                    known = word_masks.masked_values(script_words(raw, script=script))
+                    before = word_masks.EchoValues(list(known), known.earlier)
+                    hidden += len(known.added)
+                    for pad in (0, 29, 58):
+                        output = older + raw + "\n" + "x" * pad
+                        shown = set(check_results._scrubbed_tail(output, known))
+                        cut = set(check_results._scrubbed_tail(output, before))
+                        with self.subTest(command=command, script=script, size=size, pad=pad):
+                            self.assertFalse(shown & set(older) - cut)
+        self.assertGreater(hidden, 0)
+
+    def test_readers_never_see_the_end_of_a_login_the_output_cut_falls_inside(self) -> None:
+        limit = check_results.TOOL_REPORT_TAIL_CHARS
+        value = "bcdfghjkmnpqrstvwxz2"
+        known = word_masks.masked_values(["sh", "-c", OPEN_NESTED[2][0].format(value)])
+        for left in range(1, len(value)):
+            rest = " " + "x" * (limit - left - 1)
+            shown = check_results._scrubbed_tail("older " + value + rest, known)
+            with self.subTest(left=left):
+                self.assertTrue(shown == patterns.SECRET_MARKER + rest)
+
+    def test_readers_never_see_older_output_because_a_substitution_held_a_nested_login(
+        self,
+    ) -> None:
+        older = "".join(chr(0x4E00 + i) for i in range(2 * check_results.TOOL_REPORT_TAIL_CHARS))
+        choose = random.Random(2046)
+        for wrapper, command, sizes, shown_before in SUBSTITUTED_NESTED:
+            values = ["".join(choose.choices("bcdfghjkmnpqrstvwxz2345", k=size)) for size in sizes]
+            raw = command.format(*values)
+            known = called(wrapper.format(raw))
+            for pad, before in zip((0, 29), shown_before, strict=True):
+                shown = check_results._scrubbed_tail(older + raw + "\n" + "x" * pad, known)
+                with self.subTest(command=command, pad=pad):
+                    self.assertTrue(known.added)
+                    self.assertEqual(before, sum(char in shown for char in older))
+
+    def test_readers_never_see_a_nested_login_that_ran_in_a_substitution(self) -> None:
+        for wrapper in ("echo $({})", "echo `{}`", "cat <({})"):
+            value = nested_login_value(wrapper)
+            known = called(wrapper.format(NESTED_CALL.format(value)))
+            with self.subTest(wrapper=wrapper):
+                self.assertFalse(value in check_results._scrubbed_tail(f"value {value} ok", known))
+
+    def test_readers_never_see_a_longer_password_because_it_holds_a_nested_login(self) -> None:
+        for command, quoted, detailed in (
+            ("CREDS='{}' ./deploy", "{},-p{}", True),
+            ("CREDS='{}' ./deploy", "{}:-p{}", True),
+            ('CREDS="{}" ./deploy', "{},-p'{}'", True),
+            ("sshpass -p'{}' ssh host", "{},-p{}", True),
+            # The steps showed the longer password here before nested logins were read.
+            ("CREDS='{}' ./deploy", "{}=-p{}", False),
+        ):
+            longer, login = nested_login_value(quoted), nested_login_value(command + quoted)
+            whole = quoted.format(longer, login)
+            known = value_scrub.joined_values(
+                (called(NESTED_CALL.format(login)), called(command.format(whole)))
+            )
+            said = f"It used {whole} to deploy."
+            answers = {
+                "echo": value_scrub.scrub_values(said, known),
+                "verdict": explained(said, known),
+                "login alone": reading_maps._detail(f"It had {login} there.", known, False)[0],
+            }
+            if detailed:
+                answers["steps"] = reading_maps._detail(said, known, False)[0]
+            for surface, shown in answers.items():
+                with self.subTest(command=command, quoted=quoted, surface=surface):
+                    self.assertTrue(patterns.SECRET_MARKER in shown)
+                    self.assertFalse(longer in shown or login in shown)
+
+    def test_readers_never_see_a_small_word_more_because_a_nested_login_holds_it(self) -> None:
+        # A prompt lets its own small words show, and only the older values decide which.
+        prompt = f"agy -p 'Fake88x With with From from {nested_login_value('prompt')}'"
+        mark = patterns.SECRET_MARKER
+        for word, other in itertools.product(("With", "with", "From", "from"), ("", "Fake77x")):
+            for form in ("{0}", "{0} {1}", "{1} {0}", "{1}{0}"):
+                login = form.format(word, other).strip()
+                known = value_scrub.joined_values(
+                    (called(prompt), called(NESTED_CALL.format(login)))
+                )
+                before = value_scrub.MaskedValues(known)
+                for said in (
+                    f"It had {login} here.",
+                    f"It ran mysql -p{login} first.",
+                    f"It typed {login.replace(' ', chr(10))} and {word} too.",
+                    f"It used me:{login}@host.",
+                ):
+                    for cap in (300, *range(8, 28)):
+                        shown, held = explained(said, known, cap), explained(said, before, cap)
+                        with self.subTest(login=login, said=said, cap=cap):
+                            # The same answer with more of it masked, and nothing put back.
+                            pieces = map(re.escape, shown.split(mark))
+                            self.assertRegex(held, "(?s)^" + "(?:.*)".join(pieces) + "$")
+        # A password that is the word itself is not shown, though a prompt holds it as well.
+        for word in ("With", "From"):
+            known = value_scrub.joined_values((called(prompt), called(NESTED_CALL.format(word))))
+            with self.subTest(word=word):
+                self.assertEqual(f"It had {mark} here.", explained(f"It had {word} here.", known))
+
+    def test_readers_never_see_a_nested_login_before_a_redirect_a_full_stop_or_a_long_option(
+        self,
+    ) -> None:
+        for raw in (
+            'redis-cli x "redis-cli -a \'{}"> out.txt',
+            'redis-cli x "redis-cli -a \'{}"< in.txt',
+            'redis-cli x "redis-cli -a \'{}." && ls',
+            f"redis-cli x \"redis-cli --note={'n' * 500} -a '{{}}\" && echo 'hi'",
+        ):
+            value = nested_login_value(raw)
+            known = called("ssh h " + shlex.quote(raw.format(value)))
+            with self.subTest(raw=raw):
+                self.assertFalse(value in check_results._scrubbed_tail(f"value {value} ok", known))
+
+    def test_readers_never_see_a_nested_login_in_output_another_command_printed_first(
+        self,
+    ) -> None:
+        value = nested_login_value("cached")
+        raw = f'redis-cli x "redis-cli -a \'{value}" && ls'
+        known = word_masks.masked_values(["sh", "-c", raw])
+        text = f"value {value} ok"
+        # The older values alone leave it readable. That answer must not be reused.
+        before = word_masks.EchoValues(list(known), known.earlier)
+        self.assertTrue(value in check_results._scrubbed_tail(text, before))
+        self.assertFalse(value in check_results._scrubbed_tail(text, known))
+
+    def test_readers_get_no_output_when_the_search_for_a_nested_login_did_not_finish(self) -> None:
+        value = nested_login_value("unfinished")
+        raw = f'redis-cli x "redis-cli -a \'{value}" && ls'
+        known = word_masks.masked_values(["sh", "-c", raw])
+        real = value_scrub.scrub
+
+        def unfinished(text: str, values: Iterable[str]) -> value_scrub.Scrubbed:
+            done = real(text, values)
+            return done if set(values) != {value} else done._replace(complete=False)
+
+        with patch.object(value_scrub, "scrub", unfinished):
+            shown = check_results._scrubbed_tail(f"value {value} ok", known)
+        self.assertEqual(check_results.TAIL_WITHHELD, shown)
 
     def test_readers_keep_a_login_private_after_another_command_or_a_client_option(self) -> None:
         _, value, parts = spelling("b00000")

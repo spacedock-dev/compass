@@ -182,7 +182,7 @@ class _Part(NamedTuple):
     syntax: tuple[str, ...] = ()
     # Named values in executed substitutions can be echoed into the same tail.
     hidden_values: tuple[str, ...] = ()
-    # The request header values among them, which are searched for after the rest.
+    # The request header and nested login values among them, searched for after the rest.
     hidden_added: tuple[str, ...] = ()
     has_substitution: bool = False
     over_limit: bool = False
@@ -195,7 +195,7 @@ def _body_facts(body: str) -> tuple[bool, tuple[str, ...], tuple[str, ...]]:
     """A substitution's effects and masked values, under the same segment rules.
 
     The text stays private: only its named values reach the call's tail scrub. Request header
-    values come apart from the rest, as `EchoValues.added` keeps them.
+    and nested login values come apart from the rest, as `EchoValues.added` keeps them.
     """
     if body == _UNREAD_BODY:
         return False, (), ()

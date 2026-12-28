@@ -4394,6 +4394,19 @@ class HiddenCredentialTimeTest(unittest.TestCase):
     # Measures process CPU bounds for hostile hidden-character redaction.
     REAL_TIME_TESTS = True
 
+    def test_readers_can_open_a_nested_login_with_many_backslashes_in_linear_time(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        elapsed = []
+        for count in (100_000, 200_000):
+            raw = "redis-cli x \"redis-cli -a '" + "\\" * count + 'y" && ls'
+            start = time.process_time()
+            redaction_words.masked_values(["sh", "-c", raw])
+            elapsed.append(time.process_time() - start)
+        # Rereading each run of backslashes from every place in it took over 4 seconds.
+        self.assertLess(elapsed[1], 3.0)
+        self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
     def test_readers_can_open_dense_or_unfinished_markup_in_linear_time(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")

@@ -13,7 +13,7 @@ from .patterns import _BREAK_CHARS, _SECRET_MARKER
 from .programs import _CONTROL_SUFFIX, _LOGIN_RULES, _MASK_RUNNERS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from .spans import _SecretSpan
 
@@ -487,6 +487,31 @@ def _login_forms(text: str, first: int, last: int, *, launched: bool) -> Iterato
             yield spans._secret_span(first, bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
         if word.start() > first and bare - word.start() >= 6:
             yield spans._secret_span(word.start(), bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
+
+
+# A quote that closes an option ends its word.
+_CLOSING_QUOTE = {q: re.compile(rf"{q}(?=[\s;&|)<>]|$)") for q in "'\""}
+
+
+def _open_quote_parts(text: str, values: Iterable[str]) -> Iterator[str]:
+    """What each value holds before the option around it closes. A value whose own
+    quote was left open runs on over that option's closing quote and the words
+    after it, and output repeats only the part before them."""
+    for value in values:
+        first = text.find(value)
+        last = first + len(value)
+        if first < 1 or (own := text[first - 1]) not in "'\"":
+            continue
+        outer = "'" if own == '"' else '"'
+        # When the value's own quote closes, the other kind is part of the value unless
+        # it was opened before it. A later argument can also close a stray quote.
+        before = text[max(0, first - 1025) : first - 1].rpartition("\n")[2]
+        if before.count(outer) % 2 == 0 and own in text[first : last + 1]:
+            continue
+        closing = _CLOSING_QUOTE[outer].search(text, first + 1, last)
+        if closing:
+            for span in _login_forms(text, first, closing.start(), launched=True):
+                yield text[span.body_first : span.body_last]
 
 
 def _pasted_logins(

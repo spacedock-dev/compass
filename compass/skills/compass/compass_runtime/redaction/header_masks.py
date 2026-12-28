@@ -317,7 +317,7 @@ class HeaderMasks:
         `shown` is a finished answer. A caller that filters it again asks for the older answers,
         which have no mask of this module, and covers its own once
         ([why](docs/design-redaction.md#header-masks-go-on-last)). `echoed` is `shown` without the
-        header values a command held."""
+        header values and nested logins a command held."""
         added = self._added(shown, source)
         if echoed is not None and echoed != shown:
             added = added + _mask_intervals(shown, echoed)
