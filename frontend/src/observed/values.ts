@@ -59,6 +59,14 @@ export function endedAt(session: Row | null | undefined): number | null {
   return at !== null && at > 0 ? at : null;
 }
 
+/* The row's failed-call signal, or nothing where it no longer stands. A session that has ended with
+   its latest calls working has nothing left to check; an open one, or one that ended failing, does. */
+export function standingLoop(session: Row | null | undefined): Row | null {
+  const loop = session?.['loop'];
+  if (!isRecord(loop)) return null;
+  return loop['recovered'] === true && endedAt(session) !== null ? null : loop;
+}
+
 /* The pair, as a key. `JSON.stringify` of the two parts, so a sid or harness containing any separator
    cannot forge another session's key. */
 export function sessionKey(session: Row | null | undefined): string {

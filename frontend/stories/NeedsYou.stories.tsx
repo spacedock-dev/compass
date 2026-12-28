@@ -224,9 +224,7 @@ function Example({
     let wrote = false;
     let revision = 0;
     const failed = { key: 'claude', discovered: true, error: 'Read failed' };
-    let payload: object = rows
-      ? { generated, sessions: rows }
-      : { ...board, dismiss: canDismiss };
+    let payload: object = rows ? { generated, sessions: rows } : { ...board, dismiss: canDismiss };
     if (quota)
       payload = {
         ...board,
@@ -472,6 +470,36 @@ export const EndedSessionIsNotChasedForALaunch: Story = {
     await canvas.findByRole('heading', { name: 'Run the dev server' });
     const worth = lane(canvasElement, 'risk');
     await expect(worth.getByRole('heading', { name: 'Run the dev server' })).toBeVisible();
+    await expect(worth.queryByRole('heading', { name: 'Review the parser' })).toBeNull();
+  },
+};
+
+const failedRun = {
+  ...claude,
+  state: 'idle',
+  loop: { errors: 4, failures: 4, tool: 'Bash', barren: false },
+};
+const workedAgain = { ...failedRun, loop: { ...failedRun.loop, recovered: true } };
+
+export const RecoveredFailuresSayLaterCallsWorked: Story = {
+  args: {
+    rows: [
+      { ...workedAgain, sid: 'open', title: 'Run the checks' },
+      { ...workedAgain, sid: 'finished', title: 'Review the parser', ended_at: generated - 120 },
+      { ...failedRun, sid: 'stopped', title: 'Deploy the preview', ended_at: generated - 120 },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('heading', { name: 'Run the checks' });
+    const worth = lane(canvasElement, 'risk');
+    const rowOf = (name: string) =>
+      within(worth.getByRole('heading', { name }).closest('article') as HTMLElement);
+    const [said] = rowOf('Run the checks').getAllByText(
+      '4 tool failures in a row · later calls worked',
+    );
+    await expect(said).toBeVisible();
+    await expect(rowOf('Deploy the preview').queryByText(/later calls worked/i)).toBeNull();
     await expect(worth.queryByRole('heading', { name: 'Review the parser' })).toBeNull();
   },
 };

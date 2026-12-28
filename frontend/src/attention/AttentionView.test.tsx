@@ -162,6 +162,14 @@ describe('the four queues', () => {
     expect(document.body.textContent).toContain('A question no session owns?');
   });
 
+  it('tells a reader in the evidence that later calls worked', async () => {
+    const board = attentionBoard() as { sessions: Record<string, unknown>[] };
+    const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
+    Object.assign(gate, { loop: { errors: 4, tool: 'Bash', recovered: true } });
+    await open(board);
+    expect(document.body.textContent).toContain('Bash failed 4 times · Later calls worked');
+  });
+
   it('keeps a lower-priority signal on the subject that outranks it, labelled, rather than erasing it', async () => {
     const board = attentionBoard() as { sessions: Record<string, unknown>[] };
     const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;

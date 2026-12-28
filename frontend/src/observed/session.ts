@@ -15,6 +15,7 @@ import {
   trimmed,
   type Pair,
   type Row,
+  standingLoop,
 } from './values';
 
 export const UNCONFIRMED_WAIT_NOTE =
@@ -169,9 +170,9 @@ export function observeSession(
         harness['reports_rate'] === true &&
         !gaps.includes('token accounting'),
     );
-  const loop = source['loop'];
-  const loopErrors = isRecord(loop) ? loop['errors'] : undefined;
-  const loopFailures = isRecord(loop) ? loop['failures'] : undefined;
+  const loop = standingLoop(source);
+  const loopErrors = loop?.['errors'];
+  const loopFailures = loop?.['failures'];
   const errors =
     typeof loopErrors === 'number' && Number.isInteger(loopErrors) && loopErrors > 0
       ? loopErrors
@@ -180,10 +181,14 @@ export function observeSession(
     typeof loopFailures === 'number' && Number.isInteger(loopFailures) && loopFailures > errors
       ? loopFailures
       : 0;
-  const stuck = errors
-    ? `${String(errors)} tool failures in a row` +
-      (failures ? ` · ${String(failures)} failures this turn` : '')
-    : '';
+  // Calls sent together are one try, so the run no longer counts calls.
+  const together = loop?.['together'] === true;
+  const run = together
+    ? `${String(failures || errors)} failures this turn` +
+      (errors > 1 ? ` · ${String(errors)} failed tries in a row` : '')
+    : `${String(errors)} tool failures in a row` +
+      (failures ? ` · ${String(failures)} failures this turn` : '');
+  const stuck = errors ? run + (loop?.['recovered'] === true ? ' · later calls worked' : '') : '';
   const native = nativeSession(source);
   const stopped = native['state'] === 'idle' && (nextNumber(source['finished_at']) ?? 0) > 0;
   /* A stop a harness's own record carries is named as that record's, here as in HOW IT LANDED beside

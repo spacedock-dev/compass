@@ -56,8 +56,7 @@ export function delegatedWork(
   const age = quiet > 0 && quiet <= (now ?? 0) ? (now ?? 0) - quiet : null;
   // A session's background commands end with it, so an ended one has nothing left to wait for
   // (owner, 2026-12-28).
-  const risky =
-    open > 0 && endedAt(session) === null && age !== null && age >= QUIET_AFTER_SECONDS;
+  const risky = open > 0 && endedAt(session) === null && age !== null && age >= QUIET_AFTER_SECONDS;
   const limit = ['partial', 'unattributed', 'not-recorded'].includes(visibility)
     ? ' Compass cannot see all work this session started.'
     : '';

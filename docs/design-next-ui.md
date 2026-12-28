@@ -807,7 +807,9 @@ The detail health callout is bounded to two measurements already present on the 
 `turn.long` and the failed-tool-loop peak in `loop`. A long turn keeps the `LONG TURN` label;
 when both measurements exist, the loop sentence replaces the generic long-turn explanation rather
 than producing a second notice. A loop without a long turn uses `FAILED TOOL LOOP`, and remains
-visible after the session stops because the server retains that peak until the next prompt. A
+visible after the session stops because the server retains that peak until the next prompt. The
+peak counts failed attempts, calls sent together being one. Where later calls worked the sentence
+says so, and an ended session shows no notice (amended 2026-12-28, #2011). A
 missing or malformed positive integer count removes the loop notice. Neither path infers a stalled
 or failed outcome. The canonical bundle keeps the MCP tool-name formatter near the detail renderer
 that uses it.

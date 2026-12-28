@@ -103,6 +103,7 @@ class ListProjectionTest(unittest.TestCase):
         payload["sessions"].append({**payload["sessions"][1], "project": "elsewhere"})
         for fields in (
             {"loop": {"errors": 3, "failures": 5}},
+            {"loop": {"errors": 4, "recovered": True}},
             {
                 "delegated_launches": 2,
                 "delegated_unpaired": 1,
@@ -1030,6 +1031,8 @@ class WaitingRenderTest(unittest.TestCase):
         }
         payload = with_rows(a7b8c9d0={"loop": loop})
         self.assertNotIn("Ended while it still asked for input", "\n".join(self.render(payload)))
+        payload = with_rows(a7b8c9d0={"loop": {**loop, "recovered": True}})
+        self.assertIn("Ended while it still asked for input", "\n".join(self.render(payload)))
         payload = with_rows(a7b8c9d0=launch)
         self.assertIn("Ended while it still asked for input", "\n".join(self.render(payload)))
 

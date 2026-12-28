@@ -279,3 +279,12 @@ it('keeps an ended session with an open request waiting until it is answered', (
   expect(answered?.waitingOnYou).toEqual([]);
   expect(answered?.readyToWrapUp.map(({ sid }) => sid)).toEqual(['clean-end']);
 });
+
+it('does not list an ended session whose calls worked again, and does one that ended failing', () => {
+  const recovered = { ...loop, recovered: true };
+  const listed = (session: object) =>
+    attentionSelectionFor({ generated, sessions: [session] })?.counts?.worthALook;
+  expect(listed({ ...ended, loop: recovered })).toBe(0);
+  expect(listed({ ...ended, loop })).toBe(1);
+  expect(listed({ ...quiet, loop: recovered })).toBe(1);
+});

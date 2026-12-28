@@ -189,7 +189,7 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
         detail.barren === true
           ? `${what} ${String(count)} times, nothing succeeded`
           : `${what} ${String(count)} times`,
-      note: '',
+      note: detail.recovered === true ? 'Later calls worked' : '',
     };
   }
   if (signal.kind === 'quota') {

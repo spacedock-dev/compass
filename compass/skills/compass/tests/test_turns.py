@@ -348,3 +348,212 @@ class ClaudeIdleTailTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailedAttemptsTest(unittest.TestCase):
+    """What Needs you is told about failed tool calls.
+
+    Claude Code writes one record per call, and calls sent together share a message id.
+    """
+
+    def setUp(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+        self.second = 0
+        self.messages = 0
+        self._append("user", [{"type": "text", "text": "go"}])
+
+    def _append(self, kind: str, content: list[dict[str, Any]], **message: Any) -> None:
+        self.second += 1
+        self.rows.append(
+            {
+                "type": kind,
+                "timestamp": f"2026-01-01T00:{self.second // 60:02d}:{self.second % 60:02d}Z",
+                "message": {"role": kind, "content": content, **message},
+            }
+        )
+
+    def _use(self, call_id: str) -> None:
+        self._append(
+            "assistant",
+            [{"type": "tool_use", "id": call_id, "name": "Bash", "input": {}}],
+            id=f"msg_{self.messages}",
+        )
+
+    def _result(self, call_id: str, failed: bool) -> None:
+        self._append("user", [{"type": "tool_result", "tool_use_id": call_id, "is_error": failed}])
+
+    def together(self, *outcomes: bool, interleaved: bool = False) -> None:
+        """One message's calls, each outcome True where the call failed."""
+        self.messages += 1
+        ids = [f"toolu_{self.messages}_{index}" for index in range(len(outcomes))]
+        if interleaved:
+            for call_id, failed in zip(ids, outcomes, strict=True):
+                self._use(call_id)
+                self._result(call_id, failed)
+            return
+        for call_id in ids:
+            self._use(call_id)
+        for call_id, failed in zip(ids, outcomes, strict=True):
+            self._result(call_id, failed)
+
+    def signal(self, *, split: int | None = None, **overrides: Any) -> dict[str, Any] | None:
+        config, state = make_runtime(**overrides)
+        lines = [json.dumps(row) + "\n" for row in self.rows]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            if split is not None:
+                path.write_text("".join(lines[:split]), encoding="utf-8")
+                runtime_turns.scan_turns(config, state, str(path), "claude")
+            path.write_text("".join(lines), encoding="utf-8")
+            scan = runtime_turns.scan_turns(config, state, str(path), "claude")
+        return runtime_turns.loop_signal(scan, config)
+
+    def test_a_reader_is_not_told_of_four_failures_that_were_one_attempt(self) -> None:
+        for interleaved in (False, True):
+            with self.subTest(interleaved=interleaved):
+                self.setUp()
+                self.together(False)
+                self.together(True, True, True, True, interleaved=interleaved)
+                self.assertIsNone(self.signal())
+
+    def test_a_reader_is_told_calls_that_all_failed_together_were_one_attempt(self) -> None:
+        self.together(True, True, True, True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((1, 4, True), (signal["errors"], signal["failures"], signal["together"]))
+
+    def test_a_reader_still_sees_four_failures_sent_one_after_another(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+        self.assertNotIn("recovered", signal)
+
+    def test_a_reader_is_told_later_calls_worked(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((4, True), (signal["errors"], signal["recovered"]))
+
+    def test_a_reader_is_not_told_of_recovery_once_calls_fail_again(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+
+    def test_an_attempt_that_partly_worked_does_not_extend_the_run(self) -> None:
+        for outcomes in ((True, False), (False, True), (True, False, True)):
+            for interleaved in (False, True):
+                with self.subTest(outcomes=outcomes, interleaved=interleaved):
+                    self.setUp()
+                    for _ in range(8):
+                        self.together(False)
+                    for _ in range(3):
+                        self.together(True)
+                    self.together(*outcomes, interleaved=interleaved)
+                    self.together(True)
+                    self.assertIsNone(self.signal())
+
+    def test_an_attempt_that_worked_before_its_sibling_failed_is_not_counted(self) -> None:
+        for _ in range(8):
+            self.together(False)
+        self.together(False, True)
+        for _ in range(3):
+            self.together(True)
+        self.assertIsNone(self.signal())
+
+    def test_a_result_of_an_older_call_is_its_own_attempt(self) -> None:
+        self.together(False)
+        for _ in range(4):
+            self._result("toolu_earlier", True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+
+    def test_an_attempt_that_all_failed_extends_the_run_by_one(self) -> None:
+        for _ in range(3):
+            self.together(True)
+        self.together(True, True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+
+    def test_a_reader_still_hears_of_a_turn_that_mostly_failed_in_mixed_attempts(self) -> None:
+        for _ in range(3):
+            self.together(True, True, False)
+        self.together(True, False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((1, 7, True), (signal["errors"], signal["failures"], signal["recovered"]))
+
+    def test_a_scan_split_anywhere_says_the_same(self) -> None:
+        for _ in range(3):
+            self.together(True)
+        self.together(True, True, False, interleaved=True)
+        self.together(False, True, True)
+        for _ in range(3):
+            self.together(True)
+        self.together(True, True, True)
+        whole = self.signal()
+        assert whole is not None
+        for split in range(1, len(self.rows)):
+            with self.subTest(split=split):
+                self.assertEqual(whole, self.signal(split=split))
+
+    def test_a_long_quiet_sibling_does_not_bring_back_a_cleared_run(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_slow")
+        self._use("toolu_fail")
+        self._result("toolu_fail", True)
+        self.second += 1200
+        self._result("toolu_slow", False)
+        self.assertIsNone(self.signal())
+
+    def test_a_quiet_gap_alone_is_not_recovery(self) -> None:
+        self.together(False)
+        for _ in range(7):
+            self.together(True)
+        self.second += 1200
+        self._append("assistant", [{"type": "text", "text": "waiting"}])
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+
+    def test_a_new_request_forgets_the_last_one(self) -> None:
+        self.together(True, True)
+        self.together(False)
+        self._append("user", [{"type": "text", "text": "again"}])
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+        self.assertNotIn("together", signal)
+
+    def test_recovery_read_before_skipped_bytes_is_not_carried_over(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        config, state = make_runtime(turn_scan_max_bytes=600)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            body = "".join(json.dumps(row) + "\n" for row in self.rows)
+            path.write_text(body, encoding="utf-8")
+            config_all, _ = make_runtime()
+            runtime_turns.scan_turns(config_all, state, str(path), "claude")
+            filler = json.dumps({"type": "x", "pad": "p" * 700}) + "\n"
+            path.write_text(body + filler + filler, encoding="utf-8")
+            scan = runtime_turns.scan_turns(config, state, str(path), "claude")
+        signal = runtime_turns.loop_signal(scan, config)
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
