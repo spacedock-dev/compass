@@ -197,11 +197,18 @@ A path at the start of the line after an API key stays hidden, as in `X-Api-Key:
 `src/app/report.md` below it. A wrapped piece of a key can be made of lowercase words and slashes,
 and then it is the same text.
 
-A transcript record is masked once as it is read, and some readers get its words later on one line. A
-header's name that the first masking took is gone by then, as in `Authorization: Bearer X-Auth-Key:
-<key>`. So is the line break that set a key of letters alone apart from the words after it. The goal
-menu, the summary and a wider message show those values, as they did before this module. A reader
-that still has the raw lines, such as a title, hides the second kind.
+A transcript record is masked once as it is read, and its readers get those words. A header's name
+that the first masking took is gone by then, as in `Authorization: Bearer X-Auth-Key: <key>`, and a
+title, a whole message, the goal menu and the summary all show that key. So is the line break that set
+a key of letters alone apart from the words after it. The goal menu, the summary and a wider message
+show those values. A reader that still has the raw lines, such as a title, hides the second kind.
+
+Three smaller cases stay visible for the same reason, that the answer no longer has what sets the
+value apart. A link shortened to its host can take a header's name with it, and a value made of plain
+words then looks like any other word. A hidden character or a colour code can join the end of a value to
+the next name once it is dropped. A cut can land inside a wrapped value and leave its first characters.
+
+All of these values were visible before this module too.
 
 ## Long tagged messages
 
