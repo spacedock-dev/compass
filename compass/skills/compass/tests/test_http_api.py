@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import copy
 import dataclasses
 import email.message
 import errno
@@ -4286,7 +4287,14 @@ class VerificationFixTest(unittest.TestCase):
 
 
 BODY_READS = {"_read_body", "_drain_body"}
-REPLIES = {"_send", "send_response", "send_response_only", "wfile"}
+REPLIES = {"_send", "send_error", "send_response", "send_response_only", "wfile"}
+
+
+def own_step(node: ast.AST) -> str | None:
+    """The name in `self.<name>`, or None for any other expression."""
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.attr if node.value.id == "self" else None
+    return None
 
 
 def either(first: bool | None, second: bool | None) -> bool | None:
@@ -4301,6 +4309,9 @@ class _BodyFlow:
 
     A state is True once every path to here has read or drained the body. `None` means no path
     gets here. `enters` is what each step was called with, and `leaves` what it hands back.
+
+    Not followed: `getattr(self, ...)` and a helper handed `self`, so a reply made either way
+    is not seen. A read inside a lambda or a comprehension counts as run.
     """
 
     def __init__(self, methods: dict[str, str]) -> None:
@@ -4322,31 +4333,42 @@ class _BodyFlow:
     def statement(self, name: str, node: ast.stmt, read: bool) -> bool | None:
         if isinstance(node, ast.If):
             test = self.look(name, node.test, read)
-            # `if not body_read:` drains for a caller that has not read.
-            flagged = ast.unparse(node.test) == "not body_read"
-            taken = self.walk(name, node.body, test)
-            return either(taken, self.walk(name, node.orelse, test or flagged))
+            # The arm a caller that has already read takes starts as read.
+            flag = ast.unparse(node.test)
+            taken = self.walk(name, node.body, test or flag == "body_read")
+            return either(taken, self.walk(name, node.orelse, test or flag == "not body_read"))
         if isinstance(node, ast.Try):
             return self.attempt(name, node, read)
-        if isinstance(node, (ast.For, ast.While)):
-            head = node.iter if isinstance(node, ast.For) else node.test
-            read = self.look(name, head, read)
-            self.walk(name, node.body, read)
-            return read
+        if isinstance(node, (ast.For, ast.While, ast.FunctionDef)):
+            return self.aside(name, node, read)
+        if isinstance(node, ast.Match):
+            # Every arm starts from the subject, and no arm running is always a path.
+            read = self.look(name, node.subject, read)
+            after: bool | None = read
+            for case in node.cases:
+                if case.guard:
+                    self.look(name, case.guard, read)
+                after = either(after, self.walk(name, case.body, read))
+            return after
         if isinstance(node, ast.With):
             for item in node.items:
                 read = self.look(name, item.context_expr, read)
             return self.walk(name, node.body, read)
-        if isinstance(node, ast.FunctionDef):
-            self.walk(name, node.body, read)  # a callback runs no earlier than this
-            return read
         read = self.look(name, node, read)
         if isinstance(node, ast.Return):
             self.returns.append(read)
         return None if isinstance(node, (ast.Return, ast.Raise)) else read
 
+    def aside(self, name: str, node: ast.For | ast.While | ast.FunctionDef, read: bool) -> bool:
+        """A loop's body or a callback's: it may never run, so nothing read in it counts after."""
+        if not isinstance(node, ast.FunctionDef):
+            read = self.look(name, node.iter if isinstance(node, ast.For) else node.test, read)
+        self.walk(name, node.body, read)  # a callback runs no earlier than this
+        return read
+
     def attempt(self, name: str, node: ast.Try, read: bool) -> bool | None:
-        after = self.walk(name, node.body, read)
+        ran = self.walk(name, node.body, read)
+        after = ran if ran is None else self.walk(name, node.orelse, ran)
         # A handler may run before anything in the body did, except for a read that opens it:
         # `json.loads(self._read_body(n))` has read before it can refuse.
         entry = read or self.opens_with_a_read(node.body)
@@ -4354,43 +4376,62 @@ class _BodyFlow:
             after = either(after, self.walk(name, handler.body, entry))
         return self.walk(name, node.finalbody, after) if node.finalbody else after
 
-    @staticmethod
-    def opens_with_a_read(body: list[ast.stmt]) -> bool:
-        return bool(body) and any(
-            isinstance(node, ast.Attribute) and node.attr in BODY_READS
-            for node in ast.walk(body[0])
-        )
+    def opens_with_a_read(self, body: list[ast.stmt]) -> bool:
+        """Whether the first statement cannot finish its expression without reading."""
+        first = body[0]
+        if not isinstance(first, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
+            return False
+        # A scratch walker, so asking records no reply and no step entered.
+        probe = copy.copy(self)
+        probe.unread, probe.enters = {}, {}
+        return first.value is not None and probe.look("", first.value, False)
 
     def look(self, name: str, node: ast.AST, read: bool) -> bool:
-        """Visit every `self.` step and reply inside one expression, in source order."""
-        steps = sorted(
-            (
-                item
-                for item in ast.walk(node)
-                if isinstance(item, ast.Attribute)
-                and isinstance(item.value, ast.Name)
-                and item.value.id == "self"
-            ),
-            key=lambda item: (item.end_lineno or 0, item.end_col_offset or 0),
-        )
-        # A step only named, as a dispatch table names it, has not run, so it reads nothing.
-        called = {item.func for item in ast.walk(node) if isinstance(item, ast.Call)}
-        for step in steps:
-            if step.attr in BODY_READS:
-                read = True
-            elif step.attr in REPLIES:
-                if not read and name != "_send":
-                    self.unread.setdefault(name, set()).add(step.attr)
-            elif step.attr in self.trees:
-                self.enters[step.attr] = self.enters.get(step.attr, True) and read
-                read = read or (step in called and self.leaves[step.attr])
+        """Visit one expression in the order it runs, and say whether the body is gone after."""
+        if isinstance(node, ast.BoolOp):
+            # Only the first operand is sure to run; each later one runs after those before it.
+            read = state = self.look(name, node.values[0], read)
+            for value in node.values[1:]:
+                state = self.look(name, value, state)
+            return read
+        if isinstance(node, ast.IfExp):
+            read = self.look(name, node.test, read)
+            taken = self.look(name, node.body, read)
+            return self.look(name, node.orelse, read) and taken
+        if isinstance(node, ast.Call):
+            step = own_step(node.func)
+            if step is None:
+                read = self.look(name, node.func, read)
+            for argument in (*node.args, *(keyword.value for keyword in node.keywords)):
+                read = self.look(name, argument, read)
+            # The step itself runs after its arguments, so `self._send(self._read_body(n))` reads.
+            return read if step is None else self.step(name, step, read, called=True)
+        step = own_step(node)
+        if step is not None:
+            return self.step(name, step, read, called=False)
+        for child in ast.iter_child_nodes(node):
+            read = self.look(name, child, read)
+        return read
+
+    def step(self, name: str, step: str, read: bool, *, called: bool) -> bool:
+        """One `self.` step. Only named, as a dispatch table names it, it has not run."""
+        # A transfer-coding refusal has no length to drain by, so its bounded discard is the read.
+        if step in BODY_READS or (step == "_discard" and name == "_refuse_transfer_coding"):
+            return read or called
+        if step in REPLIES:
+            if not read and name != "_send":
+                self.unread.setdefault(name, set()).add(step)
+        elif step in self.trees:
+            self.enters[step] = self.enters.get(step, True) and read
+            return read or (called and self.leaves[step])
         return read
 
 
 def unread_replies(methods: dict[str, str]) -> dict[str, list[str]]:
     """Each POST step that can write a reply before the body is gone, with what it writes."""
     flow = _BodyFlow(methods)
-    for _ in range(len(flow.trees) + 1):
+    # What a step is entered and left with only ever turns to unread, once each.
+    for _ in range(2 * len(flow.trees) + 2):
         before = (dict(flow.enters), dict(flow.leaves))
         flow.unread = {}
         flow.enters = {}
@@ -4434,13 +4475,15 @@ class RejectedPostDrainTest(unittest.TestCase):
             self.headers["Content-Length"] = declared
             self.rfile = io.BytesIO(available)
             self.sent: list[int] = []
+            self.read_at_reply: list[int] = []
 
         def send_error(
             self, code: int, message: str | None = None, explain: str | None = None
         ) -> None:
-            # Records the order: the drain has to have happened by now.
             del message, explain
             self.sent.append(code)
+            # The drain has to have happened by now, so the position is taken here.
+            self.read_at_reply.append(self.rfile.tell())
 
     def _reject(self, declared: str, available: bytes) -> tuple[list[int], int]:
         handler = self._Handler(declared, available)
@@ -4449,6 +4492,7 @@ class RejectedPostDrainTest(unittest.TestCase):
         stopped = time.monotonic()
         with mock.patch.object(time, "monotonic", lambda: stopped):
             handler._reject(413)
+        self.assertEqual([handler.rfile.tell()], handler.read_at_reply, "answered mid-drain")
         return handler.sent, handler.rfile.tell()
 
     def test_the_declared_body_is_consumed_before_the_error_is_sent(self) -> None:
@@ -4623,12 +4667,96 @@ class RejectedPostDrainTest(unittest.TestCase):
                 "def do_POST(self):\n route = {'a': self._reads, 'b': self._step}\n route['b']()",
                 {"_step": ["_send"]},
             ),
+            ("def do_POST(self):\n self.send_error(403)", {"do_POST": ["send_error"]}),
+            (
+                "def do_POST(self):\n self.send_response_only(403)",
+                {"do_POST": ["send_response_only"]},
+            ),
+            (
+                "def do_POST(self):\n drain = self._drain_body\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._discard(1)\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  int('1')\n except ValueError:\n"
+                    "  self._drain_body()\n else:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  int('1')\n except ValueError:\n"
+                    "  self._drain_body()\n else:\n  self._step()"
+                ),
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  int('x')\n except ValueError:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  if self.odd:\n   self._read_body(1)\n"
+                    "  int('x')\n except ValueError:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  x = self.odd and self._read_body(1)\n"
+                    " except ValueError:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  int('1')\n finally:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            ("def do_POST(self):\n for x in y:\n  self._send(b'')", {"do_POST": ["_send"]}),
+            ("def do_POST(self):\n with lock:\n  self._send(b'')", {"do_POST": ["_send"]}),
+            (
+                "def do_POST(self):\n if self.odd:\n  self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            ("def do_POST(self):\n self._maybe()\n self._send(b'')", {"do_POST": ["_send"]}),
+            (
+                (
+                    "def do_POST(self):\n match self.path:\n  case '/a':\n"
+                    "   self._drain_body()\n  case _:\n   self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n match x:\n  case 'a':\n   self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n match x:\n  case _ if self._step():\n   pass",
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  self._send(b'')\n except ValueError:\n  self._drain_body()",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n x = self.odd and self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._drain_body() if self.odd else None\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
         ):
             with self.subTest(source=source):
                 methods = {
                     "do_POST": source,
                     "_step": "def _step(self):\n self._send(b'', 't', 409)",
                     "_reads": "def _reads(self):\n self._read_body(1)",
+                    "_maybe": "def _maybe(self):\n if self.odd:\n  self._read_body(1)",
                 }
                 self.assertEqual(found, unread_replies(methods))
         read_first = {
@@ -4636,6 +4764,56 @@ class RejectedPostDrainTest(unittest.TestCase):
             "_step": "def _step(self):\n self._send(b'', 't', 409)",
         }
         self.assertEqual({}, unread_replies(read_first))
+        # The smallest table takes the most rounds to settle for its size.
+        pair = {
+            "do_POST": "def do_POST(self):\n self._step()",
+            "_step": "def _step(self):\n self._send(b'', 't', 409)",
+        }
+        self.assertEqual({"_step": ["_send"]}, unread_replies(pair))
+
+    def test_a_reader_is_not_blamed_for_a_post_that_reads_before_it_answers(self) -> None:
+        for name, source in (
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n if body_read:\n  pass\n else:\n"
+                    "  self._drain_body()\n self._send(b'')"
+                ),
+            ),
+            ("do_POST", "def do_POST(self):\n self._send(self._read_body(1))"),
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n self._drain_body() if self.odd else self._read_body(1)\n"
+                    " self._send(b'')"
+                ),
+            ),
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n try:\n  x = loads(self._read_body(1) or b'')\n"
+                    " except ValueError:\n  self._send(b'')"
+                ),
+            ),
+            (
+                # Asking how a `try` opens must not record what its steps were entered with.
+                "do_POST",
+                (
+                    "def do_POST(self):\n self._read_body(1)\n try:\n  self._step()\n"
+                    " except ValueError:\n  pass"
+                ),
+            ),
+            (
+                "_refuse_transfer_coding",
+                "def _refuse_transfer_coding(self):\n self._discard(1)\n self.send_error(501)",
+            ),
+        ):
+            with self.subTest(source=source):
+                methods = {"do_POST": "def do_POST(self):\n self._refuse_transfer_coding()"}
+                methods["_refuse_transfer_coding"] = "def _refuse_transfer_coding(self):\n pass"
+                methods[name] = source
+                methods["_step"] = "def _step(self):\n self._send(b'')"
+                self.assertEqual({}, unread_replies(methods))
 
     def test_every_post_rejection_path_drains(self) -> None:
         """The whole class of bug, not the one instance that was reported."""

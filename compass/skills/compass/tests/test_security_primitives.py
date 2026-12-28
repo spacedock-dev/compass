@@ -159,7 +159,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("notify_hook.py", "_directory_child"): (
         3,
-        "_directory_child: Two NOFOLLOW directory opens and one mkdir under the held parent; follows a link, trusted or not, unless its caller turned that off, at most 40 in one walk. _directory_fd checks ownership only at the end and below the first directory this user owns.",
+        "_directory_child: Two NOFOLLOW directory opens and one mkdir under the held parent; follows an untrusted link unless its caller turned that off, and a trusted platform alias always, at most 40 in one walk. _directory_fd checks ownership only at the end and below the first directory this user owns.",
     ),
     ("notify_hook.py", "_directory_fd"): (
         1,

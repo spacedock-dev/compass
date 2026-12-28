@@ -26,8 +26,8 @@ else:
     import test_analyze_campaign as campaign_cases
 
 
-class TheCampaignServerStartsNoUnmeteredModel(unittest.TestCase):
-    """`main` swaps both executors before the board starts, and puts them back."""
+class TheCampaignServerSwapsBothExecutors(unittest.TestCase):
+    """`main` swaps `claude_exec` and `codex_exec` before the board starts, and puts them back."""
 
     def setUp(self) -> None:
         score_abstention._runtime()
