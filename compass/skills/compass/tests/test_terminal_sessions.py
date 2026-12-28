@@ -198,6 +198,7 @@ class ListProjectionTest(unittest.TestCase):
                 "annotate",
                 "annotate_unreadable",
                 "reading_routes",
+                "checkout_files",
             }
             & payload.keys(),
             projected.keys(),
@@ -235,6 +236,7 @@ class ListProjectionTest(unittest.TestCase):
             "turn_end_at",
             "headless",
             "dirty",
+            "git_reading",
             "changed",
             "source_gaps",
             "instruction",
