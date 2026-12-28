@@ -8,6 +8,8 @@ commit timestamps for both update kinds, with no dependency installation and no 
 from __future__ import annotations
 
 import datetime as dt
+import gzip
+import io
 import json
 import os
 import re
@@ -19,6 +21,9 @@ from typing import Any
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
+# npm answers with a package's whole history. On 2026-12-28 vite's was 37.3 MiB and playwright's
+# 16.4, so the earlier 16 MiB cap made the check unavailable for them.
+RESPONSE_BYTES = 128 * 1024 * 1024
 Pin = tuple[str, str, str]
 
 
@@ -54,9 +59,14 @@ def package_pins(path: str, text: str) -> set[Pin]:
 
 
 def get_json(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=20) as response:  # noqa: S310 - fixed registry HTTPS URLs
-        data = response.read(16 * 1024 * 1024 + 1)
-    if len(data) > 16 * 1024 * 1024:
+    # Compressed, or the longest npm histories outlast the timeout.
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})  # noqa: S310 - fixed registry HTTPS URLs
+    with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - fixed registry HTTPS URLs
+        data = response.read(RESPONSE_BYTES + 1)
+    if data.startswith(b"\x1f\x8b"):
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as unpacked:
+            data = unpacked.read(RESPONSE_BYTES + 1)
+    if len(data) > RESPONSE_BYTES:
         raise ValueError("registry response too large")
     result = json.loads(data)
     if not isinstance(result, dict):

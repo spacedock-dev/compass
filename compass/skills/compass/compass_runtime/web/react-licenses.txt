@@ -563,7 +563,7 @@ SOFTWARE.
 
 ========================================================================
 
-tailwind-merge@3.7.1 (MIT)
+tailwind-merge@3.7.3 (MIT)
 
 MIT License
 

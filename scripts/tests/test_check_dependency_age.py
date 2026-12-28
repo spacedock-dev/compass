@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import io
 import json
 import os
@@ -69,6 +70,21 @@ class PinAgeTest(unittest.TestCase):
             age, "get_json", return_value={"time": {"1": "2026-10-01T00:00:00Z"}}
         ):
             self.assertEqual(["2026-10-01T00:00:00Z"], age.published(("npm", "pkg", "1")))
+
+    def test_a_long_package_history_is_read_and_an_endless_one_is_refused(self) -> None:
+        # vite's real record is 37 MiB; a cap below that leaves its bumps unchecked.
+        history = json.dumps({"time": {"1": "2026-10-01T00:00:00Z"}, "pad": "x" * (40 << 20)})
+        for body in (history.encode(), gzip.compress(history.encode())):
+            with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(body)):
+                self.assertEqual(["2026-10-01T00:00:00Z"], age.published(("npm", "vite", "1")))
+        # The second body is under the cap on the wire and over it unpacked.
+        for body in (b"{" * 65, gzip.compress(b"{" * 1000)):
+            with (
+                mock.patch.object(age, "RESPONSE_BYTES", 64),
+                mock.patch("urllib.request.urlopen", return_value=io.BytesIO(body)),
+                self.assertRaisesRegex(ValueError, "too large"),
+            ):
+                age.published(("npm", "vite", "1"))
 
     def test_a_hash_only_refresh_still_checks_the_existing_versions_age(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

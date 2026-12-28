@@ -1,15 +1,15 @@
 {
   "document": {
-    "bytes": 2688747,
+    "bytes": 2689043,
     "file": "react.html",
-    "sha256": "0c7e5b208ea81dcdd102c753231dfda379677b9ee7c7db26c202d7881eaf3b69"
+    "sha256": "0ebc89b7050232f3904d4953b39a0535d0c67fc9e6bf6e4e54d0c42fea769a4d"
   },
   "format": 1,
   "frontend": "react",
   "licenses": {
     "bytes": 37269,
     "file": "react-licenses.txt",
-    "sha256": "d0c59d2d797ba2f12e312fb90d741293fc12b0202dc33bd07517818b2b4b392a"
+    "sha256": "0f37b6942974ec3844219ce12f948b5bb062d8e813e45eb9775e2a044e011045"
   },
   "optionalTerminal": {
     "javascript": {
@@ -134,7 +134,7 @@
         "licenseFile": "LICENSE",
         "name": "tailwind-merge",
         "sha256": "d4c70c7ce38cea8778f0aed3fc0bef0a9dbd27f13bd8b6773cbd6d37941971e5",
-        "version": "3.7.1"
+        "version": "3.7.3"
       },
       {
         "license": "MIT",
@@ -263,11 +263,11 @@
       },
       {
         "file": "frontend/src/api/summary.ts",
-        "sha256": "e3cab4337718ee905a539c18d105f4e622481cf605d3c69c66833c2a1a56358c"
+        "sha256": "b372d8236898f4ef414f0bc7ed75e694ea01207532c29b841de489efe755ee61"
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "569c822aabc45ff5d97ba72c11d9ce93c94fd7789e7d020fb56b87df9b42f996"
+        "sha256": "427a8bb00765b85ab3420c545d90a3d8f21217eec871b2b0091bf74fdc4af8ce"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -431,7 +431,7 @@
       },
       {
         "file": "frontend/src/controls/kit.ts",
-        "sha256": "84d18451bcbba769c4c949061739ed77514730c0324d873c1d30024bb8edae91"
+        "sha256": "9e4a34663f33aa985d8711f9e65f05a9e5a102bf2f89da5a00a6fc770b1a66b8"
       },
       {
         "file": "frontend/src/controls/popoverEscape.ts",
@@ -723,7 +723,7 @@
       },
       {
         "file": "frontend/src/drift/nextStep.ts",
-        "sha256": "7d72b1444d9f9f1411e557e5aed4580bdc580bc604fd3b87688de8416c5d41bf"
+        "sha256": "a643201d40a73cfdccb4959e14dc3c9aaf48b1974d6c252a4b2716fc30c05f16"
       },
       {
         "file": "frontend/src/drift/notice.ts",
@@ -1319,7 +1319,7 @@
       },
       {
         "file": "frontend/src/sessions/filters.ts",
-        "sha256": "d88b556d218b7e73e58202c575e5a94ca58ca14aaf35d2444be6311ba2b1d17b"
+        "sha256": "b3a4a179d1903284ca5b95ca273fad57093d44e3d1e230aee3e95a292a289d11"
       },
       {
         "file": "frontend/src/sessions/fullActivityKey.ts",
@@ -1615,7 +1615,7 @@
       },
       {
         "file": "frontend/src/store/board.ts",
-        "sha256": "b4946f2f491742cbb3f877fc45c8721acbef9d0b3a1abc12429006fb5f9e19b2"
+        "sha256": "b1722c9715f21bc42536f58da962bc360283a310e4879a413d42b2aea745599c"
       },
       {
         "file": "frontend/src/store/codexHolds.ts",
@@ -1939,11 +1939,11 @@
       },
       {
         "file": "package.json",
-        "sha256": "ca915b7e7f1a34164c62c662510f41d543cb437a8714e61e54aa4fb1ffe6b2cb"
+        "sha256": "a560ec37a6352db6b8a8974b14a67418414d61dad3c558d4d1178c09704162f2"
       },
       {
         "file": "pnpm-lock.yaml",
-        "sha256": "b265042a566c4b644dcc710fde6037f6a954f40abf83cfcc8de5ab0e372eaff6"
+        "sha256": "7b57abd2f093cfecd209fc52c51dce81b695bac38a534b704656fe7b1dae9a7f"
       }
     ]
   }

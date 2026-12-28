@@ -5,7 +5,9 @@ runtimeOnFail: error
 strictPeerDependencies: true
 autoInstallPeers: false
 saveExact: true
-frozenLockfile: true
+# No `frozenLockfile: true` here. It also applies to `pnpm install --lockfile-only`, the command
+# Dependabot runs, so every weekly root update failed on 2026-12-13, 12-20 and 12-27 without
+# opening a pull request. CI, the release and the scripts pass --frozen-lockfile themselves.
 verifyStoreIntegrity: true
 strictStorePkgContentCheck: true
 strictSsl: true

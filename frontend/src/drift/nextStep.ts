@@ -31,12 +31,7 @@ export function checkStep({ shape, annotation, source, entries }: DriftModel, li
 }
 
 export type NextControl =
-  | 'direction'
-  | 'goal-editor'
-  | 'add-line'
-  | 'prompt-size'
-  | 'check-progress'
-  | 'resume-ai';
+  'direction' | 'goal-editor' | 'add-line' | 'prompt-size' | 'check-progress' | 'resume-ai';
 
 export interface NextStep {
   readonly sentence: string;

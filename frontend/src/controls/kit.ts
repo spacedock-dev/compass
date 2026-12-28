@@ -18,14 +18,7 @@ export interface ClipboardLike {
 }
 
 export type CueState =
-  | 'copied'
-  | 'failed'
-  | 'sending'
-  | 'sent'
-  | 'declined'
-  | 'throttled'
-  | 'stale'
-  | FocusRefusal;
+  'copied' | 'failed' | 'sending' | 'sent' | 'declined' | 'throttled' | 'stale' | FocusRefusal;
 export type BriefingState = 'copied' | 'error';
 
 export interface ControlsDeps {

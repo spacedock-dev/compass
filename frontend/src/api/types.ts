@@ -150,12 +150,7 @@ export interface InteractionOrigin {
 }
 
 export type AnnotateOutcome =
-  | 'stored'
-  | 'unchanged'
-  | 'refused'
-  | 'unwritable'
-  | 'untrusted'
-  | 'unreadable';
+  'stored' | 'unchanged' | 'refused' | 'unwritable' | 'untrusted' | 'unreadable';
 
 export type AnnotateRefusal =
   | {
@@ -278,13 +273,7 @@ export type ApiFailure = Exclude<ApiResult<unknown>, { kind: 'ok' }>;
 
 export type FocusRefusal = { readonly state: 'refused'; readonly message: string };
 export type FocusOutcome =
-  | 'sent'
-  | 'declined'
-  | 'throttled'
-  | 'stale'
-  | 'failed'
-  | 'unavailable'
-  | FocusRefusal;
+  'sent' | 'declined' | 'throttled' | 'stale' | 'failed' | 'unavailable' | FocusRefusal;
 
 export interface UnaskedGrantRequest extends SessionIdentity {
   readonly provider: string;
