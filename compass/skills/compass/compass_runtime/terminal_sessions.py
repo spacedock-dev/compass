@@ -113,7 +113,7 @@ _ASK_FIELDS: Final = ("id", "harness", "session_id", "project", "question", "opt
 _NESTED_FIELDS: Final = {
     "tasks": ("status", "subject"),
     "turn": ("long",),
-    "loop": ("errors",),
+    "loop": ("errors", "recovered"),
     "instruction": ("label", "text", "at"),
     "copied_prompts": ("quoted_as",),
     "session_goal": ("text", "offered", "cut", "at"),
@@ -539,6 +539,9 @@ def _delegated_risky(source: Row, generated: float | None) -> bool:
     count, unpaired = source.get("delegated_launches"), source.get("delegated_unpaired")
     if not (_integer(count) and count >= 0 and _integer(unpaired) and unpaired >= 0):
         return False
+    # Background commands normally end with their session (owner, 2026-12-28).
+    if _positive(source.get("ended_at")):
+        return False
     quiet = _positive(source.get("delegated_quiet_since"))
     now = generated or 0.0
     age = now - quiet if 0 < quiet <= now else None
@@ -547,7 +550,12 @@ def _delegated_risky(source: Row, generated: float | None) -> bool:
 
 def _loop_errors(source: Row) -> int:
     loop = source.get("loop")
-    errors = loop.get("errors") if isinstance(loop, dict) else None
+    # An ended session whose later calls worked has nothing left to check.
+    if not isinstance(loop, dict) or (
+        loop.get("recovered") is True and _positive(source.get("ended_at"))
+    ):
+        return 0
+    errors = loop.get("errors")
     return int(errors) if _integer(errors) and errors > 0 else 0
 
 

@@ -12,7 +12,7 @@ import {
   sessionKey,
   type Row,
 } from '../observed';
-import { asPayload } from '../observed/values';
+import { asPayload, standingLoop } from '../observed/values';
 import { observationAge } from '../shell/format';
 
 /* What the board asks of the reader, as subjects in four queues: a question or a reported block (NEEDS
@@ -32,6 +32,9 @@ export interface Detail {
   readonly session?: Row;
   readonly task?: Row;
   readonly errors?: number;
+  readonly recovered?: boolean;
+  /* Calls sent together and no turn total: only the run of tries may be counted. */
+  readonly triesOnly?: boolean;
   readonly failures?: number;
   readonly barren?: boolean;
   readonly tool?: string;
@@ -340,8 +343,8 @@ function compareSubjects(left: Subject, right: Subject, model: Comparator): numb
 }
 
 function loopSignal(session: Row, sourceIndex: number): Signal | null {
-  const loop = session['loop'];
-  if (!isRecord(loop) || !Number.isInteger(loop['errors']) || (loop['errors'] as number) <= 0) {
+  const loop = standingLoop(session);
+  if (!loop || !Number.isInteger(loop['errors']) || (loop['errors'] as number) <= 0) {
     return null;
   }
   const errors = loop['errors'] as number;
@@ -353,6 +356,8 @@ function loopSignal(session: Row, sourceIndex: number): Signal | null {
     errors,
     ...(failures !== null && failures > errors ? { failures } : {}),
     ...(loop['barren'] === true ? { barren: true } : {}),
+    ...(loop['recovered'] === true ? { recovered: true } : {}),
+    ...(loop['together'] === true && failures === null ? { triesOnly: true } : {}),
     ...(tool ? { tool } : {}),
   };
   return { kind: 'loop', section: 'risk', sourceIndex, detail };

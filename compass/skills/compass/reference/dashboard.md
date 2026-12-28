@@ -353,6 +353,10 @@ on the session page. Unanswered questions expire, and `--no-ask` disables that l
 
 **Worth a look** lists sessions with repeated tool failures, long turns, quiet launches,
 conflicting source evidence, a measured shared label, or uncommitted work at an observed end.
+A quiet launch is background work that Compass could have seen end and did not, for thirty minutes.
+Shell `&` jobs are not listed, and neither is a session that has ended.
+Tool calls sent together count as one try, which failed only if none of them worked. When later
+calls worked the row says so, and once that session has ended it is not listed.
 Open the session to investigate, or Dismiss the row. Show technical details holds the evidence
 behind each warning. The Needs you badge counts these sessions and those waiting on you.
 

@@ -273,6 +273,8 @@ def delegated_work_status(
             tally = _delegated_tally(config, transcript_path, paths)
             launches = []
             for call_id, launch in tally.launches.items():
+                if call_id in tally.unwatched_calls:
+                    continue
                 result = tally.results.get(tool_entries._launch_record_id(call_id, "parent"))  # noqa: SLF001
                 launches.append(
                     {

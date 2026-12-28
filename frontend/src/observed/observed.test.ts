@@ -345,6 +345,20 @@ describe('delegated work states what it cannot see', () => {
     );
   });
 
+  it('does not put an ended session at risk for a launch with no recorded completion', () => {
+    const row = {
+      delegated_launches: 1,
+      delegated_unpaired: 1,
+      delegated_quiet_since: NOW - 9000,
+      ended_at: NOW - 60,
+    };
+    const ended = delegatedWork(row, NOW);
+    expect(ended).toMatchObject({ draw: true, risky: false });
+    expect(ended.text).toContain('has no recorded completion');
+    expect(ended.text).not.toContain('Nothing recorded for');
+    expect(delegatedWork({ ...row, ended_at: null }, NOW).risky).toBe(true);
+  });
+
   it('draws only where a launch was recorded, and is risky only after half an hour of silence with an unpaired launch', () => {
     const row = { delegated_launches: 1, delegated_unpaired: 1, delegated_visibility: 'partial' };
     const quiet = delegatedWork({ ...row, delegated_quiet_since: NOW - 1800 }, NOW);
@@ -554,5 +568,38 @@ describe('a quiet Codex exec run with a standing stop', () => {
     const source = { ...session, turn_end_at: 0 };
     expect(finishedRunAt(source)).toBeNull();
     expect(observe(board([source])).sessions[0]?.nowText).toBe('last active 1m ago');
+  });
+});
+
+describe('what a row says about calls that failed', () => {
+  const run = { errors: 4, failures: 4, tool: 'Bash' };
+  const said = (loop: object, session: object = {}) =>
+    observe(board([{ harness: 'claude', sid: 's', ...session, loop }])).sessions[0]?.stuckText;
+  const ended = { ended_at: NOW - 60 };
+
+  it('adds that later calls worked', () => {
+    expect(said({ ...run, recovered: true })).toBe('4 tool failures in a row · later calls worked');
+  });
+
+  it('says nothing for an ended session whose calls worked again, and still for one that did not', () => {
+    expect(said({ ...run, recovered: true }, ended)).toBe('No stuck signal published');
+    expect(said(run, ended)).toBe('4 tool failures in a row');
+  });
+
+  it('counts calls sent together as tries, beside the turn total', () => {
+    expect(said({ errors: 4, failures: 9, together: true })).toBe(
+      '9 failures this turn · 4 failed tries in a row',
+    );
+    expect(said({ errors: 4, failures: 4, together: true })).toBe(
+      '4 failures this turn · 4 failed tries in a row',
+    );
+    expect(said({ errors: 1, failures: 4, together: true })).toBe('4 failures this turn');
+  });
+
+  it('claims no turn total for a turn whose start was never read', () => {
+    expect(said({ errors: 4, together: true })).toBe('4 failed tries in a row');
+    expect(said({ errors: 4, together: true, recovered: true })).toBe(
+      '4 failed tries in a row · later calls worked',
+    );
   });
 });

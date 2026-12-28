@@ -69,6 +69,12 @@ def _withheld_reason(
     return call.unattributed_reason(index) if lifted != "not-recorded" else ""
 
 
+def _has_task_id(found: _Result | None) -> bool:
+    """Whether a launch's result names a background task, which Claude Code watches to its end."""
+    meta = found.meta if found is not None else None
+    return meta is not None and isinstance(meta.get("backgroundTaskId"), str)
+
+
 class _ToolReportTally:
     """The full scan of one transcript's calls, and the entries chosen from it."""
 
@@ -103,6 +109,9 @@ class _ToolReportTally:
         self.last_turn_floor = 0.0
         self.completed_launch_calls: dict[str, float] = {}
         self.explicit_background_calls: set[str] = set()
+        # Shell `&` jobs, whose end Claude Code never records: listed and counted as background
+        # work, and never reported to a reader as a launch with no recorded completion.
+        self.unwatched_calls: set[str] = set()
         self._hash_identities = False
         self._last_added_runs: list[tuple[str, dict[str, Any]]] = []
         # Replay asks for entries after every call of its window. A write or changing command can
@@ -308,11 +317,14 @@ class _ToolReportTally:
         stream: str,
         *,
         explicit_background: bool = False,
+        unwatched: bool = False,
     ) -> None:
         raw_id = call_id
         call_id = tool_entries._launch_record_id(call_id, stream)  # noqa: SLF001
         if explicit_background:
             self.explicit_background_calls.add(call_id)
+        if unwatched:
+            self.unwatched_calls.add(call_id)
         completed = self.completed_launch_calls.get(call_id)
         if count != 1 or (completed is not None and completed < at):
             completed = None
@@ -439,6 +451,8 @@ class _ToolReportTally:
                     worker,
                     stream,
                     explicit_background=tool_input.get("run_in_background") is True,
+                    # Claude Code gives a call it watches a task id, however it got moved.
+                    unwatched=not (launch_call.all_background or _has_task_id(launch_found)),
                 )
         if result is not None and result.get("is_error") is True and not self._exited(found, text):
             # V3: the call never ran, so it is no run and supersedes nothing.

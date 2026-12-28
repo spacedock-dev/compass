@@ -602,7 +602,7 @@ class CompassServerTest(RuntimeTestCase):
         self.assertEqual(3, short["err_peak"])
         self.assertIsNone(runtime_turns.loop_signal(short, config))
         self.assertEqual(
-            {"errors": 4, "failures": 4, "barren": False, "tool": "Bash"},
+            {"errors": 4, "failures": 4, "barren": False, "tool": "Bash", "recovered": True},
             runtime_turns.loop_signal(long_enough, config),
         )
         self.assertIsNone(runtime_turns.loop_signal(None, config))
@@ -1086,7 +1086,9 @@ class CompassServerTest(RuntimeTestCase):
         written.extend(self._loop_transcript(2, tool="Read")[1:])
         with tempfile.TemporaryDirectory() as tmp:
             scan = self._scan(written, Path(tmp) / "batch.jsonl")
-        self.assertEqual(4, scan["err_peak"])
+        # The two sent together are one failed attempt, and both calls are counted.
+        self.assertEqual(3, scan["err_peak"])
+        self.assertEqual(4, scan["err_total"])
         self.assertEqual("Read", scan["err_tool"])
 
     def test_base_session_exposes_full_sid_and_truncated_display_id(self) -> None:

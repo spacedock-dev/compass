@@ -434,4 +434,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "a3c14bc45e84988436e99e0c76115fd6a875250fb1f19500906112e36d1b62e8": (
         "13cab85a689735c8012df12149bc05b500a6735be2862f3efdd4d8dc56595da6"
     ),
+    # The Needs you fixes for unfinished background work read Claude Code launches only (#2009)
+    "2b02d48680a2ed08cd0bf075ae69ee6a9b49f0cb52c7929c0872596a20a801a8": (
+        "cb7b7c6de2b82c2bdac3a3546d0144b27c87c79d09770b6027ed460e8e57a8e5"
+    ),
+    "1b6616835c46c3789ec81baa25ca40a18ce8d4caaa480ddcd3e72bfd560902d8": (
+        "c3bd606c31a4a51d0066dd7a739e302b48e498d06cdc168525eaa795b3a5b597"
+    ),
+    "b8a3e18da04a620fb35e77b5ab7a69e930be1cee1deaee5fecfed69ba0a289f9": (
+        "838cdab57ba6afa6aa5eb3bfa7a99d05829068a81bdb8e4ea5aae10e1dda743e"
+    ),
 }

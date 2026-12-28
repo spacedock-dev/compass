@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   helperTile,
   helperWords,
+  loopNote,
   sessionFigures,
+  sessionHealth,
   sessionMeta,
   sessionSubagents,
   turnEndedSentence,
@@ -135,5 +137,37 @@ describe("a helper's tile in Right now", () => {
     expect(words[0]).toMatch(/^\d/);
     expect(words[1]).toMatch(/^Not running · \d/);
     expect(rows?.map((row) => helperTile(row.live))).not.toContain('Ended');
+  });
+});
+
+describe('the failed-call callout', () => {
+  const loop = { errors: 4, failures: 4, tool: 'Bash' };
+
+  it('says when later calls worked, in place of the advice to check for a loop', () => {
+    const note = sessionHealth({ loop: { ...loop, recovered: true } })?.why;
+    expect(note).toBe(
+      '4 tool calls in a row came back as errors (most recently Bash). Later calls worked.',
+    );
+  });
+
+  it('says nothing for an ended session whose calls worked again, and still for one that did not', () => {
+    const ended = { ended_at: 1_900_000_000 };
+    expect(sessionHealth({ ...ended, loop: { ...loop, recovered: true } })).toBeNull();
+    expect(sessionHealth({ ...ended, loop })?.why).toContain('4 tool calls in a row');
+  });
+
+  it('does not call calls sent together calls made in a row', () => {
+    expect(loopNote({ errors: 1, failures: 4, together: true, barren: false })).toContain(
+      '4 tool calls failed this turn.',
+    );
+    expect(loopNote({ errors: 4, failures: 9, together: true })).toContain(
+      '9 tool calls failed this turn. The longest run was 4 failed tries in a row.',
+    );
+  });
+
+  it('claims no turn total for a turn whose start was never read', () => {
+    expect(loopNote({ errors: 4, together: true, tool: 'Bash' })).toBe(
+      '4 failed tries in a row (most recently Bash). Check the agent is working the problem rather than repeating the failure.',
+    );
   });
 });

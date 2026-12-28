@@ -14,6 +14,7 @@ import {
   type ObservedSession,
   type Row,
 } from '../observed';
+import { standingLoop } from '../observed/values';
 import { revisionSuperseded } from './rows';
 
 /* The pure half of the session page: every sentence, count and ordering it prints, derived from the
@@ -231,9 +232,19 @@ export function loopNote(loop: unknown): string {
   const total =
     failures !== null && Number.isInteger(failures) && failures > errors ? failures : errors;
   const calls = total === 1 ? 'tool call' : 'tool calls';
-  const advice = 'Check the agent is working the problem rather than repeating the failure.';
+  const advice =
+    loop['recovered'] === true
+      ? 'Later calls worked.'
+      : 'Check the agent is working the problem rather than repeating the failure.';
   if (loop['barren'] === true)
     return `${String(total)} ${calls} failed this turn and none succeeded${tool}. ${advice}`;
+  // Calls sent together are one try, so the run no longer counts calls. Without the turn total
+  // (its start was never read), the run of tries is all there is to say.
+  if (loop['together'] === true) {
+    if (failures === null) return `${String(errors)} failed tries in a row${tool}. ${advice}`;
+    const run = errors > 1 ? ` The longest run was ${String(errors)} failed tries in a row.` : '';
+    return `${String(total)} ${calls} failed this turn${tool}.${run} ${advice}`;
+  }
   if (total > errors)
     return `${String(total)} ${calls} failed this turn, ${String(errors)} of them consecutive${tool}. ${advice}`;
   return `${String(errors)} ${calls} in a row came back as errors${tool}. ${advice}`;
@@ -248,7 +259,7 @@ export interface Health {
 export function sessionHealth(session: Row): Health | null {
   const turn = session['turn'];
   const long = isRecord(turn) && turn['long'] === true;
-  const note = loopNote(session['loop']);
+  const note = loopNote(standingLoop(session));
   if (!long && !note) return null;
   return {
     kind: long ? 'long-turn' : 'failed-tool-loop',

@@ -103,6 +103,7 @@ class ListProjectionTest(unittest.TestCase):
         payload["sessions"].append({**payload["sessions"][1], "project": "elsewhere"})
         for fields in (
             {"loop": {"errors": 3, "failures": 5}},
+            {"loop": {"errors": 4, "recovered": True}},
             {
                 "delegated_launches": 2,
                 "delegated_unpaired": 1,
@@ -1021,19 +1022,19 @@ class WaitingRenderTest(unittest.TestCase):
     def test_an_ended_session_the_board_hides_behind_a_risk_row_is_not_listed(self) -> None:
         self.assertNotIn("Ended dirty while it asked for input", "\n".join(self.render()))
 
-    def test_an_ended_session_with_a_stuck_signal_or_a_quiet_launch_is_hidden_too(self) -> None:
+    def test_an_ended_session_is_hidden_for_a_stuck_signal_and_not_for_an_open_launch(self) -> None:
         loop = {"errors": 3, "failures": 5}
         launch = {
             "delegated_launches": 2,
             "delegated_unpaired": 1,
             "delegated_quiet_since": 1_899_999_000.0 - 4000,
         }
-        for name, fields in (("stuck", {"loop": loop}), ("quiet launch", launch)):
-            payload = with_rows(a7b8c9d0=fields)
-            with self.subTest(name):
-                self.assertNotIn(
-                    "Ended while it still asked for input", "\n".join(self.render(payload))
-                )
+        payload = with_rows(a7b8c9d0={"loop": loop})
+        self.assertNotIn("Ended while it still asked for input", "\n".join(self.render(payload)))
+        payload = with_rows(a7b8c9d0={"loop": {**loop, "recovered": True}})
+        self.assertIn("Ended while it still asked for input", "\n".join(self.render(payload)))
+        payload = with_rows(a7b8c9d0=launch)
+        self.assertIn("Ended while it still asked for input", "\n".join(self.render(payload)))
 
     def test_the_caller_is_not_listed_when_the_command_runs_inside_a_session(self) -> None:
         text = "\n".join(self.render(exclude="b2c3d4e5-11111111-2222-4333-8444-555500000002"))
