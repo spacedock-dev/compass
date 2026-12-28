@@ -228,6 +228,25 @@ class HeaderLayoutTest(HeaderCase):
             with self.subTest(header=header):
                 self.assertFalse(value in shown)
 
+    def test_a_reader_never_sees_a_password_after_an_option_joined_to_a_hidden_path(self) -> None:
+        for dash, path, option in itertools.product(
+            ("-", "--"), PATHS, ("--password ", "--token ", "--api-key ")
+        ):
+            value = made(16)
+            raw = f"{dash}X-Api-Key: {made()}\r\n{path}&{option}{value}"
+            shown = compositions.answers("text", raw, (value,))["title"]
+            with self.subTest(dash=dash, path=path, option=option):
+                self.assertFalse(value in shown)
+
+    def test_a_reader_still_sees_a_message_that_repeats_a_dashed_header_name(self) -> None:
+        # Each reading of the copy frees one more name, so reading it again until it settles
+        # went as deep as the paste was long.
+        for dash, name in itertools.product(("-", "--"), COOKIE_HEADERS):
+            value = made()
+            raw = f"The end is {dash}{name}:" + f"{dash}{name}:" * 1500 + f"\n{name}: id={value}"
+            self.readable(raw, "The end is", surfaces="page model direction", name=dash + name)
+            self.private(raw, value, surfaces="page model direction", name=dash + name)
+
     def test_a_reader_still_sees_a_placeholder_where_a_value_would_be(self) -> None:
         for name, start, fold, held in itertools.product(
             (*KEY_HEADERS, *AUTH_HEADERS), STARTS, FOLDS, ("$API_KEY", "<value>", "{value}", "...")

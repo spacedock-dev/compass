@@ -671,6 +671,8 @@ def _laid_out_matches(
         _secret_matches(
             flat,
             source_slice=source_slice or (lambda first, last: text[first:last]),
+            # Reading the copy's own copy would go as deep as a run of header names is long.
+            laid_out=False,
             split=split,
         )
         if flat != text
@@ -779,13 +781,14 @@ def _secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     pasted: list[_SecretSpan] | None = None,
+    laid_out: bool = True,
     split: bool = False,
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
     extra = found if pasted is None else pasted
     extra.extend(_file_matches(text, source_slice))
-    extra.extend(_request_matches(text, source_slice, split=split))
+    extra.extend(_request_matches(text, source_slice, laid_out=laid_out, split=split))
     extra.extend(_vendor_matches(text))
     if _may_wrap_header(text) and _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
