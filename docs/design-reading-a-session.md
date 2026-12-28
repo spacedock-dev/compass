@@ -8401,9 +8401,12 @@ ruling above that say otherwise:
 - A shell `&` job inside a foreground call is not counted in the launches Needs you and the
   At-risk item report, because Claude Code never records its end. It stays in the work record and
   still holds back the drift floor. A call run in the background as a whole, or moved there, is one
-  launch, whatever it holds.
-- A successful `TaskStop` result pairs its launch with completion.
-- A terminal task notification pairs when it is recorded only as a `queue-operation`.
+  launch, whatever it holds. A call whose result names a background task id is listed too.
+- A `TaskStop` result pairs its launch with completion when it says it stopped that task. A result
+  that only quotes those words pairs nothing.
+- A terminal task notification pairs when it is recorded only as a `queue-operation`, and only when
+  that record is the one notice and nothing else and names the launch's task. A queued message from
+  a person has the same record shape.
 - An ended session is not listed for an unpaired launch, because its background commands end with
   it. An open session is still listed after thirty minutes.
 
