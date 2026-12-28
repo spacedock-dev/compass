@@ -1,3 +1,4 @@
+import { recordedEntryNoun } from '../../test/entry_departure';
 import { disclosureReadings, normalizeDisclosures } from '../../test/disclosures';
 import { describe, expect, it } from 'vitest';
 import { fragmentForRoute } from '../router/grammar';
@@ -386,7 +387,7 @@ describe('the session page reads as the legacy page does, over generated payload
       for (let seed = 1; seed <= SEEDS; seed += 1) {
         const payload = genPayload(seed, { wellFormed: true });
         for (const route of routesOf(payload)) {
-          const old = legacySummary(payload, route, capability);
+          const old = recordedEntryNoun(legacySummary(payload, route, capability));
           const mine = await reactSummary(payload, route, capability);
           compared += 1;
           if (JSON.stringify(old) !== JSON.stringify(mine)) {

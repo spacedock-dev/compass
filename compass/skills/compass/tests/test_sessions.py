@@ -106,6 +106,7 @@ DECLARED_SESSION_FIELDS = frozenset(
         "ended_at",
         "dirty",
         "changed",
+        "git_reading",
         "focusable",
         "command_reports",
         "rate_per_min",

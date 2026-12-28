@@ -355,6 +355,11 @@ on the session page. Unanswered questions expire, and `--no-ask` disables that l
 conflicting source evidence, a measured shared label, or uncommitted work at an observed end.
 A quiet launch is background work that Compass could have seen end and did not, for thirty minutes.
 Shell `&` jobs are not listed, and neither is a session that has ended.
+
+A row for uncommitted work is checked again while the board is read, at most once a minute. It
+names up to three of the changed files and counts the rest, on this computer only. It leaves the
+list when the checkout is clean or is no longer there, which says nothing about whether the changes
+were kept. If the checkout cannot be read, the row stays and says how long ago it was last read.
 Tool calls sent together count as one try, which failed only if none of them worked. When later
 calls worked the row says so, and once that session has ended it is not listed.
 Open the session to investigate, or Dismiss the row. Show technical details holds the evidence

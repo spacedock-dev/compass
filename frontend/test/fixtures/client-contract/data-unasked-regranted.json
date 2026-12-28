@@ -307,6 +307,7 @@
           "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
+          "git_reading": null,
           "group": null,
           "group_source": null,
           "harness": "claude",
@@ -483,6 +484,7 @@
           "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
+          "git_reading": null,
           "group": null,
           "group_source": null,
           "harness": "codex",
@@ -653,6 +655,7 @@
           "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
+          "git_reading": null,
           "group": null,
           "group_source": null,
           "harness": "claude",
@@ -800,7 +803,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "32053",
+      "Content-Length": "32110",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.3"

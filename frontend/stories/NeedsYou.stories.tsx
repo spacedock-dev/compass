@@ -191,9 +191,12 @@ function Example({
   beforeRefresh,
   quota,
   rows,
+  files,
 }: {
   /** A board of these sessions alone. */
   readonly rows?: readonly object[];
+  /** The file names a board sends beside those rows. */
+  readonly files?: readonly object[];
   readonly missingClock?: boolean;
   readonly waitingForBoard?: boolean;
   readonly writeFails?: boolean;
@@ -224,7 +227,9 @@ function Example({
     let wrote = false;
     let revision = 0;
     const failed = { key: 'claude', discovered: true, error: 'Read failed' };
-    let payload: object = rows ? { generated, sessions: rows } : { ...board, dismiss: canDismiss };
+    let payload: object = rows
+      ? { generated, sessions: rows, ...(files ? { checkout_files: files } : {}) }
+      : { ...board, dismiss: canDismiss };
     if (quota)
       payload = {
         ...board,
@@ -1341,4 +1346,80 @@ export const ReaderReturnsToNewActivityWithoutUndo: Story = {
     await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
     await expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toBeNull();
   },
+};
+
+const dirtyEnd = {
+  ...claude,
+  sid: 'left',
+  title: 'Tidy the parser',
+  state: 'idle',
+  ended_at: generated - 7200,
+  finished_at: generated - 7200,
+  dirty: true,
+  changed: 1,
+  git_reading: { read_at: generated, state: 'read' },
+};
+const namesFor = (...names: string[]) => [{ harness: claude.harness, sid: 'left', names }];
+
+const uncommittedSays =
+  (sentence: string): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('heading', { name: 'Tidy the parser' });
+    await expect(lane(canvasElement, 'risk').getByText(sentence, { exact: true })).toBeVisible();
+  };
+
+export const UncommittedWorkNamesOneFile: Story = {
+  args: { rows: [dirtyEnd], files: namesFor('notes.txt') },
+  play: uncommittedSays('Worth a look: Ended with uncommitted work (1 changed entry: notes.txt)'),
+};
+
+export const UncommittedWorkNamesTheFirstFiles: Story = {
+  args: { rows: [{ ...dirtyEnd, changed: 5 }], files: namesFor('a.txt', 'b.py', 'c.md') },
+  play: uncommittedSays(
+    'Worth a look: Ended with uncommitted work (5 changed entries: a.txt, b.py, c.md and 2 more)',
+  ),
+};
+
+export const UnreadableCheckoutGivesItsAge: Story = {
+  args: {
+    rows: [{ ...dirtyEnd, git_reading: { read_at: generated - 10_800, state: 'unreadable' } }],
+    files: namesFor('notes.txt'),
+  },
+  play: uncommittedSays(
+    'Worth a look: Ended with uncommitted work (1 changed entry: notes.txt) · the checkout could not be read; last read 3 hours ago',
+  ),
+};
+
+export const OldReadingSaysWhenItWasRead: Story = {
+  args: { rows: [{ ...dirtyEnd, git_reading: { read_at: generated - 300, state: 'read' } }] },
+  play: uncommittedSays(
+    'Worth a look: Ended with uncommitted work (1 changed entry) · read 5 minutes ago',
+  ),
+};
+
+const noLongerListed: NonNullable<Story['play']> = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await canvas.findByRole('link', { name: /^Needs you/ });
+  await waitFor(() => expect(canvasElement.querySelector('[aria-busy="true"]')).toBeNull());
+  await expect(canvas.queryByText(/with uncommitted work|changed entr|\bsaved\b/i)).toBeNull();
+};
+
+export const GoneCheckoutIsNotListed: Story = {
+  args: {
+    rows: [
+      {
+        ...dirtyEnd,
+        dirty: null,
+        changed: null,
+        git_reading: { read_at: generated, state: 'gone' },
+      },
+    ],
+  },
+  play: noLongerListed,
+};
+
+export const CleanCheckoutIsNotListed: Story = {
+  args: { rows: [{ ...dirtyEnd, dirty: false, changed: 0 }] },
+  play: noLongerListed,
 };

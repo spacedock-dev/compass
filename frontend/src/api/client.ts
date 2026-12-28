@@ -2,6 +2,7 @@ import type { PlanPayload } from './plan';
 import type { ReadingLongHistoryBody, ReadingLongDiscardBody } from './longHistory';
 import type { ReadingLongPlanBody } from './longPlan';
 import { dataPath } from './bootstrap';
+import { attachCheckoutNames } from '../observed/checkout';
 import { expandExplanations } from './explanations';
 import type {
   AnnotateReceipt,
@@ -129,7 +130,7 @@ async function settle<T>(
   return {
     kind: 'ok',
     status: response.status,
-    body: expandExplanations(body) as T,
+    body: attachCheckoutNames(expandExplanations(body)) as T,
     revision: readRevision ? (response.headers.get(REVISION_HEADER) ?? '') : '',
   };
 }

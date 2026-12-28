@@ -483,6 +483,9 @@ class _StubOverlays:
         del harness, sid
         return 0.0
 
+    def reread_git(self, harness: str, sid: str) -> None:
+        del harness, sid
+
     def git_for(self, harness: str, sid: str) -> None:
         """Never probed: this stub has no repository behind it."""
         del harness, sid
@@ -1071,10 +1074,10 @@ class ApplyPatchTest(unittest.TestCase):
         self.assertEqual("real title", session["title"])
         self.assertEqual(1234, session["tokens"])
 
-    def test_the_patchable_set_is_exactly_the_documented_ten(self) -> None:
+    def test_the_patchable_set_is_exactly_the_documented_eleven(self) -> None:
         # Grew by two for the end-of-session git reading, then by one for the
         # observed session end (DRC-4036), then by one for wait_unconfirmed
-        # (DRC-4203). Written out rather than derived, so adding a key to the
+        # (DRC-4203), then by one for when the reading was taken. Written out rather than derived, so adding a key to the
         # module has to be a deliberate edit here.
         self.assertEqual(
             {
@@ -1088,6 +1091,7 @@ class ApplyPatchTest(unittest.TestCase):
                 "ended_at",
                 "dirty",
                 "changed",
+                "git_reading",
             },
             set(events.PATCHABLE),
         )

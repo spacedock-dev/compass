@@ -145,6 +145,7 @@ PATCHABLE: Final = frozenset(
         "ended_at",
         "dirty",
         "changed",
+        "git_reading",
     }
 )
 
@@ -688,6 +689,7 @@ def _side_channel_patch(
     session_activity: float,
     activity_grace_sec: float,
     git: tuple[bool, int] | None,
+    git_reading: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The patch from what the coordinator remembers OUTSIDE the overlay ledger.
 
@@ -720,6 +722,11 @@ def _side_channel_patch(
         patch["finished_at"] = finished_at
     if git is not None and fresh:
         patch["dirty"], patch["changed"] = git
+        if git_reading is not None:
+            patch["git_reading"] = dict(git_reading)
+            if git_reading["state"] == "gone":
+                # The row stops claiming uncommitted work, and claims nothing in its place.
+                patch["dirty"] = patch["changed"] = None
     # Live ends yield to later lifecycle arrivals in the coordinator. Transcript
     # flushes may follow a normal end, so this reducer does not infer a resume
     # from activity alone; the separate restored-end guard handles board downtime.
@@ -822,6 +829,7 @@ def _needs_input_patch(overlay: Overlay, ordered: list[Overlay], *, now: float) 
         "ended_at": None,
         "dirty": None,
         "changed": None,
+        "git_reading": None,
     }
 
 
@@ -836,6 +844,7 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
     ended_at: float = 0.0,
     work_in_flight_until: float = 0.0,
     git: tuple[bool, int] | None = None,
+    git_reading: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The field patch a session's live overlays imply, in `arrival_seq` order.
 
@@ -934,6 +943,7 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
         session_activity=session_activity,
         activity_grace_sec=activity_grace_sec,
         git=git,
+        git_reading=git_reading,
     )
     # A headless parent's Stop can precede its background task completing. The
     # collector supplies a bounded lease, not activity that could clear a prompt.
@@ -973,6 +983,7 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
                     # from, and a stale dirty count is worse than none.
                     "dirty": None,
                     "changed": None,
+                    "git_reading": None,
                 }
             )
         elif overlay.kind == OVERLAY_NEEDS_INPUT:
@@ -997,6 +1008,7 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
                     # ran after the reading was taken, so it no longer holds.
                     "dirty": None,
                     "changed": None,
+                    "git_reading": None,
                 }
             )
     return patch

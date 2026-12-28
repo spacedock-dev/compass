@@ -42,6 +42,7 @@ _LIST_FIELDS: Final = (
     "annotate",
     "annotate_unreadable",
     "reading_routes",
+    "checkout_files",
 )
 _SESSION_FIELDS: Final = (
     "declared_parent",
@@ -77,6 +78,7 @@ _SESSION_FIELDS: Final = (
     "headless",
     "dirty",
     "changed",
+    "git_reading",
     "source_gaps",
     "instruction",
     "first_prompt",
@@ -471,7 +473,49 @@ def _stop_record(source: Row) -> str:
     return "Codex's rollout" if source.get("harness") == "codex" else "Claude Code's transcript"
 
 
-def _outcome(source: Row, *, ended: bool, state: object) -> tuple[bool, str, str]:
+# A reading older than this says when it was taken: two of the server's one-minute re-reads.
+_CHECKOUT_STALE_SEC: Final = 120
+
+
+def changed_entries(count: int) -> str:
+    return f"{count} changed {'entry' if count == 1 else 'entries'}"
+
+
+def _checkout_age(source: Row, generated: float | None) -> str:
+    """What qualifies a git reading that may not be current, or "" (`checkoutNote` on the board)."""
+    reading = source.get("git_reading")
+    if not isinstance(reading, dict):
+        return ""
+    age = _age(generated, reading.get("read_at"))
+    since = _format_duration_words(age) if age is not None else None
+    if reading.get("state") == "unreadable":
+        return " \u00b7 the checkout could not be read" + (
+            f"; last read {since} ago" if since else ""
+        )
+    if age is None or age < _CHECKOUT_STALE_SEC:
+        return ""
+    return f" \u00b7 read {since} ago"
+
+
+def _checkout_gone(source: Row) -> bool:
+    reading = source.get("git_reading")
+    return isinstance(reading, dict) and reading.get("state") == "gone"
+
+
+def _file_names(payload: Mapping[str, Any]) -> dict[tuple[str, str], list[str]]:
+    return {
+        _key(entry): [printable(name) for name in entry.get("names") or () if isinstance(name, str)]
+        for entry in _records(payload.get("checkout_files"))
+    }
+
+
+def _outcome(
+    source: Row,
+    *,
+    ended: bool,
+    state: object,
+    generated: float | None = None,
+) -> tuple[bool, str, str]:
     """Whether a stop or end was observed, its sentence in the board's words, and the git text."""
     stopped = state == "idle" and _positive(source.get("finished_at")) > 0
     recorded = _stop(source) if state == "idle" else None
@@ -488,15 +532,29 @@ def _outcome(source: Row, *, ended: bool, state: object) -> tuple[bool, str, str
         tail = " with uncommitted work"
     elif dirty is False:
         tail = "; git state clean"
+    elif _checkout_gone(source):
+        tail = "; checkout no longer there"
     else:
         tail = "; git state not measured"
-    git = ""
-    if isinstance(dirty, bool):
-        git = "Uncommitted work observed" if dirty else "Git state reported clean"
-        changed = source.get("changed")
-        if dirty and _integer(changed) and changed >= 0:
-            git = f"{int(changed)} changed entries"
-    return known, (prefix + tail) if known else "", git or "Git state was not measured"
+    return known, (prefix + tail) if known else "", _git_text(source, generated)
+
+
+def _git_text(source: Row, generated: float | None) -> str:
+    dirty = source.get("dirty")
+    if not isinstance(dirty, bool):
+        return "Git state was not measured"
+    if not dirty:
+        return "Git state reported clean"
+    git = "Uncommitted work observed"
+    changed = source.get("changed")
+    if _integer(changed) and changed >= 0:
+        git = changed_entries(int(changed))
+        names = source.get("checkout_names")
+        if names:
+            git += f": {', '.join(names)}"
+            if int(changed) > len(names):
+                git += f" and {int(changed) - len(names)} more"
+    return git + _checkout_age(source, generated)
 
 
 def _owner(rows: list[Any], ask: Row) -> Row | None:
@@ -993,7 +1051,7 @@ def _observe(
         and harness.get("reports_needs_input") is True
         and "block state" not in gaps
     )
-    known, outcome, git = _outcome(source, ended=ended, state=state)
+    known, outcome, git = _outcome(source, ended=ended, state=state, generated=generated)
     note = _block_note(source, needs=needs, question=question)
     goal_label, goal = _goal(source, annotate=annotate, unreadable=unreadable)
     progress = stored_departure(source) if annotate and not unreadable else None
@@ -1225,7 +1283,11 @@ def _coverage(payload: Mapping[str, Any], seen: list[_Seen]) -> tuple[str, list[
 def board(payload: Mapping[str, Any], *, exclude: str | None = None) -> Board:
     """Everything either command prints, derived from one payload."""
     data = payload if isinstance(payload, dict) else {}
-    sources = _records(data.get("sessions"))
+    named = _file_names(data)
+    sources = [
+        {**row, "checkout_names": named.get(_key(row), [])}
+        for row in _records(data.get("sessions"))
+    ]
     harnesses = _records(data.get("harnesses"))
     by_harness = {_identity(row.get("key")): row for row in harnesses}
     labels = {
@@ -1365,7 +1427,7 @@ def _entry_lines(entry: Entry, sources: list[Row]) -> list[str]:
     if entry.outcome is not None:
         # The board draws the git text beside the sentence. Here it is added only where it says
         # more than the sentence already does, which is the count of changed entries.
-        count = entry.git if entry.git and entry.git.endswith(" changed entries") else None
+        count = entry.git if entry.git and entry.git[0].isdigit() else None
         detail.append(f"  {entry.outcome}" + (f" · {count}" if count else ""))
     if entry.drift is not None:
         detail.append(f"  {entry.drift}")

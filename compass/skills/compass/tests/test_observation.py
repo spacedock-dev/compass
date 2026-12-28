@@ -1379,6 +1379,9 @@ class WaitDetailTest(unittest.TestCase):
             del harness, sid
             return 0.0
 
+        def reread_git(self, harness: str, sid: str) -> None:
+            del harness, sid
+
         def git_for(self, harness: str, sid: str) -> None:
             """Never probed: this stub has no repository behind it."""
             del harness, sid
@@ -1524,6 +1527,9 @@ class StateDisputeTest(unittest.TestCase):
             """No end observed: this stub answers only about stops."""
             del harness, sid
             return 0.0
+
+        def reread_git(self, harness: str, sid: str) -> None:
+            del harness, sid
 
         def git_for(self, harness: str, sid: str) -> None:
             """Never probed: this stub has no repository behind it."""
@@ -1838,6 +1844,9 @@ class StateDisputeTest(unittest.TestCase):
 class _NoCommandReports:
     def command_reports(self) -> list[dict[str, Any]]:
         return []
+
+    def reread_git(self, harness: str, sid: str) -> None:
+        del harness, sid
 
 
 class ApplicationOverlayTest(support.RuntimeTestCase):
@@ -2168,7 +2177,7 @@ class ApplicationOverlayTest(support.RuntimeTestCase):
             "a harness that can earn a stop must not be marked unknowable",
         )
 
-    def test_a_probed_row_reaches_the_published_bytes_carrying_no_pathname(self) -> None:
+    def test_a_probed_rows_pathnames_reach_the_bytes_only_beside_the_rows(self) -> None:
         # AC5's named oracle, which did not exist: a distinctive porcelain
         # pathname fed through the REAL parse, the reading carried by an overlay
         # source, and the assertion taken on `collect_json()`'s bytes rather than
@@ -2228,8 +2237,11 @@ class ApplicationOverlayTest(support.RuntimeTestCase):
         row = next(s for s in published["sessions"] if s["sid"] == PREFIX)
         self.assertEqual(True, row["dirty"], "the reading never reached the wire")
         self.assertEqual(2, row["changed"])
-        self.assertNotIn(marker, body.decode())
-        self.assertNotIn(directory, body.decode())
+        # Never on a row, which is what model prompts are built from.
+        rows = json.dumps(published["sessions"])
+        self.assertNotIn(marker, rows)
+        self.assertNotIn(directory, rows)
+        self.assertEqual([marker, f"{directory}/{marker}"], published["checkout_files"][0]["names"])
 
     def test_an_unprobed_row_publishes_both_keys_as_null_in_the_bytes(self) -> None:
         # AC6 at the wire, and the half a row-level assertion cannot make: the
@@ -3289,9 +3301,8 @@ class GitPathnamePrivacyTest(unittest.TestCase):
     """
 
     def test_a_porcelain_pathname_never_survives_the_parse(self) -> None:
-        # The probe counts entries and drops the lines. Feeding it a distinctive
-        # filename and asserting the reading cannot carry it is the whole check:
-        # there is no field on `GitStatus` that could hold one.
+        # A reading holds the first few names for the board and nowhere a log or a
+        # published field would pick them up by accident.
         marker = "a-very-distinctive-filename-8f3c21.txt"
         # A distinctive DIRECTORY too, not a plausible word like "another": the
         # assertion is an absence, so a component that could legitimately appear
@@ -3309,7 +3320,7 @@ class GitPathnamePrivacyTest(unittest.TestCase):
         self.assertEqual(2, reading.changed)
         self.assertTrue(reading.dirty)
         self.assertNotIn(marker, repr(reading))
-        self.assertEqual({"dirty", "changed"}, set(dataclasses.asdict(reading)))
+        self.assertNotIn(marker, json.dumps(reading.published()))
 
 
 class RepeatingSourceCoordinatorTest(ObservationTestCase):

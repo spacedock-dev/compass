@@ -1,4 +1,4 @@
-"""The end-of-session git probe: one bounded command, two scalars, no pathnames.
+"""The end-of-session git probe: one bounded command, two counts and a few shown names.
 
 The committed-file readers return a few named files as a commit held them. The plan reader
 also reads first-parent line attribution and committer timestamps from local history.
@@ -44,8 +44,8 @@ observed here, and `tests/test_git_status.py` skips where the mechanism cannot b
 armed rather than passing vacuously.
 
 What the status probe returns is `GitStatus` or `None`, and `None` means not probed
-rather than clean. Porcelain names paths; those pathnames are counted and dropped
-here, and no caller is ever given a way to reach them.
+rather than clean. Porcelain names paths. The entries are counted, and the first few names
+are kept for the reader, masked and bounded by `_shown_name`; no other pathname leaves here.
 """
 
 from __future__ import annotations
@@ -64,6 +64,7 @@ from io import BytesIO
 from typing import TYPE_CHECKING, Any, BinaryIO, Final
 
 from . import rooted_path, supervise
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -149,15 +150,138 @@ def _executable(environ: Mapping[str, str]) -> str | None:
     return executable("git", environ)
 
 
+# How many changed entries are named, and how long a name may be.
+SHOWN_NAMES: Final = 3
+SHOWN_NAME_CHARS: Final = 80
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """The repository a reading was taken in, so a later read can tell it is the same one."""
+
+    root: str
+    identity: tuple[str, int, int, str, int, int, int]
+
+
 @dataclass(frozen=True)
 class GitStatus:
-    """What one probe observed. Frozen: a reading, not a mutable row field."""
+    """What one probe observed. Frozen: a reading, not a mutable row field.
+
+    Equality is the two counts alone; the rest says when and where they were read.
+    """
 
     dirty: bool
     # Porcelain ENTRIES, not files. Git collapses an untracked directory into one
     # entry, so a new directory holding three files counts 1. Every rendering of
     # this number has to say entries, or it is a file count under a false name.
     changed: int
+    # Kept out of `repr`, which is where a name would reach a log by accident.
+    files: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    read_at: float = field(default=0.0, compare=False)
+    # "read", "unreadable" (the counts are from `read_at`) or "gone" (the checkout that was
+    # read is not there any more, which says nothing about what became of its changes).
+    state: str = field(default="read", compare=False)
+    checkout: Checkout | None = field(default=None, compare=False)
+    tried_at: float = field(default=0.0, compare=False)
+
+    def published(self) -> dict[str, Any]:
+        return {"read_at": self.read_at, "state": self.state}
+
+
+def checkout_of(folder: str) -> Checkout | None:
+    """The repository `git` would discover from `folder`, by file stats alone; None where unsure."""
+    current = os.path.abspath(folder)
+    while True:
+        dot_git = os.path.join(current, ".git")
+        if os.path.lexists(dot_git):
+            break
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+    found = _gitdir_of(dot_git)
+    if found is None:
+        return None
+    try:
+        held, gitdir, common = os.stat(current), os.stat(found[0]), os.stat(found[1])
+    except OSError:
+        return None
+    return Checkout(
+        current,
+        (
+            found[0],
+            gitdir.st_dev,
+            gitdir.st_ino,
+            found[1],
+            common.st_dev,
+            common.st_ino,
+            held.st_ino,
+        ),
+    )
+
+
+def checkout_state(checkout: Checkout) -> str:
+    """`"same"`, `"gone"` or `"unreadable"`: what stands where a reading was taken.
+
+    Gone is the folder removed, a linked worktree unhooked from its repository, or a different
+    repository now at the path. Anything less certain is unreadable, which keeps the warning.
+    """
+    try:
+        os.stat(checkout.root)
+    except (FileNotFoundError, NotADirectoryError):
+        return "gone"
+    except OSError:
+        return "unreadable"
+    try:
+        os.lstat(os.path.join(checkout.root, ".git"))
+    except (FileNotFoundError, NotADirectoryError):
+        gitdir, common = checkout.identity[0], checkout.identity[3]
+        return "gone" if gitdir != common and not os.path.exists(gitdir) else "unreadable"
+    except OSError:
+        return "unreadable"
+    found = checkout_of(checkout.root)
+    if found is None:
+        return "unreadable"
+    return "same" if found == checkout else "gone"
+
+
+# Git's C-style quoting of a path holding a space, a quote, a control or a non-ASCII byte.
+_QUOTED_ESCAPE = re.compile(rb"\\([0-7]{3}|.)", re.DOTALL)
+_ESCAPE_BYTES: Final = {
+    b"a": b"\a",
+    b"b": b"\b",
+    b"f": b"\f",
+    b"n": b"\n",
+    b"r": b"\r",
+    b"t": b"\t",
+    b"v": b"\v",
+}
+_QUOTED_PATH = re.compile(rb'"(?:\\.|[^"\\])*"', re.DOTALL)
+
+
+def _unescape(match: re.Match[bytes]) -> bytes:
+    code = match[1]
+    if len(code) == 3:
+        return bytes((int(code, 8) & 0xFF,))
+    return _ESCAPE_BYTES.get(code, code)
+
+
+def _shown_name(line: bytes) -> str:
+    """One porcelain line's path as the reader may see it: masked, printable and bounded."""
+    status, path = line[:2], line[3:].rstrip(b"\r")
+    if b"R" in status or b"C" in status:
+        source = _QUOTED_PATH.match(path)
+        skip = source.end() if source else 0
+        path = path[skip:].partition(b" -> ")[2] or path
+    if len(path) > 1 and path.startswith(b'"') and path.endswith(b'"'):
+        path = _QUOTED_ESCAPE.sub(_unescape, path[1:-1])
+    # Masked before it is cut, so a cut cannot leave half a credential unrecognised.
+    text = rows.redact_secrets(path.decode("utf-8", "replace"))
+    text = "".join(
+        "\ufffd" if unicodedata.category(char)[0] == "C" or char in "\u2028\u2029" else char
+        for char in text
+    )
+    return text if len(text) <= SHOWN_NAME_CHARS else "\u2026" + text[1 - SHOWN_NAME_CHARS :]
 
 
 def probe(
@@ -486,16 +610,16 @@ def _reading(stdout: object) -> GitStatus:
         raw = bytes(stdout)
     else:
         raw = b""
-    # One entry per line. Counted rather than parsed, because the parse would have
-    # to hold pathnames and nothing published needs them.
+    # One entry per line. Only the first `SHOWN_NAMES` lines are parsed for a name; the rest
+    # are counted.
     #
     # One line at a time rather than `raw.split(b"\n")`: re-measured with
     # tracemalloc at N=20000 on Python 3.12.13, the split allocates a flat ~41 B
     # per entry ON TOP OF each line's own bytes — 1.69 MB beside an 880 KB output
     # at a 43-byte porcelain line, and 1.20x to 5.07x the output as path length
     # falls from 204 characters to 9, so there is no single multiple to quote.
-    # This loop's own peak is one line (271 B in that arm), and pathnames still
-    # reach nothing but `strip`.
+    # This loop's own peak is one line (271 B in that arm).
+    names: list[str] = []
     entries = 0
     start = 0
     size = len(raw)
@@ -505,8 +629,10 @@ def _reading(stdout: object) -> GitStatus:
             stop = size
         if raw[start:stop].strip():
             entries += 1
+            if len(names) < SHOWN_NAMES:
+                names.append(_shown_name(raw[start:stop]))
         start = stop + 1
-    return GitStatus(dirty=entries > 0, changed=entries)
+    return GitStatus(dirty=entries > 0, changed=entries, files=tuple(names))
 
 
 # The committed-file read: a second command family beside the status probe, for the one reader that

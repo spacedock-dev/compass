@@ -285,6 +285,9 @@ class Observation:
         # `_mark_git` and `quota` already make, and a stale reading of the tree a
         # session stopped in is worth more than N probes of it.
         self._git_inflight: set[SessionKey] = set()
+        # The re-reads in flight, apart from `_git_inflight` so that reading an old row again
+        # can never make the probe refuse a session that has just ended.
+        self._git_rereads: set[SessionKey] = set()
         # (harness, sid) -> the terminal a raise would name. Held beside `_git`
         # but NOT bounded the same way (see `_focus_at`), and not in the overlay
         # ledger either: an overlay is a display claim that lapses, while a pane
@@ -850,6 +853,7 @@ class Observation:
         the interpreter and lost. No reading is worth a diagnostic either, because
         anything git raises here can carry a path in its text.
         """
+        started, before = self.clock(), runtime_git.checkout_of(cwd)
         try:
             try:
                 result = self._git_prober(cwd)
@@ -859,6 +863,13 @@ class Observation:
                 return
             if result is None:
                 return
+            checkout = runtime_git.checkout_of(cwd)
+            result = dataclasses.replace(
+                result,
+                read_at=started,
+                tried_at=started,
+                checkout=checkout if checkout == before else None,
+            )
             with self._lock:
                 self._mark_git(key, result)
         finally:
@@ -880,6 +891,66 @@ class Observation:
             self._bump("git.refused")
             return
         self._git[key] = result
+
+    def reread_git(self, harness: str, sid: str) -> None:
+        """Ask for a fresh reading of a row the board is publishing as uncommitted work.
+
+        Returns at once: the files are looked at on their own thread. A checkout is read at
+        most once per `git_reread_floor_sec`, and `git_reread_max_inflight` at once.
+        """
+        key = (harness, sid)
+        with self._lock:
+            held = self._git.get(key)
+            if (
+                not self.config.git_probe_enabled
+                or held is None
+                or held.checkout is None
+                or held.state == "gone"
+                or not held.dirty
+                or self.clock() - held.tried_at < self.config.git_reread_floor_sec
+                or key in self._git_rereads
+                or len(self._git_rereads) >= self.config.git_reread_max_inflight
+            ):
+                return
+            checkout = held.checkout
+            self._git_rereads.add(key)
+        try:
+            self._spawn(lambda: self._reread(key, held, checkout))
+        except RuntimeError:
+            with self._lock:
+                self._git_rereads.discard(key)
+                self._bump("git.failed")
+
+    def _reread(
+        self, key: SessionKey, held: runtime_git.GitStatus, checkout: runtime_git.Checkout
+    ) -> None:
+        """Read the checkout again and keep the answer only if nothing has replaced `held`."""
+        try:
+            started = self.clock()
+            state = runtime_git.checkout_state(checkout)
+            found = None
+            if state == "same":
+                try:
+                    found = self._git_prober(checkout.root)
+                except Exception:  # noqa: BLE001 - as `_probe_and_mark`
+                    with self._lock:
+                        self._bump("git.failed")
+                # Again, because the path can be replaced while git is reading it.
+                state = runtime_git.checkout_state(checkout)
+            if state == "gone":
+                fresh = dataclasses.replace(held, read_at=started, state="gone")
+            elif state == "same" and found is not None:
+                fresh = dataclasses.replace(found, read_at=started, checkout=checkout)
+            else:
+                fresh = dataclasses.replace(held, state="unreadable")
+            with self._lock:
+                # A resumed session drops the reading and a later end replaces it. Either
+                # way this answer is about a moment the board has moved past.
+                if self._git.get(key) is held:
+                    self._git[key] = dataclasses.replace(fresh, tried_at=started)
+        finally:
+            with self._lock:
+                self._git_rereads.discard(key)
 
     def git_for(self, harness: str, sid: str) -> runtime_git.GitStatus | None:
         """This row's end-of-session git reading, or None if it was never probed.

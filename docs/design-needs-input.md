@@ -633,6 +633,11 @@ freshness, and `_mark_finished` discards it on the same two overlay kinds that d
 general lesson is that a guard which only runs at render time cannot protect state that outlives the
 thing carrying the guard.
 
+One reading was not enough either. On 2026-12-24 the board listed six sessions for uncommitted work
+hours after it had merged and their worktrees were gone. A listed row is now
+[read again](security/repository-reads.md#reading-a-listed-checkout-again), and a checkout that
+is gone takes the row down without saying what became of the changes.
+
 **The display threshold is measured, not inherited.** Across 10,119 returns to a stopped turn in
 1,355 local Claude transcripts, half were answered inside 106 seconds and nine in ten inside 966, so
 past 1,200 the odds are better than ten to one that nobody is coming back to that one soon. That is

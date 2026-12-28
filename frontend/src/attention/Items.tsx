@@ -161,7 +161,7 @@ export function SessionItem({
                 </p>
               ) : null}
               {wait?.note ? <p>{wait.note}</p> : null}
-              {dirtyEnd ? <p>{dirtyEndText(dirtyEnd.detail)}</p> : null}
+              {dirtyEnd ? <p>{dirtyEndText(dirtyEnd.detail, model.generated)}</p> : null}
             </div>
           ) : null}
           {section === 'risk' && reason ? (
