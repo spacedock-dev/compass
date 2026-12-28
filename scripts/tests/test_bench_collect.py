@@ -3,9 +3,11 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import io
+import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -357,6 +359,75 @@ class SimulationReportTest(unittest.TestCase):
             },
         )
         self.assertIn("NOTHING", report)
+
+
+class RowProgressPassTest(unittest.TestCase):
+    """The refresh is only worth timing beside a pass that is really running."""
+
+    def run_bench(self) -> int:
+        command = [
+            "bench_collect.py",
+            "--simulate",
+            "claude=2",
+            "--simulate-records",
+            "4",
+            "--repeat",
+            "1",
+            "--stored-readings",
+            "--row-progress",
+            "warm",
+            "--during-row-progress-pass",
+        ]
+        return bench_collect.main(command)
+
+    def test_a_contributor_is_told_when_the_timed_pass_raised(self) -> None:
+        sys.path.insert(0, str(bench_collect.SKILL_DIR))
+        from compass_runtime import annotation_file  # noqa: PLC0415
+
+        real_active = annotation_file.active
+
+        def active(*args: Any, **kwargs: Any) -> Any:
+            # Only the pass thread is named for this; the fill and the collection read as usual.
+            if threading.current_thread().name == bench_collect.TIMED_ROW_THREAD:
+                raise RuntimeError("the pass broke")
+            return real_active(*args, **kwargs)
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(annotation_file, "active", active),
+            contextlib.redirect_stdout(out),
+            self.assertRaisesRegex(RuntimeError, "row-progress pass raised"),
+        ):
+            self.run_bench()
+        self.assertNotIn("median_ms", out.getvalue())
+
+    def test_a_contributor_gets_a_figure_for_a_pass_that_ran_with_the_servers_inputs(self) -> None:
+        sys.path.insert(0, str(bench_collect.SKILL_DIR))
+        from compass_runtime import http_api, http_server  # noqa: PLC0415
+
+        real_pass = http_api.CompassHTTPServer._warm_row_progress_pass
+        timed: list[list[Any]] = []
+
+        def recording(server: Any, collection: Any, rows: Any) -> None:
+            if threading.current_thread().name == bench_collect.TIMED_ROW_THREAD:
+                timed.append(rows)
+            real_pass(server, collection, rows)
+
+        out = io.StringIO()
+        raised: list[object] = []
+        with (
+            mock.patch.object(http_api.CompassHTTPServer, "_warm_row_progress_pass", recording),
+            mock.patch.object(threading, "excepthook", raised.append),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(self.run_bench(), 0)
+        self.assertEqual(raised, [])
+        self.assertEqual(json.loads(out.getvalue())["overlaps"], 1)
+        self.assertEqual(len(timed), 1)
+        self.assertTrue(timed[0])
+        for row, inputs in timed[0]:
+            self.assertIn("harness", row)
+            self.assertIsInstance(inputs, http_server._RowProgressInputs)
 
 
 class SimulationEndToEndTest(unittest.TestCase):

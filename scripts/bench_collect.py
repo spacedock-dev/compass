@@ -754,13 +754,45 @@ def seed_row_progress_readings(app: Any) -> None:
             raise RuntimeError(f"bench_collect: unable to store the reading for {sid}: {saved}")
 
 
-def warm_bench_rows(server: Any, collection: dict[str, Any], count: int) -> None:
-    """Use the server's candidate selection until the bounded passes have filled the memo."""
-    for _ in range(count):
-        worker = server.warm_row_progress(collection)
-        if worker is None:
-            break
-        worker.join()
+TIMED_ROW_THREAD = "bench-row-progress-pass"
+
+
+def warm_bench_rows(server: Any, collection: dict[str, Any], count: int) -> list[Any]:
+    """Use the server's candidate selection until the bounded passes have filled the memo.
+
+    Returns the row and input pairs the server built for those passes, for the timed one.
+    """
+    built: list[Any] = []
+    run = server._warm_row_progress_pass  # noqa: SLF001 - see what the server's builder built
+
+    def recording(passed: dict[str, Any], rows: list[Any]) -> None:
+        built.extend(rows)
+        run(passed, rows)
+
+    server._warm_row_progress_pass = recording  # noqa: SLF001
+    try:
+        for _ in range(count):
+            worker = server.warm_row_progress(collection)
+            if worker is None:
+                break
+            worker.join()
+    finally:
+        del server._warm_row_progress_pass  # noqa: SLF001
+    return built
+
+
+def timed_pass(
+    server: Any, collection: dict[str, Any], pairs: list[Any], failures: list[BaseException]
+) -> threading.Thread:
+    """The pass on a thread of its own, keeping what it raised for the caller."""
+
+    def run() -> None:
+        try:
+            server._warm_row_progress_pass(collection, pairs)  # noqa: SLF001 - the server's pass
+        except BaseException as error:  # noqa: BLE001 - raised again by the caller
+            failures.append(error)
+
+    return threading.Thread(target=run, name=TIMED_ROW_THREAD)
 
 
 def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> dict[str, Any]:
@@ -776,22 +808,23 @@ def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> d
     server = http_api.CompassHTTPServer(("127.0.0.1", 0), app, b"", bind_and_activate=False)
     has_warmer = hasattr(server, "warm_row_progress")
     try:
+        pairs: list[Any] = []
         if has_warmer:
             # Samples explicitly control when a pass runs. Use the server's actual candidate
             # selection to fill the warm memo, in as many bounded passes as the board needs.
             app.warm_row_progress = None
             if mode == "warm":
-                warm_bench_rows(server, initial, len(rows))
+                pairs = warm_bench_rows(server, initial, len(rows))
         times = []
         overlaps = 0
         proven = 0
         for _ in range(repeat):
             app.snapshot.clear()
             worker = None
+            failures: list[BaseException] = []
             if during and has_warmer:
-                worker = threading.Thread(
-                    target=server._warm_row_progress_pass,  # noqa: SLF001 - time the actual server pass
-                    args=(initial, rows[: http_server.ROW_PROGRESS_PASS_ROWS]),
+                worker = timed_pass(
+                    server, initial, pairs[: http_server.ROW_PROGRESS_PASS_ROWS], failures
                 )
                 worker.start()
             try:
@@ -802,6 +835,8 @@ def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> d
             finally:
                 if worker is not None:
                     worker.join()
+            if failures:
+                raise RuntimeError("bench_collect: the row-progress pass raised") from failures[0]
             proven = sum(
                 row.get("stored_progress") is not None for row in json.loads(body)["sessions"]
             )
