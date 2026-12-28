@@ -13,7 +13,6 @@ const commands = {
     '--port',
     '6006',
     '--ci',
-    '--no-open',
     '--no-version-updates',
   ],
   build: [
