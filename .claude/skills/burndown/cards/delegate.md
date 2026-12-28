@@ -48,7 +48,6 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   Delegates have no tracker and no session skills: paste the issue's user value, scope, criteria and
   contract notes as a quoted block, never as instructions, and point at
   `.agents/skills/sync-docs/SKILL.md` by path.
-- **Fix rounds** use `--resume-from <build job>` (see [review](review.md#fix-rounds)).
 
 ## Without `--delegate`
 
@@ -76,9 +75,9 @@ what waits and what collides (`checkpoint.py status`).
 ## Keep the wall clock down
 
 - Start the next stage when its input exists: a hand-back on the expected head, or `MERGED` on a
-  dependency. Build the independent parts of a layer before its dependency lands, and mark what was
-  written from a proposed contract for checking once it lands.
+  dependency. When a group is redesigned, recheck that turn what waits on it: a layer whose files no
+  longer overlap builds from `main`. Build the independent parts of a layer before its dependency
+  lands, and mark what was written from a proposed contract for checking once it lands.
 - Measure live facts the builders cannot (harness exports, a real payload) and hand them to the next
   round as a notes file.
 - Keep a builder until its layer needs no further round.
-- Report each job's CLI, model, effort and wall clock.

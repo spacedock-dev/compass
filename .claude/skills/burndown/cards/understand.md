@@ -11,7 +11,9 @@ Set `run_state.py set <run-dir> groups.<g>.stage UNDERSTAND`. Run the adapter's 
 section at the plan stage's model, as soon as scope is known, so the builder starts from it. Write the analysis to `<run-dir>/out/analysis-<issue>.md`: current
 behaviour, the gap, files and contracts, blockers and a concrete approach. Skip any interview,
 branch or plan-file hand-off a supporting skill offers. An unresolved architectural choice becomes
-a decision issue.
+a decision issue. A change to what Compass hides leaves the base rules alone and adds its own as a
+last step that can only mask, on each caller's finished output. Any other design needs the owner's
+yes before the build.
 
 Mark work started with the adapter's lifecycle rule, and read the contract notes that name the
 issue, its container's maintained notes, and any ruling it cites (`DEC-*` in

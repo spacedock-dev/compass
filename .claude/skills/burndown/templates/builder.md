@@ -51,12 +51,12 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 
 Report what you checked for each class in the hand-back.
 
-1. **The reverse regression.** For each thing you now hide, refuse or withhold, find what ordinary
-   input you now also hide, refuse or lose (ordinary text, a real write's evidence, a legitimate save).
-   For each thing you now show or accept, find a credential, stale value or wrong record that now
-   gets through. Compare against the base on the same inputs.
-2. **Every guard has a test that fails without it.** Remove each new condition in turn; if every test
-   stays green, add the test. Restore by file copy.
+1. **One table row per new rule** (a mask, refusal, exemption, acceptance or scan): the nearest input
+   it must not catch or let through, that input's result on the base and on the head, and the test
+   that goes red when the rule is removed. A row worse than the base means not finished.
+2. **What the base hid stays hidden.** If you change masking, put each new kind of value inside every
+   other kind of hidden value, and each of those inside it. List the kinds and the callers from the
+   code. Compare base and head at each caller's finished output, not at the engine.
 3. **Every surface agrees.** The terminal, the board (including its TypeScript twin of a Python rule),
    older saved data, JSON output and model text must give the same answer for the same input.
 4. **Every spelling and entry point.** Launchers, wrappers, `--` terminators, absolute paths, short
