@@ -800,6 +800,12 @@ class FilteredTwiceTest(unittest.TestCase):
         text = f"Call it with X-Api-Key:\n  https://hooks.example.org/{first},{last}"
         self.private(iter([("board text", publish._text(text))]), first, last)
 
+    def test_a_reader_still_sees_the_host_of_a_link_named_like_a_service_header(self) -> None:
+        # The port after the name is no header value. A mask on it would leave the link no host.
+        for name in ("fastly-key", "x-auth-key"):
+            shown = publish._text(f"See https://{name}:8443/docs then go")
+            self.assertEqual(f"See {name} then go", shown)
+
     def test_a_reader_never_sees_a_key_the_next_line_continues(self) -> None:
         # On one line the words after the value read as prose, so only the raw lines show them.
         for name in ("X-Auth-Key", "-X-Api-Key"):
