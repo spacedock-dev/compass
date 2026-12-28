@@ -635,6 +635,26 @@ class OlderMasksStayTest(HeaderCase):
                     self.assertFalse(compositions.visible(shown, value))
                     self.assertTrue(shown.endswith(rest[-200:]))
 
+    def test_a_reader_never_sees_a_key_in_a_title_that_no_longer_names_its_header(self) -> None:
+        # The command's words still name it, so the title is covered from them.
+        for form in ("Authorization: Bearer X-Auth-Key: {}", "-Proxy-Authorization: {}"):
+            with self.subTest(form=form):
+                key = made(20)
+                words = tuple(form.format(key).split())
+                line = shell_lexer._command_line(list(words), words)
+                self.assertFalse(compositions.visible(line, key))
+
+    def test_a_reader_never_sees_a_key_whose_header_the_output_cut_uncovers(self) -> None:
+        # Glued to other letters it is no header, and the kept end starts just after them.
+        size = check_results.TOOL_REPORT_TAIL_CHARS
+        for header in ("X-Consumer-Key: ", "Fastly-Key: ", "X-Auth-Key: "):
+            with self.subTest(header=header):
+                key = made(20)
+                end = (header + key + "\n" + "ordinary words " * size)[: size - 1] + "."
+                tail = check_results._scrubbed_tail("my" + end, frozenset())
+                self.assertFalse(compositions.visible(tail, key))
+                self.assertTrue("ordinary words" in tail)
+
     def test_a_reader_still_sees_a_folder_named_like_a_dashed_header(self) -> None:
         for name in KEY_HEADERS:
             for folder in ("reference", "tutorial"):
