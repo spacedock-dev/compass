@@ -721,10 +721,11 @@ def _wider_messages(
         ):
             continue
         # Defence in depth: mask the returned complete admitted text before a transmission cut.
-        text = reading_ledger._field_text(  # noqa: SLF001
-            reading_ledger._menu_field(prose.mask_prose(words)),  # noqa: SLF001
+        shown = reading_ledger._base_field(  # noqa: SLF001
+            reading_ledger._menu_field(prose._base_prose(words)),  # noqa: SLF001
             len(words),
         ).strip()
+        text = redaction_rows.HEADERS.cover(shown, words)
         size = len(text.encode("utf-8"))
         if not text or size > left:
             continue
@@ -938,11 +939,12 @@ def _newest_final(  # noqa: C901, PLR0911 - one guard per selected source/word b
     # would leave a reply one character under the share looking whole.
     if len(collapsed) > share:
         return row, None, "unfit"
-    scrubbed = reading_ledger._field_text(  # noqa: SLF001
-        reading_ledger._menu_field(redaction_rows.safe_text(collapsed, cap)),  # noqa: SLF001
+    shown = reading_ledger._base_field(  # noqa: SLF001
+        reading_ledger._menu_field(redaction_rows._base_text(collapsed, cap)),  # noqa: SLF001
         cap,
     )
-    if len(scrubbed) > share:
+    scrubbed = redaction_rows.HEADERS.cover(shown, words)
+    if max(len(shown), len(scrubbed)) > share:
         return row, None, "unfit"
     text = scrubbed.strip()
     if not text:

@@ -318,7 +318,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             (prefix + " x tail", prefix + " …REDACTED tail", prefix + " …REDACTED", True),
         ):
             self.session.prompt(raw)
-            with mock.patch.object(prose, "mask_prose", return_value=masked):
+            with mock.patch.object(prose, "_base_prose", return_value=masked):
                 facts = transcript_words._transcript_user_scan(
                     self.config,
                     json.dumps(self.session.rows[-1]).encode(),

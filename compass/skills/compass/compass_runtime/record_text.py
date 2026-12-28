@@ -102,10 +102,11 @@ def _message_title(
     # A slash command is the reader's direction in the harness's markup, every
     # line of which opens with `<` and so reads as empty to `_semantic_line`
     # (DRC-4764). `records`' note on the command tags is the other half.
-    command = prompt_words.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words._base_direction(config, text) if harness == "claude" else None  # noqa: SLF001
     if command is None:
         return _semantic_line(text, limit)
-    return redaction_rows.safe_text(command, limit)
+    shown = redaction_rows._base_text(command, limit)  # noqa: SLF001
+    return redaction_rows.HEADERS.cover(shown, prompt_words.unframed(text))
 
 
 def _message_words(config: RuntimeConfig, text: str, harness: str) -> str:
@@ -115,8 +116,10 @@ def _message_words(config: RuntimeConfig, text: str, harness: str) -> str:
     field allowlist does not name it. Why it exists, in its own amendment:
     docs/design-reading-a-session.md#amended-2026-10-01-a-reading-sees-the-readers-whole-message
     """
-    command = prompt_words.command_direction(config, text) if harness == "claude" else None
-    return redaction_rows.safe_text(" ".join((command or text).split()), READER_WORDS_CAP_CHARS)
+    command = prompt_words._base_direction(config, text) if harness == "claude" else None  # noqa: SLF001
+    line = " ".join((command or text).split())
+    shown = redaction_rows._base_text(line, READER_WORDS_CAP_CHARS)  # noqa: SLF001
+    return redaction_rows.HEADERS.cover(shown, prompt_words.unframed(text))
 
 
 def _semantic_line(text: str, limit: int) -> str:

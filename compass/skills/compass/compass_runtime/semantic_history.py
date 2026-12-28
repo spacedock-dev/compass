@@ -580,10 +580,14 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
         at = session.get("last_activity")
         if not harness or not sid or not isinstance(at, (int, float)):
             continue
-        exact = "\n".join(
-            rows.safe_text(line, RESULT_DETAIL_CAP_CHARS) for line in output.splitlines()
+        # Every reader below filters these lines again, so each covers its own answer.
+        lines = "\n".join(
+            rows._base_text(line, RESULT_DETAIL_CAP_CHARS)  # noqa: SLF001
+            for line in output.splitlines()
         )[:RESULT_DETAIL_CAP_CHARS]
-        summary = rows.safe_text(" ".join(exact.split()), 112)
+        exact = rows.HEADERS.cover(lines, output)[:RESULT_DETAIL_CAP_CHARS]
+        summary = rows._base_text(" ".join(lines.split()), 112)  # noqa: SLF001
+        summary = rows.HEADERS.cover(summary, output)
         event_id = f"final:{harness}:{sid}:{float(at):.6f}"
         # `last_activity` is the file's mtime, which a Codex rollout's trailing bookkeeping moves
         # past `task_complete`: measured 62 ms on a real rollout. Dated there, the answer read as
@@ -613,12 +617,15 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
             "detail": exact,
             "source_session": {"harness": harness, "sid": sid},
         }
-        required = _AUTHORIZATION_REQUIRED_RE.search(exact)
-        question = _AUTHORIZATION_QUESTION_RE.search(exact)
+        required = _AUTHORIZATION_REQUIRED_RE.search(lines)
+        question = _AUTHORIZATION_QUESTION_RE.search(lines)
         if required and question:
             fact["authorization_request"] = {
                 "kind": "push_pr",
-                "question": rows.safe_text(question.group(0), 240),
+                "question": rows.HEADERS.cover(
+                    rows._base_text(question.group(0), 240),  # noqa: SLF001
+                    output,
+                ),
                 "status": "open",
             }
         found.append(

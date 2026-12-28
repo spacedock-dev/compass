@@ -846,12 +846,13 @@ class PlanSummarySpeedTest(SummaryHarness):
             mock.patch.object(
                 sources.Sources, "read_brief", autospec=True, side_effect=read_brief
             ) as briefs,
-            mock.patch.object(rows, "redact_secrets", side_effect=rows.redact_secrets) as redact,
+            mock.patch.object(rows, "_base_secrets", side_effect=rows._base_secrets) as redact,
         ):
             summary = publish.session_summary(str(self.home), lane="hull")
         self.assertEqual(summary, EXPECTED.rstrip("\n"))
         self.assertEqual([call.args[1] for call in briefs.call_args_list], ["hull.md"])
         scanned = [str(call.args[0]) for call in redact.call_args_list]
+        self.assertTrue(scanned)
         self.assertFalse(any("Unrelated" in text or "Other lane" in text for text in scanned))
 
     def test_a_dense_log_and_a_full_brief_folder_fit_the_harness_limit(self) -> None:

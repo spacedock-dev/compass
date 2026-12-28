@@ -147,11 +147,7 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
         if walked:
             return rows.redact_project_label("/".join(walked[-PROJECT_SEGMENT_CAP:]), clipped=False)
     # Splitting first can discard the prefix that identifies a dashed credential.
-    label = rows.redact_project_label(label, clipped=False)
-    cut = "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
-    # The cut can land inside a comment. The project page accepts a label only
-    # when the filter leaves it unchanged, so the cut form settles here.
-    return rows.redact_project_label(cut) if cut != label else label
+    return rows.redact_label_end(label, PROJECT_SEGMENT_CAP)
 
 
 # A directory name may itself contain the separator the encoding uses, so the

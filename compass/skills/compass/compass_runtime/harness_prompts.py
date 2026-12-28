@@ -674,8 +674,11 @@ def instruction_line(
     at: float | None,
     *,
     limit: int = INSTRUCTION_CAP_CHARS,
+    source: str | None = None,
 ) -> dict[str, Any] | None:
     """One published line-2 reading, bounded, or nothing.
+
+    ``source`` is the prompt ``text`` was made from, when that is not ``text`` itself.
 
     ``label`` is what the page prefixes the line with — the reason a stale or
     second-hand line is survivable at all — so a reading with no label is not
@@ -689,7 +692,8 @@ def instruction_line(
     so this cannot truncate what rendering already bounded. The same reasoning,
     and the same `+ 1`, guards line 1 in `codex_transcripts.codex_instruction`.
     """
-    bounded = rows.safe_text(text, limit + 1).strip()
+    bounded = rows._base_text(text, limit + 1).strip()  # noqa: SLF001
     if not bounded or not label:
         return None
+    bounded = rows.HEADERS.cover(bounded, source or str(text))
     return {"label": label, "text": bounded, "at": at if at and at > 0 else 0}

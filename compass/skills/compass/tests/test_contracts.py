@@ -3240,7 +3240,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.programs",
         },
         "compass_runtime.harness_prompts": {"compass_runtime.redaction"},
-        "compass_runtime.value_scrub": {"compass_runtime.redaction.patterns"},
+        "compass_runtime.value_scrub": {
+            # An answer whose echoes were scrubbed still has its headers covered, once, at the end.
+            "compass_runtime.redaction",
+            "compass_runtime.redaction.patterns",
+        },
         "compass_runtime.redaction": set(),
         "compass_runtime.redaction.direction": {
             "compass_runtime.redaction.output",

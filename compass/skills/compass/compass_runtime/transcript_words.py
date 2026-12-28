@@ -175,8 +175,11 @@ def transcript_window_words(
             previous = found.get(key)
             if previous is not None and previous[0] != signature:
                 ambiguous.add(key)
-            fact[record_text.READER_WORDS_FIELD] = redaction_rows.safe_text(
+            shown = redaction_rows._base_text(  # noqa: SLF001
                 " ".join(masked.split()), record_text.READER_WORDS_CAP_CHARS
+            )
+            fact[record_text.READER_WORDS_FIELD] = redaction_rows.HEADERS.cover(
+                shown, prompt_words.unframed(text)
             )
             found[key] = (signature, fact)
     except OSError:
@@ -271,7 +274,8 @@ def transcript_message_words(  # noqa: C901, PLR0912 - source identity and reten
                     found.pop(key, None)
                 continue
             signatures[key] = signature
-            words = message_events.whole_message_words(config, record, harness, len(raw))
+            # The reading masks these again (`reading_prompt._wider_messages`) and covers them.
+            words, _ = message_events.unfinished_words(config, record, harness, len(raw))
             total = len(words)
             words = words.encode("utf-8")[:max_bytes].decode("utf-8", "ignore")
             found[key] = {"id": key[0], "at": key[1], "words": words, "total": total}
@@ -335,10 +339,10 @@ def _agent_whole_words(record: dict[str, Any], size: int) -> str | None:
     full = message_records.parse_message_record(record, cap=size)
     if full is None or len(full["text"]) > FINAL_WORDS_MAX_CHARS:
         return None
-    words = redaction_rows.safe_text(
-        " ".join(prose.mask_prose(full["text"]).split()), FINAL_WORDS_MAX_CHARS + 1
-    )
-    return words if len(words) <= FINAL_WORDS_MAX_CHARS else None
+    masked = " ".join(prose._base_prose(full["text"]).split())  # noqa: SLF001
+    shown = redaction_rows._base_text(masked, FINAL_WORDS_MAX_CHARS + 1)  # noqa: SLF001
+    words = redaction_rows.HEADERS.cover(shown, full["text"])
+    return words if max(len(shown), len(words)) <= FINAL_WORDS_MAX_CHARS else None
 
 
 def _final_status(record: dict[str, Any], sid: str, uuid: Any) -> str:
@@ -676,10 +680,10 @@ def _read_first_prompt_words(
             None if peer is not None else message_records.parse_reader_record(record, cap=bound)
         )
         text = peer[0] if peer is not None else str((message or {}).get("text") or "")
-        command = prompt_words.command_direction(config, text) if peer is None else None
+        command = prompt_words._base_direction(config, text) if peer is None else None  # noqa: SLF001
         cut = prompt_words.command_cut(text) if command else False
         text = command or text
-    words, clipped = _goal_words(text)
+    words, clipped = _unfinished_goal_words(text)
     if not words:
         return None
     fields = {
@@ -689,14 +693,16 @@ def _read_first_prompt_words(
     return fields, words, cut or clipped
 
 
-def _goal_words(text: str) -> tuple[str, bool]:
-    folded = " ".join(prose.mask_prose(text).split())
-    offered = redaction_rows.safe_text(folded, record_text.READER_WORDS_CAP_CHARS)
+def _unfinished_goal_words(text: str) -> tuple[str, bool]:
+    """Words for the goal menu alone. `annotation_prompts` masks them again and covers its answer
+    ([why](docs/design-redaction.md#header-masks-go-on-last))."""
+    folded = " ".join(prose._base_prose(text).split())  # noqa: SLF001
+    offered = redaction_rows._base_text(folded, record_text.READER_WORDS_CAP_CHARS)  # noqa: SLF001
     # Turning bidi controls into spaces can expose another value to mask.
     # A completed marker can cross the cap without losing a single word.
     clipped = len(
         offered
-    ) >= record_text.READER_WORDS_CAP_CHARS and offered != redaction_rows.safe_text(
+    ) >= record_text.READER_WORDS_CAP_CHARS and offered != redaction_rows._base_text(  # noqa: SLF001
         folded, len(folded) * len(patterns.SECRET_MARKER) + 1
     )
     return offered, clipped
@@ -826,8 +832,9 @@ def _complete_request_digest(source: DirectionText) -> str:
     """Only a complete, redacted request can prove these exact words were asked."""
     if source.cut or not source.text.strip():
         return ""
-    masked = prose.mask_prose(source.text)
-    normalised = redaction_rows.safe_text(masked, len(masked) * len(patterns.SECRET_MARKER) + 1)
+    masked = prose._base_prose(source.text)  # noqa: SLF001
+    shown = redaction_rows._base_text(masked, len(masked) * len(patterns.SECRET_MARKER) + 1)  # noqa: SLF001
+    normalised = redaction_rows.HEADERS.cover(shown, source.text)
     return hashlib.sha256(
         json.dumps(normalised, ensure_ascii=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -941,7 +948,7 @@ def _transcript_user_scan(
             goal_sources[fact_id] = source
             # This uncached menu-only arm sees raw separators before masking;
             # the default Analyze words and its cache remain unchanged.
-            offered, clipped = _goal_words(source_words.text)
+            offered, clipped = _unfinished_goal_words(source_words.text)
             fact[record_text.READER_WORDS_FIELD] = offered
             fact[records.GOAL_SOURCE_CUT_FIELD] = source_words.cut or clipped
         key = (str(fact["fact_id"]), str(fact.get(record_text.READER_WORDS_FIELD) or ""))
@@ -1204,6 +1211,7 @@ def _direction_signature(record: Any, harness: str) -> bytes:
 
 
 def _direction_words(config: RuntimeConfig, record: Any, harness: str) -> DirectionText:
+    """The words of one record, which every caller filters and covers in an answer of its own."""
     if harness in transcript_lookup.DIRECTION_HARNESSES:
         direction = transcripts.antigravity_direction(record)
         return DirectionText(direction.text if direction and not direction.truncated else "")
@@ -1212,7 +1220,7 @@ def _direction_words(config: RuntimeConfig, record: Any, harness: str) -> Direct
     if not message:
         return DirectionText("")
     text = str(message["text"])
-    command = prompt_words.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words._base_direction(config, text) if harness == "claude" else None  # noqa: SLF001
     return (
         DirectionText(command, extraction.cut or prompt_words.command_cut(text))
         if command

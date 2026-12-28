@@ -513,10 +513,10 @@ def _scan(
             pasted = harness_prompts.strip_paste_wrapper(text)
             cap = harness_prompts.INSTRUCTION_CAP_CHARS
             # `claude_data.session_instruction`'s line, and `transcripts.first_prompt`'s.
-            line = harness_prompts.instruction_line(
-                "asked", prompt_words.prompt_title(config, text.strip(), cap), 1.0
-            )
-            first = prompt_words.prompt_title(config, text, cap)
+            asked = text.strip()
+            title = prompt_words._base_title(config, asked, cap)  # noqa: SLF001
+            said = prompt_words.unframed(asked)
+            line = harness_prompts.instruction_line("asked", title, 1.0, source=said)
             out.append(
                 _Message(
                     here,
@@ -525,7 +525,7 @@ def _scan(
                     digest(pasted) if whole else None,
                     folded_digest(pasted) if whole else None,
                     str(line["text"]) if line else "",
-                    rows.safe_text(first, cap + 1) if first else "",
+                    prompt_words.bounded_title(config, text, cap),
                 )
             )
     return out, position

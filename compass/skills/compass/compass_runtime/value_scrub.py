@@ -13,6 +13,7 @@ from functools import lru_cache
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
 
+from .redaction import rows
 from .redaction.patterns import _MASK_AUTH_WORDS, _SECRET_MARKER
 
 if TYPE_CHECKING:
@@ -171,14 +172,24 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
 
-    Values that carry an `added` list are searched for first, then that list on what is left.
+    Values that carry an `added` list are searched for first, then that list on what is left. A
+    caller that filters the answer again calls `_base_scrub`, and `finished` on its own answer.
     """
-    first = _scrub(text, values, prose=prose)
+    first = _base_scrub(text, values, prose=prose)
     added = getattr(values, "added", ())
-    return _scrub(first.text, added, prose=prose) if added and first.complete else first
+    return _base_scrub(first.text, added, prose=prose) if added and first.complete else first
 
 
-def _scrub(text: str, values: Iterable[str], *, prose: bool) -> Scrubbed:
+def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
+    """`shown`, which every older filter has read, with the header values covered: those in the
+    `added` list of `values`, and those `source` names a header for."""
+    echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
+    if not echoed.complete:
+        return echoed
+    return Scrubbed(rows.HEADERS.cover(shown, source, echoed=echoed.text), complete=True)
+
+
+def _base_scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     spellings = set().union(*map(_spellings, values))
     if not spellings:
         return Scrubbed(text, complete=True)

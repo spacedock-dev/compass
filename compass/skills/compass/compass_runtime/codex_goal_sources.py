@@ -226,12 +226,10 @@ class _Latest:
         text: str,
         at: float,
     ) -> None:
-        title = prompt_words.prompt_title(
+        title = prompt_words.bounded_title(
             config, text.strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS
         )
-        if at != self.row.get("prompt_at") or rows.safe_text(
-            title, harness_prompts.PROMPT_TITLE_CAP_CHARS + 1
-        ).strip() != self.row.get("title"):
+        if at != self.row.get("prompt_at") or title.strip() != self.row.get("title"):
             self.done = True
         elif fact is not None or record.get("type") == "response_item":
             self.done, self.source = True, fact
@@ -401,8 +399,9 @@ class _Audit:
                     excerpt = transcript_words._direction_words(  # noqa: SLF001 - same picker admission
                         self.config, record, "codex"
                     )
-                    self.words[key] = rows.safe_text(
-                        " ".join(prose.mask_prose(excerpt.text).split()),
+                    # As `transcript_words._unfinished_goal_words` leaves them for the goal menu.
+                    self.words[key] = rows._base_text(  # noqa: SLF001
+                        " ".join(prose._base_prose(excerpt.text).split()),  # noqa: SLF001
                         self.config.annotation_goal_cap_chars,
                     )
         if latest is not None and not latest.done:

@@ -166,9 +166,11 @@ def admit_lane_id(word: str, *, fold: bool) -> str | None:
 
 def lane_mentions(word: str, *, fold: bool) -> tuple[str, ...]:
     """Every lane-ID-shaped word in source text, read after secrets are masked."""
-    text = rows.redact_secrets(word)
+    text = rows._base_secrets(word)  # noqa: SLF001
     if fold:
-        text = rows.redact_secrets(folded(text))
+        text = rows._base_secrets(folded(text))  # noqa: SLF001
+        word = folded(word)
+    text = rows.HEADERS.cover(text, word)
     words = (part for part in _LANE_TOKEN.findall(text) if is_safe_lane_id(part))
     return tuple(dict.fromkeys(words))
 

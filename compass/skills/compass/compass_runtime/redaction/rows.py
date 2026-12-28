@@ -534,6 +534,31 @@ def redact_project_label(
     return settled(text, base, HEADERS.cover_label)
 
 
+def redact_label_end(text: str, segments: int) -> str:
+    """The last `segments` dash-joined parts of a label, which the whole label is masked for first.
+
+    The older masks are read on the whole and again on the part, with no header mask between them
+    ([why](docs/design-redaction.md#header-masks-go-on-last))."""
+    whole = _base_label(text, clipped=False)
+    covered = redact_project_label(text, clipped=False)
+    end = "-".join(whole.split("-")[-segments:])
+    if end == whole:
+        return covered
+    first = len(whole) - len(end)
+    # Two equal texts have no mask between them, which `_mask_intervals` reads as all of one.
+    added = _mask_intervals(whole, covered) if covered != whole else []
+    hidden = [
+        _secret_span(max(0, span.body_first - first), span.body_last - first, _SECRET_MARKER)
+        for span in added
+        if span.body_last > first
+    ]
+    if (older := _base_label(end)) != end:
+        hidden += _mask_intervals(end, older)
+    # The cut can land inside a comment. The project page accepts a label only
+    # when the filter leaves it unchanged, so the cut form settles here.
+    return redact_project_label(_write_marked(end, hidden))
+
+
 def settled(text: str, base: Callable[[str], str], cover: Callable[[str], str]) -> str:
     """`base`, then `cover`, until neither changes the answer. A label or a stored row is looked up
     and saved by what this filter makes of it, so its own answer has to pass unchanged."""

@@ -1,7 +1,7 @@
 """Header values masked last, over an answer every older reading has finished.
 
-An older reading can need any piece of the text as its cue, so nothing here runs inside one. Each
-published function finishes first. This then covers text still in view and never brings any back
+An older reading can need any piece of the text as its cue, so nothing here runs inside one. A
+published function, or a caller that filters twice, finishes first. This then covers that one answer
 ([why](docs/design-redaction.md#header-masks-go-on-last)).
 """
 
@@ -269,18 +269,23 @@ class HeaderMasks:
         for part in shown.split(_SECRET_MARKER):
             open_at = at
             for piece in _PIECE.finditer(shown, at, at + len(part)):
-                i = bisect_left(pieces, piece[0])
-                # An older mask can have taken the end of this one.
-                cut = piece.end() == at + len(part) < len(shown)
-                if i == len(pieces) or not (
-                    pieces[i].startswith(piece[0]) if cut else pieces[i] == piece[0]
-                ):
-                    continue
-                lead = shown[open_at : piece.start()]
-                placed = (at or open_at) and not lead.strip(" \t\r\n\"'")
-                if placed or piece.start() in after or self._key(piece[0]):
-                    yield piece.span()
-                    open_at = piece.end()
+                # A cookie's value stands after a name of its own.
+                named = piece.start() + piece[0].rfind("=") + 1
+                for first in dict.fromkeys((piece.start(), named)):
+                    word = shown[first : piece.end()]
+                    i = bisect_left(pieces, word)
+                    # An older mask can have taken the end of this one.
+                    cut = piece.end() == at + len(part) < len(shown)
+                    if not word or i == len(pieces):
+                        continue
+                    if not (pieces[i].startswith(word) if cut else pieces[i] == word):
+                        continue
+                    lead = shown[open_at : piece.start()]
+                    placed = (at or open_at) and not lead.strip(" \t\r\n\"'")
+                    if placed or piece.start() in after or self._key(word):
+                        yield first, piece.end()
+                        open_at = piece.end()
+                    break
             at += len(part) + len(_SECRET_MARKER)
 
     def _kept(self, text: str, added: list[_SecretSpan]) -> list[_SecretSpan]:
@@ -306,9 +311,16 @@ class HeaderMasks:
             added = added + [_secret_span(s.body_first, s.body_last, _SECRET_MARKER) for s in lost]
         return added
 
-    def cover(self, shown: str, source: str | Sequence[str]) -> str:
-        """`shown` with every header value of `source`, a text or a command's words, covered."""
+    def cover(self, shown: str, source: str | Sequence[str], *, echoed: str | None = None) -> str:
+        """`shown` with every header value of `source`, a text or a command's words, covered.
+
+        `shown` is a finished answer. A caller that filters it again asks for the older answers,
+        which have no mask of this module, and covers its own once
+        ([why](docs/design-redaction.md#header-masks-go-on-last)). `echoed` is `shown` without the
+        header values a command held."""
         added = self._added(shown, source)
+        if echoed is not None and echoed != shown:
+            added = added + _mask_intervals(shown, echoed)
         return _write_marked(shown, self._kept(shown, added)) if added else shown
 
     def cover_words(self, shown: list[str], words: list[str]) -> list[str]:

@@ -367,7 +367,8 @@ def _message(
     if fact is None:
         return _relayed(raw, record, harness, sid)
     # The pages' ids remain canonical, but their reading-specific word caps are not a source cap.
-    words = message_events.whole_message_words(config, record, harness, len(raw))
+    # `session_summary._message_text` masks these again and covers its answer.
+    words, _ = message_events.unfinished_words(config, record, harness, len(raw))
     title = str(fact["summary"])
     kind = "person" if fact["type"] == "user_message" else "agent"
     return SourceEntry(
@@ -415,7 +416,8 @@ def _relayed(raw: bytes, record: dict[str, Any], harness: str, sid: str) -> Sour
         or not harness_prompts.injected_prompt(text, harness)
     ):
         return None
-    words = redaction_rows.safe_text(" ".join(prose.mask_prose(text).split()), len(raw))
+    masked = " ".join(prose._base_prose(text).split())  # noqa: SLF001
+    words = redaction_rows._base_text(masked, len(raw))  # noqa: SLF001
     if not words:
         return None
     event: dict[str, Any] = {"at": at, "title": RELAYED_TITLE, "harness": harness, "sid": sid}
