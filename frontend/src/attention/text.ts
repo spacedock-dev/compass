@@ -184,12 +184,17 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
     // understates a turn a success split in two.
     const count = detail.failures == null ? detail.errors : detail.failures;
     const what = tool ? `${tool} failed` : 'Tool failures reported';
+    const note = detail.recovered === true ? 'Later calls worked' : '';
+    if (detail.triesOnly === true) {
+      const tries = `${String(detail.errors)} failed tries in a row`;
+      return { text: tool ? `${tries} (most recently ${tool})` : tries, note };
+    }
     return {
       text:
         detail.barren === true
           ? `${what} ${String(count)} times, nothing succeeded`
           : `${what} ${String(count)} times`,
-      note: detail.recovered === true ? 'Later calls worked' : '',
+      note,
     };
   }
   if (signal.kind === 'quota') {

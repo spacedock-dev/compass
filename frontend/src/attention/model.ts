@@ -33,6 +33,8 @@ export interface Detail {
   readonly task?: Row;
   readonly errors?: number;
   readonly recovered?: boolean;
+  /* Calls sent together and no turn total: only the run of tries may be counted. */
+  readonly triesOnly?: boolean;
   readonly failures?: number;
   readonly barren?: boolean;
   readonly tool?: string;
@@ -355,6 +357,7 @@ function loopSignal(session: Row, sourceIndex: number): Signal | null {
     ...(failures !== null && failures > errors ? { failures } : {}),
     ...(loop['barren'] === true ? { barren: true } : {}),
     ...(loop['recovered'] === true ? { recovered: true } : {}),
+    ...(loop['together'] === true && failures === null ? { triesOnly: true } : {}),
     ...(tool ? { tool } : {}),
   };
   return { kind: 'loop', section: 'risk', sourceIndex, detail };

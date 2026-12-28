@@ -504,6 +504,30 @@ export const RecoveredFailuresSayLaterCallsWorked: Story = {
   },
 };
 
+/* A transcript read from partway through a turn has no turn total, so calls sent together are
+   counted only as tries. */
+export const PartlyReadTurnCountsOnlyTries: Story = {
+  args: {
+    rows: [
+      {
+        ...claude,
+        sid: 'partial',
+        title: 'Run the checks',
+        state: 'idle',
+        loop: { errors: 4, tool: 'Bash', together: true },
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('heading', { name: 'Run the checks' });
+    const worth = lane(canvasElement, 'risk');
+    const [said] = worth.getAllByText('4 failed tries in a row');
+    await expect(said).toBeVisible();
+    await expect(worth.queryByText(/this turn|failed 4 times/i)).toBeNull();
+  },
+};
+
 export const QueuesAndBadge: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

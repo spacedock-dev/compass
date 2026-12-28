@@ -164,4 +164,10 @@ describe('the failed-call callout', () => {
       '9 tool calls failed this turn. The longest run was 4 failed tries in a row.',
     );
   });
+
+  it('claims no turn total for a turn whose start was never read', () => {
+    expect(loopNote({ errors: 4, together: true, tool: 'Bash' })).toBe(
+      '4 failed tries in a row (most recently Bash). Check the agent is working the problem rather than repeating the failure.',
+    );
+  });
 });

@@ -181,11 +181,15 @@ export function observeSession(
     typeof loopFailures === 'number' && Number.isInteger(loopFailures) && loopFailures > errors
       ? loopFailures
       : 0;
-  // Calls sent together are one try, so the run no longer counts calls.
+  // Calls sent together are one try, so the run no longer counts calls. Without the turn total
+  // (its start was never read), the run of tries is all there is to say.
   const together = loop?.['together'] === true;
+  const tries = `${String(errors)} failed tries in a row`;
+  const grouped = !Number.isInteger(loopFailures)
+    ? tries
+    : `${String(failures || errors)} failures this turn` + (errors > 1 ? ` · ${tries}` : '');
   const run = together
-    ? `${String(failures || errors)} failures this turn` +
-      (errors > 1 ? ` · ${String(errors)} failed tries in a row` : '')
+    ? grouped
     : `${String(errors)} tool failures in a row` +
       (failures ? ` · ${String(failures)} failures this turn` : '');
   const stuck = errors ? run + (loop?.['recovered'] === true ? ' · later calls worked' : '') : '';

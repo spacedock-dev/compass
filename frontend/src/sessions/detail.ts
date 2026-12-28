@@ -238,8 +238,10 @@ export function loopNote(loop: unknown): string {
       : 'Check the agent is working the problem rather than repeating the failure.';
   if (loop['barren'] === true)
     return `${String(total)} ${calls} failed this turn and none succeeded${tool}. ${advice}`;
-  // Calls sent together are one try, so the run no longer counts calls.
+  // Calls sent together are one try, so the run no longer counts calls. Without the turn total
+  // (its start was never read), the run of tries is all there is to say.
   if (loop['together'] === true) {
+    if (failures === null) return `${String(errors)} failed tries in a row${tool}. ${advice}`;
     const run = errors > 1 ? ` The longest run was ${String(errors)} failed tries in a row.` : '';
     return `${String(total)} ${calls} failed this turn${tool}.${run} ${advice}`;
   }

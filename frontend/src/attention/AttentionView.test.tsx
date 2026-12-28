@@ -170,6 +170,25 @@ describe('the four queues', () => {
     expect(document.body.textContent).toContain('Bash failed 4 times · Later calls worked');
   });
 
+  it.each([
+    [{ errors: 4, together: true, tool: 'Bash' }, '4 failed tries in a row (most recently Bash)'],
+    [{ errors: 4, together: true }, '4 failed tries in a row'],
+    [
+      { errors: 4, together: true, recovered: true },
+      '4 failed tries in a row · Later calls worked',
+    ],
+    [{ errors: 4, failures: 4, together: true, tool: 'Bash' }, 'Bash failed 4 times'],
+    [{ errors: 4, failures: 9, together: true, tool: 'Bash' }, 'Bash failed 9 times'],
+    [{ errors: 4, tool: 'Bash' }, 'Bash failed 4 times'],
+  ])('claims a count of calls only where one is known: %o', async (loop, words) => {
+    const board = attentionBoard() as { sessions: Record<string, unknown>[] };
+    const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
+    Object.assign(gate, { loop });
+    await open(board);
+    expect(document.body.textContent).toContain(words);
+    if (!words.startsWith('Bash')) expect(document.body.textContent).not.toMatch(/failed 4 times/);
+  });
+
   it('keeps a lower-priority signal on the subject that outranks it, labelled, rather than erasing it', async () => {
     const board = attentionBoard() as { sessions: Record<string, unknown>[] };
     const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
