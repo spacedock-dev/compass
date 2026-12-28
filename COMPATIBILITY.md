@@ -312,7 +312,7 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled 26a58398e..bc4a4b1db across eighteen runtime files split by subject, the Codex parser
-     stamp's file list, the arc skill, the redaction composition check, the macOS jobs becoming
-     optional in CI, and flaky-test records. -->
-<!-- docs-synced-through: bc4a4b1db (2026-12-24) -->
+<!-- Reconciled bc4a4b1db..63a674df0 across the service header masks, small words in explanations,
+     the uncommitted-work row and the reason a session needs you, goal refusals, the frontend
+     dependency updates and release 3.11.1. -->
+<!-- docs-synced-through: 63a674df0 (2026-12-29) -->
