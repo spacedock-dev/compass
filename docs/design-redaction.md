@@ -101,6 +101,19 @@ own. No case may show a value its record hides, glued or not. A value that only 
 because a shorter mask moved a clip does not count when no cue ever covered it. The check does not
 follow ordinary words brought back before the output cut either.
 
+A login inside another command's quoted option can also bring back a few older characters, when its
+quoting is unusual. The output cut counts the values an earlier, narrower reading found, and the
+text is masked with the wider one. When only the wider reading hides a value shorter than the
+marker, the line grows after the cut was counted. `redis-cli -e"mysql -a 'VALUE" x`, run as one
+script, shows one to three more characters for a value of four to eight. Of 20,000 generated
+commands with scrambled quotes, 58 showed more than the filter before the wider reading did, 26
+characters at most. In 18 the end of the output held a typed value that filter had covered or left
+out, mostly where it hid the whole line.
+
+Counting more of the values was tried. It fixed the short commands, but the cut depends on every
+value counted, so in rarer ones it moved back over text that was already left out. The limit is
+accepted.
+
 Cases that revealed a value before the check existed stay in the record, counted by family and
 surface under `revealed`. Once hidden, they have to leave it. A count can still rise when a cue
 starts to be masked alone and its neighbours do not follow.

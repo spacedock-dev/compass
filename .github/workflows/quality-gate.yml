@@ -180,7 +180,8 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.jobs)['runtime-floor']
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The nightly composition check needs more than a pull request's legs do.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
     strategy:
       fail-fast: false # a red leg must not hide the others
       matrix:
@@ -213,10 +214,12 @@ jobs:
           SEED: ${{ github.run_id }}
         run: python3 -m compass.skills.compass.tests.test_redaction_corpus --seed "$SEED"
       # On the shortest leg (124 s on 2026-12-22, against 521 s for the leg above), because every
-      # case takes minutes. Its own limit names this step if it hangs.
+      # case takes minutes. Its own limit names this step if it hangs. It took 234 to 400 s here until
+      # the header masks (#2025) added a third more cases and made each slower: 2.2 times as long on
+      # one Mac, and past the 9 minutes it had on 2026-12-28.
       - name: Check every redaction composition
         if: github.event_name == 'schedule' && matrix.suite == 'scripts' && matrix.shard == 2
-        timeout-minutes: 9
+        timeout-minutes: 20
         env:
           SEED: ${{ github.run_id }}
         run: python3 -m compass.skills.compass.tests.test_redaction_compositions --seed "$SEED"
