@@ -4364,6 +4364,8 @@ class _BodyFlow:
         if not isinstance(node, ast.FunctionDef):
             read = self.look(name, node.iter if isinstance(node, ast.For) else node.test, read)
         self.walk(name, node.body, read)  # a callback runs no earlier than this
+        if not isinstance(node, ast.FunctionDef):
+            self.walk(name, node.orelse, read)
         return read
 
     def attempt(self, name: str, node: ast.Try, read: bool) -> bool | None:
@@ -4374,7 +4376,9 @@ class _BodyFlow:
         entry = read or self.opens_with_a_read(node.body)
         for handler in node.handlers:
             after = either(after, self.walk(name, handler.body, entry))
-        return self.walk(name, node.finalbody, after) if node.finalbody else after
+        # It runs on every way out, the body's own `return` and an uncaught error included.
+        ended = self.walk(name, node.finalbody, entry)
+        return None if after is None or ended is None else after or ended
 
     def opens_with_a_read(self, body: list[ast.stmt]) -> bool:
         """Whether the first statement cannot finish its expression without reading."""
@@ -4696,6 +4700,14 @@ class RejectedPostDrainTest(unittest.TestCase):
             ),
             (
                 "def do_POST(self):\n try:\n  int('x')\n except ValueError:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  return\n finally:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n for x in ():\n  pass\n else:\n  self._send(b'')",
                 {"do_POST": ["_send"]},
             ),
             (
