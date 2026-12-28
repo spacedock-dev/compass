@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import errno
 import importlib.util
 import json
 import os
@@ -38,6 +39,7 @@ from compass_runtime import (
     held_directories,
     model_runners,
     observer,
+    plan_files,
     reading_policy,
     reading_source_stream,
     record_pages,
@@ -63,6 +65,76 @@ UUID = "12345678-1234-1234-1234-123456789abc"
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+@unittest.skipIf(os.name == "nt", "POSIX directory descriptors")
+class HeldWalkLimitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        # Resolved, so no link above the fixture counts towards the walk's own.
+        self.root = Path(home.name).resolve()
+        (self.root / "here").symlink_to(".")
+
+    def through(self, links: int) -> str:
+        return os.path.join(str(self.root), *["here"] * links)
+
+    def test_a_reader_is_never_shown_a_work_map_file_another_account_owns(self) -> None:
+        source = self.root / "notes.md"
+        source.write_bytes(b"notes")
+        policy = plan_files.PlanPathPolicy()
+        self.assertEqual(b"notes", plan_files.read_plan_source(str(source), policy, 16))
+        theirs, owned = source.stat(), held_directories._owned
+        with (
+            mock.patch.object(
+                held_directories,
+                "_owned",
+                side_effect=lambda info: owned(info) and not os.path.samestat(info, theirs),
+            ),
+            self.assertRaises(plan_files.PlanReadError) as refused,
+        ):
+            plan_files.read_plan_source(str(source), policy, 16)
+        self.assertEqual(plan_files.PlanRefusal.NOT_REGULAR, refused.exception.reason)
+
+    def test_a_reader_reaches_a_folder_through_40_links_and_not_41(self) -> None:
+        for walk in (held_directories._directory_fd, notify_hook._directory_fd):
+            with self.subTest(walk=walk.__module__):
+                fd = walk(self.through(40))
+                self.addCleanup(os.close, fd)
+                self.assertTrue(os.path.samestat(os.fstat(fd), self.root.stat()))
+                with self.assertRaises(OSError) as refused:
+                    os.close(walk(self.through(41)))
+                self.assertEqual(errno.ELOOP, refused.exception.errno)
+
+    def test_a_refused_folder_walk_leaves_no_folder_open(self) -> None:
+        held: set[int] = set()
+        real_open, real_dup, real_close = os.open, os.dup, os.close
+
+        def opened(*args: Any, **kwargs: Any) -> int:
+            fd = real_open(*args, **kwargs)
+            held.add(fd)
+            return fd
+
+        def duplicated(source: int) -> int:
+            fd = real_dup(source)
+            held.add(fd)
+            return fd
+
+        def closed(fd: int) -> None:
+            held.discard(fd)
+            real_close(fd)
+
+        for walk in (held_directories._directory_fd, notify_hook._directory_fd):
+            for path in (str(self.root / "missing"), self.through(41)):
+                with (
+                    self.subTest(walk=walk.__module__, links=path.count("here")),
+                    mock.patch.object(os, "open", opened),
+                    mock.patch.object(os, "dup", duplicated),
+                    mock.patch.object(os, "close", closed),
+                ):
+                    with self.assertRaises(OSError):
+                        walk(path)
+                    self.assertEqual(set(), held)
 
 
 class OwnerIoTest(unittest.TestCase):
