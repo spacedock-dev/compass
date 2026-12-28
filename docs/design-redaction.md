@@ -139,7 +139,8 @@ sixteen. A short value made only of letters stays visible under an empty header,
 
 An added mask ends before a joined separator with another cue after it, because that cue can own
 the next value. A command's earlier reading leaves these masks out, so its title still hides every
-word it used to.
+word it used to. Project labels and selectors leave them out too: a dash or a break there is part of
+a folder's name, and hiding more would make two folders look the same.
 
 A long word after an API key is hidden as the rest of a wrapped key. A file path that starts the next
 line is not: whole words between at least two slashes, or one slash and a file extension. It has to

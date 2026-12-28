@@ -41,6 +41,7 @@ from .patterns import (
 from .recognition import (
     Redactions,
     _inline_secret_matches,
+    _label_bodies,
     _plain_line,
     _Recognition,
     _redaction_spans,
@@ -259,9 +260,9 @@ def _separated_values(
         # Custom schemes need the authorization reader. Cookie and key
         # headers only need the request grammar at the new boundary.
         spans = (
-            Redactions().read(candidate).bodies()
+            _label_bodies(candidate)
             if context.search(candidate)
-            else _request_matches(candidate)
+            else _request_matches(candidate, laid_out=False)
         )
         for span in spans:
             if span.body_first < span.body_last:
@@ -283,7 +284,7 @@ def _value_end(text: str, at: int, *, folded: bool = False) -> int:
 def _cued_values(view: _CueView, cue: str, first: int, last: int) -> Iterator[tuple[int, int]]:
     """What the shared reader masks after `cue` when the value is on the same line."""
     shift = first - len(cue)
-    for span in Redactions().read(cue + view.text[first:last].replace("\n", " ")).bodies():
+    for span in _label_bodies(cue + view.text[first:last].replace("\n", " ")):
         # `cue` is not in the text, so a mask that touches it stops at `first`.
         if span.body_last + shift > first:
             end = _project_value_end(view, span.body_last + shift, {}, [])
@@ -628,7 +629,7 @@ def _read_label(text: str, *, name: bool) -> _LabelRead:
                 body = at + _SECRET_KEEP[match.lastgroup]
                 extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
     if extra or not _plain_line(text):
-        extra = Redactions().read(text).bodies() + extra
+        extra = _label_bodies(text) + extra
     return _LabelRead(decoded, headers, extra)
 
 

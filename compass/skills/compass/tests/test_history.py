@@ -2622,6 +2622,24 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ]
             self.assertEqual(2, len(set(labels)))
 
+    def test_a_reader_keeps_two_ordinary_projects_apart_beside_a_folded_or_dashed_header(
+        self,
+    ) -> None:
+        # A message reads these as a header laid out over two lines. A name never is one.
+        for label in (
+            "docs/ Coo<b>kie</b>:\n flavour={}",
+            "team-Authorization: Cookie:\n flavour={}\n next",
+            "Cookie:\n flavour={}-Cookie: mint=mild",
+            "Authorization:\n flav<b>our</b>={}-Cookie: mint=mild",
+            "<b x -Authorization&#58;&#10; {} -->",
+        ):
+            with self.subTest(label=label):
+                pair = ("Release2025", "Release2026")
+                shown = [redaction_rows.redact_project_label(label.format(end)) for end in pair]
+                self.assertTrue(all(end in one for end, one in zip(pair, shown, strict=True)))
+        selectors = [("Cookie", f"team -Authorization: {end}>") for end in ("roles", "scopes")]
+        self.assertEqual(selectors, [project_context.masked_focus(one) for one in selectors])
+
     def test_a_reader_opens_each_of_two_ordinary_projects_with_its_own_history(self) -> None:
         cue = "team-authorization, "
         for folder, pair, labels in (
