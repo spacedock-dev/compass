@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2700027,
+    "bytes": 2700039,
     "file": "react.html",
-    "sha256": "af1bea988c4fa49a3acee8992e43bd43fab5f965ee25ca07bdd26e9683b1036d"
+    "sha256": "e6db3df578680cc6e903aba289358af8801bcb21bd68fde84f610823fdea0f4a"
   },
   "format": 1,
   "frontend": "react",
@@ -311,7 +311,7 @@
       },
       {
         "file": "frontend/src/attention/reasons.ts",
-        "sha256": "bf53df2ce342636055bd67b6d6b976ffe4a1e48eb9afad53a412f451490c0d95"
+        "sha256": "fd6361c727856bddae6b5c156ff0da2255c247094d6885570073fdae21eb1c45"
       },
       {
         "file": "frontend/src/attention/reports.ts",
