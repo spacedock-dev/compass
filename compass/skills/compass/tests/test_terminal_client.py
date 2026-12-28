@@ -36,23 +36,13 @@ from compass_runtime import (
 )
 
 from . import support
-from .support import HANDLER_MODULES, SERVER_PATH
+from .support import DASHBOARD_MODULES, SERVER_PATH
 from .test_terminal_sessions import PAYLOAD
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 MANIFEST = SERVER_PATH.parents[2] / ".claude-plugin" / "plugin.json"
-HEAVY = (
-    "compass_runtime.cli",
-    "compass_runtime.http_api",
-    "compass_runtime.focused_context",
-    *HANDLER_MODULES,
-    "compass_runtime.aggregate",
-    "compass_runtime.board_rows",
-    "compass_runtime.collection_lanes",
-    "compass_runtime.harness_registry",
-)
 
 
 class FakeDashboard:
@@ -202,7 +192,7 @@ class LightPathTest(unittest.TestCase):
 
         expected = json.loads(MANIFEST.read_text(encoding="utf-8"))["version"]
         self.assertEqual((0, f"{expected}\n"), (done.returncode, done.stdout))
-        loaded = [name for name in HEAVY if f" {name}\n" in done.stderr]
+        loaded = [name for name in DASHBOARD_MODULES if f" {name}\n" in done.stderr]
         self.assertEqual([], loaded)
 
     def test_a_person_asking_for_a_summary_dispatches_without_dashboard_imports(self) -> None:
@@ -1605,7 +1595,7 @@ class SessionsCommandTest(HomeCase):
             f"terminal_client.DEFAULT_PORT = {closed_port()}\n"
             "code = entry.main(['--sessions'])\n"
             "print(code, [m for m in sys.modules if m in "
-            f"{HEAVY!r}])\n"
+            f"{DASHBOARD_MODULES!r}])\n"
         )
         with tempfile.TemporaryDirectory() as home:
             done = subprocess.run(

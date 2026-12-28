@@ -36,7 +36,7 @@ from compass_runtime import (
 )
 from compass_runtime import annotations as annotation_store
 
-from .support import HANDLER_MODULES, SERVER_PATH
+from .support import DASHBOARD_MODULES, SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
 from .test_live_lease_http import LeaseRoute
 from .test_session_goal import CONDITION, set_goal
@@ -797,13 +797,8 @@ sys.path.insert(0, {str(SERVER_PATH.parent)!r})
 from compass_runtime import entry, terminal_client
 with mock.patch.object(terminal_client, 'ensure_dashboard', return_value=terminal_client.Refusal('No board')):
     assert entry.main(['--goal', '--session', 'claude:abc']) == 1
-assert 'compass_runtime.cli' not in sys.modules
-assert 'compass_runtime.focused_context' not in sys.modules
-assert not set({HANDLER_MODULES!r}) & set(sys.modules)
-assert 'compass_runtime.aggregate' not in sys.modules
-assert 'compass_runtime.board_rows' not in sys.modules
-assert 'compass_runtime.collection_lanes' not in sys.modules
-assert 'compass_runtime.harness_registry' not in sys.modules
+loaded = sorted(set({DASHBOARD_MODULES!r}) & set(sys.modules))
+assert not loaded, loaded
 """
         result = subprocess.run(
             [sys.executable, "-c", code], capture_output=True, text=True, check=False

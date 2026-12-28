@@ -31,7 +31,7 @@ from compass_runtime import (
     terminal_footer,
 )
 
-from .support import HANDLER_MODULES, SERVER_PATH
+from .support import DASHBOARD_MODULES, SERVER_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1137,18 +1137,7 @@ class FooterLightPathTest(unittest.TestCase):
         )
         loaded = [
             name
-            for name in (
-                "compass_runtime.cli",
-                "compass_runtime.http_api",
-                "compass_runtime.focused_context",
-                *HANDLER_MODULES,
-                "compass_runtime.aggregate",
-                "compass_runtime.board_rows",
-                "compass_runtime.collection_lanes",
-                "compass_runtime.harness_registry",
-                "http.client",
-                "socket",
-            )
+            for name in (*DASHBOARD_MODULES, "http.client", "socket")
             if f" {name}\n" in done.stderr
         ]
         self.assertEqual([], loaded)
