@@ -3277,6 +3277,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The earlier tail excludes pasted logins and preserves the
             # source cut for wrapped keys. Both rules use the same matchers.
             "compass_runtime.redaction.flags",
+            "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
@@ -3310,6 +3311,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.flags",
             "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
+            # A key joined to a command ends before the program's name.
+            "compass_runtime.redaction.programs",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
         },
