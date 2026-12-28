@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import sys
 import tempfile
@@ -18,9 +19,65 @@ import live_analyze_campaign
 import score_abstention
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tests import test_analyze_campaign as campaign_cases
 else:
     import test_analyze_campaign as campaign_cases
+
+
+class TheCampaignServerSwapsBothExecutors(unittest.TestCase):
+    """`main` swaps `claude_exec` and `codex_exec` before the board starts, and puts them back."""
+
+    def setUp(self) -> None:
+        score_abstention._runtime()
+        self.cli = importlib.import_module("compass_runtime.cli")
+        self.runners = importlib.import_module("compass_runtime.model_runners")
+        # Recording stubs stand where the real executors were, so a call that gets past the
+        # campaign is counted and no model or program is ever reached.
+        self.claude = mock.Mock(return_value=("", "ok"))
+        self.codex = mock.Mock(return_value=("", "ok"))
+        verified = SimpleNamespace(path="never-executed-claude", identity=())
+        for patcher in (
+            mock.patch.object(self.runners, "claude_exec", self.claude),
+            mock.patch.object(self.runners, "codex_exec", self.codex),
+            mock.patch.object(
+                score_abstention,
+                "verify_claude_binary",
+                return_value=contextlib.nullcontext(verified),
+            ),
+            mock.patch.object(analyze_campaign, "Campaign"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_board(self, board: Callable[[], None]) -> None:
+        def stand_in(_args: list[str]) -> int:
+            board()
+            return 0
+
+        with mock.patch.object(self.cli, "main", side_effect=stand_in) as served:
+            self.assertEqual(0, live_analyze_campaign.main([]))
+        served.assert_called_once_with([])
+        self.assertIs(self.claude, self.runners.claude_exec)
+        self.assertIs(self.codex, self.runners.codex_exec)
+
+    def test_a_claude_call_from_the_board_goes_through_the_campaign(self) -> None:
+        def board() -> None:
+            # A prompt of the caller's own is one the campaign refuses before it charges.
+            with self.assertRaisesRegex(ledger.LedgerError, "substituted executor"):
+                self.runners.claude_exec(None, "prompt", output_cap_bytes=1, system_prompt="x")
+
+        self.run_board(board)
+        self.claude.assert_not_called()
+
+    def test_a_codex_call_from_the_board_is_refused(self) -> None:
+        def board() -> None:
+            with self.assertRaisesRegex(ledger.LedgerError, "unmetered Codex"):
+                self.runners.codex_exec(None, "prompt", output_cap_bytes=1)
+
+        self.run_board(board)
+        self.codex.assert_not_called()
 
 
 class LiveInvocationBinding(unittest.TestCase):

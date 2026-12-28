@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import copy
 import dataclasses
 import email.message
 import errno
@@ -4285,6 +4286,173 @@ class VerificationFixTest(unittest.TestCase):
         self.assertFalse(handler._local_ok())
 
 
+BODY_READS = {"_read_body", "_drain_body"}
+REPLIES = {"_send", "send_error", "send_response", "send_response_only", "wfile"}
+
+
+def own_step(node: ast.AST) -> str | None:
+    """The name in `self.<name>`, or None for any other expression."""
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.attr if node.value.id == "self" else None
+    return None
+
+
+def either(first: bool | None, second: bool | None) -> bool | None:
+    """The state after two paths join: read only if every path that gets here had read."""
+    if first is None:
+        return second
+    return first if second is None else first and second
+
+
+class _BodyFlow:
+    """Whether the request body is gone at each reply, along each path through one method.
+
+    A state is True once every path to here has read or drained the body. `None` means no path
+    gets here. `enters` is what each step was called with, and `leaves` what it hands back.
+
+    Not followed: `getattr(self, ...)` and a helper handed `self`, so a reply made either way
+    is not seen. A read inside a lambda or a comprehension counts as run.
+    """
+
+    def __init__(self, methods: dict[str, str]) -> None:
+        self.trees = {
+            name: ast.parse(textwrap.dedent(source)).body[0] for name, source in methods.items()
+        }
+        self.enters: dict[str, bool] = {}
+        self.leaves: dict[str, bool] = dict.fromkeys(self.trees, True)
+        self.unread: dict[str, set[str]] = {}
+        self.returns: list[bool] = []
+
+    def walk(self, name: str, body: list[ast.stmt], read: bool | None) -> bool | None:
+        for node in body:
+            if read is None:
+                return None
+            read = self.statement(name, node, read)
+        return read
+
+    def statement(self, name: str, node: ast.stmt, read: bool) -> bool | None:
+        if isinstance(node, ast.If):
+            test = self.look(name, node.test, read)
+            # The arm a caller that has already read takes starts as read.
+            flag = ast.unparse(node.test)
+            taken = self.walk(name, node.body, test or flag == "body_read")
+            return either(taken, self.walk(name, node.orelse, test or flag == "not body_read"))
+        if isinstance(node, ast.Try):
+            return self.attempt(name, node, read)
+        if isinstance(node, (ast.For, ast.While, ast.FunctionDef)):
+            return self.aside(name, node, read)
+        if isinstance(node, ast.Match):
+            # Every arm starts from the subject, and no arm running is always a path.
+            read = self.look(name, node.subject, read)
+            after: bool | None = read
+            for case in node.cases:
+                if case.guard:
+                    self.look(name, case.guard, read)
+                after = either(after, self.walk(name, case.body, read))
+            return after
+        if isinstance(node, ast.With):
+            for item in node.items:
+                read = self.look(name, item.context_expr, read)
+            return self.walk(name, node.body, read)
+        read = self.look(name, node, read)
+        if isinstance(node, ast.Return):
+            self.returns.append(read)
+        return None if isinstance(node, (ast.Return, ast.Raise)) else read
+
+    def aside(self, name: str, node: ast.For | ast.While | ast.FunctionDef, read: bool) -> bool:
+        """A loop's body or a callback's: it may never run, so nothing read in it counts after."""
+        if not isinstance(node, ast.FunctionDef):
+            read = self.look(name, node.iter if isinstance(node, ast.For) else node.test, read)
+        self.walk(name, node.body, read)  # a callback runs no earlier than this
+        if not isinstance(node, ast.FunctionDef):
+            self.walk(name, node.orelse, read)
+        return read
+
+    def attempt(self, name: str, node: ast.Try, read: bool) -> bool | None:
+        ran = self.walk(name, node.body, read)
+        after = ran if ran is None else self.walk(name, node.orelse, ran)
+        # A handler may run before anything in the body did, except for a read that opens it:
+        # `json.loads(self._read_body(n))` has read before it can refuse.
+        entry = read or self.opens_with_a_read(node.body)
+        for handler in node.handlers:
+            after = either(after, self.walk(name, handler.body, entry))
+        # It runs on every way out, the body's own `return` and an uncaught error included.
+        ended = self.walk(name, node.finalbody, entry)
+        return None if after is None or ended is None else after or ended
+
+    def opens_with_a_read(self, body: list[ast.stmt]) -> bool:
+        """Whether the first statement cannot finish its expression without reading."""
+        first = body[0]
+        if not isinstance(first, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
+            return False
+        # A scratch walker, so asking records no reply and no step entered.
+        probe = copy.copy(self)
+        probe.unread, probe.enters = {}, {}
+        return first.value is not None and probe.look("", first.value, False)
+
+    def look(self, name: str, node: ast.AST, read: bool) -> bool:
+        """Visit one expression in the order it runs, and say whether the body is gone after."""
+        if isinstance(node, ast.BoolOp):
+            # Only the first operand is sure to run; each later one runs after those before it.
+            read = state = self.look(name, node.values[0], read)
+            for value in node.values[1:]:
+                state = self.look(name, value, state)
+            return read
+        if isinstance(node, ast.IfExp):
+            read = self.look(name, node.test, read)
+            taken = self.look(name, node.body, read)
+            return self.look(name, node.orelse, read) and taken
+        if isinstance(node, ast.Call):
+            step = own_step(node.func)
+            if step is None:
+                read = self.look(name, node.func, read)
+            for argument in (*node.args, *(keyword.value for keyword in node.keywords)):
+                read = self.look(name, argument, read)
+            # The step itself runs after its arguments, so `self._send(self._read_body(n))` reads.
+            return read if step is None else self.step(name, step, read, called=True)
+        step = own_step(node)
+        if step is not None:
+            return self.step(name, step, read, called=False)
+        for child in ast.iter_child_nodes(node):
+            read = self.look(name, child, read)
+        return read
+
+    def step(self, name: str, step: str, read: bool, *, called: bool) -> bool:
+        """One `self.` step. Only named, as a dispatch table names it, it has not run."""
+        # A transfer-coding refusal has no length to drain by, so its bounded discard is the read.
+        if step in BODY_READS or (step == "_discard" and name == "_refuse_transfer_coding"):
+            return read or called
+        if step in REPLIES:
+            if not read and name != "_send":
+                self.unread.setdefault(name, set()).add(step)
+        elif step in self.trees:
+            self.enters[step] = self.enters.get(step, True) and read
+            return read or (called and self.leaves[step])
+        return read
+
+
+def unread_replies(methods: dict[str, str]) -> dict[str, list[str]]:
+    """Each POST step that can write a reply before the body is gone, with what it writes."""
+    flow = _BodyFlow(methods)
+    # What a step is entered and left with only ever turns to unread, once each.
+    for _ in range(2 * len(flow.trees) + 2):
+        before = (dict(flow.enters), dict(flow.leaves))
+        flow.unread = {}
+        flow.enters = {}
+        for name, tree in flow.trees.items():
+            if name != "do_POST" and name not in before[0]:
+                continue
+            flow.returns = []
+            assert isinstance(tree, ast.FunctionDef)
+            end = flow.walk(name, tree.body, before[0].get(name, False))
+            flow.leaves[name] = all(flow.returns) and end is not False
+        if (flow.enters, flow.leaves) == before:
+            break
+    else:
+        raise AssertionError("the body flow did not settle")
+    return {name: sorted(found) for name, found in flow.unread.items()}
+
+
 class RejectedPostDrainTest(unittest.TestCase):
     """A refused POST has its body read before the refusal is written.
 
@@ -4311,13 +4479,15 @@ class RejectedPostDrainTest(unittest.TestCase):
             self.headers["Content-Length"] = declared
             self.rfile = io.BytesIO(available)
             self.sent: list[int] = []
+            self.read_at_reply: list[int] = []
 
         def send_error(
             self, code: int, message: str | None = None, explain: str | None = None
         ) -> None:
-            # Records the order: the drain has to have happened by now.
             del message, explain
             self.sent.append(code)
+            # The drain has to have happened by now, so the position is taken here.
+            self.read_at_reply.append(self.rfile.tell())
 
     def _reject(self, declared: str, available: bytes) -> tuple[list[int], int]:
         handler = self._Handler(declared, available)
@@ -4326,6 +4496,7 @@ class RejectedPostDrainTest(unittest.TestCase):
         stopped = time.monotonic()
         with mock.patch.object(time, "monotonic", lambda: stopped):
             handler._reject(413)
+        self.assertEqual([handler.rfile.tell()], handler.read_at_reply, "answered mid-drain")
         return handler.sent, handler.rfile.tell()
 
     def test_the_declared_body_is_consumed_before_the_error_is_sent(self) -> None:
@@ -4470,6 +4641,191 @@ class RejectedPostDrainTest(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=2)
+
+    def test_a_reader_gets_no_post_answer_written_over_an_unread_body(self) -> None:
+        """Every reply a POST can reach is written after the body was read or drained.
+
+        Followed statement by statement through the handler's own methods, so a refusal sent
+        through `_send` or `send_response` ahead of the read is found on a route no request
+        here provokes. A step reached only through a computed name is not followed.
+        """
+        self.assertEqual({}, unread_replies(handler_methods()))
+
+    def test_a_reader_is_protected_from_each_shape_of_unread_reply(self) -> None:
+        for source, found in (
+            ("def do_POST(self):\n self._send(b'', 't', 403)", {"do_POST": ["_send"]}),
+            ("def do_POST(self):\n self.send_response(403)", {"do_POST": ["send_response"]}),
+            ("def do_POST(self):\n self.wfile.write(b'')", {"do_POST": ["wfile"]}),
+            (
+                (
+                    "def do_POST(self):\n if self.odd:\n  self._drain_body()\n"
+                    "  self._send(b'', 't', 403)\n  return\n self._send(b'', 't', 403)"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._step()\n self._read_body(1)",
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n route = {'a': self._reads, 'b': self._step}\n route['b']()",
+                {"_step": ["_send"]},
+            ),
+            ("def do_POST(self):\n self.send_error(403)", {"do_POST": ["send_error"]}),
+            (
+                "def do_POST(self):\n self.send_response_only(403)",
+                {"do_POST": ["send_response_only"]},
+            ),
+            (
+                "def do_POST(self):\n drain = self._drain_body\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._discard(1)\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  int('1')\n except ValueError:\n"
+                    "  self._drain_body()\n else:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  int('1')\n except ValueError:\n"
+                    "  self._drain_body()\n else:\n  self._step()"
+                ),
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  int('x')\n except ValueError:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  return\n finally:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n for x in ():\n  pass\n else:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  if self.odd:\n   self._read_body(1)\n"
+                    "  int('x')\n except ValueError:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                (
+                    "def do_POST(self):\n try:\n  x = self.odd and self._read_body(1)\n"
+                    " except ValueError:\n  self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  int('1')\n finally:\n  self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            ("def do_POST(self):\n for x in y:\n  self._send(b'')", {"do_POST": ["_send"]}),
+            ("def do_POST(self):\n with lock:\n  self._send(b'')", {"do_POST": ["_send"]}),
+            (
+                "def do_POST(self):\n if self.odd:\n  self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            ("def do_POST(self):\n self._maybe()\n self._send(b'')", {"do_POST": ["_send"]}),
+            (
+                (
+                    "def do_POST(self):\n match self.path:\n  case '/a':\n"
+                    "   self._drain_body()\n  case _:\n   self._send(b'')"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n match x:\n  case 'a':\n   self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n match x:\n  case _ if self._step():\n   pass",
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n try:\n  self._send(b'')\n except ValueError:\n  self._drain_body()",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n x = self.odd and self._drain_body()\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._drain_body() if self.odd else None\n self._send(b'')",
+                {"do_POST": ["_send"]},
+            ),
+        ):
+            with self.subTest(source=source):
+                methods = {
+                    "do_POST": source,
+                    "_step": "def _step(self):\n self._send(b'', 't', 409)",
+                    "_reads": "def _reads(self):\n self._read_body(1)",
+                    "_maybe": "def _maybe(self):\n if self.odd:\n  self._read_body(1)",
+                }
+                self.assertEqual(found, unread_replies(methods))
+        read_first = {
+            "do_POST": "def do_POST(self):\n self._read_body(1)\n self._step()",
+            "_step": "def _step(self):\n self._send(b'', 't', 409)",
+        }
+        self.assertEqual({}, unread_replies(read_first))
+        # The smallest table takes the most rounds to settle for its size.
+        pair = {
+            "do_POST": "def do_POST(self):\n self._step()",
+            "_step": "def _step(self):\n self._send(b'', 't', 409)",
+        }
+        self.assertEqual({"_step": ["_send"]}, unread_replies(pair))
+
+    def test_a_reader_is_not_blamed_for_a_post_that_reads_before_it_answers(self) -> None:
+        for name, source in (
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n if body_read:\n  pass\n else:\n"
+                    "  self._drain_body()\n self._send(b'')"
+                ),
+            ),
+            ("do_POST", "def do_POST(self):\n self._send(self._read_body(1))"),
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n self._drain_body() if self.odd else self._read_body(1)\n"
+                    " self._send(b'')"
+                ),
+            ),
+            (
+                "do_POST",
+                (
+                    "def do_POST(self):\n try:\n  x = loads(self._read_body(1) or b'')\n"
+                    " except ValueError:\n  self._send(b'')"
+                ),
+            ),
+            (
+                # Asking how a `try` opens must not record what its steps were entered with.
+                "do_POST",
+                (
+                    "def do_POST(self):\n self._read_body(1)\n try:\n  self._step()\n"
+                    " except ValueError:\n  pass"
+                ),
+            ),
+            (
+                "_refuse_transfer_coding",
+                "def _refuse_transfer_coding(self):\n self._discard(1)\n self.send_error(501)",
+            ),
+        ):
+            with self.subTest(source=source):
+                methods = {"do_POST": "def do_POST(self):\n self._refuse_transfer_coding()"}
+                methods["_refuse_transfer_coding"] = "def _refuse_transfer_coding(self):\n pass"
+                methods[name] = source
+                methods["_step"] = "def _step(self):\n self._send(b'')"
+                self.assertEqual({}, unread_replies(methods))
 
     def test_every_post_rejection_path_drains(self) -> None:
         """The whole class of bug, not the one instance that was reported."""

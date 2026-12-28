@@ -155,11 +155,11 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("notify_hook.py", "_windows_directory"): (
         2,
-        "_windows_directory: Configured root creation, then owned non-reparse descendants held by Windows handles.",
+        "_windows_directory: Creates the configured root and missing descendants only when asked; each is checked as a non-reparse directory, and held by a handle on Windows.",
     ),
     ("notify_hook.py", "_directory_child"): (
         3,
-        "_directory_child: Relative held-parent directory opens with NOFOLLOW; _directory_fd checks ownership and bounds trusted links.",
+        "_directory_child: Two NOFOLLOW directory opens and one mkdir under the held parent; follows an untrusted link unless its caller turned that off, and a trusted platform alias always, at most 40 in one walk. _directory_fd checks ownership only at the end and below the first directory this user owns.",
     ),
     ("notify_hook.py", "_directory_fd"): (
         1,
@@ -396,6 +396,38 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
             " is enabled, to map private roots to their common Git directories."
         ),
     ),
+    ("compass_runtime/plan_checkouts.py", "_protected_config_items", "_read_plan_leaf_at"): (
+        1,
+        "Reads one protected Git config under its admitted parent, byte capped; its owner is not required.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_held_checkout", "_plan_git_dir"): (
+        1,
+        "Reads a linked checkout's .git pointer under the held root, byte capped.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_held_checkout", "_plan_common_dir"): (
+        1,
+        "Reads the commondir pointer under the held Git directory, byte capped.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_held_checkout", "_read_plan_leaf_at"): (
+        1,
+        "Reads HEAD under the held Git directory, byte capped.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_packed_refs_readable", "_read_plan_leaf_at"): (
+        1,
+        "Reads packed-refs under the held common directory, byte capped.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_loose_ref", "_read_plan_leaf_at"): (
+        1,
+        "Reads one loose ref under folders held one at a time, byte capped.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_read_reftable_stack", "_read_plan_leaf_at"): (
+        2,
+        "Reads tables.list and each table it names under the held folder, with a cap per file and for the stack.",
+    ),
+    ("compass_runtime/plan_checkouts.py", "_checkout_configs", "_read_plan_leaf_at"): (
+        2,
+        "Reads the common and worktree configs under held directories, byte capped.",
+    ),
 }
 
 # Plan primitives production calls that read no file bytes: they hold or stat directories, check
@@ -404,6 +436,7 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
 # above, which is the review. A new primitive needs a row above or an entry here.
 PLAN_UNMETERED_PRIMITIVES = frozenset(
     {
+        "_plan_subdirectory",
         "hold_plan_directory",
         "inspect_plan_directory",
         "inspect_plan_source",
@@ -437,18 +470,19 @@ def _guarded_name(name: str) -> str | None:
 
 @functools.cache
 def _plan_primitives(path: Path) -> frozenset[str]:
-    """Public functions with 'plan' in the name, found in the source rather than the inventory.
+    """The guarded readers of one module, found in the source rather than the inventory.
 
-    Learning names from PLAN_FILE_CALLS left a primitive no row named unscanned, so its first
-    production call passed with zero findings.
+    Public functions with 'plan' in the name, and private ones with 'plan' or 'read' in it, so a
+    private reader reached from another file is counted too. Learning names from PLAN_FILE_CALLS
+    left a primitive no row named unscanned, so its first production call passed with zero
+    findings.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     return frozenset(
         node.name
         for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not node.name.startswith("_")
-        and "plan" in node.name
+        and ("plan" in node.name or (node.name.startswith("_") and "read" in node.name))
     )
 
 
@@ -588,7 +622,56 @@ def _runner_defaults(
     return found
 
 
+def _reached_name(node: ast.AST, imports: dict[str, str]) -> str:
+    """The dotted name one expression reads, or "" when it reads none.
+
+    A bare name counts only when an import or an alias gives it a dotted one, so a module's
+    calls to its own functions are not counted: the reviewed boundary is the module.
+    """
+    if (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)) or (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
+    ):
+        return _name(node, imports)
+    # `vars(io)["read_plan_source"]` and `io.__dict__["read_plan_source"]`.
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Constant)
+        and isinstance(node.slice.value, str)
+    ):
+        return f"{_name(node.value, imports)}.{node.slice.value}"
+    return ""
+
+
+def _guarded_reaches(
+    tree: ast.AST,
+    imports: dict[str, str],
+    module: str,
+    parents: dict[ast.AST, ast.AST],
+    metered: set[str],
+    plan_counts: dict[tuple[str, str, str], int],
+) -> list[str]:
+    """Every read of a guarded reader's name, counted, and every import that would hide one."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+            found.append(f"{module}:{node.lineno}: a star import hides what it brings in")
+        _owner_name, dot, primitive = _reached_name(node, imports).rpartition(".")
+        if dot and primitive in metered and isinstance(node, ast.expr):
+            function = _owner(node, parents)
+            prefix = f"{module}:{node.lineno} {function}: "
+            found.extend(_count_plan_call(plan_counts, (module, function, primitive), prefix))
+    return found
+
+
 def violations(source: str, module: str) -> list[str]:
+    """What one file does with a primitive that nobody has reviewed.
+
+    A guarded reader counts wherever its name is read, called or not and however the module in
+    front of it was reached. Out of scope: a name put together at run time (a computed
+    `vars()` or `__dict__` key, `attrgetter`, `eval`, `getattr` on a module chosen at run
+    time), and following a value into the function that receives it, which is counted only
+    where it is handed over.
+    """
     tree = ast.parse(source)
     imports = _imports(tree, module)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -602,6 +685,7 @@ def violations(source: str, module: str) -> list[str]:
     metered = {name for _, _, name in PLAN_FILE_CALLS}.union(
         *map(_plan_primitives, GUARDED_MODULES.values())
     ) - PLAN_UNMETERED_PRIMITIVES
+    found.extend(_guarded_reaches(tree, imports, module, parents, metered, plan_counts))
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -609,9 +693,6 @@ def violations(source: str, module: str) -> list[str]:
         key = module, function
         name = _name(node.func, imports)
         prefix = f"{module}:{node.lineno} {function}: "
-        plan_primitive = _guarded_name(name)
-        if plan_primitive in metered:
-            found.extend(_count_plan_call(plan_counts, (*key, plan_primitive), prefix))
         resolved = _name(node, imports)
         if any(
             value.endswith(".<dynamic>") and _sensitive_name(value) for value in (name, resolved)
@@ -801,6 +882,65 @@ class SecurityPrimitivesTest(unittest.TestCase):
                     any("_read_settings: unreviewed plan file operation" in e for e in found), found
                 )
                 self.assertFalse(any("_read_settings" in e and "stale" in e for e in found), found)
+
+    def assert_refused(self, source: str, reason: str = "unreviewed plan file operation") -> None:
+        found = violations(source, "compass_runtime/plan/new.py")
+        self.assertTrue(any(reason in e for e in found), found)
+
+    def test_a_plan_read_through_another_module_s_import_requires_review(self) -> None:
+        for source in (
+            "from . import settings\nsettings.io.read_plan_source('/p', policy, 7)",
+            "from . import settings\nsettings.plan_files.open_plan_source('/p', policy, 7)",
+            "from compass_runtime import sessions\nsessions.anything.list_plan_names('/p', 1)",
+            "from compass_runtime import sessions\nsessions.files._read_plan_leaf_at(3, 'x', 1)",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_a_star_import_is_refused_because_it_hides_what_it_reaches(self) -> None:
+        for source in (
+            "from compass_runtime.plan_files import *\nread_plan_source('/p', policy, 7)",
+            "from ..io import *",
+            "from .settings import *",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source, "star import")
+
+    def test_a_private_reader_called_from_another_file_requires_review(self) -> None:
+        for source in (
+            "from .. import plan_files\nplan_files._read_plan_leaf_at(3, 'x', 1)",
+            "from ..plan_files import _read_plan_leaf_at as leaf\nleaf(3, 'x', 1)",
+            "from .. import plan_files\nplan_files._read_held_leaf(3, 1)",
+            "from .. import plan_files\nplan_files._plan_git_dir(3, policy)",
+            "from .. import plan_checkouts\nplan_checkouts._read_reftable_stack(3, 1)",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+        # Its own module reads it under that module's reviewed rows.
+        own = "def _read_plan_leaf_at(d): pass\ndef f():\n _read_plan_leaf_at(3)"
+        found = violations(own, "compass_runtime/plan/new.py")
+        self.assertEqual([], found)
+
+    def test_a_plan_reader_handed_on_without_a_direct_call_requires_review(self) -> None:
+        start = "import functools, importlib\nfrom .. import plan_files as files\n"
+        for use in (
+            "functools.partial(files.read_plan_source, '/p')()",
+            "list(map(files.read_plan_source, paths))",
+            "run(files.read_plan_source)",
+            "def f(reader=files.read_plan_source): reader('/p')",
+            "(fn := files.read_plan_source)('/p')",
+            "(files.read_plan_source if ready else None)('/p')",
+            "fn, other = files.read_plan_source, 1",
+            "importlib.import_module('compass_runtime.plan_files').read_plan_source('/p')",
+            "vars(files)['read_plan_source']('/p')",
+            "files.__dict__['read_plan_source']('/p')",
+            "getattr(files, '_read_plan_leaf_at')(3, 'x', 1)",
+        ):
+            with self.subTest(use=use):
+                self.assert_refused(start + use)
+        # Naming the alias it is stored in is not a second read of the reader.
+        stored = violations(start + "fn = files.read_plan_source", "compass_runtime/plan/new.py")
+        self.assertEqual(1, len(stored), stored)
 
     def test_a_stale_plan_inventory_entry_is_refused(self) -> None:
         found = violations("def load():\n return None", "compass_runtime/plan/settings.py")

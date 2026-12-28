@@ -678,8 +678,10 @@ copies, and refuses new HTTP openers, subprocess sites or raw file operations ou
 inventory. A process entry pins its module, class-qualified lexical owner and argv shape; file
 entries pin the module, qualified owner and call count. Nested functions retain their enclosing
 owners too. Prefer the transport, `rooted_path`
-and `io` primitives, and `plan_files` for a plan's own files. An exception needs a one-line reason and review of its executable or path,
-not just an added tuple to quiet a failure. Entries marked `KNOWN GAP` are limited to the reviewed
+and `io` primitives, and `plan_files` for a plan's own files. A guarded plan or Git reader counts
+wherever its name is read, private ones included from another file when the name says `plan` or
+`read`, and a star import is refused.
+An exception needs a one-line reason and review of its executable or path, not just an added tuple to quiet a failure. Entries marked `KNOWN GAP` are limited to the reviewed
 Vite development manifest and reader-authored project checks; Compass-written state readers cannot
 claim them. These entries do not certify those external readers as safe. Synthetic rejection tests
 exercise all three checkers. Non-gap file entries name the function enforcing the stated checks or owning
@@ -693,7 +695,9 @@ same-site cross-port, duplicate-Host and allowed-name LAN requests. Cross-port G
 no-cors subresources without Origin and CORS requests with Origin. Reading POSTs test admission
 before body validation and availability; every loopback-only POST also gets a forwarding-header row.
 Keep its explicit board-read
-allowlists and expected statuses in sync with SECURITY.md. A new route needs a matrix row. A
+allowlists and expected statuses in sync with SECURITY.md. A new route needs a matrix row, and so
+does a new request method. `test_http_api.py` follows every POST step and refuses a reply written
+before the body was read or drained. A
 duplicate admission header is refused with 403 by the admission gate; only a defective header block
 is a 400.
 `test_workflow_caches.py` and `test_release_workflow.py` scan all workflows and local action YAML:
