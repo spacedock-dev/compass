@@ -101,6 +101,17 @@ own. No case may show a value its record hides, glued or not. A value that only 
 because a shorter mask moved a clip does not count when no cue ever covered it. The check does not
 follow ordinary words brought back before the output cut either.
 
+A nested login with an open quote can also bring back a few older characters. The output cut counts
+the values an earlier, narrower reading found, and the text is masked with the wider one. When only
+the wider reading hides a value shorter than the marker, the line grows after the cut was counted.
+Commands such as `redis-cli -e"mysql -a 'VALUE" x` show up to four more characters for values of four
+to eight. Across 20,000 generated commands, 59 showed more than the filter before the wider reading
+did, 16 characters at most, and none showed a masked value.
+
+Counting more of the values was tried. It fixed those commands, but the cut depends on every value
+counted, so in rarer ones it moved back over text that was already left out. The limit is accepted.
+A value found later is hidden after the cut instead, in the finished tail, so it can only hide more.
+
 Cases that revealed a value before the check existed stay in the record, counted by family and
 surface under `revealed`. Once hidden, they have to leave it. A count can still rise when a cue
 starts to be masked alone and its neighbours do not follow.
