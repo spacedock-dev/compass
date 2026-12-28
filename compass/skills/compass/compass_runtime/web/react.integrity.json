@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2690115,
+    "bytes": 2691631,
     "file": "react.html",
-    "sha256": "2fa319182ebccd1e87b47d0e148efd99380ea54394459911d50e40470072ef4a"
+    "sha256": "ce9438c806bbcbac15c7e9c2b909ae357ff821bd9522ecc6691fd58f337ea765"
   },
   "format": 1,
   "frontend": "react",
@@ -207,7 +207,7 @@
       },
       {
         "file": "frontend/src/api/client.ts",
-        "sha256": "d86d9a6143c17f553def62b94d0827995d34359b5185a7781e2d3e0c48a5d9e3"
+        "sha256": "a958aefab8d7948d6c944006a1dd6a94f57f97fb2f99f4b827847dabeabd6f3a"
       },
       {
         "file": "frontend/src/api/explanations.ts",
@@ -287,7 +287,7 @@
       },
       {
         "file": "frontend/src/attention/Items.tsx",
-        "sha256": "49f11cab52063c42d8eb1f2b1d40fa9dcfa785769baa9fe9807c18353bc4494f"
+        "sha256": "8d49299c4fb0b33e47126e43b30e318785a9b3b1f65303847ddec414b3d7463d"
       },
       {
         "file": "frontend/src/attention/WorthALookFlag.tsx",
@@ -307,7 +307,7 @@
       },
       {
         "file": "frontend/src/attention/model.ts",
-        "sha256": "9b8f40148fffb3cba95e7e446ba7b774127e1f61fc4acff8949ae18263a81412"
+        "sha256": "dfd87050618166c34267b970934027d12482999cfc84bf289d4948c82e30b29c"
       },
       {
         "file": "frontend/src/attention/reports.ts",
@@ -315,7 +315,7 @@
       },
       {
         "file": "frontend/src/attention/select.ts",
-        "sha256": "97264b41efbdd380a9528f8784fd28ea72bfa5b431b491101eb444c61d92baa6"
+        "sha256": "0aea7a8f6962ccaa33ecb677fc3e7d67a3a2333d982acf15e4da042d89de21c1"
       },
       {
         "file": "frontend/src/attention/subjects.ts",
@@ -323,7 +323,7 @@
       },
       {
         "file": "frontend/src/attention/text.ts",
-        "sha256": "9d253256dc1212219930b13f8420f524dc57609e3584c7a785938251a73547d7"
+        "sha256": "e3be1fc93e2707a5b31e0c89ac85c3e7d4ad585bb585c185470fdbdb95146638"
       },
       {
         "file": "frontend/src/capacity/CapacityStrip.tsx",
@@ -994,12 +994,16 @@
         "sha256": "584ea7db23c5eb526549e46a10c0a9cb0caff8bf50d0baeec27a31787f4c9032"
       },
       {
+        "file": "frontend/src/observed/checkout.ts",
+        "sha256": "6cb280e33b4d0050d84ada7ddbf8c9a6a31d63ff513d819b98b130e897ed76c4"
+      },
+      {
         "file": "frontend/src/observed/index.ts",
         "sha256": "c54634a8150165db1db51d334a3b7b02e0ef0105927f39079542927c90af26bc"
       },
       {
         "file": "frontend/src/observed/landing.ts",
-        "sha256": "a0fe815dacbb2e67977f91aa6e94f4bd268d6f8f1027a27fbae15c4586a7d755"
+        "sha256": "1577aa396923c9add8029e7ee0d807c9c642ed68af8219bc7731922f7246508c"
       },
       {
         "file": "frontend/src/observed/location.ts",
@@ -1027,7 +1031,7 @@
       },
       {
         "file": "frontend/src/observed/session.ts",
-        "sha256": "ef357aaf6a9355788e7f3d1d3aecfb80cf3142e95097fe25ea5462efa4a4876e"
+        "sha256": "a6d45d08fc940e2305968d5b57bb9f06164ba10cdcf1468189db351e93c0a224"
       },
       {
         "file": "frontend/src/observed/values.ts",
@@ -1075,7 +1079,7 @@
       },
       {
         "file": "frontend/src/project/ProjectOverview.tsx",
-        "sha256": "156182f073f626f7fa8366a596b485ac23215afef4794d97e3a0f25fd70e39b0"
+        "sha256": "b22a76dedb9c183d2e3aa05d94f922082ee536a2c01aa9e10c4029a2bcc53819"
       },
       {
         "file": "frontend/src/project/ProjectsView.tsx",
@@ -1347,7 +1351,7 @@
       },
       {
         "file": "frontend/src/sessions/rows.ts",
-        "sha256": "efae10b0ba86769264bd662d1707aceb4ac136b59b9546e17c4306e72f073d48"
+        "sha256": "7ff5ee9b217d729e1a4217f67b91939b5fc484967c6b625b81e0323b2823faa7"
       },
       {
         "file": "frontend/src/sessions/sessions.css",
