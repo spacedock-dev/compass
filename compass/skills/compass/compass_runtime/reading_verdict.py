@@ -307,8 +307,8 @@ def _with_small_words(
         raw, value_scrub.explanation_values(masked_values), prose=True, skip=small
     )
 
-    # Not after a letter, as in `-pwith`, a login's `user:` or an assignment.
-    alone = re.compile(rf"(?<![\w:=])('?)(?:{'|'.join(sorted(small))})\1")
+    # Joined to the text before it, a word can be a password: `-pwith`, `MODE="with"`, `$with`.
+    alone = re.compile(rf"(?<![^\s(])(?<!\S\()(['\"`]?)(?:{'|'.join(sorted(small))})\1")
 
     def without_small_words(text: str) -> str:
         # Uncut: each character can become a marker, and a cut would compare only the start.

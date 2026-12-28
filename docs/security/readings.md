@@ -527,8 +527,8 @@ session's commands masked removed from it, so a shapeless source line or asserti
 appear there. Only a masked value that can be a credential is removed from the explanation: an
 environment literal (`true`, `false`, `production`, `main`, `test`), an auth scheme word (`Bearer`,
 `Basic`), a bare number and a lowercase-letters-only word stay, because `CI=true` and `-u 1000`
-would erase ordinary words. So do `with`, `from`, `this`, `that`, `have` and `into` on
-their own out of a longer masked value. The accepted loss is a lowercase-letters-only password
+would erase ordinary words. `with`, `from`, `this`, `that`, `have` and `into` can stay too,
+inside a longer value. The accepted loss is a lowercase-letters-only password
 quoted there; the check line and the output tail mask it. A press carries up to 4,096 masked values and at most 270,336 characters of their
 spellings, each value counted with the quoted and escaped forms it is searched for in. Past either
 bound it keeps the newest values that fit; a single value too large for the whole budget is dropped

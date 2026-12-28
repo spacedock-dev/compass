@@ -70,16 +70,22 @@ def explanation_values(values: Iterable[str]) -> set[str]:
 def explanation_small_words(values: Iterable[str]) -> frozenset[str]:
     """The small words an explanation may show though a masked value holds them (`scrub`'s `skip`).
 
-    Only a word that is one piece of a longer value `explanation_values` keeps whole. A word that
-    is a value of its own, quoted or not, is left out, and so is one after an auth scheme, where
-    it is the credential, or in a value of small words alone, where nothing else would stay masked.
+    Only a word inside a longer value that `explanation_values` keeps whole. It is left out where it
+    can be the credential: a value of its own, quoted or not, the first word of a value (a nested
+    command's value runs on past its password), or the word after an auth scheme. It is also left
+    out where every other word of the value is listed or too short to search for, because then
+    nothing else would stay masked.
     """
     inside: set[str] = set()
     alone: set[str] = set()
     for value in values:
         pieces = [piece.strip("'\"") for piece in value.split()]
-        scheme = bool(pieces) and pieces[0].lower() in _MASK_AUTH_WORDS
-        (alone if scheme or _SMALL_WORDS.issuperset(pieces) else inside).update(pieces)
+        if any(len(piece) >= SCRUB_MIN_CHARS and piece not in _SMALL_WORDS for piece in pieces):
+            for before, piece in itertools.pairwise(["", *pieces]):
+                credential = not before or before.lower() in _MASK_AUTH_WORDS
+                (alone if credential else inside).add(piece)
+        else:
+            alone.update(pieces)
     return _SMALL_WORDS & inside - alone
 
 

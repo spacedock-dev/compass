@@ -4973,6 +4973,9 @@ class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
             ("'With'", "Fake88x With Fake99x"),
             ("Bearer With",),
             ("Bearer With", "Fake88x With Fake99x"),
+            ('"With"', "Fake88x With Fake99x"),
+            ("Authorization: Bearer With Fake88x",),
+            ("Fake88x bearer With", "Fake88x With Fake99x"),
         ):
             with self.subTest(values=values):
                 self.assertEqual(
@@ -4986,6 +4989,23 @@ class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
                 detail = self.shown(said, "this with that")
                 self.assertEqual("ittyped", re.sub(rf"\s|{self.MARK}", "", detail))
 
+    def test_a_person_never_reads_a_passphrase_whose_other_words_are_too_short_to_hide(
+        self,
+    ) -> None:
+        for phrase in ("this is from me", "I have 42 cat", "go to it with me"):
+            for said in (phrase, *(phrase.replace(" ", gap) for gap in ("\n", "  ", ", ", "' '"))):
+                with self.subTest(said=said):
+                    words = self.shown(f"it typed {said} first", phrase).split()
+                    self.assertNotEqual(phrase.split(), [w.strip("',") for w in words[2:-1]])
+
+    def test_a_person_never_reads_a_password_that_opens_a_longer_masked_command(self) -> None:
+        # `ssh host 'PGPASSWORD=<word> psql'` masks the word and the rest of the command as one.
+        for values in (("With psql",), ("With psql", "Fake88x With Fake99x")):
+            with self.subTest(values=values):
+                self.assertEqual(
+                    f"it had {self.MARK} here", self.shown("it had With here", *values)
+                )
+
     def test_a_person_never_reads_a_small_word_that_stands_where_a_password_does(self) -> None:
         for said, shown in (
             ("it ran mysql -pwith first", f"it ran mysql -p{self.MARK} first"),
@@ -4993,6 +5013,12 @@ class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
             ("it used alice:with first", f"it used alice:{self.MARK} first"),
             ("it set MODE=with first", f"it set MODE={self.MARK} first"),
             ("it typed withwith first", f"it typed {self.MARK}{self.MARK} first"),
+            ('it ran mysql -p"with" first', f'it ran mysql -p"{self.MARK}" first'),
+            ('it used alice:"with" first', f'it used alice:"{self.MARK}" first'),
+            ('it set MODE="with" first', f'it set MODE="{self.MARK}" first'),
+            ("it set MODE=`with` first", f"it set MODE=`{self.MARK}` first"),
+            ("it set MODE=(with) first", f"it set MODE=({self.MARK}) first"),
+            ("it set MODE=$with first", f"it set MODE=${self.MARK} first"),
         ):
             with self.subTest(said=said):
                 self.assertEqual(shown, self.shown(said))
@@ -5006,6 +5032,10 @@ class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
                     f"it sent {cue}{self.MARK} here",
                     self.shown(f"it sent {cue}'with':sglwqhbkwya4x here").rstrip("\u2026"),
                 )
+        # Short passwords before it make the masked text longer than what was typed, so a comparison
+        # held to the typed length would stop before the part that differs.
+        early = "password=ab12 " * 12
+        self.assertNotIn("sglwqhb", self.shown(f"{early}api_key='with':sglwqhbkwya4x here"))
 
     def test_a_person_is_told_the_explanation_is_withheld_when_only_the_shorter_search_finished(
         self,

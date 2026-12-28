@@ -270,10 +270,19 @@ passphrase.
 value. A masked value is also searched for word by word, so every "with" in that session's
 explanations was masked. In the sample session that was more than a third of the printed readings.
 
-The rule covers a listed word that is one piece of a longer masked value. The longer value is still
-masked whole, and so is every other piece of it. The word stays masked when it is a masked value of
-its own, follows an auth scheme such as `Bearer`, or comes from a value made only of listed words. It
-also stays masked where a password would stand: `-pwith`, `alice:with`, `MODE=with`.
+The rule covers a listed word inside a longer masked value. The longer value is still masked whole,
+and so is every other word of it that is long enough to search for. The word stays masked when it
+could be the credential itself:
+
+- it is a masked value of its own;
+- it is the first word of a value, because a value taken from a nested command, such as
+  `ssh host 'PGPASSWORD=<password> psql'`, starts with the password and runs on;
+- it follows an auth scheme Compass knows, such as `Bearer`.
+
+It also stays masked when every other word of the value is on the list or under four characters.
+Words that short are never searched for, so `this is from me` split over two lines would show whole.
+And it stays masked where it is joined to the text before it, as in `-pwith`, `alice:with` or
+`MODE="with"`. A prompt that opens with a listed word therefore keeps that word masked.
 
 Leaving the word out of the search is not safe by itself. A passphrase typed without its spaces is
 found as a run of its words, and the run breaks at the missing one. A cue such as `api_key=` before a
