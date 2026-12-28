@@ -1830,10 +1830,27 @@ class DRC4731CodeSensitiveParserStampTest(unittest.TestCase):
         second = self.stamp("def derive(row):\n    return row.get('result', 1)\n")
         self.assertNotEqual(first, second)
 
-    def test_shared_byte_reader_change_invalidates_a_frozen_packet(self) -> None:
+    def copy_stamped_files(self, *more: str) -> Path:
         runtime = Path(self.temp.name, "compass_runtime")
-        for name in self.actual_parser_files:
+        for name in (*self.actual_parser_files, *more):
+            (runtime / name).parent.mkdir(exist_ok=True)
             shutil.copy2(SKILL / "compass_runtime" / name, runtime / name)
+        return runtime
+
+    def test_a_scorer_is_told_a_packet_is_stale_when_the_message_parser_changes(self) -> None:
+        runtime = self.copy_stamped_files("message_records.py")
+        with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):
+            before = mark_abstention.parser_digest()
+            parser = runtime / "message_records.py"
+            source = parser.read_text(encoding="utf-8")
+            changed = source.replace("def parse_message_record(", "def parse_message_record(\n", 1)
+            changed = changed.replace('"user"', '"person"', 1)
+            self.assertNotEqual(source, changed)
+            parser.write_text(changed, encoding="utf-8")
+            self.assertNotEqual(before, mark_abstention.parser_digest())
+
+    def test_shared_byte_reader_change_invalidates_a_frozen_packet(self) -> None:
+        runtime = self.copy_stamped_files()
         with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):
             # `io.py`'s readers open through the directory walk, so either file can change what a
             # frozen packet holds.

@@ -2305,6 +2305,8 @@ _PARSER_FILES = (
     "tool_entries.py",
     "tool_tally.py",
     # The rest of what was part of it.
+    # A Claude case takes its words through the message parser.
+    "message_records.py",
     "message_events.py",
     "semantic_facts.py",
     "transcript_words.py",

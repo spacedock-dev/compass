@@ -96,7 +96,6 @@ def parser_digest() -> str:
             "redaction/words.py",
             "observer.py",
             "model_runners.py",
-            "message_records.py",
             "transcript_lookup.py",
             "transcripts.py",
             "codex_transcripts.py",
