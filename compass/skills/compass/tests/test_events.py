@@ -1096,6 +1096,27 @@ class ApplyPatchTest(unittest.TestCase):
             set(events.PATCHABLE),
         )
 
+    def test_a_session_working_or_waiting_again_loses_its_ends_git_reading(self) -> None:
+        for kind in (events.OVERLAY_WORKING, events.OVERLAY_NEEDS_INPUT):
+            with self.subTest(kind=kind):
+                patch = events.reduce_overlays(
+                    [
+                        events.Overlay(
+                            harness="claude", sid=PREFIX, arrival_seq=1, kind=kind, at=NOW
+                        )
+                    ],
+                    now=NOW,
+                    own_activity=NOW - 10,
+                    session_activity=NOW - 10,
+                    activity_grace_sec=10.0,
+                    finished_at=NOW - 5,
+                    git=(True, 1),
+                    git_reading={"read_at": NOW - 5, "state": "read"},
+                )
+                self.assertEqual(
+                    (None, None, None), tuple(patch[k] for k in ("dirty", "changed", "git_reading"))
+                )
+
     def test_every_key_a_reducer_emits_is_patchable(self) -> None:
         # Otherwise a reducer could produce a field that apply_patch silently
         # drops, and the overlay would look applied while doing nothing.

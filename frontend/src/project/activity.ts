@@ -1,6 +1,12 @@
 import { nextFiniteNumber } from '../api/bootstrap';
 import type { ObservedSession } from '../observed';
-import { durationSince, isRecord, sessionKey, type Row } from '../observed/values';
+import {
+  durationSince,
+  isRecord,
+  sessionKey,
+  withoutTitleMarks,
+  type Row,
+} from '../observed/values';
 import { type Row as RawRow } from './raw';
 
 /* What a project's sessions are doing, as the Projects list and the Now tab draw it: which members a row
@@ -126,9 +132,7 @@ export function activitySubagents(
    genuinely newer instruction is not a duplicate, and suppressing it would lose the line. */
 export function instructionEchoes(instruction: string, title: string): boolean {
   const norm = (value: unknown) =>
-    String(value == null ? '' : value)
-      .trim()
-      .toLowerCase();
+    withoutTitleMarks(String(value == null ? '' : value).trim()).toLowerCase();
   const line = norm(instruction);
   const head = norm(title);
   if (!line || !head) return false;

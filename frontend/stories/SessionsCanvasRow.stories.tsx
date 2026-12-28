@@ -1131,3 +1131,40 @@ export const GoalSentByAnotherSession: Story = {
     await expect(goal).not.toHaveTextContent(/your first prompt|No goal yet/);
   },
 };
+
+/* The title drops the heading and code marks of the prompt it was drafted from. The task under it is that
+   same prompt, so it is left out rather than repeated with its marks. */
+const marked = (instruction: string) => ({
+  harness: 'claude',
+  sid: 'acme-marks',
+  project: 'acme/api',
+  project_key: '/acme/api',
+  title: 'Builder: run pytest now',
+  state: 'working',
+  active: true,
+  started_at: G - 600,
+  last_activity: G - 20,
+  instruction: { label: 'asked', text: instruction, at: G - 600 },
+});
+export const TaskThatOnlyRepeatsTheTitleIsLeftOut: Story = {
+  render: () => <Board sessions={[marked('# Builder: run `pytest` now')]} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('article.next-operation-row')).toHaveLength(1),
+    );
+    await expect(
+      part(rowOf(canvasElement, 'acme-marks'), '[data-next-operation-fact="now"]'),
+    ).toHaveTextContent(/^Activity not published$/);
+  },
+};
+export const TaskWithOtherWordsIsShown: Story = {
+  render: () => <Board sessions={[marked('# Builder: run `mypy` now')]} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('article.next-operation-row')).toHaveLength(1),
+    );
+    await expect(rowOf(canvasElement, 'acme-marks')).toHaveTextContent(
+      'Current task · # Builder: run `mypy` now',
+    );
+  },
+};

@@ -68,6 +68,7 @@ _SESSION_FIELDS: Final = (
     "wait_unconfirmed",
     "blocked_since",
     "title",
+    "title_prompt",
     "first_prompt_control",
     "last_activity",
     "tasks",
@@ -825,7 +826,7 @@ def _goal(source: Row, *, annotate: bool, unreadable: bool) -> tuple[str, str]:
     harness = _text(source.get("harness"))
     asked = _asked(source) if harness == "claude" else ""
     codex_prompt = (
-        _text(source.get("title")).strip()
+        latest_codex_words(source).strip()
         if harness == "codex"
         and source.get("prompt_states_work") is True
         and not _prompt_held(source, "title")
@@ -949,6 +950,11 @@ def _prompt_held(source: Row, field: str) -> bool:
     return fields is None or (isinstance(fields, list) and field in fields)
 
 
+def latest_codex_words(source: Mapping[str, Any]) -> str:
+    """`annotation_prompts.latest_codex_words`: the prompt line with the marks its title drops."""
+    return _text(source.get("title_prompt")) or _text(source.get("title"))
+
+
 def _prompt_candidate(source: Row, which: str) -> tuple[str, str] | None:
     harness = _text(source.get("harness"))
     if harness not in {"claude", "codex"}:
@@ -964,7 +970,7 @@ def _prompt_candidate(source: Row, which: str) -> tuple[str, str] | None:
             instruction = source["instruction"]
             text, at = _text(instruction.get("text")), _num(instruction.get("at"))
     elif source.get("prompt_states_work") is True and not _prompt_held(source, "title"):
-        text, at = _text(source.get("title")), _num(source.get("prompt_at"))
+        text, at = latest_codex_words(source), _num(source.get("prompt_at"))
     if harness == "codex" and "codex_prompt_sources" in source:
         native = source.get("codex_prompt_sources")
         ref = (

@@ -309,6 +309,7 @@
           },
           "tasks": [],
           "title": "Build the parser",
+          "title_prompt": null,
           "total": 0,
           "turn": null,
           "turn_end_at": null,
@@ -357,7 +358,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "14307",
+      "Content-Length": "14327",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

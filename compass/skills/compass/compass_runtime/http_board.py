@@ -45,7 +45,8 @@ def _without_file_names(body: bytes) -> bytes:
         return body
     board = json.loads(body)
     board.pop("checkout_files", None)
-    return json.dumps(board, ensure_ascii=False, separators=(",", ":")).encode()
+    # ASCII-escaped, as `collect_json` writes it: a title can hold a lone surrogate.
+    return json.dumps(board, separators=(",", ":")).encode()
 
 
 class BoardRoutes(http_server.RouteBase):

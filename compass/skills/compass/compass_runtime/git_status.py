@@ -157,10 +157,15 @@ SHOWN_NAME_CHARS: Final = 80
 
 @dataclass(frozen=True)
 class Checkout:
-    """The repository a reading was taken in, so a later read can tell it is the same one."""
+    """The repository a reading was taken in, so a later read can tell it is the same one.
+
+    `identity` is the git directory, the repository's own, and the folder. `device` is not part
+    of it, because a disk gets another number when it is attached again.
+    """
 
     root: str
-    identity: tuple[str, int, int, str, int, int, int]
+    identity: tuple[str, int, str, int, int]
+    device: int = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -183,6 +188,9 @@ class GitStatus:
     state: str = field(default="read", compare=False)
     checkout: Checkout | None = field(default=None, compare=False)
     tried_at: float = field(default=0.0, compare=False)
+    # On a clean re-read, the last reading that still saw work: what makes this session one to
+    # keep checking, and what the row goes back to when the checkout can no longer be seen.
+    last_work: GitStatus | None = field(default=None, compare=False, repr=False)
 
     def published(self) -> dict[str, Any]:
         return {"read_at": self.read_at, "state": self.state}
@@ -190,59 +198,76 @@ class GitStatus:
 
 def checkout_of(folder: str) -> Checkout | None:
     """The repository `git` would discover from `folder`, by file stats alone; None where unsure."""
-    current = os.path.abspath(folder)
-    while True:
-        dot_git = os.path.join(current, ".git")
-        if os.path.lexists(dot_git):
-            break
-        parent = os.path.dirname(current)
-        if parent == current:
-            return None
-        current = parent
-    found = _gitdir_of(dot_git)
-    if found is None:
-        return None
     try:
-        held, gitdir, common = os.stat(current), os.stat(found[0]), os.stat(found[1])
-    except OSError:
+        # Resolved first, as git does: the parents of a link are not the parents of its folder.
+        current = os.path.realpath(folder)
+        while not os.path.lexists(os.path.join(current, ".git")):
+            parent = os.path.dirname(current)
+            if parent == current:
+                return None
+            current = parent
+        found = _gitdir_of(os.path.join(current, ".git"))
+        if found is None:
+            return None
+        gitdir, common = found
+        if gitdir == common and _stat_or_absent(os.path.join(gitdir, "commondir")) is not None:
+            return None  # A linked worktree whose repository could not be read.
+        held = os.stat(current)
+        identity = (gitdir, os.stat(gitdir).st_ino, common, os.stat(common).st_ino, held.st_ino)
+    except (OSError, ValueError):  # ValueError: a `.git` file naming a path with a NUL in it.
         return None
-    return Checkout(
-        current,
-        (
-            found[0],
-            gitdir.st_dev,
-            gitdir.st_ino,
-            found[1],
-            common.st_dev,
-            common.st_ino,
-            held.st_ino,
-        ),
-    )
+    return Checkout(current, identity, held.st_dev)
+
+
+def _stat_or_absent(path: str) -> os.stat_result | None:
+    """None only where nothing is there; any other failure is raised, because it is not absence."""
+    try:
+        return os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
 
 
 def checkout_state(checkout: Checkout) -> str:
     """`"same"`, `"gone"` or `"unreadable"`: what stands where a reading was taken.
 
-    Gone is the folder removed, a linked worktree unhooked from its repository, or a different
-    repository now at the path. Anything less certain is unreadable, which keeps the warning.
+    Gone takes a warning down, so it needs the folder that was read to be seen missing from a disk
+    that is still there. Anything less certain is unreadable, which keeps the warning.
     """
+    if checkout_of(checkout.root) == checkout:
+        return "same"
     try:
-        os.stat(checkout.root)
-    except (FileNotFoundError, NotADirectoryError):
-        return "gone"
-    except OSError:
+        return "gone" if _folder_removed(checkout) else "unreadable"
+    except (OSError, ValueError):
         return "unreadable"
-    try:
-        os.lstat(os.path.join(checkout.root, ".git"))
-    except (FileNotFoundError, NotADirectoryError):
-        gitdir, common = checkout.identity[0], checkout.identity[3]
-        return "gone" if gitdir != common and not os.path.exists(gitdir) else "unreadable"
-    except OSError:
-        return "unreadable"
-    found = checkout_of(checkout.root)
-    if found is None:
-        return "unreadable"
-    return "same" if found == checkout else "gone"
+
+
+def _folder_removed(checkout: Checkout) -> bool:
+    path = checkout.root
+    seen = _stat_or_absent(path)
+    if seen is not None and seen.st_ino == checkout.identity[-1]:
+        return False  # The folder stands, and its files with it, whatever became of its repository.
+    while seen is None:
+        path, below = os.path.dirname(path), path
+        if path == below:
+            return False
+        seen = _stat_or_absent(path)
+    # Another device where the folder was: its own disk is probably not mounted.
+    return seen.st_dev == checkout.device and not _worktree_moved(checkout)
+
+
+def _worktree_moved(checkout: Checkout) -> bool:
+    """Whether the main repository's record of this linked worktree now names another folder."""
+    gitdir, inode, common = checkout.identity[:3]
+    if gitdir == common:
+        return False
+    record = _stat_or_absent(gitdir)
+    if record is None or record.st_ino != inode:
+        return False  # Removed, or a later worktree given the same name.
+    named = _read_regular(os.path.join(gitdir, "gitdir"), 8192)
+    if named is None or "\ufffd" in named:
+        return True  # The record stands and cannot be read, so it does not say "removed".
+    folder = os.path.dirname(os.path.join(gitdir, named))
+    return os.path.realpath(folder) != checkout.root and _stat_or_absent(folder) is not None
 
 
 # Git's C-style quoting of a path holding a space, a quote, a control or a non-ASCII byte.

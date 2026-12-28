@@ -35,7 +35,16 @@ class PromptTitleWordsTest(unittest.TestCase):
                 self.assertEqual(shown, self.title(raw))
 
     def test_a_reader_keeps_every_other_mark(self) -> None:
-        for raw in ("Fix #12", "#general", "#", "` `", "a ` stray mark", "```sh", "use ``x`` here"):
+        for raw in (
+            "Fix #12",
+            "#general",
+            "#",
+            "` `",
+            "a ` stray mark",
+            "```sh",
+            "use ``x`` here",
+            "Rename # Notes to ## Notes",
+        ):
             with self.subTest(raw=raw):
                 self.assertEqual(raw, self.title(raw))
 
@@ -99,6 +108,16 @@ class CodexDraftedTitleTest(unittest.TestCase):
         row = self.read()
         self.assertEqual(PLAIN, row["title"])
         self.assertIn("`pytest`", row["last_prompt"], "only the title drops the marks")
+        self.assertEqual(MARKED, row["title_prompt"])
+
+    def test_a_title_that_drops_nothing_publishes_no_second_copy(self) -> None:
+        _jsonl(
+            self.path,
+            test_codex_compass_action.captured_messages("Fix #12", command=False),
+            T0 + 1,
+        )
+        row = self.read()
+        self.assertEqual(("Fix #12", None), (row["title"], row["title_prompt"]))
 
     def test_the_prompt_behind_a_plain_title_is_still_found(self) -> None:
         sid = "placeholder"

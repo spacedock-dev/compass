@@ -412,7 +412,7 @@ class Application:
             notify=notify and not in_quiet,
         )
         out_sessions, cleared = board_rows._subtract_dismissed(out_sessions, cleared_marks)  # noqa: SLF001
-        self._reread_checkouts(out_sessions, passive=passive)
+        self._settle_checkouts(out_sessions, history_fields, passive=passive)
         if notify and not in_quiet:
             reach.maybe_reach_nudge(config, state, out_sessions, now=now)
         declarations: dict[tuple[str, str], dict[str, str]] = getattr(
@@ -889,12 +889,26 @@ class Application:
             if str(session["harness"]) not in runtime_events.IDENTITY_NORMALIZERS:
                 session["acquisition"] = runtime_events.ACQUISITION_SCAN
 
-    def _reread_checkouts(self, out_sessions: list[Session], *, passive: bool) -> None:
-        """Only the rows this board lists for uncommitted work, and only while it is read."""
+    def _settle_checkouts(
+        self, out_sessions: list[Session], fields: dict[str, Any], *, passive: bool
+    ) -> None:
+        """Keep the file names of published rows alone, then ask for their next readings.
+
+        On any collection but a passive one, a hook event's included. `reread_git` decides which
+        readings are due.
+        """
+        published = {(row["harness"], row["sid"]) for row in out_sessions}
+        named = [
+            entry
+            for entry in fields.pop("checkout_files", ())
+            if (entry["harness"], entry["sid"]) in published
+        ]
+        if named:
+            fields["checkout_files"] = named
         if passive or self.overlays is None:
             return
         for session in out_sessions:
-            if session["dirty"] is True:
+            if session["git_reading"] is not None:
                 self.overlays.reread_git(str(session["harness"]), str(session["sid"]))
 
     def _attach_command_reports(self, out_sessions: list[Session]) -> dict[str, Any]:

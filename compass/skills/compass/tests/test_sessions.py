@@ -67,6 +67,7 @@ DECLARED_SESSION_FIELDS = frozenset(
         "model",
         "consumption",
         "title",
+        "title_prompt",
         "last_prompt",
         "prompt_states_work",
         "prompt_at",

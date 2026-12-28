@@ -398,7 +398,7 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
             text = _text(asked.get("text"))
             at = _number(asked.get("at"))
     elif session.get("prompt_states_work") is True:
-        text = _text(session.get("title"))
+        text = _text(session.get("title_prompt")) or _text(session.get("title"))
         at = _number(session.get("prompt_at"))
     native = None
     if harness == "codex" and codex_holds.NATIVE_FIELDS in session:

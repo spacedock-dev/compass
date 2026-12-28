@@ -319,6 +319,7 @@
           },
           "tasks": [],
           "title": "Live estimate without a stored reading",
+          "title_prompt": null,
           "total": 0,
           "turn": null,
           "turn_end_at": null,
@@ -367,7 +368,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "14304",
+      "Content-Length": "14324",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

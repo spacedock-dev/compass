@@ -1371,6 +1371,7 @@ class CodexInstructionTest(unittest.TestCase):
         self.assertEqual(
             {
                 "title": None,
+                "title_prompt": None,
                 "last_prompt": "",
                 "instruction": None,
                 "prompt_states_work": False,
@@ -1469,6 +1470,7 @@ class CodexInstructionTest(unittest.TestCase):
         self.assertEqual(
             {
                 "title": None,
+                "title_prompt": None,
                 "last_prompt": "",
                 "instruction": None,
                 "prompt_states_work": False,

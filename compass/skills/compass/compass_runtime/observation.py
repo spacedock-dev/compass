@@ -530,6 +530,10 @@ class Observation:
         self._overlays.pop(key, None)
         self._pending.pop(key, None)
         self._bump("retired")
+        if (reading := self._git.get(key)) is not None:
+            # A copy, so a re-read that began before this end finds its reading replaced and is
+            # dropped, even when the probe of this end produces none of its own.
+            self._git[key] = dataclasses.replace(reading)
         if self._mark_ended(key, event.timestamp):
             # Only what memory accepted. Writing a refused end would have
             # the next collection restore from disk what the cap just
@@ -853,8 +857,8 @@ class Observation:
         the interpreter and lost. No reading is worth a diagnostic either, because
         anything git raises here can carry a path in its text.
         """
-        started, before = self.clock(), runtime_git.checkout_of(cwd)
         try:
+            started, before = self.clock(), runtime_git.checkout_of(cwd)
             try:
                 result = self._git_prober(cwd)
             except Exception:  # noqa: BLE001 — a raising probe must not kill its own thread
@@ -893,10 +897,11 @@ class Observation:
         self._git[key] = result
 
     def reread_git(self, harness: str, sid: str) -> None:
-        """Ask for a fresh reading of a row the board is publishing as uncommitted work.
+        """Ask for a fresh reading of a session that ended with uncommitted work.
 
         Returns at once: the files are looked at on their own thread. A checkout is read at
-        most once per `git_reread_floor_sec`, and `git_reread_max_inflight` at once.
+        most once per `git_reread_floor_sec`, and `git_reread_max_inflight` at once. One that
+        reads clean or gone is still asked about, because a stash is popped and a disk comes back.
         """
         key = (harness, sid)
         with self._lock:
@@ -905,10 +910,11 @@ class Observation:
                 not self.config.git_probe_enabled
                 or held is None
                 or held.checkout is None
-                or held.state == "gone"
-                or not held.dirty
+                or not (held.dirty or held.last_work)
                 or self.clock() - held.tried_at < self.config.git_reread_floor_sec
                 or key in self._git_rereads
+                # The probe of a newer end began first and would land over this answer.
+                or key in self._git_inflight
                 or len(self._git_rereads) >= self.config.git_reread_max_inflight
             ):
                 return
@@ -927,6 +933,7 @@ class Observation:
         """Read the checkout again and keep the answer only if nothing has replaced `held`."""
         try:
             started = self.clock()
+            work = held if held.dirty else held.last_work or held
             state = runtime_git.checkout_state(checkout)
             found = None
             if state == "same":
@@ -938,11 +945,20 @@ class Observation:
                 # Again, because the path can be replaced while git is reading it.
                 state = runtime_git.checkout_state(checkout)
             if state == "gone":
-                fresh = dataclasses.replace(held, read_at=started, state="gone")
+                fresh = dataclasses.replace(held, state="gone")
             elif state == "same" and found is not None:
-                fresh = dataclasses.replace(found, read_at=started, checkout=checkout)
+                # Taken again for its device, which a disk attached since the last read changed.
+                current = runtime_git.checkout_of(checkout.root)
+                fresh = dataclasses.replace(
+                    found,
+                    read_at=started,
+                    checkout=current if current == checkout else checkout,
+                    last_work=None if found.dirty else work,
+                )
             else:
-                fresh = dataclasses.replace(held, state="unreadable")
+                # The last reading that saw work, not a clean one since: a checkout that cannot be
+                # seen is no evidence that the work is still gone from it.
+                fresh = dataclasses.replace(work, state="unreadable", checkout=checkout)
             with self._lock:
                 # A resumed session drops the reading and a later end replaces it. Either
                 # way this answer is about a moment the board has moved past.

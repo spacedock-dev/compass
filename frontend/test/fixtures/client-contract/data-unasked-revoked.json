@@ -360,6 +360,7 @@
           },
           "tasks": [],
           "title": "Wire the parser",
+          "title_prompt": null,
           "total": 0,
           "turn": null,
           "turn_end_at": null,
@@ -537,6 +538,7 @@
           },
           "tasks": [],
           "title": "Document the endpoint",
+          "title_prompt": null,
           "total": 0,
           "turn": null,
           "turn_end_at": null,
@@ -708,6 +710,7 @@
           },
           "tasks": [],
           "title": "Review the diff",
+          "title_prompt": null,
           "total": 0,
           "turn": null,
           "turn_end_at": null,
@@ -801,7 +804,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "32026",
+      "Content-Length": "32086",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.2"

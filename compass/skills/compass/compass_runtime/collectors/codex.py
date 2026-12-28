@@ -911,6 +911,7 @@ def collect(
                 # it, because the goal's own message is Codex's wrapper; its goal names it.
                 "title": asked["title"]
                 or (prompt_words.prompt_title(config, goal["text"], plain=True) if goal else None),
+                "title_prompt": asked.get("title_prompt"),
                 "prompt_states_work": asked.get("prompt_states_work", False),
                 "prompt_at": asked.get("prompt_at"),
                 **_published_prompts(config, state, fp, sid, asked, read_opening=bool(info)),

@@ -159,6 +159,7 @@ def _subtract_dismissed(
 # browser notifier.
 _RAW_ROW_TEXT: Final = (
     "title",
+    "title_prompt",
     "last_prompt",
     "state_detail",
     "project",

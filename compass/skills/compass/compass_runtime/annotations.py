@@ -1078,7 +1078,8 @@ def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve
         source == "latest-prompt" and row.get("harness") == "codex" and latest_source_lookup
     )
     if verify_latest:
-        text = row.get("title") if row.get("prompt_states_work") is True else ""
+        states_work = row.get("prompt_states_work") is True
+        text = annotation_prompts.latest_codex_words(row) if states_work else ""
         at = reading_records.valid_prompt_time(expected_at)
     elif source == reading_records.PROMPT_CHOSEN:
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)

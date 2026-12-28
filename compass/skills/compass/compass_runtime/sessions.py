@@ -682,6 +682,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "model": None,
         "consumption": None,
         "title": None,
+        # Codex: the prompt line `title` was drafted from, where the title dropped its marks.
+        "title_prompt": None,
         "last_prompt": "",
         "prompt_states_work": False,
         "prompt_at": None,

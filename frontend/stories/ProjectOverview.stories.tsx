@@ -532,3 +532,28 @@ export const UsageWithoutAReading: Story = {
     );
   },
 };
+
+const titled = (sid: string, text: string) => ({
+  ...session('Builder: run pytest now', 'working'),
+  sid,
+  active: true,
+  instruction: { label: 'asked', text, at: STAMP - 240 },
+});
+export const InstructionThatOnlyRepeatsTheTitleIsLeftOut: Story = {
+  args: {
+    sessions: [
+      titled('repeats', '# Builder: run `pytest` now'),
+      titled('differs', '# Builder: run `mypy` now'),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show technical details' }));
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[data-next-instruction]')).toHaveLength(1),
+    );
+    await expect(canvasElement.querySelector('[data-next-instruction]')).toHaveTextContent(
+      '# Builder: run `mypy` now',
+    );
+  },
+};

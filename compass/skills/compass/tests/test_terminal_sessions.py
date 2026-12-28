@@ -227,6 +227,7 @@ class ListProjectionTest(unittest.TestCase):
             "wait_unconfirmed",
             "blocked_since",
             "title",
+            "title_prompt",
             "first_prompt_control",
             "last_activity",
             "tasks",

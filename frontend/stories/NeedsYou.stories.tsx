@@ -192,11 +192,14 @@ function Example({
   quota,
   rows,
   files,
+  asks,
 }: {
   /** A board of these sessions alone. */
   readonly rows?: readonly object[];
   /** The file names a board sends beside those rows. */
   readonly files?: readonly object[];
+  /** The questions a board sends beside those rows. */
+  readonly asks?: readonly object[];
   readonly missingClock?: boolean;
   readonly waitingForBoard?: boolean;
   readonly writeFails?: boolean;
@@ -228,7 +231,12 @@ function Example({
     let revision = 0;
     const failed = { key: 'claude', discovered: true, error: 'Read failed' };
     let payload: object = rows
-      ? { generated, sessions: rows, ...(files ? { checkout_files: files } : {}) }
+      ? {
+          generated,
+          sessions: rows,
+          ...(files ? { checkout_files: files } : {}),
+          ...(asks ? { ask: true, asks } : {}),
+        }
       : { ...board, dismiss: canDismiss };
     if (quota)
       payload = {
@@ -1408,6 +1416,29 @@ export const UnreadableCheckoutGivesItsAge: Story = {
   play: uncommittedSays(
     'Worth a look: Ended with uncommitted work (1 changed entry: notes.txt) · the checkout could not be read; last read 3 hours ago',
   ),
+};
+
+export const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
+  args: {
+    rows: [
+      {
+        ...dirtyEnd,
+        git_reading: { read_at: generated - 10_800, state: 'unreadable' },
+      },
+    ],
+    files: namesFor('notes.txt'),
+    asks: [
+      { id: 'q', harness: claude.harness, session_id: 'left', question: 'Keep it?', age_sec: 60 },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('heading', { name: 'Tidy the parser' });
+    await expect(
+      lane(canvasElement, 'needs').getByText(
+        /: 1 changed entry: notes\.txt · the checkout could not be read; last read 3 hours ago$/,
+      ),
+    ).toBeVisible();
+  },
 };
 
 export const OldReadingSaysWhenItWasRead: Story = {

@@ -25,7 +25,7 @@ config, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_COUNT`. This key override closes all
 other operator configuration, including ignore and filter rules, remains in effect. Clean means
 no porcelain entries under these rules, not discovery of ignored content.
 
-Two things about how it is spawned are part of the boundary rather than details of it.
+Two things about how it is spawned are part of the boundary.
 
 **The executable is resolved, not looked up by the child.** `git` above is the name the contract
 prints; what runs is an absolute path resolved once against a PATH the probe controls. Measured
@@ -36,8 +36,8 @@ than position: a leading `.`, a leading empty element, an interior empty element
 all hijacked, and trailing forms did not.
 
 Every non-absolute PATH element is dropped, and the resolution refuses a relative answer as well.
-Both ends, not either: the first version of this dropped a named pair, the empty element and `.`,
-which reads like the whole property and was not. Measured 2026-09-07, a bare `relbin` survived that
+Both ends, not either: the first version dropped only a named pair, the empty element and `.`.
+Measured 2026-09-07, a bare `relbin` survived that
 filter, and then the two directories parted company: the resolver validated a `git` under the
 dashboard's own working directory while the child resolved the same relative string against the
 directory being probed, which is session-supplied. It published seven changed entries for a
@@ -94,11 +94,11 @@ a ubiquitous global install is the whole precondition.
 The trigger is a tracked path matching a filter attribute whose content git must hash, and **it does
 not require a modified file.** A tree git itself reports clean invoked the driver on each of three
 consecutive probes, because the racy-clean state that makes git hash the path is exactly what
-`--no-optional-locks` declines to clear. So this recurs rather than happening once. What genuinely
+`--no-optional-locks` declines to clear. So this recurs. What genuinely
 reaches nothing is a repository with no matching tracked path: the attribute on its own, with
 nothing it applies to, installed and ran nothing, measured.
 
-No flag closes it, and this was looked for rather than assumed. `--attr-source` and
+No flag closes it. `--attr-source` and
 `GIT_ATTR_SOURCE` pointed at the empty tree do suppress the driver, and on a real git-lfs
 repository they then report a merely-touched pointer file as modified, so the answer stops being
 true. Clearing the driver with `-c filter.lfs.clean= -c filter.lfs.process=` makes git fail the
@@ -118,7 +118,7 @@ probe passes the session's own working directory as cwd and passes nothing that 
 With an ordinary `.git` directory and no working-tree redirection, it answers about the containing
 repository.
 
-The common outcome is the right one, and it is why the feature is useful at all. A session working
+The common outcome is the right one. A session working
 in `repo/src/components` gets `repo`'s reading, which is the answer to whether that session left
 work behind. Measured 2026-09-07 against this tree: a probe at a dirty repository's root and a probe
 three levels inside it published an identical `dirty=True, changed=3`, while a directory with no
@@ -131,15 +131,13 @@ checked out at `$HOME` can reach this. It is not reachable on the machine these 
 taken on, where `git -C "$HOME" rev-parse --show-toplevel` finds no repository at all, and that is a
 fact about one machine rather than a property of the design.
 
-Decided 2026-09-07, and recorded rather than fixed. Three measurements settled it, and
-the first is the one to read before proposing anything here:
+Decided 2026-09-07, and recorded rather than fixed. Three measurements settled it:
 
 - The confinement this was originally filed with does not work. `GIT_CEILING_DIRECTORIES` set to the
   probed directory changed nothing in either arm: the probe three levels inside the repository still
   published the parent's `dirty=True, changed=3`, identical to the same probe with no ceiling set.
   Only a ceiling at the probed directory's parent changes the outcome, and that publishes `null` for
-  any session not sitting exactly at a repository root. So this is not a fix that was weighed and
-  declined on cost. It was measured not to do the thing it was proposed to do.
+  any session not sitting exactly at a repository root.
 - Confining the walk costs a reading people rely on. Of 48 recorded session directories still
   present on the machine measured, 30 sat at a repository root, 10 inside a repository below its
   root, and 8 in no repository at all. A parent ceiling would blank one in four of the
@@ -150,9 +148,8 @@ the first is the one to read before proposing anything here:
   there is no probe.
 
 So the trade was a common correct reading against a hazard nobody here can currently reach, and the
-ruling keeps the reading. What it costs a reader is written down rather than left to be discovered: a
-git reading names a session's directory, but the repository git discovers may be an unrelated
-ancestor such as `$HOME`.
+ruling keeps the reading. The cost: a git reading names a session's directory, but the repository git
+discovers may be an unrelated ancestor such as `$HOME`.
 
 **Local metadata can also select a different working tree.** Git can read
 `core.worktree` from the discovered `.git/config` and compare another directory's contents against
@@ -174,18 +171,27 @@ is said about the changes).
 
 ### Reading a listed checkout again
 
-Only a session the board is publishing with `dirty: true` is read again, when the board is collected
-(a passive read starts nothing), at most once a minute per session and four at once, off the request.
-It runs the same command and environment at the first repository's root, never for a clean or gone
-one. Its git directories are compared by file status before and after: a removed folder, an unhooked
-linked worktree or another repository at the path reads as `gone`. An answer arriving after the session resumed or ended again is dropped.
+A session that ended with uncommitted work is read again whenever the board is collected, a hook
+event's collection included (a passive read starts nothing), at most once a minute per session and
+four at once, off the request. One whose end read clean never is. A later clean or `gone` does
+not stop it: a stash can be popped, a disk can come back.
+
+File status is compared before and after. The same command and environment run at the first
+repository's root only while that repository is there. `gone` means its folder is missing or
+replaced, on a disk still mounted, and git records no other existing folder for that worktree. Any
+other doubt reads `unreadable` and shows the last counts that saw work. An answer from before the
+session resumed or ended again is dropped.
 
 ### File names
 
 The first three porcelain entries are named (a rename by its new name), decoded, with credential
-shapes masked, control characters replaced, and cut to 80 characters. They are published under a
-top-level `checkout_files` key, never on a session row, which model prompts are built from.
+shapes masked, control characters replaced, and cut to 80 characters. They are published for listed
+sessions under a top-level `checkout_files` key, never on a session row, which model prompts are
+built from.
 `/api/data` omits the key for any reader that is not a direct loopback peer, a signed-in one included.
+No prompt Compass builds carries a name. `--sessions` prints them, so a session that runs it
+through the skill sees them, and so does its model provider, beside the titles and prompts it
+already prints.
 
 What is never read:
 
@@ -194,7 +200,7 @@ What is never read:
 - Branch and upstream state of any kind. The branch name, its tracking branch, and how far ahead or
   behind it sits are all outside this feature.
 
-The only readings are on the `session_ended` edge and the re-reads above, never on a turn stop, which would put one subprocess in the user's repository per turn.
+The only readings are on the `session_ended` edge and the re-reads above, never on a turn stop, which would put one subprocess in the repository per turn.
 
 One edge per session does not bound how many probes run at once: the event budget still allowed 240
 live probes per harness, 960 across the four event sources. So a session already being probed is refused a second probe, and the process holds at most 32 in flight across every harness.
@@ -212,7 +218,7 @@ git command runs at all, and the three fields stay `null`.
 A violation of any boundary in this section is a security bug: a git command other than the one
 above, any of its fixed options dropped, a read of file contents or diffs or branch state, a pathname
 reaching a response other than the masked names above, one reaching a reader that is not on this
-computer or a model prompt, a probe other than at session end or the bounded re-read of a listed row,
+computer or a prompt Compass builds, a probe other than at session end or the bounded re-read above,
 a probe while the feature is off, an
 executable taken from anywhere but the resolved absolute path, a reading published about any
 repository but the one git discovers from the directory it names, subject to the metadata and
