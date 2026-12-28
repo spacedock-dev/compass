@@ -17,6 +17,7 @@ import { CommandReportsSection, CoverageBlock } from './Coverage';
 import { RiskItem, SessionItem } from './Items';
 import { type AttentionModel, type Receipt, recordReceipt } from './model';
 import { boardReports } from './reports';
+import { SHARED_LABEL, type SessionReason } from './reasons';
 import { selectAttention, selectAttentionSelection, type AttentionSelection } from './select';
 import { riskSubject, modelQuotaRisk } from './subjects';
 import { useExpansion } from './expansion';
@@ -305,18 +306,15 @@ function Board({
     (a, b) =>
       (waitingOrder.get(sessionKey(a)) ?? Infinity) - (waitingOrder.get(sessionKey(b)) ?? Infinity),
   );
-  const risks = [...(selection?.worthALook ?? [])].map(([session, reason]) => {
+  const risks = [...(selection?.worthALook.keys() ?? [])].map((session) => {
     const key = sessionKey(session);
-    const source = sourceRisks.get(key);
-    const collision = reason === 'Shared project label' ? collisions.get(key) : undefined;
-    const risk = collision
-      ? sessionRisk(
-          session,
-          'collision',
-          session.titleText,
-          collision.signals[0]?.detail.text ?? reason,
-        )
-      : (source ?? sessionRisk(session, 'risk', session.titleText, reason));
+    const reason = selection?.reasons.get(key)?.[0] as SessionReason;
+    const collision = reason.label === SHARED_LABEL ? collisions.get(key) : undefined;
+    const published =
+      (collision ? undefined : sourceRisks.get(key)) ??
+      sessionRisk(session, collision ? 'collision' : 'risk', session.titleText, reason.detail);
+    // The observed model words a failure run its own way; a reader gets one wording for it.
+    const risk = reason.kind === 'loop' ? { ...published, nowText: reason.detail } : published;
     return { session, reason, risk, subject: collision ?? subjects.get(key) };
   });
   const ready = selection?.readyToWrapUp ?? [];

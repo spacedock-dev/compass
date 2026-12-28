@@ -118,7 +118,7 @@ it('keeps one waiting row and shows its measured dirty end', async () => {
   await page.settle();
   expect(screen.getByRole('heading', { name: 'Waiting on you (1)' })).toBeVisible();
   expect(screen.getByText('Review the report?')).toBeVisible();
-  expect(screen.getByText('Session ended with uncommitted work: 2 changed entries')).toBeVisible();
+  expect(screen.getByText('Session ended with uncommitted work: 2 changes')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Needs you 1' })).toBeVisible();
 });
 

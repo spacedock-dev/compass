@@ -58,7 +58,7 @@ function summarize(source: Element | DocumentFragment): DetailSummary {
   // The redesigned header, side cards and helper list have their own reader-facing stories.
   // Compare the rest of the recorded page, including the activity and reports behind the disclosure.
   for (const node of copy.querySelectorAll(
-    '.next-session-panel, .next-session-footer, [data-next-drift-status], .next-session-identity, .next-session-right-now, .next-session-at-a-glance, .next-session-project, [data-next-session-summary], [data-next-session-subagents], .next-session-current-subagents, .next-session-ask-callout',
+    '.next-session-panel, .next-session-footer, [data-next-drift-status], .next-session-identity, .next-session-right-now, .next-session-at-a-glance, .next-session-project, [data-next-session-summary], [data-next-session-subagents], .next-session-current-subagents, .next-session-ask-callout, .next-session-reasons',
   ))
     node.remove();
   maskDetailLifecycle(copy);

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attentionBoard } from '../../test/attention_boards';
 import { projectStatusBoard } from '../../test/project_boards';
@@ -189,6 +189,42 @@ describe('the four queues', () => {
     if (!words.startsWith('Bash')) expect(document.body.textContent).not.toMatch(/failed 4 times/);
   });
 
+  it('words a listed failure run one way, on its row and in its technical details', async () => {
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        {
+          harness: 'claude',
+          project: 'P',
+          sid: 'f',
+          state: 'working',
+          loop: { errors: 5, tool: 'Bash' },
+        },
+      ],
+    });
+    const row = section('risk')?.querySelector('article') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Show technical details' }));
+    expect(within(row).getAllByText('Bash failed 5 times').length).toBeGreaterThan(1);
+    expect(row.textContent).not.toContain('tool failures in a row');
+  });
+
+  it('holds Compass’s own sentences to plain wording and leaves file names as published', async () => {
+    const session = { harness: 'claude', project: 'P' };
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        { ...session, sid: 'f', state: 'working', loop: { errors: 5 } },
+        { ...session, sid: 'd', state: 'idle', ended_at: 999_000, dirty: true, changed: 2 },
+      ],
+    });
+    const line = (sid: string) =>
+      document.querySelector(
+        `[data-next-attention-subject="session:[\\"claude\\",\\"${sid}\\"]"] .next-attention-risk-observation > p`,
+      );
+    expect(line('d')?.hasAttribute('data-authored')).toBe(true);
+    expect(line('f')?.hasAttribute('data-authored')).toBe(false);
+  });
+
   it('keeps a lower-priority signal on the subject that outranks it, labelled, rather than erasing it', async () => {
     const board = attentionBoard() as { sessions: Record<string, unknown>[] };
     const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
@@ -279,11 +315,8 @@ describe('published times on the board', () => {
     const observation = document.querySelector(
       '[data-next-attention-kind="quiet-launch"] .next-attention-risk-observation > p',
     );
-    expect(observation?.textContent).toContain('2 recorded launches');
-    expect(observation?.textContent).toContain(
-      "1 of this session's launches has no recorded completion",
-    );
-    expect(observation?.textContent).toContain('Latest launch 6 minutes ago');
+    expect(observation?.textContent).toContain('1 of 2 background tasks has no recorded end.');
+    expect(observation?.textContent).toContain('The latest one started 6 minutes ago.');
   });
 
   it('shows how long an unowned request has waited even without the board clock', async () => {

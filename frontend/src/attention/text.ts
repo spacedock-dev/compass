@@ -27,7 +27,7 @@ export const KIND_LABELS = new Map<string, string>([
   ['long-turn', 'Long-running turn'],
   ['collision', 'Label shared across locations'],
   ['checkout', 'Concurrent sessions in one checkout'],
-  ['quiet-launch', 'Quiet delegated launch'],
+  ['quiet-launch', 'Background work with no recent activity'],
   ['stop-dirty', 'Stop observed with uncommitted work'],
   ['stop-clean', 'Stop observed; git state clean'],
   ['stop-unknown', 'Stop observed; git state not measured'],
@@ -167,6 +167,26 @@ export function inputNow(session: Row | null): NowRow {
   return { text, note };
 }
 
+export function loopNow(detail: Signal['detail']): NowRow {
+  const tool = text(detail.tool).trim();
+  // The count said out loud is the turn total wherever it is bigger, because the peak run
+  // understates a turn a success split in two.
+  const count = detail.failures == null ? detail.errors : detail.failures;
+  const what = tool ? `${tool} failed` : 'Tool failures reported';
+  const note = detail.recovered === true ? 'Later calls worked' : '';
+  if (detail.triesOnly === true) {
+    const tries = `${String(detail.errors)} failed tries in a row`;
+    return { text: tool ? `${tries} (most recently ${tool})` : tries, note };
+  }
+  return {
+    text:
+      detail.barren === true
+        ? `${what} ${String(count)} times, nothing succeeded`
+        : `${what} ${String(count)} times`,
+    note,
+  };
+}
+
 function signalNow(signal: Signal, subject: Subject, model: AttentionModel): NowRow {
   const detail = signal.detail;
   if (signal.kind === 'ask') {
@@ -180,25 +200,7 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
   if (signal.kind === 'attribution') {
     return { text: attributionNow(detail, model.generated), note: '' };
   }
-  if (signal.kind === 'loop') {
-    const tool = text(detail.tool).trim();
-    // The count said out loud is the turn total wherever it is bigger, because the peak run
-    // understates a turn a success split in two.
-    const count = detail.failures == null ? detail.errors : detail.failures;
-    const what = tool ? `${tool} failed` : 'Tool failures reported';
-    const note = detail.recovered === true ? 'Later calls worked' : '';
-    if (detail.triesOnly === true) {
-      const tries = `${String(detail.errors)} failed tries in a row`;
-      return { text: tool ? `${tries} (most recently ${tool})` : tries, note };
-    }
-    return {
-      text:
-        detail.barren === true
-          ? `${what} ${String(count)} times, nothing succeeded`
-          : `${what} ${String(count)} times`,
-      note,
-    };
-  }
+  if (signal.kind === 'loop') return loopNow(detail);
   if (signal.kind === 'quota') {
     /* The pace is stated beside the level whenever it was measured, because the level alone cannot say
        why a row at 34% is here and a row at 88% is not. */

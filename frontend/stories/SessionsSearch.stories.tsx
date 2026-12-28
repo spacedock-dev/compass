@@ -506,7 +506,7 @@ export const WorthALook: Story = {
     if (!dirty) throw new Error('Missing the ended row');
     const tile = within(dirty).getByRole('img', { name: 'Ended' });
     const flag = within(dirty)
-      .getByText('Worth a look: Ended with uncommitted work (2 changed entries)')
+      .getByText('Worth a look: Ended with uncommitted work (2 changes)')
       .closest('[data-next-row-worth-a-look]');
     if (!flag) throw new Error('Missing the flag line');
     await expect(tile).toBeVisible();

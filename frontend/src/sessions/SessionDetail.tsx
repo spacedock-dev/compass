@@ -6,8 +6,9 @@ import { useHoldStill } from './useHoldStill';
 import { Card } from '../ui/card';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Disclosure, RaiseControl, disclosureKey, useFocusKey } from '../controls';
-import { noTitleText, pageTitleOf, type ObservedSession, type Row } from '../observed';
+import { noTitleText, pageTitleOf, sessionKey, type ObservedSession, type Row } from '../observed';
 import { selectObserved } from '../observed/select';
+import { selectAttentionSelection } from '../attention/select';
 import type { SessionRoute } from '../router/grammar';
 import { isSampleRoute } from '../sample/ids';
 import { projectCompanions } from '../project/projectList';
@@ -30,6 +31,7 @@ import {
 import { SessionProgressLevel } from '../drift/DriftLevelView';
 import { DriftSlot } from './DriftSlot';
 import { SessionTechnicalDetails } from './SessionTechnicalDetails';
+import { ReasonCard } from './ReasonCard';
 import { WhatItDid } from './WhatItDid';
 import {
   AtAGlance,
@@ -330,6 +332,7 @@ export function SessionDetail({ route, data, session }: SessionDetailProps): Rea
   usePruneAnswerNotes(payload);
   const scope = `${route.harness ?? ''}:${route.session}`;
   const wide = useSyncExternalStore(subscribeToColumns, hasTwoColumns);
+  const selection = useDisplayed(selectAttentionSelection);
   const [page, setPage] = useState<HTMLElement | null>(null);
   useHoldStill(page);
   if (!observed) return null;
@@ -345,6 +348,13 @@ export function SessionDetail({ route, data, session }: SessionDetailProps): Rea
   const factKey = (name: string) => disclosureKey({ project: route.project, scope, name });
   const rightNow = (
     <RightNow session={session} observed={observed} generated={generated} subagents={subagents} />
+  );
+  const reason = (
+    <ReasonCard
+      reasons={selection?.reasons.get(sessionKey(observed)) ?? []}
+      project={route.project}
+      session={session}
+    />
   );
   return (
     <article
@@ -379,6 +389,7 @@ export function SessionDetail({ route, data, session }: SessionDetailProps): Rea
         ) : null}
         <div className="next-session-columns" data-wide={wide || undefined}>
           <div className="next-session-column">
+            {wide ? null : reason}
             <DriftSlot
               session={session}
               payload={payload}
@@ -393,6 +404,7 @@ export function SessionDetail({ route, data, session }: SessionDetailProps): Rea
             />
           </div>
           <div className="next-session-column">
+            {wide ? reason : null}
             {wide ? rightNow : null}
             <SessionFigures session={session} />
             <SessionProject

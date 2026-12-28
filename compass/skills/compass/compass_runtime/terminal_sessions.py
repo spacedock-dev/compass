@@ -479,7 +479,8 @@ _CHECKOUT_STALE_SEC: Final = 120
 
 
 def changed_entries(count: int) -> str:
-    return f"{count} changed {'entry' if count == 1 else 'entries'}"
+    # One `git status --porcelain` line is a change and not always a file (`changedEntries`).
+    return f"{count} {'change' if count == 1 else 'changes'}"
 
 
 def _checkout_age(source: Row, generated: float | None) -> str:

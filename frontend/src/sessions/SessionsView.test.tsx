@@ -234,7 +234,7 @@ describe('the groups', () => {
       null;
     expect(facts('stop')).toBe('Stop observed');
     expect(facts('stop-clean')).toBe('Stop observed; git state clean');
-    expect(facts('stop-dirty')).toBe('Stop observed with uncommitted work · 3 changed entries');
+    expect(facts('stop-dirty')).toBe('Stop observed with uncommitted work · 3 changes');
     // A bare end is the tile, the descriptor's end age and the Now line; nothing repeats it.
     expect(facts('end')).toBeNull();
     expect(facts('end-clean')).toBe('Git state reported clean');
