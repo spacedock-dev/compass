@@ -101,6 +101,19 @@ own. No case may show a value its record hides, glued or not. A value that only 
 because a shorter mask moved a clip does not count when no cue ever covered it. The check does not
 follow ordinary words brought back before the output cut either.
 
+A nested login with an open quote can also bring back a few older characters. The output cut counts
+the values an earlier, narrower reading found, and the text is masked with the wider one. When only
+the wider reading hides a value shorter than the marker, the line grows after the cut was counted.
+`redis-cli -e"mysql -a 'VALUE" x`, run as one script, shows one to three more characters for a value
+of four to eight. Of 20,000 generated commands with scrambled quotes, 58 showed more than the filter
+before the wider reading did, 26 characters at most. In 18 the end of the output held a typed value
+that filter had covered or left out, mostly where it hid the whole line.
+
+Counting more of the values was tried. It fixed the short commands, but the cut depends on every
+value counted, so in rarer ones it moved back over text that was already left out. The limit is
+accepted. A value found later is searched for last instead, with
+[the header masks](#header-masks-go-on-last).
+
 Cases that revealed a value before the check existed stay in the record, counted by family and
 surface under `revealed`. Once hidden, they have to leave it. A count can still rise when a cue
 starts to be masked alone and its neighbours do not follow.
@@ -177,6 +190,11 @@ every later change to each of them.
   module reads the answer again without the new masks and adds what would be lost.
 - Values from these headers are searched for in command output after the older list, and a session
   keeps them under a bound of their own. A run of headers then never pushes an older value out.
+- A login inside another command's quoted option can leave its own quote open, as in
+  `redis-cli x "redis-cli -a 'VALUE" && ls`. The older list holds the value with everything after it,
+  and output repeats the value alone. The part before the option's closing quote joins the header
+  values. In the older list it broke the match of a longer password that holds it, and moved the
+  output cut back.
 - A mask changes the length of a text. A title, a prompt and an output tail are cut first and covered
   afterwards, so nothing from outside the cut comes in. A folder's name cut to its last two parts
   keeps the cut `main` makes, and takes the masks of the whole name with it.
