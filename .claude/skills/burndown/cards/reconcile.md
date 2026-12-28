@@ -17,7 +17,7 @@ Then:
    stack's worktree until the whole stack merges.
 4. Refetch the scope (issues move outside the session) and recompute the plan.
 5. `run_state.py set <run-dir> groups.<g>.stage RECONCILED` for each group reconciled.
-6. Read `checkpoint.py status`: what can start now, what waits, what collides. When a landings (every
+6. Read `checkpoint.py status`. When a landings (every
    third, and builds wait for its answer), midpoint or event checkpoint is due,
    `checkpoint.py render <run-dir> <kind> --reason …` and give the file to a
    fresh subagent. Apply its apply-now items; record its skill changes with `checkpoint.py propose`.

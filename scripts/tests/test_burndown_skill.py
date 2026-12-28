@@ -50,8 +50,10 @@ class CoordinatorInstructionsTest(unittest.TestCase):
         for role in ("builder", "fix-round"):
             checks = section(f"templates/{role}.md", "Check against the base")
             for phrase in (
-                "reverse regression",
-                "Remove each new condition",
+                "One table row per new rule",
+                "goes red when the rule is removed",
+                "inside every other kind of hidden value",
+                "each caller's finished output",
                 "terminal, the board",
                 "Every spelling and entry point",
                 "Ordering and late replies",

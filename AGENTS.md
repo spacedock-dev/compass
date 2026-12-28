@@ -625,8 +625,9 @@ layers, at 12 to 15 minutes a layer, which is why it now waits for a blocker.
 
 **One review round per PR.** After a fix round, rerun the lenses' reproductions on the base and on
 the fix head yourself instead of a second lens pass. A probe that still fails on the head reopens
-its finding; one that now fails on the base was never testing the change. A finding that predates
-the change is filed to the backlog, never fixed in the round.
+its finding; one that now fails on the base was never testing the change. The exception is a fix round
+that replaced the design: it gets one fresh lens, because the first ones read a design that is gone.
+A finding that predates the change is filed to the backlog, never fixed in the round.
 
 **One PR per conflict surface, not one per issue.** Issues are units of reasoning; PRs are units of
 merge risk. Five issues became five PRs on that run where three would have done. The only

@@ -29,6 +29,7 @@ the same file.
    <run-dir>/suite.lock` (profile, Checks).
    On macOS keep `TMPDIR` outside `/private/tmp`. The reading workdir check rejects that
    shared ancestor. Use the system default.
+   Time a nightly-only check the change can slow on base and head, and raise its limit in this layer.
    Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the
    profile's `fingerprint_run`.
 5. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
@@ -58,8 +59,8 @@ module alone on the base and on the head first; a failure only the head reproduc
 ## The coordinator's part
 
 - **Reproduce before dispatch.** Each finding a builder or fix round gets carries a reproduction
-  you ran (a test, a probe, a rendered surface), recorded in its task; code reading is not one.
-  Probes live under the run directory, never a checkout. If one refutes a premise mid-build,
+  you ran (a test, a probe, a rendered surface), recorded in its task with its output; code reading
+  is not one. Probes live under the run directory, never a checkout. If one refutes a premise mid-build,
   `dispatch.py stop` the job with `--reason`, `wt.py sweep <run-dir> <worktree>`, then `relaunch`
   it with the fixed task as `--prompt` (`<job>-r1`, same worktree).
 - **Mode 2 walk.** Invoke `visual-review-and-fix` in `Mode 2: after development`. What this layer
@@ -69,6 +70,6 @@ module alone on the base and on the head first; a failure only the head reproduc
   `scripts/session_smoke.py` and put its summary in the PR's Verification. `--allow-spend` needs the
   owner's yes. Without a logged-in `claude`, say so in the PR. Check for processes it left behind.
 - **Small fixes inline.** A few lines and their test: fix them yourself rather than starting a round.
-- **Self-verify tier.** Read the diff and the checks yourself, then go to SUBMIT.
+- **Self-verify tier.** Read the diff and the checks yourself.
 
 Then `groups.<g>.stage REVIEW`, or `SUBMIT` for self-verify.

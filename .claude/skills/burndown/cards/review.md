@@ -1,7 +1,7 @@
 # Review and fix
 
 Open a draft at hand-back. Mark ready only after [final checks](land.md#final-heads).
-One lens round per PR. Keep main changes out through review and fixes.
+One lens round per design. Keep main changes out through review and fixes.
 Recheck packet impact on each fix before pushing.
 
 ## Lenses
@@ -19,8 +19,7 @@ Recheck packet impact on each fix before pushing.
   `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`.
 - Use those SHAs for every `{{BASE}}`, `{{HEAD}}` and
   `dispatch.py launch --kind lens --group <g> --probe <dir> --base-ref <base>`. Keep ancestry checks.
-- The [lens template](../templates/lens.md) requires a reproduction for every finding, a base
-  comparison marking it introduced, made worse or pre-existing, and a mutation test of each new guard.
+- Fill the [lens template](../templates/lens.md).
 - **Freeze the group while a lens reads:** no rebase, restack, amend or stack on top
   (`checkpoint.py status` lists frozen groups).
 - **While lenses read**, run the suites in the background: `sized_suites.py run <wt> --base
@@ -35,9 +34,6 @@ rerun its probes on the final head, and have someone who did not write the last 
   ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --group <g> --label arb-<g>
   --probe <dir>`) reruns the lens's probe on the base and the head. Keep the
   lens worktrees until it has; `wt.py remove` refuses while the group is in REVIEW or FIX.
-- The fix list gives each finding's reproduction as run, with its output; code reading is not a
-  reproduction.
-- Full adversarial always gets the arbiter. Its NO-GO is a stop.
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
 - Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):
   `run_state.py lens-result <run-dir> <job> --verdict NO-GO --blocking 2 --reproduced 1 --refuted 1 --preexisting 3`.
@@ -58,13 +54,14 @@ rerun its probes on the final head, and have someone who did not write the last 
   what the other edits.
 - After the round, rerun every lens probe and the arbiter's reproductions on the base and on the fix
   head yourself (positive controls). A probe that still fails on the head reopens the finding; one
-  that now fails on the base was never testing the change. No second lens pass.
+  that now fails on the base was never testing the change. A round that replaced the design
+  gets one fresh lens; no other second pass. The design is not replaced twice.
 - A failure a skipped suite missed: `sized_suites.py miss <run-dir> --missed
   <what> --found-by <who>`. Closeout reports `sized_suites.py summary <run-dir>`.
 - After a round with several fixes, walk the live board again (Mode 2).
-- A second fix round needs a named user-visible regression; record it with
-  `run_state.py set <run-dir> groups.<g>.regression_named true`. Without one, stop. The second round
-  also renders an event checkpoint.
+- A second fix round needs a named user-visible regression, else stop. Before it, set
+  `groups.<g>.stage FIX` again, or it is not counted, and `groups.<g>.regression_named true`. It also
+  renders an event checkpoint.
 
 Then `groups.<g>.stage SUBMIT`. Remove the lens worktrees with `wt.py remove` once the branch is
-pushed; before, their detached heads are on no remote and it refuses.
+pushed; it refuses before.

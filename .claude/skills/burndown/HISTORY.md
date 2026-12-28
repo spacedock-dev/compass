@@ -688,3 +688,24 @@ After the module split run, Compass's Needs you page listed 17 of its workers. N
   clean. `dispatch.py` now refuses a group's first builder beside untracked files.
 - None was linked to the session that launched it, though Compass reads `COMPASS_PARENT_SESSION`.
   `dispatch.py` now sets it. It names no parent when both harnesses' session variables are present.
+
+## [Fix rounds](cards/review.md#fix-rounds) and [redesigns](cards/understand.md), 2026-12-29
+
+A 30-issue run took 19.8 hours of work against an estimate of 9. It closed 29 issues, and its two
+redaction groups used 53% of the delegate minutes.
+
+- Both redaction groups replaced their design after review. The first reached a last step that can only
+  mask after a 200-minute build, two reviews and an arbiter. That step now comes before the build.
+- The second group used the same last step and still leaked: a login nested in a header key, hidden on
+  `main` in 100 of 100 tries, was readable in all 100. Thousands of random comparisons had passed,
+  because no generator put one kind of hidden value inside another. The templates now ask for that.
+- The templates already asked for the reverse regression, and rules that caught too much came back in
+  four groups. A table row for each rule replaces the general instruction.
+- The card forbade a second lens pass. A fresh lens after each redesign was run anyway, and found three
+  reproduced blockers on one group and that leak on the other.
+- One group had two fix rounds and `fix_rounds` read 1, so the stop on a second round never ran. Only a
+  move to FIX counts a round.
+- A redesign removed one group's reason to wait for another. It started 178 minutes later, with
+  delegate slots free for about 83 of them.
+- One change made a nightly-only check 2.2 times slower. It passed its limit on the first nightly after
+  the merge, because no pull request or queue run includes that check.

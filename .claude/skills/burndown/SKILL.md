@@ -65,7 +65,7 @@ Any stage may go to STOPPED.
 
 - Scope is frozen by number at approval. An issue joins only on the owner's words about that issue
   (`run_state.py admit`). Older defects go to the backlog, off the board.
-- One lens round per PR. One full suite on the machine at a time, through `suite_lock.py`.
+- One lens round per design. One full suite on the machine at a time, through `suite_lock.py`.
 - Nothing starts without `dispatch.py` admitting it. Nothing is removed without `wt.py remove`.
 - Every delegate runs sandboxed, with no tokens, its prompt on stdin, in its own worktree.
 - Never bypass a commit hook, edit a version field, resolve the built page by hand, approve your
@@ -83,7 +83,7 @@ Moving an issue out so the scope reads complete needs the owner's yes; the repor
 
 Stop (`checkpoint.py status` prints the evidence) when: a design read is refused after
 approval; a full-adversarial arbiter says NO-GO; a second fix round names no user-visible
-regression; CI is red twice on a head after local green; a PR wants a second lens round; the plan
+regression; CI is red twice on a head after local green; a design wants another lens round; the plan
 changes beyond its approval; a stage model keeps failing; work (owner waits excluded) passes the
 first estimate by half; or scope is filed faster than it closes. On stopping, report every write and
-everything the run started, then run [cleanup](cards/cleanup.md).
+all the run started, then run [cleanup](cards/cleanup.md).
