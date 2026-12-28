@@ -66,7 +66,6 @@ const dev = spawn(
     '6006',
     '--exact-port',
     '--ci',
-    '--no-open',
     '--no-version-updates',
   ],
   {

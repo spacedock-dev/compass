@@ -1062,6 +1062,13 @@ so Vitest and its Playwright provider are pinned to 4.1.11 (August 18) with Play
 existing browser lock. Strict peers and the script-denied frozen install remain in force.
 The dates can be checked in the [registry publication record](https://registry.npmjs.org/storybook).
 
+On 2026-12-28 Storybook moved to 11.0.5, published December 11. Its React docgen packages are optional
+peers now, and none is installed: no docs addon shows prop tables, and Storybook 11 cannot read
+TypeScript 7.0. That takes `glob`, `minimatch` and the Babel toolchain out of the lockfile, so the
+`glob` override that patched them is gone too. Turning docgen on again needs TypeScript 7.1 or newer
+and `features.docgenServer`, not the older in-builder reader, which Storybook 12 removes. Until then the
+explorer's Controls panel lists only the args a story sets, without prop types.
+
 Play functions test the words, roles, native elements, keyboard actions, focus and dimensions a reader
 observes. Every story runs with console and page errors and external requests treated as failures;
 a separate static-manager check covers the explorer shell as well. These checks make component

@@ -1939,11 +1939,11 @@
       },
       {
         "file": "package.json",
-        "sha256": "a560ec37a6352db6b8a8974b14a67418414d61dad3c558d4d1178c09704162f2"
+        "sha256": "73792b64d9aed9f1463df279255167461d98e115eeb9edcb7829e3287f65bbf0"
       },
       {
         "file": "pnpm-lock.yaml",
-        "sha256": "7b57abd2f093cfecd209fc52c51dce81b695bac38a534b704656fe7b1dae9a7f"
+        "sha256": "fbefdbd58b9ff48277038f804fd67c7f5b9f391eb9a05a2c6293b90629dcd208"
       }
     ]
   }

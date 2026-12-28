@@ -60,8 +60,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.66.0",
-    "@storybook/addon-vitest": "10.6.8",
-    "@storybook/react-vite": "10.6.8",
+    "@storybook/addon-vitest": "11.0.5",
+    "@storybook/react-vite": "11.0.5",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
@@ -75,7 +75,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "jsdom": "31.3.0",
     "playwright": "1.66.0",
-    "storybook": "10.6.8",
+    "storybook": "11.0.5",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2"

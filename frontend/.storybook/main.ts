@@ -10,7 +10,10 @@ const config: StorybookConfig = {
   framework: '@storybook/react-vite',
   addons: ['@storybook/addon-vitest'],
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
-  features: { developmentModeForBuild: false },
+  // No generated prop tables: no docs addon shows them, Storybook 11 cannot read TypeScript 7.0, and
+  // the older in-builder reader would bring back glob and the Babel toolchain as dependencies.
+  features: { developmentModeForBuild: false, docgenServer: false },
+  typescript: { reactDocgen: false },
   async previewHead(head) {
     const { css } = await readFonts(fileURLToPath(new URL('../../', import.meta.url)));
     // Storybook supplies head; readFonts embeds only repository-owned CSS and validated base64 font bytes.
