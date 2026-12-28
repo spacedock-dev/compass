@@ -10,7 +10,7 @@ import time
 import unittest
 from typing import TYPE_CHECKING
 
-from compass_runtime import check_results, value_scrub
+from compass_runtime import check_results, shell_lexer, value_scrub
 from compass_runtime.annotation_prompts import direction_review
 from compass_runtime.redaction import prose, rows
 from compass_runtime.redaction import words as redaction_words
@@ -120,6 +120,37 @@ class ServiceHeaderTest(HeaderCase):
             shown = direction_review(f"{name}: {made()}<b>Cookie: id=\r\n{value}", 4096)[0]
             with self.subTest(name=name):
                 self.assertFalse(value in shown)
+
+    def test_a_reader_never_sees_a_short_key_whose_header_name_another_key_ran_into(self) -> None:
+        for name, join, after, gap in itertools.product(
+            KEY_HEADERS, ("<b>", "&", "|", "(", "\u200b"), ("X-Api-Key", "Fastly-Key"), (" ", "\n ")
+        ):
+            value = made(9)
+            raw = f"{name}: {made()}{join}{after}:{gap}{value}"
+            # Without a zero-width space the name is part of the value before it in a prompt.
+            surfaces = "page clip row output words echo" if join == "\u200b" else ""
+            self.private(raw, value, surfaces=surfaces, name=name, join=join, after=after, gap=gap)
+
+    def test_a_reader_never_sees_a_value_beside_a_service_header_in_a_prompt(self) -> None:
+        for name in SERVICE_HEADERS:
+            letters, short = word().upper(), made(9)
+            folded = f"{name}: {made()}\r\n Proxy-Authorization:\r\n Custom {short}&#44;Never"
+            for raw, value, surfaces in (
+                (f"Authorization: {letters}&{name}: {made(9)}", letters, "model direction"),
+                (f"{name}:\n{short}'AccountKey={made()}", short, "model direction"),
+                (f"\"{name}:\n{short}'AccountKey={made()}", short, "model direction"),
+                (folded, short, "direction"),
+            ):
+                self.private(raw, value, surfaces=surfaces, name=name)
+
+    def test_a_reader_never_sees_a_login_typed_after_a_key_and_an_ampersand(self) -> None:
+        for name, client in itertools.product(SERVICE_HEADERS, ("curl", "http", "redis-cli")):
+            for start, join in itertools.product(("", "-"), ("&", "&&", "|")):
+                flag = "-u me:" if client == "curl" else "-a me:" if client == "http" else "-a "
+                value = made(12)
+                words = ["cmd", *f"{start}{name}: {made()}{join}{client} {flag}{value}".split()]
+                with self.subTest(name=name, client=client, join=join, start=start):
+                    self.assertFalse(value in shell_lexer._command_line(words, tuple(words)))
 
     def test_a_reader_never_sees_output_from_before_the_cut_because_a_key_was_hidden(self) -> None:
         for header in (*(f"{name}: " for name in SERVICE_HEADERS), "-Cookie: id=", "Api-Key:\n "):
@@ -335,6 +366,12 @@ class PathAfterKeyTest(HeaderCase):
         ):
             self.private(raw, path[1:], surfaces="page clip row model direction output")
 
+    def test_a_reader_never_sees_a_word_after_a_folded_value_in_a_direction(self) -> None:
+        for name, fold in itertools.product(AUTH_HEADERS, ("\n ", "\r\n\t")):
+            letters = word()
+            raw = f"{name}:{fold}eE\n-{letters}"
+            self.private(raw, letters, surfaces="direction", name=name, fold=fold)
+
     def test_a_reader_never_sees_a_path_a_split_command_may_have_cut_from_a_key(self) -> None:
         path = "usr/local/bin/tool"
         for after in ("next", made(9), f"next {made(9)}", "wilQ=="):
@@ -361,6 +398,8 @@ class HeaderTimeTest(unittest.TestCase):
             ("-Authorization: ", "&#44;"),
             ("-X-Api-Key: ", "%20"),
             ("X-Api-Key:\n ", "src/app/"),
+            ("X-Auth-Key: ", "a<b>X-Api-Key:"),
+            ("", "X-Auth-Key: a<b>X-Api-Key: "),
             (f"X-Api-Key: {value}\n", "src/app/"),
             ("", f"X-Api-Key: {value}\nsrc/app/report.md is ready\n"),
             ("Authorization:\n ", "a."),

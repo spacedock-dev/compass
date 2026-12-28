@@ -42,8 +42,10 @@ from .patterns import (
     _SECRET_MARKER,
     _SECRET_UNAMBIGUOUS,
     _SECRET_VALUE_GROUP,
+    _SERVICE_HEADERS,
     _STRUCTURAL_KEY_ROLES,
     _TOKEN_CHARS,
+    _alternatives,
     _names,
     _pattern,
 )
@@ -605,6 +607,11 @@ _LAID_OUT = re.compile(
 _HEADER_NAME = re.compile(
     rf"""(?i)(?:-H|--?)?{_pattern("header", "scheme", "pairs", "api")}["']?[ \t]*+:"""
 )
+_SERVICE_VALUE = re.compile(rf"(?i){_alternatives(_SERVICE_HEADERS)}[\"']?\s*+:")
+_NAME_AT_END = re.compile(
+    rf"""(?i)(?<![\w-])(?:-H|--?)?{_pattern("header", "scheme", "pairs", "api")}"""
+    r""":?(?:[ \t]++[^\W\d_])?\Z"""
+)
 # What a line under a header name says when it is not the value.
 _LINE_OPENER = re.compile(
     r"""[\w.-]+["']?:$|(?:[*+\u2022-]|[0-9]{1,3}[.)])$|\w+://|[a-zA-Z_]\w*=[^=]"""
@@ -627,6 +634,17 @@ _WORD_PATH = re.compile(
 # an escape can spell a scheme, and a joined separator can start another command.
 _SPLIT_VALUE = re.compile(r"(?![\w./~-]*\.[a-z]{1,5}$)[A-Za-z0-9_+/=.~-]+")
 _COOKIE_VALUE = re.compile(r"[\w!#$%&'*+.^\x60|~-]++=(?!=)(.*)")
+
+
+def _each_header(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """Every header, and the one whose name the value before it ran into."""
+    at = 0
+    while header := pattern.search(text, at):
+        yield header
+        at = header.end()
+        # A name is short, so a long value is not read again.
+        if name := _NAME_AT_END.search(text, max(header.start() + 1, at - 64), at):
+            at = name.start()
 
 
 def _reads_as_value(header: re.Match[str], gap: str) -> bool:
@@ -670,7 +688,7 @@ def _laid_flat(
     parts: list[str] = []
     bare: list[tuple[int, int]] = []
     at = 0
-    for header in _LAID_OUT.finditer(text):
+    for header in _each_header(_LAID_OUT, text):
         first, last = header.span("gap")
         gap = source_slice(first, last) if source_slice else header["gap"]
         if not (header["dash"] or _MASK_PROSE_LINE_BREAK.search(gap)):
@@ -690,7 +708,7 @@ def _laid_flat(
 
 def _bare_authorization(text: str) -> Iterator[tuple[int, int]]:
     """An authorization value with no scheme, in a command already split into words."""
-    for header in _LAID_OUT.finditer(text):
+    for header in _each_header(_LAID_OUT, text):
         if (
             header["scheme"]
             and _SPLIT_VALUE.fullmatch(header["value"] or "")

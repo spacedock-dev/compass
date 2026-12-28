@@ -92,6 +92,8 @@ _ROWS: Final = {
         ("auth-folded", "Authorization:\r\n {}"),
         ("auth-proxy", "Proxy-Authorization: {}"),
         # A path on its own line is not the key's. The rest of a wrapped key can hold slashes too.
+        ("api-short", "X-Api-Key: {}", "short"),
+        ("service-short", "X-Auth-Key: {}", "short"),
         ("api-path", "X-Api-Key: {}\nsrc/app/report.md is ready"),
         ("api-path-end", "-X-Api-Key: {}\r\n/usr/local/bin/tool"),
         ("api-slashes", "X-Api-Key: " + "maple" * 6 + "\n{}", "slashes"),

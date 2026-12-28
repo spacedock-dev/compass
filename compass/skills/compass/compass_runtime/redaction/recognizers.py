@@ -16,6 +16,7 @@ from .headers import (
     _auth_scheme,
     _credential_name_lower,
     _decodes_to_login,
+    _each_header,
     _laid_flat,
     _mark_secret,
     _may_wrap_header,
@@ -48,6 +49,7 @@ from .patterns import (
     _names,
     _pattern,
 )
+from .programs import _MASK_KNOWN_PROGRAMS
 from .spans import (
     _secret_span,
     _SecretSpan,
@@ -634,8 +636,15 @@ def _decoded_requests(text: str) -> Iterator[_SecretSpan]:
         yield from _webhooks(text)
 
 
+_JOINED_PROGRAM = re.compile(rf"[&|;(]++{_alternatives(_MASK_KNOWN_PROGRAMS)}\Z")
 _JOINED = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};)++")
 _BEFORE_NAME = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};|[^\w%])++$")
+
+
+def _before_program(text: str, first: int, last: int) -> int:
+    """Where a value ends when a command is joined to it. Its login needs the program's name."""
+    joined = _JOINED_PROGRAM.search(text, max(first, last - 32), last)
+    return joined.start() if joined else last
 
 
 def _before_next_cue(text: str, first: int, last: int) -> int:
@@ -688,7 +697,7 @@ def _request_matches(
             if not re.fullmatch("[a-zA-Z]{1,15}(?:/[a-zA-Z]{1,15})?", accept[1]):
                 yield _secret_span(*accept.span(1), _SECRET_MARKER, contextual=True)
     if any(map(lower.__contains__, _API_HINTS)):
-        for header in _API_HEADER.finditer(text):
+        for header in _each_header(_API_HEADER, text):
             group = header.lastindex or 0
             if (
                 not header[group]
@@ -701,15 +710,19 @@ def _request_matches(
             if header["scheme"] and (scheme := _SCHEME_PREFIX.match(text, first, last)):
                 first = scheme.end()
             if first < last:
-                yield from _header_value(text, first, last)
+                yield from _header_value(text, first, _before_program(text, first, last))
             if header["scheme"]:
                 continue
             path = _path_line(text, header, source_slice, split=split)
             yield from _key_tail(text, header.end(), path)
             if path:
                 continue
-            if (argument := _OPAQUE_ARGUMENT.match(text, header.end())) and not _public_argument(
-                argument, header.start(), source_slice
+            argument = _OPAQUE_ARGUMENT.match(text, header.end())
+            # The next line's header name is long too, and it can owe a value of its own.
+            if (
+                argument
+                and not _HEADER_NAME.match(text, argument.start(1))
+                and not _public_argument(argument, header.start(), source_slice)
             ):
                 yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:
