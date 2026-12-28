@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from compass_runtime import cli, daemon_log, lifecycle
+from compass_runtime import io as runtime_io
 
 from . import SKILL_DIR
 from .support import make_config
@@ -64,6 +65,14 @@ with (
         )
         self.assertFalse(("violet" + str(73291)).encode() in result.stderr)
         return self.log.read_text() if self.log.exists() else ""
+
+    def test_a_second_compass_cannot_take_the_log_while_its_writer_is_writing(self) -> None:
+        # The board asks, from its own process, for the lock its writer should be holding.
+        text = self.child(
+            "with runtime_io.open_owner_append(sys.argv[1]) as other:\n"
+            "    print('second holder:', runtime_io._lock_fd(other.fileno(), 0.2))\n"
+        )
+        self.assertEqual(f"second holder: {runtime_io.LOCK_BUSY}\n", text)
 
     def test_a_reader_gets_a_masked_cause_even_when_the_writer_starts_with_a_warning(self) -> None:
         (self.home / "sitecustomize.py").write_text(
