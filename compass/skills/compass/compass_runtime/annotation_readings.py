@@ -228,7 +228,9 @@ def capture_long_target(
         ):
             return None
         existing = annotation_file.find(store.entries, *key)
-        if existing is None or annotation_records.is_discarded(existing):
+        # A discard record and a group label with no goal both hold no revision to
+        # bind, so refuse before the incarnation below is written.
+        if existing is None or not existing["revisions"]:
             return None
         incarnation = existing.get("long_incarnation")
         if "long_incarnation" not in existing:
@@ -603,6 +605,8 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
         if (
             existing is None
             or annotation_records.is_discarded(existing)
+            # A group label saved before any goal: there are no words to have read.
+            or (assessment is not None and not existing["revisions"])
             or (
                 long_target is not _UNGUARDED_LONG_TARGET
                 and not _long_target_matches(long_target, existing, assessment)
