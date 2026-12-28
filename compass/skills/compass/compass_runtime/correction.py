@@ -192,7 +192,7 @@ def _redact_joined(text: str) -> str:
         out.append(token[cursor:])
         return "".join(out)
 
-    return _JOINED.sub(one, redaction_rows.redact_secrets(text))
+    return _JOINED.sub(one, redaction_rows._base_secrets(text))  # noqa: SLF001
 
 
 def explanation(detail: object) -> str:
@@ -204,9 +204,10 @@ def neutralised(value: object, cap: int) -> str:
     """Text a model or an agent wrote, as the correction may carry it, or "" for none.
 
     Invisible characters and openers go first, so nothing hides an opener and a key behind a
-    stripped "-" is whole when the redactor reads it; then `rows.safe_text`, the redact-and-clip
-    path every stored reading string takes; then the look-alike swaps. A redaction marker that
-    finishes past the bound withholds the text rather than let it pass its room.
+    stripped "-" is whole when the redactor reads it; then the redact-and-clip path every stored
+    reading string takes; then the look-alike swaps; then the header values of the original. A
+    redaction marker that finishes past the bound withholds the text rather than let it pass its
+    room.
     """
     raw = value if isinstance(value, str) else ""
     bound = max(cap * 4, 4096)
@@ -219,17 +220,19 @@ def neutralised(value: object, cap: int) -> str:
     raw = prefix
     # Masked before `_visible` makes a control a space: as a space, it split a key whose tail
     # then passed every later redaction. `rows.redact_secrets` reads through the control.
-    prepared = _redact_joined(_strip_openers(_visible(redaction_rows.redact_secrets(raw))))
-    text = redaction_rows.safe_text(prepared, cap)
+    masked = redaction_rows._base_secrets(raw)  # noqa: SLF001
+    prepared = _redact_joined(_strip_openers(_visible(masked)))
+    text = redaction_rows._base_text(prepared, cap)  # noqa: SLF001
     # Cut, measured against the same text unbounded: a run of spaces collapses to one, so the raw
     # length would mark a whole sentence as cut.
-    whole = redaction_rows.safe_text(prepared, 2 * len(prepared) + 64)
+    whole = redaction_rows._base_text(prepared, 2 * len(prepared) + 64)  # noqa: SLF001
     if len(whole) > len(text) and not text.endswith("…"):
         text = f"{text.rstrip()}…"
     text = " ".join(_MENTION.sub("\uff20", text.translate(_SWAPS)).split())
     if not text.strip("….' ") or len(text) > cap + 1:
         return ""
-    return text
+    covered = redaction_rows.HEADERS.cover(text, raw)
+    return covered if len(covered) <= cap + 1 else ""
 
 
 def clock_text(at: float) -> str:

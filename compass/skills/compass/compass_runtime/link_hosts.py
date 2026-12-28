@@ -604,7 +604,8 @@ def _validated_link_host(target: str) -> str | None:
         not hostname
         or hostname.startswith("-")
         or len(hostname) > 253
-        or rows.redact_secrets(authority) != authority
+        # Naming no host can end a link early, so this asks what the callers' own first step does.
+        or rows._base_secrets(authority) != authority  # noqa: SLF001
     ):
         return None
     return plain_url_host(hostname.removesuffix("."), bracketed=authority.startswith("["))

@@ -45,7 +45,7 @@ from .recognition import (
     _plain_line,
     _redaction_spans,
 )
-from .rows import _ordinary_key_name_spans
+from .rows import HEADERS, _ordinary_key_name_spans
 from .spans import (
     _after_view_cut,
     _before_view_cut,
@@ -199,6 +199,23 @@ def mask_prose(
     A caller that shares a separate field renderer can preserve the original
     spelling if the prose scan found no mask to apply and the text stays nonempty.
     """
+    shown = _base_prose(
+        text,
+        preserve_layout_if_unmasked=preserve_layout_if_unmasked,
+        direction=direction,
+        results=results,
+    )
+    covered = HEADERS.cover(shown, text)
+    return covered if covered == shown else " ".join(covered.split())
+
+
+def _base_prose(
+    text: str,
+    *,
+    preserve_layout_if_unmasked: bool = False,
+    direction: bool = False,
+    results: Redactions | None = None,
+) -> str:
 
     if _withhold_markup(text):
         return _SECRET_MARKER

@@ -880,11 +880,9 @@ readable. Other trailing-character rules still apply.
 Independent scans catch prefixed credentials, URL passwords and cued values even when an
 adjacent match takes their first letters before reaching its cap. A complete key in an assignment
 name does not cancel the mask on its value. Compass checks the original text and bounded copies
-where earlier masks can reveal new cues. It maps matches back to the source and merges overlaps
-before publication.
+where earlier masks can reveal new cues. It maps matches to the source and merges overlaps.
 A key inside an assignment name or a quoted setup value, including one with line breaks,
 therefore cannot disable a later command's password flag.
-For unbounded shapes like PEM closing lines, each scan skips text it already covered.
 Existing matches stay masked, including lowercase generic `sk-` bodies after whitespace,
 assignment, quotes or brackets. AWS, fine-grained GitHub, `lin_api_`, `ya29.` and Anthropic
 matches at least 90 characters long keep their existing acceptance regardless of the lead.
@@ -923,7 +921,7 @@ Telegram bots, DigitalOcean, Shopify, Atlassian, Sentry, Netlify, Fly and Tailsc
 `hf_`, `key-`, `gsk_`, `r8_`, `xai-`, `pplx-` and `1//` need a capital or digit in the body.
 Slack and Discord webhook URLs keep the host, optional standard port and slash.
 
-Since 2026-10-27 Compass also masks gcloud `ya29.` tokens, AWS `"SecretString"` values,
+Compass also masks gcloud `ya29.` tokens, AWS `"SecretString"` values,
 netrc passwords after `login` or `machine`, pre-signed URL signatures and `passphrase` values.
 Names stay visible. `"SecretString"` masking includes escaped JSON and runs to the
 closing quote or, if missing, the line end. A netrc cue needs `login` or a digit or capital
@@ -942,8 +940,11 @@ decodes with a colon. Other cues include XML password text, CDATA and attributes
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
 Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
 `-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
-Split lines and nested quotes can defeat it. Header names include `X-Api-Key`,
-`api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY` and `anthropic-api-key`.
+Compass also reads a header behind a dash, and a value folded onto the next line
+if it looks like a key. Nested quotes can defeat this. Header names include `X-Api-Key`,
+`api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY`, `anthropic-api-key`,
+`X-Auth-Key`, `X-Functions-Key`, `X-Master-Key`, `X-Secret-Key`, `X-N8N-API-KEY`,
+`X-Consumer-Key`, `X-RapidAPI-Key`, `X-Registry-Auth`, `Fastly-Key` and `X-Honeycomb-Team`.
 
 Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
 `--api-key`, `--apikey`, `--api_key`, `--passphrase`, `--pwd`, `--credentials`, `--cookie`,
@@ -957,9 +958,9 @@ The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
 Compass also looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
-extend the mask. Keep deeper encodings out of shared text.
+extend the mask. Never share deeper encodings.
 
-Since 2026-10-03 Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
+Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
 or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
 (`"password":`, `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`, `Stripe_Key`).
@@ -968,13 +969,13 @@ is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
 case: `sort_key`, `table_primary_key` and `Cache_Key` do not cue credential masking. A name ending
 in `api_key` or `apikey` still cues masking. `hotkey` and `monkey` stay ordinary names. Existing uppercase cues, including fragments found in the
 original text, retain their protection. Names split by invisible characters or inline formatting
-such as `<wbr>` are also judged in the view with that formatting removed. When sanitizing controls
+such as `<wbr>` are also judged without it. When sanitizing controls
 in an ordinary structural name, `safe_text` joins its role component and `_key` suffix so a second
 pass cannot mistake the remaining fragment for a credential name. `mask_prose` keeps the original
 controls inside name fragments while recognizing credentials, including when formatting splits
 `_key` or precedes the separator. Controls inside tags and comments are sanitized independently,
-so credentials there keep their protection. Sanitizing name controls does not create a new
-credential cue. The value rules below still apply.
+so credentials there keep their protection. That does not create a new
+credential cue.
 
 Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
 Compass can miss values after a line-final comma unless `=` follows the break.
@@ -1043,7 +1044,7 @@ and remove the end that identifies the shape. Clipping first once exposed a URL 
 cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
-Since 2026-10-05 Compass checks across inline tags and inside attributes.
+Compass checks across inline tags and inside attributes.
 Spaces, newlines and harmless formatting stay. It reads opening, closing and self-closing `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`, `s`,
 `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, with quoted attributes.
 Slash-command arguments get masks before tags become spaces.

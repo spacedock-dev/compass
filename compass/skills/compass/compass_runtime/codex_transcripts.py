@@ -421,12 +421,12 @@ def _codex_mirror_source(
     if len(candidates) != 1:
         return None
     (fact,) = candidates
-    words = " ".join(prose.mask_prose(text).split())
+    words = " ".join(prose._base_prose(text).split())  # noqa: SLF001
     return (
         fact
         if fact.get("request_source_digest")
         and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
-        and rows.safe_text(words, len(words) + 1) == fact.get(record_text.READER_WORDS_FIELD)
+        and rows._base_text(words, len(words) + 1) == fact.get(record_text.READER_WORDS_FIELD)  # noqa: SLF001
         else None
     )
 
@@ -471,10 +471,7 @@ def codex_instruction(
     # shortens, so this cannot truncate what rendering already bounded.
     cap = harness_prompts.PROMPT_TITLE_CAP_CHARS
     title, marked = (
-        rows.safe_text(
-            prompt_words.prompt_title(config, prompt[0] if prompt else "", cap, plain=plain),
-            cap + 1,
-        ).strip()
+        prompt_words.bounded_title(config, prompt[0] if prompt else "", cap, plain=plain).strip()
         or None
         for plain in (True, False)
     )

@@ -149,7 +149,7 @@ def _text(value: str, maximum: int = MAX_TEXT_CHARS) -> str:
 def description_done_when(description: object, *, maximum: int = 4096) -> str | None:
     if not isinstance(description, str):
         return None
-    text, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(description))
+    text, _ = link_hosts.hosts_only(redaction_rows._base_secrets(description))  # noqa: SLF001
     lines = text.replace("\r\n", "\n").split("\n")
     if not all(grammar.is_line(line) for line in lines):
         return None
@@ -157,7 +157,7 @@ def description_done_when(description: object, *, maximum: int = 4096) -> str | 
     # The whole-field redactor deliberately stops a quoted value at a newline.
     # A match revealed only by joining those lines cannot safely supply an excerpt.
     if len(lines) > 1 and (
-        _MULTILINE_VALUE.search(text) or redaction_rows.redact_secrets(joined) != joined
+        _MULTILINE_VALUE.search(text) or redaction_rows._base_secrets(joined) != joined  # noqa: SLF001
     ):
         return None
     chosen = None
@@ -170,7 +170,9 @@ def description_done_when(description: object, *, maximum: int = 4096) -> str | 
         text = " ".join(joined.split())
         end = _SENTENCE_END.search(text)
         chosen = text if end is None else text[: end.start()]
-    return chosen if 0 < len(chosen) <= maximum and grammar.is_line(chosen) else None
+    if not (0 < len(chosen) <= maximum and grammar.is_line(chosen)):
+        return None
+    return redaction_rows.HEADERS.cover(chosen, description)
 
 
 type _IssueLine = tuple[tuple[int, str] | None, str | None]
@@ -349,9 +351,13 @@ def _issue_tasks(lines: tuple[_IssueLine, ...]) -> list[re.Match[str]]:
 
 
 def _issue_words(text: str) -> str:
-    redacted = redaction_rows.redact_secrets(text.replace("\t", " "))
+    return redaction_rows.HEADERS.cover(_base_issue_words(text), text)
+
+
+def _base_issue_words(text: str) -> str:
+    redacted = redaction_rows._base_secrets(text.replace("\t", " "))  # noqa: SLF001
     joined = " ".join(_ISSUE_CONTROLS.sub("", line).strip() for line in redacted.split("\n"))
-    safe = redaction_rows.redact_secrets(joined)
+    safe = redaction_rows._base_secrets(joined)  # noqa: SLF001
     if tags := _ISSUE_BRACKET_TAGS.match(safe):
         # The link filter consumes reference definitions. Consecutive tags can introduce prose.
         return (

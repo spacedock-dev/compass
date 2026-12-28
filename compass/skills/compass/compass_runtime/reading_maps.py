@@ -260,15 +260,17 @@ def _detail(raw: str, masked_values: Collection[str], scrub_partial: bool) -> tu
         raw.encode("utf-8")
     except UnicodeEncodeError:
         return "", "invalid-reply"
-    scrubbed = value_scrub.scrub(
-        prose.mask_prose(raw), value_scrub.explanation_values(masked_values), prose=True
-    )
+    values = value_scrub.explanation_values(masked_values)
+    scrubbed = value_scrub._base_scrub(prose._base_prose(raw), values, prose=True)  # noqa: SLF001
     if scrub_partial or not scrubbed.complete:
         return "", "scrub-incomplete"
-    detail = redaction_rows.safe_text(scrubbed.text, reading_records.REPLY_CAP_BYTES)
-    if len(detail) > DETAIL_CHARS:
+    shown = redaction_rows._base_text(scrubbed.text, reading_records.REPLY_CAP_BYTES)  # noqa: SLF001
+    detail = value_scrub.finished(shown, raw, values, prose=True)
+    if not detail.complete:
+        return "", "scrub-incomplete"
+    if max(len(shown), len(detail.text)) > DETAIL_CHARS:
         return "", "reply-limit"
-    return detail, ""
+    return detail.text, ""
 
 
 def parse_reply(

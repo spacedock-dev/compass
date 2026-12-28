@@ -255,23 +255,22 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     # The values the calls masked come out before the shape filter runs, so a short
     # password the agent quoted is held as masked in the explanation as on its line.
     # Only the values that can be a credential: `true` from `CI=true` stays a word.
+    values = value_scrub.explanation_values(masked_values)
     scrub = _with_small_words(
         raw_detail,
-        value_scrub.scrub(raw_detail, value_scrub.explanation_values(masked_values), prose=True),
+        value_scrub._base_scrub(raw_detail, values, prose=True),  # noqa: SLF001
         masked_values,
     )
     scrubbed = scrub.text
+    shown = redaction_rows._base_text(scrubbed, detail_cap_chars)  # noqa: SLF001
+    explained = value_scrub.finished(shown, raw_detail, values, prose=True)
     # A press that dropped masked values past its bound cannot say the explanation is clear of
     # them, and neither can a scrub that could not search them all (`value_scrub.scrub`), so the
     # prose is not stored: a fixed sentence saying so stands in, so the page shows why there is no
     # reason rather than an empty one, and a leaked value is never the cost.
-    withheld = scrub_partial or not scrub.complete
-    detail = (
-        (SCRUB_WITHHELD_DETAIL if raw_detail else "")
-        if withheld
-        else redaction_rows.safe_text(scrubbed, detail_cap_chars)
-    )
-    if not withheld and detail and len(scrubbed) > len(detail):
+    withheld = scrub_partial or not scrub.complete or not explained.complete
+    detail = (SCRUB_WITHHELD_DETAIL if raw_detail else "") if withheld else explained.text
+    if not withheld and detail and len(scrubbed) > len(shown):
         # A cut sentence loses its qualifier, and the qualifier is always last.
         # Say so rather than publishing half a claim as a whole one.
         detail = f"{detail}…"
@@ -303,7 +302,7 @@ def _with_small_words(
     small = value_scrub.explanation_small_words(masked_values)
     if not scrub.complete or not any(word in raw for word in small):
         return scrub
-    shown = value_scrub.scrub(
+    shown = value_scrub._base_scrub(  # noqa: SLF001
         raw, value_scrub.explanation_values(masked_values), prose=True, skip=small
     )
 
@@ -312,7 +311,9 @@ def _with_small_words(
 
     def without_small_words(text: str) -> str:
         # Uncut: each character can become a marker, and a cut would compare only the start.
-        text = redaction_rows.safe_text(text, len(text) * len(patterns.SECRET_MARKER))
+        text = redaction_rows._base_text(  # noqa: SLF001
+            text, len(text) * len(patterns.SECRET_MARKER)
+        )
         return alone.sub(patterns.SECRET_MARKER, text)
 
     same = without_small_words(shown.text) == without_small_words(scrub.text)

@@ -254,7 +254,11 @@ def _field_text(value: str, cap: int) -> str:
     the section marker inside the goal invites the model to read what follows
     it as evidence rather than as the request.
     """
-    return redaction_rows.safe_text(value, cap).replace(
+    return redaction_rows.HEADERS.cover(_base_field(value, cap), value)
+
+
+def _base_field(value: str, cap: int) -> str:
+    return redaction_rows._base_text(value, cap).replace(  # noqa: SLF001
         MENU_HEADING, "Entries in the observed record -"
     )
 
@@ -390,7 +394,8 @@ def _tool_report_summary(
 
 def _tail_field(value: Any) -> str:
     """A check's output tail, quoted as one JSON string on one line (item 9)."""
-    text = _field_text(_menu_field(redaction_rows.safe_text(value, 400)), 400).strip()
+    shown = _base_field(_menu_field(redaction_rows._base_text(value, 400)), 400).strip()  # noqa: SLF001
+    text = redaction_rows.HEADERS.cover(shown, value if isinstance(value, str) else shown)
     return json.dumps(text, ensure_ascii=False) if text else ""
 
 
@@ -694,14 +699,10 @@ def _add_agent_words(row: reading_records.LedgerEntry, fact: Mapping[str, Any]) 
         or row["author"] != reading_records.AUTHOR_AGENT
     ):
         return
-    words = _field_text(
-        _menu_field(
-            redaction_rows.safe_text(
-                fact.get(reading_records.AGENT_WORDS_FIELD), reading_records.LEDGER_WORDS_CAP_CHARS
-            )
-        ),
-        reading_records.LEDGER_WORDS_CAP_CHARS,
-    ).strip()
+    said = str(fact.get(reading_records.AGENT_WORDS_FIELD) or "")
+    cap = reading_records.LEDGER_WORDS_CAP_CHARS
+    shown = _base_field(_menu_field(redaction_rows._base_text(said, cap)), cap).strip()  # noqa: SLF001
+    words = redaction_rows.HEADERS.cover(shown, said)
     if words:
         row["agent_words"] = json.dumps(words, ensure_ascii=False)
         total = fact.get("agent_words_total")

@@ -6,16 +6,24 @@ import itertools
 import zlib
 from dataclasses import dataclass
 from functools import cache, cached_property
-from typing import TYPE_CHECKING, Final
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Final
 
 from compass_runtime import (
+    annotation_prompts,
     check_results,
+    correction,
     harness_prompts,
     history,
     project_context,
+    prompt_words,
+    reading_maps,
+    session_summary,
     shell_lexer,
+    transcript_words,
     value_scrub,
 )
+from compass_runtime.plan import markdown, publish, tracker_linear
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.redaction import words as redaction_words
@@ -32,12 +40,27 @@ TAGGED: Final = 16_384
 # program, for the words as the whole command, and for one `sh -c` script. Last, a prompt clipped
 # as the board clips it.
 TEXT: Final = (*SURFACES, "title", "tail", "repeat", "own", "script", "prompt")
+# Callers that filter one text more than once: a reading's detail over what a command holds, a slash
+# command, a summary, a correction, a goal choice, the words a transcript reader leaves for the
+# summary and the goal menu, and an issue's text on the board.
+CALLERS: Final = (
+    "detail",
+    "command",
+    "summary",
+    "correction",
+    "choice",
+    "menu",
+    "issue",
+    "board-text",
+    "tracker-title",
+    "done-when",
+)
 # A stored label, the same label read from disk, a saved one and a selector.
 PROJECT: Final = ("label", "board", "saved", "selector")
 # What each layout publishes. A title is clipped at 120 characters. In a longer layout a shorter mask
 # moves that clip and brings in words that were never masked, so only the plain layout reads titles.
 PUBLISHED: Final = {
-    "text/plain": TEXT,
+    "text/plain": (*TEXT, *CALLERS),
     "text/long": tuple(name for name in TEXT if name != "title"),
     "text/cut": tuple(name for name in TEXT if name != "title"),
     "project/plain": PROJECT,
@@ -83,6 +106,29 @@ _ROWS: Final = {
         ("auth-padded", "Authorization=maple742815=\r\n {}"),
         ("bearer", "Bearer {}"),
         ("digest", 'Authorization: Digest username="me", response="{}"'),
+        ("service-header", "X-Auth-Key: {}"),
+        ("service-plain", "X-Honeycomb-Team: {}"),
+        ("service-quoted", "curl -H 'X-Registry-Auth: {}'"),
+        ("api-dashed", "-X-Api-Key: {}"),
+        ("api-tabbed", "X-Goog-Api-Key:\n\t{}"),
+        ("auth-dashed", "--Authorization: {}"),
+        ("auth-folded", "Authorization:\r\n {}"),
+        ("auth-proxy", "Proxy-Authorization: {}"),
+        # A name can start where a value or a placeholder ends, and take the older reading's cue.
+        ("joined-placeholder", "X-Auth-Key:$KEY&X-Api-Key:{}", "short"),
+        ("joined-service", "X-Api-Key: {}X-Auth-Key: maple742815"),
+        ("folded-twice", "Authorization:\n{}\nAuthorization:\nmaple742815", "body"),
+        ("api-short", "X-Api-Key: {}", "short"),
+        ("service-short", "X-Auth-Key: {}", "short"),
+        ("api-path", "X-Api-Key: {}\nsrc/app/report.md is ready"),
+        ("api-path-end", "-X-Api-Key: {}\r\n/usr/local/bin/tool"),
+        ("api-slashes", "X-Api-Key: " + "maple" * 6 + "\n{}", "slashes"),
+        # The caller's next filter needs what a new mask would cover: a tag, a link, a command.
+        ("service-tagged", "X-Auth-Key: <b>{}</b>"),
+        ("service-link", "X-Functions-Key: https://hooks.example.org/{},maple742815"),
+        ("service-link-end", "X-Functions-Key: https://hooks.example.org/maple742815,{}"),
+        ("service-link-path", "-X-Api-Key: https://hooks.example.org/maple742815/{}"),
+        ("service-tag-command", "X-Auth-Key: <b>maple742815</b> then sshpass -p {} ssh me@host"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),
@@ -91,6 +137,8 @@ _ROWS: Final = {
         ("cookie-wrapped-word", "Cookie: id=\r\n{}", "word"),
         ("cookie-wrapped", "Cookie: id=\n{}"),
         ("set-cookie", "Set-Cookie: id={}; Path=/"),
+        ("cookie-dashed", "-Cookie: id={}"),
+        ("cookie-folded", "Cookie:\n id={}"),
         ("cookie-map", 'cookies: {"theme": null, "id": "{}"}'),
     ),
     "flag": (
@@ -104,6 +152,8 @@ _ROWS: Final = {
         ("flag-reset", "--service-key\x1b[0m {}"),
         ("flag-quoted", '--password "{}"', "phrase"),
         ("flag-short", "-p {}"),
+        ("flag-holds-header", "--password '{}+X-Auth-Key:maple742815'"),
+        ("flag-holds-pair", "--password 'maple742815,{}'"),
         ("flag-short-hidden", "-p=\u200b{}"),
     ),
     "assignment": (
@@ -187,6 +237,7 @@ _ROWS: Final = {
         ("sentence", "Next sentence follows."),
         ("setting", "region=west"),
         ("public-path", "/v1/projects/metrics"),
+        ("path-line", "src/app/report.md is ready"),
         ("public-query", "https://example.org/a?lang=en"),
         ("search", 'grep -e "redis-cli -a README.md"'),
         ("runner", "docker compose up -d"),
@@ -356,6 +407,7 @@ def value(place: int, kind: str, layout: str) -> str:
         "short": _SHORT[place],
         "path": f"/v1/{first}/{second}",
         "option": f"--{first}-{second}",
+        "slashes": f"{first}/{number}{second}/{first.title()}.md",
         "code": "$" + first + number,
         "phrase": f"{first} {second}{number}",
         "body": (first + number + second.title()) * 2 + "Q7",
@@ -393,7 +445,44 @@ def _argv(raw: str) -> list[str]:
     return (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
 
 
-def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
+CONFIG: Final[Any] = SimpleNamespace(
+    home="/Users/nobody", prompt_path_collapse_min_length=24, os_name="posix"
+)
+COMMAND: Final = (
+    "<command-message>ship</command-message>\n<command-name>/ship</command-name>\n"
+    "<command-args>{}</command-args>"
+)
+
+
+def _caller_answers(raw: str, echoes: Collection[str], held: Collection[str]) -> dict[str, str]:
+    """What each of `CALLERS` publishes of `raw`. A detail also repeats every value the command
+    holds, as it stands and after a header's name."""
+    said = [f"value {word} ok" for word in (*echoes, *sorted(held))]
+    said += [f"It sent X-Auth-Key: {word}" for word in sorted(held)]
+    cap = len(raw) * 2 + 64
+    choice = annotation_prompts.prompt_choice("f", 1.0, raw, 4096)
+    words, _ = transcript_words._unfinished_goal_words(raw)
+    menu = annotation_prompts.prompt_choice("f", 1.0, words, 4096)
+    entry: Any = SimpleNamespace(words=words, kind="person")
+    return {
+        "detail": "\n".join(
+            reading_maps._detail(text, held, scrub_partial=False)[0] for text in said
+        ),
+        "command": prompt_words.command_direction(CONFIG, COMMAND.replace("{}", raw)) or "",
+        "summary": session_summary._message_text(entry)[1],
+        "correction": correction.neutralised(raw, cap) or "",
+        "choice": choice["text"] if choice else "",
+        "menu": menu["text"] if menu else "",
+        "issue": markdown._issue_words(raw),
+        "board-text": publish._text(raw) or "",
+        "tracker-title": tracker_linear._title(raw) or "",
+        "done-when": markdown.description_done_when(f"Done when: {raw}") or "",
+    }
+
+
+def answers(
+    plane: str, raw: str, echoes: Collection[str], *, caller: bool = True
+) -> dict[str, str]:
     """Every place `raw` can be published on this plane, through the published path."""
     if plane == "project":
         label = "team-" + raw if raw[:2] != "->" else raw
@@ -426,6 +515,7 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
         "own": repeated(redaction_words.masked_values(raw.split())),
         "script": repeated(inner),
         "prompt": redaction_rows.redact_clip(raw, harness_prompts.LAST_PROMPT_CAP_CHARS),
+        **(_caller_answers(raw, echoes, inner) if caller else {}),
     }
 
 
@@ -459,7 +549,7 @@ def verdict(case: Case) -> str:
     """One digit for each surface. Bits 1, 2 and 4 are the values in view, by place."""
     words = planted(case)
     raw = compose(case)
-    shown = answers(case.plane, raw, words.values())
+    shown = answers(case.plane, raw, words.values(), caller=case.layout == "plain")
     return "".join(
         str(
             sum(

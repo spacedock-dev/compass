@@ -411,11 +411,13 @@ def _derive_goal_deterministic(
     # strips the wrapper tags off everything else. It also collapses a long
     # absolute path to its basename (`prompt_words.shorten_paths`), so a goal
     # naming a temp file reads as the file rather than as the path to it.
-    command = prompt_words.command_direction(config, directives[-1])
+    command = prompt_words._base_direction(config, directives[-1])  # noqa: SLF001
     goal = (
         prompt_words.clip(command, config.observer_goal_cap_chars)
         if command is not None
-        else prompt_words.prompt_title(config, directives[-1], limit=config.observer_goal_cap_chars)
+        else prompt_words._base_title(  # noqa: SLF001
+            config, directives[-1], limit=config.observer_goal_cap_chars
+        )
     )
     if not goal:
         return NO_GOAL, None
@@ -425,7 +427,8 @@ def _derive_goal_deterministic(
     # straight back off — an unmarked mid-token cut on 8 of the 1,295 goals the
     # local Claude corpus publishes (269 of which clip at all). `safe_text` only
     # ever shortens, so this cannot lengthen what rendering already bounded.
-    return rows.safe_text(goal, config.observer_goal_cap_chars + 1), None
+    shown = rows._base_text(goal, config.observer_goal_cap_chars + 1)  # noqa: SLF001
+    return rows.HEADERS.cover(shown, prompt_words.unframed(directives[-1])), None
 
 
 def _derive_stage(
@@ -521,14 +524,17 @@ def _derive_block(
 def _model_context(config: RuntimeConfig, messages: list[dict[str, str]]) -> str:
     """Render captured command framing before the model packet's final scrub and cap."""
     texts = []
-    for message in messages[-_MODEL_CONTEXT_MESSAGES:]:
+    recent = messages[-_MODEL_CONTEXT_MESSAGES:]
+    for message in recent:
         text = message["text"]
         if message["role"] == "user":
-            command = prompt_words.command_direction(config, text)
+            command = prompt_words._base_direction(config, text)  # noqa: SLF001
             if command is not None:
-                text = command or prompt_words.prompt_title(config, text, limit=None) or ""
+                text = command or prompt_words._base_title(config, text, limit=None) or ""  # noqa: SLF001
         texts.append(text)
-    return rows.safe_text(" ".join(texts), config.observer_model_context_chars)
+    shown = rows._base_text(" ".join(texts), config.observer_model_context_chars)  # noqa: SLF001
+    said = "\n".join(prompt_words.unframed(message["text"]) for message in recent)
+    return rows.HEADERS.cover(shown, said)
 
 
 def analyze(

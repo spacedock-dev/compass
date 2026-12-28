@@ -169,12 +169,23 @@ def whole_message_words(
     config: RuntimeConfig, record: dict[str, Any], harness: str, cap: int
 ) -> str:
     """Source words use the same parser and slash-command normalization, without a prompt cap."""
+    shown, text = unfinished_words(config, record, harness, cap)
+    return redaction_rows.HEADERS.cover(shown, prompt_words.unframed(text))
+
+
+def unfinished_words(
+    config: RuntimeConfig, record: dict[str, Any], harness: str, cap: int
+) -> tuple[str, str]:
+    """`whole_message_words` before its header masks, and the text it read.
+
+    For a caller that masks the words again and then covers its own answer
+    ([why](docs/design-redaction.md#header-masks-go-on-last))."""
     message = message_records.parse_reader_record(record, cap=cap)
     text = str(message["text"]) if message else ""
     # Rendering a slash command folds line breaks. Preserve them until the raw-prose
     # masker has removed split credentials; both summary and requested reading use this text.
     masked = _masked_window_words(config, text, harness)
-    return redaction_rows.safe_text(" ".join(masked.split()), cap)
+    return redaction_rows._base_text(" ".join(masked.split()), cap), text  # noqa: SLF001
 
 
 def _agent_message_event(
@@ -213,8 +224,11 @@ def _agent_message_event(
     if not title:
         return None
     full = message_records.parse_message_record(record, cap=text_cap)
-    words = redaction_rows.safe_text(
-        " ".join(prose.mask_prose(full["text"] if full else text).split()), text_cap
+    said = full["text"] if full else text
+    masked = " ".join(prose._base_prose(said).split())  # noqa: SLF001
+    words = redaction_rows.HEADERS.cover(
+        redaction_rows._base_text(masked, text_cap),  # noqa: SLF001
+        said,
     )
     event: dict[str, Any] = {
         "at": at,
@@ -701,15 +715,18 @@ def _intent_promotable(text: str, title: str) -> bool:
 
 
 def _masked_window_words(config: RuntimeConfig, text: str, harness: str) -> str:
-    """Mask raw person words without letting a cue consume native closing tags."""
-    command = prompt_words.command_direction(config, text) if harness == "claude" else None
+    """Mask raw person words without letting a cue consume native closing tags.
+
+    Each caller filters this once more, and covers the header values of `text` in its answer.
+    """
+    command = prompt_words._base_direction(config, text) if harness == "claude" else None  # noqa: SLF001
     if command is None:
-        return prose.mask_prose(text)
+        return prose._base_prose(text)  # noqa: SLF001
     # Keep raw line breaks for split credentials: rendering first would fold
     # them before masking. Whitespace separates the original field delimiters
     # from their values; it adds no closing tag to a genuinely cut record.
-    framed = prose.mask_prose(text.replace("</command-", " </command-"))
-    return prompt_words.command_direction(config, framed) or ""
+    framed = prose._base_prose(text.replace("</command-", " </command-"))  # noqa: SLF001
+    return prompt_words._base_direction(config, framed) or ""  # noqa: SLF001
 
 
 def instruction_events(

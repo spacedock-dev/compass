@@ -83,29 +83,41 @@ def direction_review(
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
     results = results or recognition.Redactions()
-    masked = prose.mask_prose(headers.protect_header_sentence(raw), direction=True, results=results)
+    text, clipped = _base_review(raw, cut=cut, results=results)
+    text = redaction_rows.HEADERS.cover(text, raw)
+    return (
+        text,
+        clipped,
+        not clipped and annotation_records._typed_lines([text], cap, results=results) == [text],  # noqa: SLF001
+    )
+
+
+def _base_review(raw: str, *, cut: bool, results: recognition.Redactions) -> tuple[str, bool]:
+    masked = prose._base_prose(  # noqa: SLF001
+        headers.protect_header_sentence(raw), direction=True, results=results
+    )
     whole = " ".join(
-        redaction_rows.safe_text(
+        redaction_rows._base_text(  # noqa: SLF001
             masked, 2 * len(masked) + 64, expanded=False, results=results
         ).split()
     )
-    text = redaction_rows.safe_text(
+    text = redaction_rows._base_text(  # noqa: SLF001
         whole, annotation_words.DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results
     )
     # A shorter mask can bring an unseen suffix inside the review limit.
     # Keep the earlier cut when its source positions no longer line up.
     if len(raw) > annotation_words.DIRECTION_TEXT_CAP_CHARS and len(masked) < len(raw):
-        old = prose.mask_prose(
+        old = prose._base_prose(  # noqa: SLF001
             headers.protect_header_sentence(raw), direction=True, results=results.earlier
         )
         if old != masked:
             prior = " ".join(
-                redaction_rows.safe_text(
+                redaction_rows._base_text(  # noqa: SLF001
                     old, 2 * len(old) + 64, expanded=False, results=results.earlier
                 ).split()
             )
             if len(prior) > annotation_words.DIRECTION_TEXT_CAP_CHARS:
-                return patterns.SECRET_MARKER, True, False
+                return patterns.SECRET_MARKER, True
     # Raw text at the cap counts as clipped: the record reader already cut the
     # message there (`records.EXTRACT_TEXT_CAP_CHARS`), so `whole` never shows
     # the overflow (wire review F2). A direction of exactly the cap is flagged
@@ -113,11 +125,7 @@ def direction_review(
     # `cut` is the record reader's own word that less arrived than was typed,
     # for a command that renders shorter than the cap it was cut at.
     clipped = cut or text != whole or len(raw) >= annotation_words.DIRECTION_TEXT_CAP_CHARS
-    return (
-        text,
-        clipped,
-        not clipped and annotation_records._typed_lines([text], cap, results=results) == [text],  # noqa: SLF001
-    )
+    return text, clipped
 
 
 def _goal_saved_at(
@@ -258,11 +266,16 @@ def prompt_choice(
     fact_id: str, at: float, words: str, cap: int, *, cut: bool = False
 ) -> PromptChoice | None:
     """Mask source words before folding and bounding every offered goal choice."""
-    reviewed, clipped, _ = direction_review(words, cap, cut=cut)
-    text = redaction_rows.safe_text(reviewed, cap).strip()
+    reviewed, clipped = _base_review(words, cut=cut, results=recognition.Redactions())
+    text = redaction_rows._base_text(reviewed, cap).strip()  # noqa: SLF001
     if not text or harness_prompts.harness_control(text):
         return None
-    return {"fact_id": fact_id, "at": at, "text": text, "cut": clipped or text != reviewed}
+    return {
+        "fact_id": fact_id,
+        "at": at,
+        "text": redaction_rows.HEADERS.cover(text, words),
+        "cut": clipped or text != reviewed,
+    }
 
 
 def prompt_choices(

@@ -87,7 +87,8 @@ def _name(value: object) -> str:
 
 
 def _title(name: str) -> str:
-    return link_hosts.hosts_only(redaction_rows.redact_secrets(name))[0]
+    shown, _ = link_hosts.hosts_only(redaction_rows._base_secrets(name))  # noqa: SLF001
+    return redaction_rows.HEADERS.cover(shown, name)
 
 
 def _date(

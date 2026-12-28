@@ -125,6 +125,92 @@ joins as new entries, because an edited one no longer matches the merge base's r
 sample can miss a case the full run finds, and a shape nobody listed is not covered. A password or
 key typed as a plain sentence ("my password is ...") is an accepted limit, so no case holds one.
 
+## Header masks go on last
+
+Ten services send a key in a header of their own, such as `X-Auth-Key`. A header can also stand
+behind a dash, or put its value on the next line. Earlier attempts taught the patterns above to
+read those, and each one brought another credential into view. An older reading may use any piece of
+the text as its cue, a new mask can cover that piece, and a stored row is read again later.
+
+So those patterns are unchanged, and `redaction/header_masks.py` runs after them.
+
+### What the module guarantees
+
+The guarantee is about one finished answer. Given that answer and the text it was made from, the
+module covers header values still in view, in the answer itself and wherever the source named a header
+that an older mask took. Every mask already there stays. A page or row filter may read the covered
+answer again, because the module runs that reading itself and adds what would be lost.
+
+It says nothing about any other filter that reads the covered answer. A new mask can cover a tag, the
+start of a link, or the first half of a value a command holds. The filter that needed it then leaves
+the rest in view. The published functions each did this correctly, and callers that ran two of them
+still showed text that `main` hides.
+
+### What a caller that filters twice does
+
+It covers its own finished answer, once:
+
+1. Run the same filters `main` runs, in the same order, on the `_base_*` readings, which have no
+   header masks.
+2. Decide on those readings whether to withhold the text, and where to cut it.
+3. Call `HEADERS.cover(answer, source)` last, with the caller's raw input as the source.
+   `value_scrub.finished` does this for text that also had a command's values removed.
+
+The two filters can be in two functions. `message_events.unfinished_words` and
+`transcript_words._unfinished_goal_words` leave their words without header masks because the summary,
+the goal menu and a reading's wider messages mask them once more. The last function covers them. A
+name that starts with `_base_` or `unfinished_` means the header masks are still owed. The
+text of a parsed transcript record owes them too: `prompt_words.redact_command_framing` is only its
+first masking.
+
+`test_filter_chains.py` lists every runtime function that uses two filters, or one unfinished
+reading, with a reason. A function outside the list fails the test, and so does a listed one that
+uses different filters. It reads names, so a filter reached through a table or a second function's
+answer needs a reviewer. The generated comparison above reads these callers as surfaces too.
+
+Teaching the module to imitate the tag, link and echo filters was rejected. It would have to follow
+every later change to each of them.
+
+### Details that keep the guarantee
+
+- A stored or clipped row is filtered again, and a new mask can take the cue that reading needs. The
+  module reads the answer again without the new masks and adds what would be lost.
+- Values from these headers are searched for in command output after the older list, and a session
+  keeps them under a bound of their own. A run of headers then never pushes an older value out.
+- A mask changes the length of a text. A title, a prompt and an output tail are cut first and covered
+  afterwards, so nothing from outside the cut comes in. A folder's name cut to its last two parts
+  keeps the cut `main` makes, and takes the masks of the whole name with it.
+
+### What it reads
+
+A value on the next line is hidden only when it reads as a key. Words, settings, addresses, dates and
+paths stay. One word with a digit counts when it stands alone on an indented line, or when a closing
+quote follows it.
+
+In a project label or a session selector only the ten service names are read, and only over a value
+that is not made of words. A dash or a break there is part of a folder's name, and hiding more would
+make two folders look the same. So a key of letters with digits only at its end stays there, because
+it reads like `ReleaseNotes2025`: about 1 random 32-character key in 3,000. The page hides it.
+
+### Accepted limits
+
+A path at the start of the line after an API key stays hidden, as in `X-Api-Key: <key>` with
+`src/app/report.md` below it. A wrapped piece of a key can be made of lowercase words and slashes,
+and then it is the same text.
+
+A transcript record is masked once as it is read, and its readers get those words. A header's name
+that the first masking took is gone by then, as in `Authorization: Bearer X-Auth-Key: <key>`, and a
+title, a whole message, the goal menu and the summary all show that key. So is the line break that set
+a key of letters alone apart from the words after it. The goal menu, the summary and a wider message
+show those values. A reader that still has the raw lines, such as a title, hides the second kind.
+
+Three smaller cases stay visible for the same reason, that the answer no longer has what sets the
+value apart. A link shortened to its host can take a header's name with it, and a value made of plain
+words then looks like any other word. A hidden character or a colour code can join the end of a value to
+the next name once it is dropped. A cut can land inside a wrapped value and leave its first characters.
+
+All of these values were visible before this module too.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.

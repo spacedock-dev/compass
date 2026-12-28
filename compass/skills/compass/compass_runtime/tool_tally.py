@@ -75,6 +75,41 @@ def _has_task_id(found: _Result | None) -> bool:
     return meta is not None and isinstance(meta.get("backgroundTaskId"), str)
 
 
+class _KeptValues(dict[str, None]):
+    """The newest masked values, within the scrub's bounds. A dict keeps the order a set loses,
+    so the cap can drop the oldest."""
+
+    mass = 0
+
+    def keep(self, values: Iterable[str]) -> bool:
+        """Add a call's masked values as the newest, drop the oldest past the bound, and say
+        whether any was dropped.
+
+        A value met again moves to the newest end, so one the agent keeps typing is not the
+        first to go. A value too heavy for the whole budget is dropped alone: evicting first
+        would empty the set before reaching it. Dropping anything marks the scrub partial: it
+        is said, never silent.
+        """
+        budget = value_scrub.SCRUB_SPELLING_MASS_MAX
+        dropped = False
+        for value in sorted(values):
+            mass = value_scrub.spelling_mass(value)
+            if value in self:
+                del self[value]
+                self.mass -= mass
+            if mass > budget:
+                dropped = True
+                continue
+            self[value] = None
+            self.mass += mass
+        while len(self) > tool_entries.MASKED_VALUES_MAX or self.mass > budget:
+            oldest = next(iter(self))
+            del self[oldest]
+            self.mass -= value_scrub.spelling_mass(oldest)
+            dropped = True
+        return dropped
+
+
 class _ToolReportTally:
     """The full scan of one transcript's calls, and the entries chosen from it."""
 
@@ -133,10 +168,11 @@ class _ToolReportTally:
         # The latest delete or move away of each path, for the press alone (`removals`).
         self.removed: dict[str, dict[str, Any]] = {}
         # Every value any shell call masked, oldest first, for the press's explanation scrub.
-        # A dict keeps the order a set loses, so the cap can drop the oldest.
-        self.masked_values: dict[str, None] = {}
+        self.masked_values = _KeptValues()
+        # The request header values, which the scrub searches for after the rest. Their own bound,
+        # so that a run of headers never pushes an older value out.
+        self.masked_added = _KeptValues()
         self.masked_values_partial = False
-        self.masked_mass = 0
         # (time, call id) of every recorded write and fixer run. A pass is aged
         # by one from another call at or after its own time, since recorded
         # time cannot order two calls that share it (DRC-4709); its own call is
@@ -470,7 +506,8 @@ class _ToolReportTally:
             )
         )
         self.shell_seq += 1
-        self._keep_masked_values(call.masked_values)
+        self.masked_values_partial |= self.masked_values.keep(call.masked_values)
+        self.masked_values_partial |= self.masked_added.keep(call.masked_values.added)
         changes = call.changes() and (bool(stream) or call_id not in self.compass_calls)
         # On Codex every call that may change files is dated as a change, fixer or not, since a
         # call's order by start cannot place one that overlapped a pass (`_changed_at`).
@@ -1439,30 +1476,8 @@ class _ToolReportTally:
                 found[(run["record_id"], run["title"])] = run["tail"]
         return found
 
-    def _keep_masked_values(self, values: Iterable[str]) -> None:
-        """Add a call's masked values as the newest, and drop the oldest past the bound.
-
-        A value met again moves to the newest end, so one the agent keeps typing is not the
-        first to go. A value too heavy for the whole budget is dropped alone: evicting first
-        would empty the set before reaching it. Dropping anything marks the scrub partial: it
-        is said, never silent.
-        """
-        budget = value_scrub.SCRUB_SPELLING_MASS_MAX
-        for value in sorted(values):
-            mass = value_scrub.spelling_mass(value)
-            if value in self.masked_values:
-                del self.masked_values[value]
-                self.masked_mass -= mass
-            if mass > budget:
-                self.masked_values_partial = True
-                continue
-            self.masked_values[value] = None
-            self.masked_mass += mass
-        while len(self.masked_values) > tool_entries.MASKED_VALUES_MAX or self.masked_mass > budget:
-            oldest = next(iter(self.masked_values))
-            del self.masked_values[oldest]
-            self.masked_mass -= value_scrub.spelling_mass(oldest)
-            self.masked_values_partial = True
+    def all_masked(self) -> value_scrub.MaskedValues:
+        return value_scrub.MaskedValues(self.masked_values, self.masked_added)
 
     def tier3_calls(self) -> frozenset[str]:
         """The call ids that ever held a listed foreground run of a tier 3 command, not only the
@@ -1580,7 +1595,7 @@ def _press(tally: _ToolReportTally) -> tool_entries.PressChecks:
         tally.read_incomplete(),
         tally.passes_and_writes(),
         tally.removals(),
-        frozenset(tally.masked_values),
+        tally.all_masked(),
         tally.masked_values_partial,
         tally.tier3_calls(),
         tally.quotable(),

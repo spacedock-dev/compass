@@ -10,8 +10,10 @@ import shlex
 import string
 import sys
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
+from itertools import chain
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
 
+from .redaction import rows
 from .redaction.patterns import _MASK_AUTH_WORDS, _SECRET_MARKER
 
 if TYPE_CHECKING:
@@ -39,7 +41,27 @@ _SMALL_WORDS: Final = frozenset(
 )
 
 
-def explanation_values(values: Iterable[str]) -> set[str]:
+class MaskedValues(frozenset[str]):
+    """The values a call or a session masked. `added` holds those of request headers, which are
+    searched for after the rest, so the older search runs as if they were not here."""
+
+    added: frozenset[str]
+
+    def __new__(cls, values: Iterable[str] = (), added: Iterable[str] = ()) -> Self:
+        masked = super().__new__(cls, values)
+        masked.added = frozenset(added)
+        return masked
+
+
+def joined_values(groups: Iterable[frozenset[str]]) -> MaskedValues:
+    groups = list(groups)
+    return MaskedValues(
+        chain.from_iterable(groups),
+        chain.from_iterable(getattr(group, "added", ()) for group in groups),
+    )
+
+
+def explanation_values(values: Iterable[str]) -> MaskedValues:
     """The masked values worth removing from prose a reader will read.
 
     A command line masks every `NAME=value`, so `CI=true` and `--env MODE=test`
@@ -51,6 +73,10 @@ def explanation_values(values: Iterable[str]) -> set[str]:
     The accepted loss is a lowercase-letters-only password, which the check
     line still masks and the output tail still scrubs.
     """
+    return MaskedValues(_credentials(values), _credentials(getattr(values, "added", ())))
+
+
+def _credentials(values: Iterable[str]) -> set[str]:
     keep: set[str] = set()
     for value in values:
         pieces = value.split()
@@ -68,7 +94,7 @@ def explanation_values(values: Iterable[str]) -> set[str]:
 
 
 def explanation_small_words(values: Iterable[str]) -> frozenset[str]:
-    """The small words an explanation may show though a masked value holds them (`scrub`'s `skip`).
+    """The small words an explanation may show though a masked value holds them.
 
     Only a word inside a longer value that `explanation_values` keeps whole. It is left out where it
     can be the credential: a value of its own, quoted or not, the first word of a value (a nested
@@ -152,9 +178,7 @@ def scrub_values(text: str, values: Iterable[str], *, prose: bool = False) -> st
     return scrub(text, values, prose=prose).text
 
 
-def scrub(
-    text: str, values: Iterable[str], *, prose: bool = False, skip: frozenset[str] = frozenset()
-) -> Scrubbed:
+def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     """`text` with every value a command line masked replaced by the marker.
 
     A masked command line still leaves the value in two other places: an echoed
@@ -174,14 +198,36 @@ def scrub(
     A value of `_LONG_SPELLING_MIN` characters or more is found by `_LongIndex`, so one very long
     value costs work linear in the text, not text times its length.
 
-    A word in `skip` is not searched for on its own. That can show more than the word: a passphrase
-    typed without its spaces is found as a run of its words, and the run breaks where one is
-    missing. The caller compares the result with a scrub that skips nothing.
-
     It fails closed. A set of values too heavy to compile (`SCRUB_SPELLING_MASS_MAX`), values
     that each extend the last past `_TRIE_DEPTH_MAX`, a text that holds nearly every stand-in, or
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
+
+    Values that carry an `added` list are searched for first, then that list on what is left. A
+    caller that filters the answer again calls `_base_scrub`, and `finished` on its own answer.
+    """
+    first = _base_scrub(text, values, prose=prose)
+    added = getattr(values, "added", ())
+    return _base_scrub(first.text, added, prose=prose) if added and first.complete else first
+
+
+def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
+    """`shown`, which every older filter has read, with the header values covered: those in the
+    `added` list of `values`, and those `source` names a header for."""
+    echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
+    if not echoed.complete:
+        return echoed
+    return Scrubbed(rows.HEADERS.cover(shown, source, echoed=echoed.text), complete=True)
+
+
+def _base_scrub(
+    text: str, values: Iterable[str], *, prose: bool = False, skip: frozenset[str] = frozenset()
+) -> Scrubbed:
+    """`scrub` without the `added` list.
+
+    A word in `skip` is not searched for on its own. That can show more than the word: a passphrase
+    typed without its spaces is found as a run of its words, and the run breaks where one is
+    missing. The caller compares the result with a scrub that skips nothing.
     """
     spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))
     if not spellings:

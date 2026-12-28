@@ -5046,13 +5046,13 @@ class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
             self.assertEqual(reading_verdict.SCRUB_WITHHELD_DETAIL, self.shown("with"))
 
     def test_a_person_never_reads_an_explanation_whose_second_scrub_could_not_finish(self) -> None:
-        real = value_scrub.scrub
+        real = value_scrub._base_scrub
 
         def unfinished(text: str, values: Any, **kwargs: Any) -> value_scrub.Scrubbed:
             done = real(text, values, **kwargs)
             return done._replace(complete=False) if kwargs.get("skip") else done
 
-        with mock.patch.object(value_scrub, "scrub", side_effect=unfinished):
+        with mock.patch.object(value_scrub, "_base_scrub", side_effect=unfinished):
             self.assertEqual(f"it had {self.MARK} here", self.shown("it had with here"))
 
     def test_a_model_and_the_saved_output_still_get_the_small_word_masked(self) -> None:

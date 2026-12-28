@@ -848,11 +848,13 @@ def _title_words(
     words: list[str], raw: tuple[str, ...], *, results: recognition.Redactions, expanded: bool
 ) -> list[str]:
     pytest = _is_pytest(words)
-    masked = redaction_words.mask_words(words, pytest=pytest, expanded=expanded, results=results)
+    masked = redaction_words._base_words(  # noqa: SLF001
+        words, pytest=pytest, expanded=expanded, results=results
+    )
     # A launcher option can look like a program once the prefix is gone.
     # Keep the raw mask on the unchanged suffix without undoing the inner mask.
     if words and len(raw) > len(words) and raw[-len(words) :] == tuple(words):
-        outer = redaction_words.mask_words(
+        outer = redaction_words._base_words(  # noqa: SLF001
             list(raw), pytest=pytest, expanded=expanded, results=results
         )[-len(words) :]
         # A launcher flag like command -p can mask the program itself as a password.
@@ -901,7 +903,8 @@ def _render_line(
     bounded = redaction_rows.redact_title(
         before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=earlier
     )
-    return redaction_rows.safe_text(bounded, len(bounded), results=results)
+    line = redaction_rows._base_text(bounded, len(bounded), results=results)  # noqa: SLF001
+    return redaction_rows.HEADERS.cover(line, raw or words)
 
 
 # What a word holding whitespace is shown as when it is a script or argument list the masking
@@ -939,7 +942,8 @@ def _readable_word(
             pieces = shlex.split(word)
         except ValueError:
             return False
-    return redaction_words.mask_words(pieces, expanded=expanded, results=results) == pieces
+    shown = redaction_words._base_words(pieces, expanded=expanded, results=results)  # noqa: SLF001
+    return shown == pieces
 
 
 def _command_line(

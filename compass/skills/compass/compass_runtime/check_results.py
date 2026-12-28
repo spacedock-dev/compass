@@ -677,6 +677,7 @@ class _CallValues(set[str]):
     def __init__(self) -> None:
         super().__init__()
         self.earlier: set[str] = set()
+        self.added: set[str] = set()
 
 
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
@@ -693,22 +694,28 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         if isinstance(values, (redaction_words.EchoValues, _CallValues))
         else aliases
     )
+    added = sorted(getattr(values, "added", ()))
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256(repr((aliases, earlier)).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(repr((aliases, earlier, added)).encode("utf-8", "surrogatepass")).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
         return held
     scrubbed = value_scrub.scrub(text, aliases)
     prior = scrubbed if earlier == aliases else value_scrub.scrub(text, earlier)
-    tail = (
-        redaction_output.redact_output(
+    tail = TAIL_WITHHELD
+    if scrubbed.complete and prior.complete:
+        whole = redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
-        )[-TOOL_REPORT_TAIL_CHARS:]
-        if scrubbed.complete and prior.complete
-        else TAIL_WITHHELD
-    )
+        )
+        echoed = (
+            value_scrub.scrub(whole, added) if added else value_scrub.Scrubbed(whole, complete=True)
+        )
+        if echoed.complete:
+            tail = redaction_rows.HEADERS.cover_tail(
+                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text
+            )
     _scrubbed_tails.put(key, tail)
     return tail
 

@@ -236,8 +236,8 @@ class CompositionTest(unittest.TestCase):
     alone = Case("text", "plain", ("flag",), (), 1)
     first = Case("text", "plain", ("cookie",), ())
     pair = Case("text", "plain", ("cookie", "flag"), ("space",))
-    hidden = "0" * 14
-    shown = "2" + "0" * 13
+    hidden = "0" * len(surfaces(alone))
+    shown = "2" + hidden[1:]
 
     def run_with(self, recorded: str, seen: str, base: str | None = None, **mode: Any) -> None:
         cases = {self.alone: False, self.first: False, self.pair: base is None}
@@ -371,7 +371,8 @@ class CompositionTest(unittest.TestCase):
             }
             old = read_record(json.dumps(first), current=False)
             self.assertEqual(set(cases), set(old))
-            self.assertEqual("1" * 13 + UNREAD, old[Case("text", "plain", ("auth-bearer",))])
+            unread = UNREAD * (len(text) - 13)
+            self.assertEqual("1" * 13 + unread, old[Case("text", "plain", ("auth-bearer",))])
             with patch.object(compositions, "PUBLISHED", more):
                 base = read_record(data, current=False)
                 alone = Case("text", "plain", ("auth-bearer",))

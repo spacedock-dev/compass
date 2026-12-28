@@ -5,12 +5,13 @@ from __future__ import annotations
 import itertools
 import re
 from bisect import bisect_left, bisect_right
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from .flags import (
     _additional_matches,
     _flag_fallbacks,
 )
+from .header_masks import HeaderMasks
 from .headers import (
     _structural_key_role_start,
     _wrapped_values,
@@ -154,6 +155,10 @@ def _project_words(text: str) -> bool:
             if word
         )
     return False
+
+
+# Every published function below finishes on its `_base_` reading and lays these masks over it.
+HEADERS: Final = HeaderMasks(_project_words)
 
 
 def _header_boundary(m: re.Match[str]) -> str:
@@ -413,7 +418,7 @@ def _later_spans(view: _CueView, *, name: bool) -> Iterator[_SecretSpan]:
     for again in range(3):
         label = _filter_label(shown, _clipped_line, name=name)
         # A marker can be longer than its value. Nothing here is cut.
-        after = safe_text(label, len(label) * len(_SECRET_MARKER))
+        after = _base_text(label, len(label) * len(_SECRET_MARKER))
         if after == shown:
             return
         shown = after
@@ -522,6 +527,57 @@ def redact_project_label(
     ordinary words after a dashed header so two folders stay apart. `selector` holds
     the text before and after this part of a session selector no session matched.
     """
+
+    def base(label: str) -> str:
+        return _base_label(label, clipped=clipped, name=name, selector=selector)
+
+    return settled(text, base, HEADERS.cover_label)
+
+
+def redact_label_end(text: str, segments: int) -> str:
+    """The last `segments` dash-joined parts of a label, which the whole label is masked for first.
+
+    The older masks are read on the whole and again on the part, with no header mask between them
+    ([why](docs/design-redaction.md#header-masks-go-on-last))."""
+    whole = _base_label(text, clipped=False)
+    covered = redact_project_label(text, clipped=False)
+    end = "-".join(whole.split("-")[-segments:])
+    if end == whole:
+        return covered
+    first = len(whole) - len(end)
+    # Two equal texts have no mask between them, which `_mask_intervals` reads as all of one.
+    added = _mask_intervals(whole, covered) if covered != whole else []
+    hidden = [
+        _secret_span(max(0, span.body_first - first), span.body_last - first, _SECRET_MARKER)
+        for span in added
+        if span.body_last > first
+    ]
+    if (older := _base_label(end)) != end:
+        hidden += _mask_intervals(end, older)
+    # The cut can land inside a comment. The project page accepts a label only
+    # when the filter leaves it unchanged, so the cut form settles here.
+    return redact_project_label(_write_marked(end, hidden))
+
+
+def settled(text: str, base: Callable[[str], str], cover: Callable[[str], str]) -> str:
+    """`base`, then `cover`, until neither changes the answer. A label or a stored row is looked up
+    and saved by what this filter makes of it, so its own answer has to pass unchanged."""
+    shown = base(text)
+    for _ in range(3):
+        covered = cover(shown)
+        if covered == shown:
+            return shown
+        shown = base(covered)
+    return _SECRET_MARKER
+
+
+def _base_label(
+    text: str,
+    *,
+    clipped: bool = True,
+    name: bool = False,
+    selector: tuple[str, str] | None = None,
+) -> str:
     return _filter_label(text, _clipped_label if clipped else None, name=name, selector=selector)
 
 
@@ -648,6 +704,21 @@ def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
     `board_rows._redact_published_text`, which calls this directly over the
     assembled rows and owns the list of them.
     """
+    return HEADERS.cover(_base_secrets(text, results=results), text)
+
+
+def redact_tail(text: str, limit: int) -> str:
+    shown = _base_secrets(text)
+    return HEADERS.cover_tail(shown, limit, text, shown)
+
+
+def redact_label_secrets(text: str) -> str:
+    """`redact_secrets` for a folder's name, which joins its words with dashes and is no header
+    line: only a service's header is read in it."""
+    return HEADERS.cover_label(_base_secrets(text))
+
+
+def _base_secrets(text: str, *, results: Redactions | None = None) -> str:
     # Stop before the per-role lookbacks. Keep the full scan in secret_values:
     # other fields may echo a value from inside the withheld message.
     if _withhold_markup(text):
@@ -669,7 +740,7 @@ def redact_title(
     results = results or Redactions()
     line = " ".join(after)
     if before == after and (not earlier or earlier == (before, after)):
-        return redact_clip(line, limit, results=results)
+        return _base_clip(line, limit, results=results)
     source = " ".join(before)
     if _withhold_markup(source) or _withhold_markup(line):
         return _clip_marked(_SECRET_MARKER, limit)
@@ -742,7 +813,12 @@ def redact_clip(text: str, limit: int, *, results: Redactions | None = None) -> 
     it half written. What is lost there is the key's NAME, which is a word like
     any other word the cap cuts; the value is inside the marker either way.
     """
-    return _clip_marked(redact_secrets(text, results=results), limit)
+    # Header values are covered last, so the cut lands where it did without them.
+    return HEADERS.cover(_base_clip(text, limit, results=results), text)
+
+
+def _base_clip(text: str, limit: int, *, results: Redactions | None = None) -> str:
+    return _clip_marked(_base_secrets(text, results=results), limit)
 
 
 def _cut_marker(text: str, limit: int) -> tuple[int, int]:
@@ -878,6 +954,13 @@ def safe_text(
     `bench_collect --simulate balanced-five` the same day; the figures before
     the cued shape were taken on another day and are not compared with it.
     """
+    shown = _base_text(value, limit, expanded=expanded, results=results)
+    return HEADERS.cover(shown, value if isinstance(value, str) else "")
+
+
+def _base_text(
+    value: Any, limit: int, *, expanded: bool = True, results: Redactions | None = None
+) -> str:
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
     if _withhold_markup(text):
         return _clip_marked(_SECRET_MARKER, limit)

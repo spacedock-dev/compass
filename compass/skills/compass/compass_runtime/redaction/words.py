@@ -84,6 +84,7 @@ from .recognizers import (
     _secret_matches,
     _vendor_matches,
 )
+from .rows import HEADERS
 from .spans import (
     _after_view_cut,
     _before_view_cut,
@@ -117,6 +118,28 @@ def mask_words(
     name flags. An identified HTTP client still supplies a cue for `-u`.
     [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
     """
+    return HEADERS.cover_words(
+        _base_words(
+            words,
+            prose=prose,
+            pytest=pytest,
+            source_unchanged=source_unchanged,
+            expanded=expanded,
+            results=results,
+        ),
+        words,
+    )
+
+
+def _base_words(
+    words: list[str],
+    *,
+    prose: bool = False,
+    pytest: bool = False,
+    source_unchanged: Callable[[int], bool] | None = None,
+    expanded: bool = True,
+    results: Redactions | None = None,
+) -> list[str]:
     if not prose and source_unchanged is None:
         return _command_masks(words, results, pytest=pytest, expanded=expanded)[0]
     return _mask_words(
@@ -713,6 +736,10 @@ def _mask_userinfo(word: str) -> str:
 
 
 class EchoValues(list[str]):
+    # Request header values, searched for after the rest. The older search and the cut it decides
+    # then run as if these were not here.
+    added: frozenset[str] = frozenset()
+
     def __init__(self, values: list[str], earlier: list[str]) -> None:
         super().__init__(values)
         self.earlier = earlier
@@ -720,6 +747,12 @@ class EchoValues(list[str]):
 
 
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
+    values = _base_values(words, results=results)
+    values.added = frozenset(HEADERS.values(words).difference(values))
+    return values
+
+
+def _base_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
     results = results or Redactions()
     values = _echo_values(words, results)
     result = results.read(" ".join(words))

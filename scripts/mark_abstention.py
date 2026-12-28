@@ -2340,6 +2340,7 @@ _PARSER_FILES = (
     "harness_prompts.py",
     "value_scrub.py",
     "redaction/flags.py",
+    "redaction/header_masks.py",
     "redaction/headers.py",
     "redaction/lexer.py",
     "redaction/logins.py",

@@ -496,8 +496,10 @@ def _preview_cut(config: RuntimeConfig, body: str, preview: str) -> bool:
         return True
     if prompt_words._COMMAND_NAME_RE.search(body):  # noqa: SLF001
         return preview != (prompt_words.prompt_title(config, body, None) or "")
-    untagged = prompt_words._PROMPT_TAG_RE.sub("", rows.redact_secrets(body))  # noqa: SLF001
-    return preview != " ".join(prompt_words.shorten_paths(config, untagged).split())
+    masked = rows._base_secrets(body)  # noqa: SLF001
+    untagged = prompt_words._PROMPT_TAG_RE.sub("", masked)  # noqa: SLF001
+    whole = " ".join(prompt_words.shorten_paths(config, untagged).split())
+    return preview != rows.HEADERS.cover(whole, body)
 
 
 def _scan_first_prompt(
@@ -528,10 +530,9 @@ def _scan_first_prompt(
                 # sender's redaction is no attributable sender: neither is a first prompt.
                 if sender and (prompt_words.harness_control_prompt(config, body) or not named):
                     continue
-                rendered = prompt_words.prompt_title(
+                preview = prompt_words.bounded_title(
                     config, body, harness_prompts.INSTRUCTION_CAP_CHARS
                 )
-                preview = rows.safe_text(rendered, harness_prompts.INSTRUCTION_CAP_CHARS + 1)
                 result: dict[str, Any] = {
                     "first_prompt": preview,
                     "first_prompt_at": at if at > 0 else None,

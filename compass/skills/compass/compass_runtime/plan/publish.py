@@ -150,21 +150,26 @@ def _link_labels(text: str, hosts: tuple[str, ...]) -> str:
     return text
 
 
+def _hosts(text: str) -> tuple[str, tuple[str, ...]]:
+    # The header masks go on after the links, which need the text a mask would take.
+    return link_hosts.hosts_only(redaction_rows._base_secrets(text))  # noqa: SLF001
+
+
 def _text(value: str | None) -> str | None:
     if value is None:
         return None
     # Stripping can join a credential or link into a recognizable shape.
     visible = _strip_controls(value)
-    text, hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(visible))
+    text, hosts = _hosts(visible)
     if visible != value:
-        original, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(value))
+        original, _ = _hosts(value)
         if original != value:
             kept = _strip_controls(original)
             # An unnamed destination can conceal a wider span than a named one.
             # Accept newly visible host labels only where the surrounding output agrees.
             if _link_labels(text, hosts) != _link_labels(kept, hosts):
-                text, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(kept))
-    return _cap(text, _TEXT_CHARS)
+                text, _ = _hosts(kept)
+    return redaction_rows.HEADERS.cover(_cap(text, _TEXT_CHARS), value)
 
 
 type _TextProjection = Callable[[str | None], str | None]
@@ -227,16 +232,18 @@ def _item(item: model.Item) -> dict[str, Any]:
 
 
 def _diagram(diagram: model.Diagram) -> dict[str, Any]:
-    body, body_hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(diagram.unredacted_body))
-    caption, caption_hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(diagram.caption))
+    cover = redaction_rows.HEADERS.cover
+    body, body_hosts = _hosts(diagram.unredacted_body)
+    named, caption_hosts = _hosts(diagram.caption)
+    caption = cover(_cap(named, _TEXT_CHARS), diagram.caption)
     return {
-        "title": _cap(caption, _TEXT_CHARS),
-        "caption": _cap(caption, _TEXT_CHARS),
+        "title": caption,
+        "caption": caption,
         "kind": diagram.kind,
         "source": _text(diagram.origin.source.label),
         "date": _date(diagram.origin.date),
         "linkHosts": list(dict.fromkeys((*caption_hosts, *body_hosts)))[:_DIAGRAM_HOSTS],
-        "body": _cap(body, _DIAGRAM_CHARS),
+        "body": cover(_cap(body, _DIAGRAM_CHARS), diagram.unredacted_body),
     }
 
 

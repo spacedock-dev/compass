@@ -378,11 +378,20 @@ def _finite(value: Any) -> float | None:
 
 def _text(value: Any, *, project: bool = False) -> str:
     """One stored string, stripped of reordering characters and bounded."""
+    headers = rows.HEADERS
+
+    def cover(shown: str) -> str:
+        return headers.cover_label(shown) if project else headers.cover(shown, shown)
+
+    return rows.settled(value, lambda text: _base_text(text, project=project), cover)
+
+
+def _base_text(value: Any, *, project: bool) -> str:
     # Clipping can expose a new match at the end of the stored string.
     # Compare and save only a form that a quiet reload will leave unchanged.
     for _ in range(3):
-        source = rows.redact_project_label(value) if project else value
-        text = rows.safe_text(source, FIELD_CAP_CHARS)
+        source = rows._base_label(value) if project else value  # noqa: SLF001
+        text = rows._base_text(source, FIELD_CAP_CHARS)  # noqa: SLF001
         if len(text) > FIELD_CAP_CHARS:
             text = records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
         if text == value:

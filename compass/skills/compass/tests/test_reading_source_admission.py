@@ -66,7 +66,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 )
                 with (
                     mock.patch.object(
-                        prose, "mask_prose", side_effect=AssertionError("oversized mask")
+                        prose, "_base_prose", side_effect=AssertionError("oversized mask")
                     ),
                     mock.patch.object(
                         prompt_words,
@@ -90,7 +90,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         self.parent.save(self.path)
         scan = claude_checks._live_check_scan(self.config, str(self.path))
         expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
-        original = prose.mask_prose
+        original = prose._base_prose
 
         def bounded(text: str) -> str:
             self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
@@ -103,7 +103,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             return framing(text)
 
         with (
-            mock.patch.object(prose, "mask_prose", side_effect=bounded),
+            mock.patch.object(prose, "_base_prose", side_effect=bounded),
             mock.patch.object(prompt_words, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
@@ -138,7 +138,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         child = Transcript(self.root)
         child.prompt(large)
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        original = prose.mask_prose
+        original = prose._base_prose
 
         def bounded(text: str) -> str:
             if "IGNORED" in text:
@@ -152,7 +152,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             return framing(text)
 
         with (
-            mock.patch.object(prose, "mask_prose", side_effect=bounded),
+            mock.patch.object(prose, "_base_prose", side_effect=bounded),
             mock.patch.object(prompt_words, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
@@ -178,7 +178,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         }
         self.parent.rows = [queued]
         with (
-            mock.patch.object(prose, "mask_prose", side_effect=AssertionError("queued mask")),
+            mock.patch.object(prose, "_base_prose", side_effect=AssertionError("queued mask")),
             mock.patch.object(
                 prompt_words,
                 "redact_command_framing",
@@ -193,7 +193,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             + "</command-args>"
         )
         with (
-            mock.patch.object(prose, "mask_prose", side_effect=AssertionError("slash mask")),
+            mock.patch.object(prose, "_base_prose", side_effect=AssertionError("slash mask")),
             mock.patch.object(
                 prompt_words,
                 "redact_command_framing",

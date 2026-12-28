@@ -167,6 +167,7 @@ _RAW_ROW_TEXT: Final = (
     "project_name",
     "worktree",
 )
+_ROW_LABELS: Final = frozenset({"project", "project_key", "project_name"})
 
 # `(the row field holding a list of dicts, the keys inside each one)`.
 #
@@ -193,7 +194,12 @@ def _redact_in_place(holder: dict[str, Any], keys: tuple[str, ...]) -> None:
     for key in keys:
         value = holder.get(key)
         if isinstance(value, str) and value:
-            holder[key] = redaction_rows.redact_secrets(value)
+            masked = (
+                redaction_rows.redact_label_secrets
+                if key in _ROW_LABELS
+                else redaction_rows.redact_secrets
+            )
+            holder[key] = masked(value)
 
 
 def _redact_published_text(rows: list[Session]) -> list[Session]:

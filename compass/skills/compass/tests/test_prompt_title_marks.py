@@ -13,6 +13,7 @@ from compass_runtime.collectors import pi as pi_collector
 from . import test_codex_compass_action, test_codex_session_goal, test_pi, test_session_goal
 from .fixtures import _jsonl
 from .support import HarnessContractTestCase, make_runtime
+from .test_header_redaction import made
 
 T0 = test_session_goal.T0
 MARKED = "# Builder: run `pytest` now"
@@ -47,6 +48,26 @@ class PromptTitleWordsTest(unittest.TestCase):
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(raw, self.title(raw))
+
+    def test_a_service_header_key_stays_masked_once_its_marks_go(self) -> None:
+        config, _ = make_runtime()
+        for shape in (
+            "# X-Auth-Key: {}",
+            "`X-Auth-Key: {}`",
+            "X-Auth-Key: `{}`",
+            "## `X-Auth-Key`: {}",
+            "send `X-Auth-Key: {}` now",
+        ):
+            key = made()
+            raw = shape.format(key)
+            for name, shown in (
+                ("claude", self.title(raw) or ""),
+                ("codex", prompt_words.bounded_title(config, raw, 300, plain=True)),
+            ):
+                with self.subTest(shape=shape, harness=name):
+                    # A failure must not print the key.
+                    self.assertFalse(key[:5] in shown, "the key is readable")
+                    self.assertIn("X-Auth-Key", shown)
 
     def test_a_credential_between_code_marks_stays_masked(self) -> None:
         # The second is split by a mark, so only the words without the marks show its shape.

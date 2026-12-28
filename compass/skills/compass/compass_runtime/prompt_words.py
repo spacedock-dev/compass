@@ -82,18 +82,18 @@ def clip(text: str, limit: int) -> str:
 
 
 def _command_argument(raw: str) -> str:
-    masked = rows.redact_secrets(raw)
+    masked = rows._base_secrets(raw)  # noqa: SLF001
     plain = _PROMPT_TAG_RE.sub(" ", masked)
     if plain == masked:
         return masked.strip()
     # The old title made tags spaces. That can expose a flag or a cue
     # invisible in the literal argument, as in --token<em>value</em>.
     # Never undo either mask when the two readings disagree.
-    literal = prose.mask_prose(masked)
+    literal = prose._base_prose(masked)  # noqa: SLF001
     folded = " ".join(plain.split())
     projected = " ".join(_PROMPT_TAG_RE.sub(" ", literal).split())
-    legacy = prose.mask_prose(folded)
-    scrubbed = rows.safe_text(legacy, len(legacy) * len(patterns.SECRET_MARKER) + 1)
+    legacy = prose._base_prose(folded)  # noqa: SLF001
+    scrubbed = rows._base_text(legacy, len(legacy) * len(patterns.SECRET_MARKER) + 1)  # noqa: SLF001
     if scrubbed not in (folded, projected):
         return patterns.SECRET_MARKER
     return literal
@@ -108,7 +108,7 @@ _CODE_MARKS_RE = re.compile(r"(?<!`)`([^`]+)`(?!`)")
 def _plain_words(line: str) -> str:
     plain = _CODE_MARKS_RE.sub(r"\1", _HEADING_MARK_RE.sub("", line)).strip()
     # Masked again, because a mark can be all that kept a credential from being recognised.
-    return rows.redact_secrets(plain) if plain else line
+    return rows._base_secrets(plain) if plain else line  # noqa: SLF001
 
 
 def prompt_title(
@@ -124,17 +124,33 @@ def prompt_title(
     ordinary titles retain their character bound. ``plain`` is for a session's name:
     it drops the Markdown marks a heading or quoted word arrives with.
     """
+    shown = _base_title(config, text, limit, plain=plain)
+    return shown and rows.HEADERS.cover(shown, unframed(text))
+
+
+def bounded_title(config: RuntimeConfig, text: str, cap: int, *, plain: bool = False) -> str:
+    """`prompt_title` as a row holds it, or "". `clip` puts its ellipsis after the cut, so a clipped
+    title is `cap + 1` characters."""
+    shown = rows._base_text(  # noqa: SLF001
+        _base_title(config, text, cap, plain=plain), cap + 1
+    )
+    return rows.HEADERS.cover(shown, unframed(text))
+
+
+def _base_title(
+    config: RuntimeConfig, text: str, limit: int | None, *, plain: bool = False
+) -> str | None:
     # Capture the original framing first: a cued value next to a closing
     # wrapper can consume that wrapper when the entire record is redacted.
     name = _COMMAND_NAME_RE.search(text)
     if name and name.group(1):
         args = _COMMAND_ARGS_RE.search(text)
-        command = rows.redact_secrets(name.group(1)).strip()
+        command = rows._base_secrets(name.group(1)).strip()  # noqa: SLF001
         argument = _command_argument(args.group(1)) if args else ""
         joined = f"{command} {argument}".strip() if argument else command
         rendered = " ".join(shorten_paths(config, joined).split())
         return (clip(rendered, limit) if limit is not None else rendered) or None
-    text = rows.redact_secrets(text)
+    text = rows._base_secrets(text)  # noqa: SLF001
     for line in _PROMPT_TAG_RE.sub("", text).split("\n"):
         collapsed = " ".join(shorten_paths(config, line).split())
         if collapsed:
@@ -162,12 +178,15 @@ _PROMPT_COMMAND_RE = re.compile(r"^\s*<command-message>")
 def redact_command_framing(text: str) -> str:
     """Mask raw command fields before extraction, preserving their actual delimiters.
 
+    Only a first step: every reader of a record filters these words again, so the header values
+    are left to the answer that reader finishes.
+
     A cue's value must end at the captured native field, not at its closing tag.
     Ordinary strings use the usual scrub. Missing closing tags remain missing;
     malformed overlapping fields fall back to the usual whole-record scrub.
     """
     if not (_LOCAL_COMMAND_RE.match(text) or _PROMPT_COMMAND_RE.match(text)):
-        return rows.redact_secrets(text)
+        return rows._base_secrets(text)  # noqa: SLF001
     # This scrub runs before extraction's cap, so boundary discovery must be
     # linear even when a large malformed field ends in whitespace without a tag.
     spans = []
@@ -182,16 +201,12 @@ def redact_command_framing(text: str) -> str:
             spans.append((start, end))
     spans.sort()
     if any(left[1] > right[0] for left, right in itertools.pairwise(spans)):
-        return rows.redact_secrets(text)
-    pieces: list[str] = []
-    position = 0
-    for start, end in spans:
-        pieces.extend(
-            (rows.redact_secrets(text[position:start]), rows.redact_secrets(text[start:end]))
-        )
-        position = end
-    pieces.append(rows.redact_secrets(text[position:]))
-    return "".join(pieces)
+        return rows._base_secrets(text)  # noqa: SLF001
+    edges = [0, *itertools.chain.from_iterable(spans), len(text)]
+    return "".join(
+        rows._base_secrets(text[start:end])  # noqa: SLF001
+        for start, end in itertools.pairwise(edges)
+    )
 
 
 def harness_control_prompt(config: RuntimeConfig, text: str) -> bool:
@@ -212,7 +227,7 @@ def harness_control_prompt(config: RuntimeConfig, text: str) -> bool:
         name = _COMMAND_NAME_RE.search(text)
         return name is None or harness_prompts.harness_control(name.group(1))
     return harness_prompts.harness_control(
-        prompt_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
+        _base_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
     )
 
 
@@ -224,6 +239,11 @@ def command_direction(config: RuntimeConfig, text: str) -> str | None:
     Otherwise `prompt_title`'s own rendering, unclipped: the caller bounds it
     after redaction, as it bounds an ordinary message.
     """
+    shown = _base_direction(config, text)
+    return shown and rows.HEADERS.cover(shown, unframed(text))
+
+
+def _base_direction(config: RuntimeConfig, text: str) -> str | None:
     if not (_LOCAL_COMMAND_RE.match(text) or _PROMPT_COMMAND_RE.match(text)):
         return None
     # Compass's own command is no direction either, but it is not a control: a control stops the
@@ -234,12 +254,18 @@ def command_direction(config: RuntimeConfig, text: str) -> str | None:
         name = _COMMAND_NAME_RE.search(text)
         arrived = _command_argument(text.split("<command-args>", 1)[1])
         joined = " ".join(shorten_paths(config, arrived).split())
-        command = rows.redact_secrets(name.group(1)).strip() if name else ""
+        command = rows._base_secrets(name.group(1)).strip() if name else ""  # noqa: SLF001
         return f"{command} {joined}".strip() + "\u2026"
-    return prompt_title(config, text, limit=None) or ""
+    return _base_title(config, text, None) or ""
 
 
 _COMMAND_FIELD = re.compile(r"</?command-(?:message|name|args)>")
+
+
+def unframed(text: str) -> str:
+    """The source a finished answer reads its headers from. A slash command's own tags are breaks
+    there: with its closing tag behind it, a key alone on its line is no longer alone."""
+    return _COMMAND_FIELD.sub("\n", text)
 
 
 def command_cut(text: str) -> bool:
@@ -316,7 +342,7 @@ def states_work(config: RuntimeConfig, text: str) -> bool:
     97 moves the same way — a real newest instruction published instead of an
     older one quoted in its place — and none moves the other.
     """
-    rendered = prompt_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
+    rendered = _base_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
     if not rendered:
         return False
     # A harness control is not work, however it renders. `/clear` and `/login`
@@ -372,9 +398,11 @@ def instruction_from(
     if states_work(config, text):
         if title_is_prompt:
             return None
-        return harness_prompts.instruction_line("asked", prompt_title(config, text, cap), at)
+        title = _base_title(config, text, cap)
+        return harness_prompts.instruction_line("asked", title, at, source=unframed(text))
     for label, candidate in (("agent", preamble), ("earlier", older)):
         if candidate is not None:
-            title = prompt_title(config, candidate[0], cap)
-            return harness_prompts.instruction_line(label, title, candidate[1])
+            title = _base_title(config, candidate[0], cap)
+            said = unframed(candidate[0])
+            return harness_prompts.instruction_line(label, title, candidate[1], source=said)
     return None

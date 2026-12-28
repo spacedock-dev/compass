@@ -321,18 +321,20 @@ def _goal_words(condition: str, cap: int = GOAL_CAP_CHARS) -> str:
     """The condition as the one masked line a row publishes, or "" if it cannot be held whole."""
     if not condition.strip() or len(condition) > cap:
         return ""
-    masked = redaction_rows.safe_text(prose.mask_prose(condition), 2 * len(condition) + 64)
-    return " ".join(masked.split())
+    return redaction_rows.HEADERS.cover(_base_line(condition), condition)
+
+
+def _base_line(text: str) -> str:
+    masked = prose._base_prose(text)  # noqa: SLF001
+    return " ".join(redaction_rows._base_text(masked, 2 * len(text) + 64).split())  # noqa: SLF001
 
 
 def _verdict_reason(reason: str) -> str:
     """The evaluator's reason as one masked line within its bound, ending in an ellipsis if cut."""
-    masked = " ".join(
-        redaction_rows.safe_text(prose.mask_prose(reason), 2 * len(reason) + 64).split()
-    )
-    if len(masked) <= VERDICT_REASON_CAP_CHARS:
-        return masked
-    return masked[:VERDICT_REASON_CAP_CHARS].rstrip() + "…"
+    masked = _base_line(reason)
+    if len(masked) > VERDICT_REASON_CAP_CHARS:
+        masked = masked[:VERDICT_REASON_CAP_CHARS].rstrip() + "…"
+    return redaction_rows.HEADERS.cover(masked, reason)
 
 
 GoalState = dict[str, Any]

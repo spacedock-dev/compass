@@ -198,8 +198,12 @@ TEXT_VERSION = 1
 
 
 def _clean(text: str) -> str:
-    redacted = redaction_rows.redact_secrets(text)
-    return " ".join(redaction_rows.safe_text(redacted, len(redacted)).split())
+    return redaction_rows.HEADERS.cover(_base_clean(text), text)
+
+
+def _base_clean(text: str) -> str:
+    redacted = redaction_rows._base_secrets(text)  # noqa: SLF001
+    return " ".join(redaction_rows._base_text(redacted, len(redacted)).split())  # noqa: SLF001
 
 
 def _clip(text: str, chars: int) -> str:
@@ -218,7 +222,8 @@ def _message_text(entry: SourceEntry) -> tuple[str, str]:
         entry.kind == "person" and harness_prompts.injected_prompt(words, "claude")
     ):
         label = "relayed"
-    return label, _clean(prose.mask_prose(words))
+    shown = _base_clean(prose._base_prose(words))  # noqa: SLF001
+    return label, redaction_rows.HEADERS.cover(shown, words)
 
 
 def _fragments(

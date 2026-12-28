@@ -41,10 +41,8 @@ def _gate_event(
     _harness: str,
     _sid: str,
 ) -> dict[str, Any] | None:
-    current = {
-        key: redaction_rows.safe_text(value, config.observer_block_cap_chars)
-        for key, value in current.items()
-    }
+    said, cap = current.get("reason", ""), config.observer_block_cap_chars
+    current = {key: redaction_rows.safe_text(value, cap) for key, value in current.items()}
     at = records.parse_ts(current.get("at", ""))
     decision = current.get("decision", "")
     if at is None or not decision:
@@ -52,7 +50,8 @@ def _gate_event(
     stage = current.get("stage", "unknown stage")
     application_state = current.get("application_state", "")
     phase = "gate decision" + (f" · application {application_state}" if application_state else "")
-    reason = redaction_rows.safe_text(current.get("reason", ""), config.observer_block_cap_chars)
+    reason = redaction_rows._base_text(said, cap)  # noqa: SLF001
+    reason = redaction_rows.HEADERS.cover(redaction_rows._base_text(reason, cap), said)  # noqa: SLF001
     detail = workflow
     if reason:
         detail += f" · {reason}"

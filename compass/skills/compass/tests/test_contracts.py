@@ -3243,7 +3243,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.programs",
         },
         "compass_runtime.harness_prompts": {"compass_runtime.redaction"},
-        "compass_runtime.value_scrub": {"compass_runtime.redaction.patterns"},
+        "compass_runtime.value_scrub": {
+            # An answer whose echoes were scrubbed still has its headers covered, once, at the end.
+            "compass_runtime.redaction",
+            "compass_runtime.redaction.patterns",
+        },
         "compass_runtime.redaction": set(),
         "compass_runtime.redaction.direction": {
             "compass_runtime.redaction.output",
@@ -3256,6 +3260,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.logins",
             "compass_runtime.redaction.programs",
+        },
+        # The last step over a finished answer, so it may ask the older readings and none may ask it.
+        # `rows` hands it the test for a name's words and shares it with every published function.
+        "compass_runtime.redaction.header_masks": {
+            "compass_runtime.redaction.patterns",
+            "compass_runtime.redaction.recognition",
+            "compass_runtime.redaction.recognizers",
+            "compass_runtime.redaction.spans",
+            "compass_runtime.redaction.view",
         },
         "compass_runtime.redaction.headers": {
             "compass_runtime.redaction.patterns",
@@ -3318,6 +3331,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.redaction.rows": {
             "compass_runtime.redaction.flags",
+            "compass_runtime.redaction.header_masks",
             "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
@@ -3338,6 +3352,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
+            "compass_runtime.redaction.rows",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
             "compass_runtime.redaction.logins",

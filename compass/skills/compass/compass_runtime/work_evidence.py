@@ -273,7 +273,7 @@ def _pi_status(message: dict[str, Any]) -> dict[str, Any]:
         status, body = "stopped", text[: found.start()]
     return {
         "status": status,
-        "tail": redaction_rows.redact_secrets(body)[-check_results.TOOL_REPORT_TAIL_CHARS :],
+        "tail": redaction_rows.redact_tail(body, check_results.TOOL_REPORT_TAIL_CHARS),
     }
 
 
