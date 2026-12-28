@@ -8391,6 +8391,22 @@ now reads unpaired launches rather than the cumulative launch count. This does
 not raise a drift level. The thirty-minute quiet observation belongs to Attention,
 with the same distinction between a server and a job left explicit.
 
+#### Amended 2026-12-28 (owner): a launch counts as open only when Compass could have seen it end
+
+On 2026-12-24 Needs you listed ten finished sessions for quiet launches, and nothing they had
+started was still running. Of the 84 launches counted as open, 78 were shell `&` jobs, five had
+been stopped by `TaskStop` and one was killed as its session closed. This replaces the parts of the
+ruling above that say otherwise:
+
+- A shell `&` job inside a foreground call is not counted in the launches Needs you and the
+  At-risk item report, because Claude Code never records its end. It stays in the work record and
+  still holds back the drift floor. A call run in the background as a whole, or moved there, is one
+  launch, whatever it holds.
+- A successful `TaskStop` result pairs its launch with completion.
+- A terminal task notification pairs when it is recorded only as a `queue-operation`.
+- An ended session is not listed for an unpaired launch, because its background commands end with
+  it. An open session is still listed after thirty minutes.
+
 
 ### Amended 2026-12-16 (owner): Helper run counts
 

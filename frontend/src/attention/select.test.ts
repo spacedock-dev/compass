@@ -214,15 +214,17 @@ it('bounds the git-only reason to published evidence', () => {
   ]);
 });
 
-it('retains an independent quiet-launch risk when the git state is clean at end', () => {
+it('asks a reader to wrap up, not to chase a launch, once a session has ended', () => {
   const board = worthALookBoard();
   const launch = board.sessions.find(({ sid }) => sid === 'quiet-launch');
   expect(launch).toBeDefined();
-  const selection = attentionSelectionFor({
+  const open = attentionSelectionFor({ generated, sessions: [{ ...launch, dirty: false }] });
+  expect(open?.counts).toMatchObject({ worthALook: 1 });
+  const ended = attentionSelectionFor({
     generated,
     sessions: [{ ...launch, ended_at: generated - 1, dirty: false }],
   });
-  expect(selection?.counts).toMatchObject({ worthALook: 1, readyToWrapUp: 0 });
+  expect(ended?.counts).toMatchObject({ worthALook: 0, readyToWrapUp: 1 });
 });
 
 it('retains scoped quota for Worth a look outside the count of session flags', () => {

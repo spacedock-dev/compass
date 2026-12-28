@@ -345,6 +345,20 @@ describe('delegated work states what it cannot see', () => {
     );
   });
 
+  it('does not put an ended session at risk for a launch with no recorded completion', () => {
+    const row = {
+      delegated_launches: 1,
+      delegated_unpaired: 1,
+      delegated_quiet_since: NOW - 9000,
+      ended_at: NOW - 60,
+    };
+    const ended = delegatedWork(row, NOW);
+    expect(ended).toMatchObject({ draw: true, risky: false });
+    expect(ended.text).toContain('has no recorded completion');
+    expect(ended.text).not.toContain('Nothing recorded for');
+    expect(delegatedWork({ ...row, ended_at: null }, NOW).risky).toBe(true);
+  });
+
   it('draws only where a launch was recorded, and is risky only after half an hour of silence with an unpaired launch', () => {
     const row = { delegated_launches: 1, delegated_unpaired: 1, delegated_visibility: 'partial' };
     const quiet = delegatedWork({ ...row, delegated_quiet_since: NOW - 1800 }, NOW);

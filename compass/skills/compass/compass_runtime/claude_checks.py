@@ -862,6 +862,10 @@ def _launch_task_calls(
     return found
 
 
+# What a `TaskStop` result says when it stopped the task.
+_STOPPED_TASK = "Successfully stopped task"
+
+
 def _task_output_completions(
     parent: list[dict[str, Any]],
     task_calls: dict[str, str],
@@ -874,19 +878,23 @@ def _task_output_completions(
     for at, _cwd, call_id, name, tool_input, _worker in check_results._claude_tool_uses(  # noqa: SLF001
         parent, sidechain=sidechain
     ):
-        if name != "TaskOutput":
+        if name not in ("TaskOutput", "TaskStop"):
             continue
         result = results.get(call_id)
         task_id = tool_input.get("task_id")
-        task = metadata.get(call_id, {}).get("task")
         paired = task_calls.get(task_id) if isinstance(task_id, str) else None
-        if (
-            paired
-            and result is not None
-            and result.block.get("is_error") is not True
-            and isinstance(task, dict)
-            and task.get("status") in {"completed", "failed", "killed"}
-        ):
+        if not paired or result is None or result.block.get("is_error") is True:
+            continue
+        if name == "TaskStop":
+            ended = _STOPPED_TASK in check_results._tool_result_text(result.block)  # noqa: SLF001
+        else:
+            task = metadata.get(call_id, {}).get("task")
+            ended = isinstance(task, dict) and task.get("status") in {
+                "completed",
+                "failed",
+                "killed",
+            }
+        if ended:
             found[paired] = result.at or at
     return found
 
@@ -910,6 +918,9 @@ def _notification_completions(
             and attachment.get("commandMode") == "task-notification"
         ):
             text = attachment.get("prompt")
+        elif record.get("type") == "queue-operation":
+            # A notice the session closed on is recorded here and nowhere else.
+            text = record.get("content")
         elif record.get("type") == "user":
             text = check_results._tool_result_text(records.message_dict(record))  # noqa: SLF001
         else:

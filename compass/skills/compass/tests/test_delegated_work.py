@@ -31,6 +31,125 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
     def launches(self) -> list[dict[str, Any]]:
         return [row for row in self.read()[0] if row["kind"] == "background_launch"]
 
+    def summary(self) -> dict[str, Any]:
+        self.session.save(self.path)
+        return press_checks.delegated_work_published(
+            self.config, str(self.path), own_activity=0, now=10**10
+        )
+
+    def test_a_reader_is_not_told_a_shell_job_never_finished(self) -> None:
+        for command in ("worker &", "(mypy a.py) & (mypy b.py) & wait", "nohup worker &"):
+            self.session.bash(command, "")
+        row = self.summary()
+        self.assertEqual(0, row["delegated_launches"])
+        self.assertEqual(0, row["delegated_unpaired"])
+        self.assertIsNone(row["delegated_quiet_since"])
+        self.assertIsNone(row["delegated_latest_launch_at"])
+
+    def test_a_shell_job_still_holds_back_the_drift_floor(self) -> None:
+        self.session.bash("(mypy a.py) & (mypy b.py) & wait", "")
+        self.assertEqual(2, self.read()[1]["background_unpaired"])
+        self.assertEqual(2, self.read()[1]["background"])
+
+    def test_a_reader_still_sees_a_background_call_that_holds_shell_jobs(self) -> None:
+        self.session.bash("a & b & wait", "", run_in_background=True)
+        self.session.bash("c & d", "Command running in background with ID: b2.")
+        self.session.bash(
+            "e & f",
+            "Command did not complete within its 120s timeout and was moved to the background",
+        )
+        self.assertEqual(3, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_still_sees_a_background_call_with_no_ending_after_30_minutes(self) -> None:
+        self.session.bash(
+            "server", "Command running in background with ID: b1", run_in_background=True
+        )
+        row = self.summary()
+        self.assertEqual(1, row["delegated_unpaired"])
+        self.assertIsNotNone(row["delegated_quiet_since"])
+
+    def background(self, task_id: str = "b1") -> str:
+        call = self.session.call("Bash", {"command": "server", "run_in_background": True})
+        self.session.result(
+            call,
+            f"Command running in background with ID: {task_id}.",
+            tool_use_result={"backgroundTaskId": task_id},
+        )
+        return call
+
+    def stop(self, task_id: str, *, is_error: bool, text: str) -> None:
+        read = self.session.call("TaskStop", {"task_id": task_id})
+        self.session.result(read, text, is_error=is_error)
+
+    def test_a_reader_is_told_a_launch_the_session_stopped_has_finished(self) -> None:
+        self.background()
+        self.stop(
+            "b1",
+            is_error=False,
+            text='{"message":"Successfully stopped task: b1 (server)","task_id":"b1"}',
+        )
+        self.assertEqual(0, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_a_stop_failed_on(self) -> None:
+        self.background()
+        self.stop("b1", is_error=True, text="No task found with ID: b1")
+        self.stop("b1", is_error=True, text="Successfully stopped task: b1")
+        self.stop("b1", is_error=False, text="Task b1 is not running")
+        self.stop(
+            "b2", is_error=False, text='{"message":"Successfully stopped task: b2","task_id":"b2"}'
+        )
+        self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def queued(self, call: str, *, operation: str = "enqueue", status: str = "killed") -> None:
+        self.session.rows.append(
+            {
+                "type": "queue-operation",
+                "operation": operation,
+                "timestamp": self.session._stamp(),
+                "sessionId": self.session.rows[0]["sessionId"],
+                "content": (
+                    "<task-notification>\n<task-id>b1</task-id>\n"
+                    f"<tool-use-id>{call}</tool-use-id>\n<status>{status}</status>\n"
+                    "<summary>Background command was stopped</summary>\n</task-notification>"
+                ),
+            }
+        )
+
+    def test_a_reader_is_told_a_launch_killed_at_close_has_finished(self) -> None:
+        for operation in ("enqueue", "remove"):
+            with self.subTest(operation):
+                self.setUp()
+                self.queued(self.background(), operation=operation)
+                self.assertEqual(0, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_another_notice_does_not_name(self) -> None:
+        self.background()
+        self.queued("toolu_999")
+        self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_reader_is_still_told_of_a_launch_a_queued_message_only_mentions(self) -> None:
+        call = self.background()
+        self.queued(call)
+        self.session.rows[-1]["content"] = (
+            "What does this mean? " + self.session.rows[-1]["content"]
+        )
+        self.assertEqual(1, self.summary()["delegated_unpaired"])
+
+    def test_a_replayed_estimate_keeps_a_shell_job_holding_back_the_floor(self) -> None:
+        self.session.bash("worker &", "")
+        self.session.bash("pytest", "2 passed")
+        self.session.save(self.path)
+        before = live_estimate.for_session(
+            self.config, saved_row(), str(self.path), [], floor=None, now=10**10
+        )
+        self.assertIn(levels.REASON_BACKGROUND_RUN, before["reasons"])
+        self.session.bash("ls", "a")
+        self.session.save(self.path)
+        after = live_estimate.for_session(
+            self.config, saved_row(), str(self.path), [], floor=None, now=10**10
+        )
+        self.assertIn(levels.REASON_BACKGROUND_RUN, after["reasons"])
+
     def test_shell_background_forms_have_timed_facts(self) -> None:
         for command, extra in [
             ("worker", {"run_in_background": True}),
@@ -84,7 +203,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         )
 
     def test_launch_summary_has_absence_and_quiet_threshold(self) -> None:
-        self.session.bash("worker &")
+        self.session.bash("worker", run_in_background=True)
         self.session.save(self.path)
         result = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
@@ -151,7 +270,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.assertIsNone(absent["delegated_launches"])
 
     def test_summary_timer_advances_without_rescanning(self) -> None:
-        self.session.bash("worker &")
+        self.session.bash("worker", run_in_background=True)
         self.session.save(self.path)
         state = build_runtime_state(self.config, started=0)
         activity = self.launches()[0]["at"] + 10
@@ -166,7 +285,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.assertEqual(1, len(state.delegated_work_cache))
 
     def test_a_later_person_turn_does_not_raise_last_turn_quiet(self) -> None:
-        self.session.bash("worker &")
+        self.session.bash("worker", run_in_background=True)
         self.session.prompt("Start a separate task.")
         self.session.save(self.path)
         row = press_checks.delegated_work_published(
@@ -307,7 +426,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         }
 
     def test_collector_supplied_compaction_cannot_replace_parent_launch(self) -> None:
-        self.session.bash("worker &")
+        self.session.bash("worker", run_in_background=True)
         self.session.save(self.path)
         copied = dict(self.session.rows[1], isSidechain=True)
         child = self.child_rows("agent-acompact-example.jsonl", [copied])

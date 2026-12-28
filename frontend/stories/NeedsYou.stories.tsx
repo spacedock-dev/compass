@@ -190,7 +190,10 @@ function Example({
   beforeWrite,
   beforeRefresh,
   quota,
+  rows,
 }: {
+  /** A board of these sessions alone. */
+  readonly rows?: readonly object[];
   readonly missingClock?: boolean;
   readonly waitingForBoard?: boolean;
   readonly writeFails?: boolean;
@@ -221,7 +224,9 @@ function Example({
     let wrote = false;
     let revision = 0;
     const failed = { key: 'claude', discovered: true, error: 'Read failed' };
-    let payload: object = { ...board, dismiss: canDismiss };
+    let payload: object = rows
+      ? { generated, sessions: rows }
+      : { ...board, dismiss: canDismiss };
     if (quota)
       payload = {
         ...board,
@@ -443,6 +448,31 @@ export const EndedWithSharedLabel: Story = {
     await expect(row.getByText(/Ended 2 minutes ago/)).toBeVisible();
     await expect(row.getByText('Worth a look: Shared project label')).toBeVisible();
     await expect(row.queryByText(/Last active|Ended with uncommitted work/)).toBeNull();
+  },
+};
+
+const openLaunch = {
+  ...claude,
+  state: 'idle',
+  delegated_launches: 1,
+  delegated_unpaired: 1,
+  delegated_quiet_since: generated - 3600,
+  delegated_latest_launch_at: generated - 3600,
+};
+
+export const EndedSessionIsNotChasedForALaunch: Story = {
+  args: {
+    rows: [
+      { ...openLaunch, sid: 'open', title: 'Run the dev server' },
+      { ...openLaunch, sid: 'ended', title: 'Review the parser', ended_at: generated - 120 },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('heading', { name: 'Run the dev server' });
+    const worth = lane(canvasElement, 'risk');
+    await expect(worth.getByRole('heading', { name: 'Run the dev server' })).toBeVisible();
+    await expect(worth.queryByRole('heading', { name: 'Review the parser' })).toBeNull();
   },
 };
 
