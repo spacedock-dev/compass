@@ -2637,6 +2637,12 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 pair = ("Release2025", "Release2026")
                 shown = [redaction_rows.redact_project_label(label.format(end)) for end in pair]
                 self.assertTrue(all(end in one for end, one in zip(pair, shown, strict=True)))
+        for name, dash in itertools.product(("Fastly-Key", "X-Honeycomb-Team"), ("", "-")):
+            labels = [f"docs/team {dash}{name}: {end}" for end in ("reference", "tutorial")]
+            with self.subTest(name=name, dash=dash):
+                self.assertEqual(labels, [history._text(label, project=True) for label in labels])
+        saved = [f":-Api-Key::&#10;{end}" for end in ("Release2025", "Release2026")]
+        self.assertEqual(2, len({history._text(label, project=True) for label in saved}))
         selectors = [("Cookie", f"team -Authorization: {end}>") for end in ("roles", "scopes")]
         self.assertEqual(selectors, [project_context.masked_focus(one) for one in selectors])
 

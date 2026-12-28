@@ -91,7 +91,10 @@ _ROWS: Final = {
         ("auth-dashed", "--Authorization: {}"),
         ("auth-folded", "Authorization:\r\n {}"),
         ("auth-proxy", "Proxy-Authorization: {}"),
-        # A path on its own line is not the key's. The rest of a wrapped key can hold slashes too.
+        # A name can start where a value or a placeholder ends, and take the older reading's cue.
+        ("joined-placeholder", "X-Auth-Key:$KEY&X-Api-Key:{}", "short"),
+        ("joined-service", "X-Api-Key: {}X-Auth-Key: maple742815"),
+        ("folded-twice", "Authorization:\n{}\nAuthorization:\nmaple742815", "body"),
         ("api-short", "X-Api-Key: {}", "short"),
         ("service-short", "X-Auth-Key: {}", "short"),
         ("api-path", "X-Api-Key: {}\nsrc/app/report.md is ready"),

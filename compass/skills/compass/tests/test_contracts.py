@@ -3254,6 +3254,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.logins",
             "compass_runtime.redaction.programs",
         },
+        # The last step over a finished answer, so it may ask the older readings and none may ask it.
+        # `rows` hands it the test for a name's words and shares it with every published function.
+        "compass_runtime.redaction.header_masks": {
+            "compass_runtime.redaction.patterns",
+            "compass_runtime.redaction.recognition",
+            "compass_runtime.redaction.recognizers",
+            "compass_runtime.redaction.spans",
+            "compass_runtime.redaction.view",
+        },
         "compass_runtime.redaction.headers": {
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.spans",
@@ -3277,7 +3286,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The earlier tail excludes pasted logins and preserves the
             # source cut for wrapped keys. Both rules use the same matchers.
             "compass_runtime.redaction.flags",
-            "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
@@ -3311,13 +3319,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.flags",
             "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
-            # A key joined to a command ends before the program's name.
-            "compass_runtime.redaction.programs",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
         },
         "compass_runtime.redaction.rows": {
             "compass_runtime.redaction.flags",
+            "compass_runtime.redaction.header_masks",
             "compass_runtime.redaction.headers",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
@@ -3338,6 +3345,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
+            "compass_runtime.redaction.rows",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
             "compass_runtime.redaction.logins",

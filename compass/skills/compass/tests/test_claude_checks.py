@@ -1918,6 +1918,18 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertIn("FakePass99", masked)
         self.assertTrue(any("FakeSid99" in value for value in masked))
 
+    def test_a_request_header_reaches_the_press_and_never_pushes_a_password_out(self) -> None:
+        self.session.bash("curl -u alice:FakePass99 https://x.example", "ok")
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 2):
+            for index in range(3):
+                self.session.bash(f"http x.example X-Auth-Key:FakeKey{index}z9Q", "ok")
+            press = self.press()
+        said = "Neither FakePass99 nor FakeKey2z9Q was printed."
+        known = value_scrub.explanation_values(press.masked_values)
+        shown = value_scrub.scrub_values(said, known, prose=True)
+        self.assertFalse("FakePass99" in shown or "FakeKey2z9Q" in shown)
+        self.assertTrue(press.masked_values_partial)
+
     def test_a_command_behind_the_rtk_prefix_is_masked_like_the_bare_command(self) -> None:
         self.session.bash("rtk vault login hvs.FakeFake99", "ok")
         self.session.bash("pytest -q", "3 passed in 0.1s")
