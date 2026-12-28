@@ -159,7 +159,9 @@ It covers its own finished answer, once:
 The two filters can be in two functions. `message_events.unfinished_words` and
 `transcript_words._unfinished_goal_words` leave their words without header masks because the summary,
 the goal menu and a reading's wider messages mask them once more. The last function covers them. A
-name that starts with `_base_` or `unfinished_` means the header masks are still owed.
+name that starts with `_base_` or `unfinished_` means the header masks are still owed. The
+text of a parsed transcript record owes them too: `prompt_words.redact_command_framing` is only its
+first masking.
 
 `test_filter_chains.py` lists every runtime function that uses two filters, or one unfinished
 reading, with a reason. A function outside the list fails the test, and so does a listed one that
