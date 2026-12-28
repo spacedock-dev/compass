@@ -125,29 +125,38 @@ joins as new entries, because an edited one no longer matches the merge base's r
 sample can miss a case the full run finds, and a shape nobody listed is not covered. A password or
 key typed as a plain sentence ("my password is ...") is an accepted limit, so no case holds one.
 
-## A header behind a dash or folded onto the next line
+## Header masks go on last
 
-The header patterns refuse a name after a dash, because `my-cookie:` is another name, and most of
-them stop at a line break. Widening either one changes what every other reading sees. So the filter
-reads a copy of the same length, with the dashes and the break before a value turned into spaces,
-and adds the masks it finds there to the source. These masks never feed a later reading.
+Ten services send a key in a header of their own, such as `X-Auth-Key`. A header can also stand
+behind a dash, or put its value on the next line. Earlier attempts taught the patterns above to
+read those, and each one brought another credential into view. An older reading may use any piece of
+the text as its cue, a new mask can cover that piece, and a stored row is read again later.
 
-The break only goes when the next word reads as a value. Words, list items, settings, addresses,
-dates and paths stay. An indented line needs a digit, a symbol, an irregular capital or sixteen
-characters. An unindented one is a new line, so it needs twelve characters with a digit, or
-sixteen. A short value made only of letters stays visible under an empty header, as it was before.
+So those patterns are unchanged, and `redaction/header_masks.py` runs after them. Each published
+function finishes its answer first. The module then covers text still in view, in the answer itself
+and wherever the source named a header that an older mask took. It has no way to show more.
 
-An added mask ends before a joined separator with another cue after it, because that cue can own
-the next value. A command's earlier reading leaves these masks out, so its title still hides every
-word it used to. Project labels and selectors leave them out too: a dash or a break there is part of
-a folder's name, and hiding more would make two folders look the same.
+Three details keep that true:
 
-A long word after an API key is hidden as the rest of a wrapped key. A file path that starts the next
-line is not: whole words between at least two slashes, or one slash and a file extension. It has to
-start the line without an indent, with no quote open above it and no indented line below it. A path
-with digits, a word in capitals or a capital inside a word stays hidden, because a key fragment can
-look the same. A split command has lost its line breaks, so there the path also has to end the
-command or open a sentence.
+- **A second reading.** A stored or clipped row is filtered again, and a new mask can take the cue
+  that reading needs. The module reads the answer again without the new masks and adds what would
+  be lost.
+- **Command output.** Values from these headers are searched for after the older list, and a session
+  keeps them under a bound of their own. A run of headers then never pushes an older value out.
+- **Cuts.** A mask changes the length of a text. A title, a prompt and an output tail are cut first
+  and covered afterwards, so nothing from outside the cut comes in.
+
+A value on the next line is hidden only when it reads as a key. Words, settings, addresses, dates and
+paths stay. One word with a digit counts when it stands alone on an indented line, or when a closing
+quote follows it.
+
+In a project label or a session selector only the ten service names are read, and only over a value
+that is not made of words. A dash or a break there is part of a folder's name, and hiding more would
+make two folders look the same.
+
+**Accepted limit.** A path at the start of the line after an API key stays hidden, as in
+`X-Api-Key: <key>` with `src/app/report.md` below it. A wrapped piece of a key can be made of
+lowercase words and slashes, and then it is the same text.
 
 ## Long tagged messages
 

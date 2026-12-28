@@ -880,7 +880,7 @@ readable. Other trailing-character rules still apply.
 Independent scans catch prefixed credentials, URL passwords and cued values even when an
 adjacent match takes their first letters before reaching its cap. A complete key in an assignment
 name does not cancel the mask on its value. Compass checks the original text and bounded copies
-where earlier masks can reveal new cues.
+where earlier masks can reveal new cues. It maps matches back to the source and merges overlaps.
 A key inside an assignment name or a quoted setup value, including one with line breaks,
 therefore cannot disable a later command's password flag.
 Existing matches stay masked, including lowercase generic `sk-` bodies after whitespace,
@@ -940,9 +940,8 @@ decodes with a colon. Other cues include XML password text, CDATA and attributes
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
 Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
 `-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
-A dash before a header name or a value folded onto the next line changes nothing,
-unless that line reads as words, a list item, a path or a setting.
-Nested quotes can defeat this. Header names include `X-Api-Key`,
+Compass also reads a header behind a dash, and a value folded onto the next line
+if it looks like a key. Nested quotes can defeat this. Header names include `X-Api-Key`,
 `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY`, `anthropic-api-key`,
 `X-Auth-Key`, `X-Functions-Key`, `X-Master-Key`, `X-Secret-Key`, `X-N8N-API-KEY`,
 `X-Consumer-Key`, `X-RapidAPI-Key`, `X-Registry-Auth`, `Fastly-Key` and `X-Honeycomb-Team`.
