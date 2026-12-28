@@ -14,6 +14,7 @@ and the impossible one (`failed: true`), and a resume of an active goal that wri
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,7 @@ from compass_runtime import (
     session_goals,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.redaction import rows
 
@@ -393,12 +395,19 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
                 self.assertTrue(session_goals.goal_history_known(state, str(path)))
                 with path.open("a") as source:
                     source.write(json.dumps(prompt(T0 + 20)) + "\n")
-                target = (
-                    "compass_runtime.session_goals.os.stat"
-                    if failure == "stat"
-                    else "compass_runtime.session_goals.runtime_io.open_harness"
-                )
-                with mock.patch(target, side_effect=PermissionError("cannot read transcript")):
+                if failure == "stat":
+                    # Only the goal reader's own `os`: a process-wide `os.stat` failure also
+                    # breaks the transcript open, which would pass this case on its own.
+                    reader_os = mock.Mock(wraps=os)
+                    reader_os.stat.side_effect = PermissionError("cannot read transcript")
+                    injected = mock.patch.object(session_goals, "os", reader_os)
+                else:
+                    injected = mock.patch.object(
+                        runtime_io,
+                        "open_harness",
+                        side_effect=PermissionError("cannot read transcript"),
+                    )
+                with injected:
                     self.assertIsNone(session_goals.session_goal(config, state, str(path)))
                 self.assertIsNone(session_goals.session_goal_cleared(state, str(path)))
                 self.assertFalse(session_goals.goal_history_known(state, str(path)))

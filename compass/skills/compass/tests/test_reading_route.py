@@ -28,8 +28,10 @@ from compass_runtime import (
     ci_read,
     claude_settings,
     harness_registry,
+    http_api,
     message_events,
     model_runners,
+    reading_policy,
     reading_records,
     reading_route,
     sessions,
@@ -1427,3 +1429,45 @@ class EveryRouteNamesWhereTheWordsGo(unittest.TestCase):
         self.assertEqual({"codex": "OpenAI", "claude": "gw.example"}, today)
         route = self._route("pi", {"claude"}, {"ANTHROPIC_BASE_URL": "https://gw.example"})
         self.assertEqual(today["claude"], route["words_destination"])
+
+
+class TheBoardAsksForTheSessionsOwnLevelOfPermission(unittest.TestCase):
+    """A press asks for the content level of that session's harness, never another's."""
+
+    def test_an_allow_covers_exactly_the_sessions_whose_level_it_reaches(self) -> None:
+        config, _state = make_runtime(state_dir=Path(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, config.state_dir, True)
+        # One Allow at the middle level, so the three kinds answer differently: more than it
+        # covers for agent messages, exactly it for Codex, less for the rest.
+        reading_policy.set_consent(
+            config,
+            True,
+            now=1_700_000_000.0,
+            provider="claude",
+            destination="Anthropic",
+            content=reading_route.press_content("codex"),
+        )
+        handler = mock.Mock()
+        handler.server.application.config = config
+        handler.server.application.clock = lambda: 1_700_000_100.0
+        for harness, allowed in (("claude", False), ("codex", True), ("pi", True)):
+            with self.subTest(harness=harness):
+                route = cast(
+                    "reading_route.Route",
+                    {
+                        "harness": harness,
+                        "provider": "claude",
+                        "words_destination": "Anthropic",
+                    },
+                )
+                answer = http_api._RequestHandler._reading_permission(handler, {}, route)
+                expected = reading_policy.status(
+                    config,
+                    now=1_700_000_100.0,
+                    provider="claude",
+                    destinations={**reading_route.destinations(), "claude": "Anthropic"},
+                    content=reading_route.press_content(harness),
+                )
+                self.assertEqual(expected["providers"], answer["providers"])
+                self.assertEqual(expected["rebind"], answer["rebind"])
+                self.assertIs(allowed, answer["providers"]["claude"])

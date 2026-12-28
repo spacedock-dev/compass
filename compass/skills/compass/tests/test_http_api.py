@@ -9865,10 +9865,11 @@ class AnnotateRouteTest(unittest.TestCase):
                 "xyz", codex_transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
             )
 
-    def test_codex_incomplete_walk_cannot_retire_other_conflict(self) -> None:
-        for mode in ("stat", "append"):
-            with self.subTest(mode=mode):
-                self._check_incomplete_walk(mode)
+    def test_a_rollout_that_grows_mid_read_cannot_retire_other_conflict(self) -> None:
+        self._check_incomplete_walk("append")
+
+    def test_a_rollout_that_cannot_be_statted_cannot_retire_other_conflict(self) -> None:
+        self._check_incomplete_walk("stat")
 
     def _check_incomplete_walk(self, mode: str) -> None:
         app, spaced = self._older_spelling()
@@ -9891,14 +9892,16 @@ class AnnotateRouteTest(unittest.TestCase):
                 return result
 
             def fail(filename: str) -> Any:
-                if filename == str(extra) and mode == "stat":
+                if filename == str(extra):
                     raise OSError
                 return stamp(filename)
 
-            with (
-                mock.patch.object(runtime_io, "read_first_json", race),
-                mock.patch.object(codex_transcripts, "_codex_stamp", fail),
-            ):
+            injected = (
+                mock.patch.object(runtime_io, "read_first_json", race)
+                if mode == "append"
+                else mock.patch.object(codex_transcripts, "_codex_stamp", fail)
+            )
+            with injected:
                 rows = terminal_client.get(port, url).data["sessions"]
                 self.assertEqual(
                     "", next(row for row in rows if row["sid"] == "abc")["annotation_goal"]

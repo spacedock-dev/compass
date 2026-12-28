@@ -848,10 +848,11 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
         )
         current = store.entries
         existing = annotation_file.find(current, *key)
-        # A discard record has no baseline to answer about, which is the rule
-        # the docstring already states; reading its latest revision would also
-        # raise, since it has none.
-        if invalid or existing is None or annotation_records.is_discarded(existing):
+        # A discard record, or a group label saved before any goal, has no
+        # baseline to answer about, which is the rule the docstring already
+        # states. A discard record has no revisions either, so one test covers
+        # both.
+        if invalid or existing is None or not existing["revisions"]:
             return annotation_words.OUTCOME_REFUSED
         revision = existing["revisions"][-1]["n"]
         if expected_revision is not None and expected_revision != revision:

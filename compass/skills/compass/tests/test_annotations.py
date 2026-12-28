@@ -1202,6 +1202,75 @@ class SettlingALaterDirectionTest(unittest.TestCase):
         self.assertEqual(self.NOW + 1, annotation_view.published(entry)["settled_at"])
 
 
+class AGroupLabelWithNoGoalRefusesGoalActionsTest(unittest.TestCase):
+    """A group label can be saved before any goal; an action that needs a goal refuses."""
+
+    NOW = 1_800_000_000.0
+    SID = "0123456789abcdef-group-only"
+
+    def setUp(self) -> None:
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.config, self.state = make_runtime(
+            state_home=home.name, state_dir=Path(home.name, "state")
+        )
+        self.assertEqual(
+            annotation_words.OUTCOME_STORED,
+            annotation_store.set_group(
+                self.config, self.state, "claude", self.SID, group="Work", now=self.NOW
+            ),
+        )
+        self.path = Path(annotation_locks.store_path(self.config))
+
+    def assessment(self) -> Any:
+        return {
+            "revision_read": 1,
+            "stamp": "read at 10:00",
+            "cutoff": "Read 1 of the 1 entry after your words",
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
+            "ended_at_read": 99.0,
+            "criteria": {},
+        }
+
+    def test_a_reader_is_refused_a_settlement_on_a_label_with_no_goal(self) -> None:
+        before = self.path.read_bytes()
+        for revision in (None, 0, 1):
+            with self.subTest(expected_revision=revision):
+                self.assertEqual(
+                    annotation_words.OUTCOME_REFUSED,
+                    annotation_store.settle(
+                        self.config,
+                        self.state,
+                        "claude",
+                        self.SID,
+                        through=self.NOW + 1,
+                        now=self.NOW + 2,
+                        expected_revision=revision,
+                    ),
+                )
+                self.assertEqual(before, self.path.read_bytes())
+
+    def test_a_long_check_binds_no_target_and_writes_nothing_on_a_label_with_no_goal(
+        self,
+    ) -> None:
+        before = self.path.read_bytes()
+        self.assertIsNone(
+            annotation_readings.capture_long_target(self.config, self.state, "claude", self.SID)
+        )
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_a_reading_of_a_label_with_no_goal_is_refused_and_not_stored(self) -> None:
+        before = self.path.read_bytes()
+        self.assertEqual(
+            annotation_words.OUTCOME_REFUSED,
+            annotation_readings.record_reading(
+                self.config, self.state, "claude", self.SID, assessment=self.assessment()
+            ),
+        )
+        self.assertEqual(before, self.path.read_bytes())
+
+
 class AnUnwritableStoreIsReportedRatherThanSwallowedTest(unittest.TestCase):
     """DRC-4533: `save()`'s failure arm and the `persisted:false` it feeds.
 
