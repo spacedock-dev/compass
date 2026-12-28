@@ -4285,6 +4285,129 @@ class VerificationFixTest(unittest.TestCase):
         self.assertFalse(handler._local_ok())
 
 
+BODY_READS = {"_read_body", "_drain_body"}
+REPLIES = {"_send", "send_response", "send_response_only", "wfile"}
+
+
+def either(first: bool | None, second: bool | None) -> bool | None:
+    """The state after two paths join: read only if every path that gets here had read."""
+    if first is None:
+        return second
+    return first if second is None else first and second
+
+
+class _BodyFlow:
+    """Whether the request body is gone at each reply, along each path through one method.
+
+    A state is True once every path to here has read or drained the body. `None` means no path
+    gets here. `enters` is what each step was called with, and `leaves` what it hands back.
+    """
+
+    def __init__(self, methods: dict[str, str]) -> None:
+        self.trees = {
+            name: ast.parse(textwrap.dedent(source)).body[0] for name, source in methods.items()
+        }
+        self.enters: dict[str, bool] = {}
+        self.leaves: dict[str, bool] = dict.fromkeys(self.trees, True)
+        self.unread: dict[str, set[str]] = {}
+        self.returns: list[bool] = []
+
+    def walk(self, name: str, body: list[ast.stmt], read: bool | None) -> bool | None:
+        for node in body:
+            if read is None:
+                return None
+            read = self.statement(name, node, read)
+        return read
+
+    def statement(self, name: str, node: ast.stmt, read: bool) -> bool | None:
+        if isinstance(node, ast.If):
+            test = self.look(name, node.test, read)
+            # `if not body_read:` drains for a caller that has not read.
+            flagged = ast.unparse(node.test) == "not body_read"
+            taken = self.walk(name, node.body, test)
+            return either(taken, self.walk(name, node.orelse, test or flagged))
+        if isinstance(node, ast.Try):
+            return self.attempt(name, node, read)
+        if isinstance(node, (ast.For, ast.While)):
+            head = node.iter if isinstance(node, ast.For) else node.test
+            read = self.look(name, head, read)
+            self.walk(name, node.body, read)
+            return read
+        if isinstance(node, ast.With):
+            for item in node.items:
+                read = self.look(name, item.context_expr, read)
+            return self.walk(name, node.body, read)
+        if isinstance(node, ast.FunctionDef):
+            self.walk(name, node.body, read)  # a callback runs no earlier than this
+            return read
+        read = self.look(name, node, read)
+        if isinstance(node, ast.Return):
+            self.returns.append(read)
+        return None if isinstance(node, (ast.Return, ast.Raise)) else read
+
+    def attempt(self, name: str, node: ast.Try, read: bool) -> bool | None:
+        after = self.walk(name, node.body, read)
+        # A handler may run before anything in the body did, except for a read that opens it:
+        # `json.loads(self._read_body(n))` has read before it can refuse.
+        entry = read or self.opens_with_a_read(node.body)
+        for handler in node.handlers:
+            after = either(after, self.walk(name, handler.body, entry))
+        return self.walk(name, node.finalbody, after) if node.finalbody else after
+
+    @staticmethod
+    def opens_with_a_read(body: list[ast.stmt]) -> bool:
+        return bool(body) and any(
+            isinstance(node, ast.Attribute) and node.attr in BODY_READS
+            for node in ast.walk(body[0])
+        )
+
+    def look(self, name: str, node: ast.AST, read: bool) -> bool:
+        """Visit every `self.` step and reply inside one expression, in source order."""
+        steps = sorted(
+            (
+                item
+                for item in ast.walk(node)
+                if isinstance(item, ast.Attribute)
+                and isinstance(item.value, ast.Name)
+                and item.value.id == "self"
+            ),
+            key=lambda item: (item.end_lineno or 0, item.end_col_offset or 0),
+        )
+        # A step only named, as a dispatch table names it, has not run, so it reads nothing.
+        called = {item.func for item in ast.walk(node) if isinstance(item, ast.Call)}
+        for step in steps:
+            if step.attr in BODY_READS:
+                read = True
+            elif step.attr in REPLIES:
+                if not read and name != "_send":
+                    self.unread.setdefault(name, set()).add(step.attr)
+            elif step.attr in self.trees:
+                self.enters[step.attr] = self.enters.get(step.attr, True) and read
+                read = read or (step in called and self.leaves[step.attr])
+        return read
+
+
+def unread_replies(methods: dict[str, str]) -> dict[str, list[str]]:
+    """Each POST step that can write a reply before the body is gone, with what it writes."""
+    flow = _BodyFlow(methods)
+    for _ in range(len(flow.trees) + 1):
+        before = (dict(flow.enters), dict(flow.leaves))
+        flow.unread = {}
+        flow.enters = {}
+        for name, tree in flow.trees.items():
+            if name != "do_POST" and name not in before[0]:
+                continue
+            flow.returns = []
+            assert isinstance(tree, ast.FunctionDef)
+            end = flow.walk(name, tree.body, before[0].get(name, False))
+            flow.leaves[name] = all(flow.returns) and end is not False
+        if (flow.enters, flow.leaves) == before:
+            break
+    else:
+        raise AssertionError("the body flow did not settle")
+    return {name: sorted(found) for name, found in flow.unread.items()}
+
+
 class RejectedPostDrainTest(unittest.TestCase):
     """A refused POST has its body read before the refusal is written.
 
@@ -4470,6 +4593,49 @@ class RejectedPostDrainTest(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=2)
+
+    def test_a_reader_gets_no_post_answer_written_over_an_unread_body(self) -> None:
+        """Every reply a POST can reach is written after the body was read or drained.
+
+        Followed statement by statement through the handler's own methods, so a refusal sent
+        through `_send` or `send_response` ahead of the read is found on a route no request
+        here provokes. A step reached only through a computed name is not followed.
+        """
+        self.assertEqual({}, unread_replies(handler_methods()))
+
+    def test_a_reader_is_protected_from_each_shape_of_unread_reply(self) -> None:
+        for source, found in (
+            ("def do_POST(self):\n self._send(b'', 't', 403)", {"do_POST": ["_send"]}),
+            ("def do_POST(self):\n self.send_response(403)", {"do_POST": ["send_response"]}),
+            ("def do_POST(self):\n self.wfile.write(b'')", {"do_POST": ["wfile"]}),
+            (
+                (
+                    "def do_POST(self):\n if self.odd:\n  self._drain_body()\n"
+                    "  self._send(b'', 't', 403)\n  return\n self._send(b'', 't', 403)"
+                ),
+                {"do_POST": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n self._step()\n self._read_body(1)",
+                {"_step": ["_send"]},
+            ),
+            (
+                "def do_POST(self):\n route = {'a': self._reads, 'b': self._step}\n route['b']()",
+                {"_step": ["_send"]},
+            ),
+        ):
+            with self.subTest(source=source):
+                methods = {
+                    "do_POST": source,
+                    "_step": "def _step(self):\n self._send(b'', 't', 409)",
+                    "_reads": "def _reads(self):\n self._read_body(1)",
+                }
+                self.assertEqual(found, unread_replies(methods))
+        read_first = {
+            "do_POST": "def do_POST(self):\n self._read_body(1)\n self._step()",
+            "_step": "def _step(self):\n self._send(b'', 't', 409)",
+        }
+        self.assertEqual({}, unread_replies(read_first))
 
     def test_every_post_rejection_path_drains(self) -> None:
         """The whole class of bug, not the one instance that was reported."""

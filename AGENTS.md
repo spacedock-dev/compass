@@ -693,7 +693,9 @@ same-site cross-port, duplicate-Host and allowed-name LAN requests. Cross-port G
 no-cors subresources without Origin and CORS requests with Origin. Reading POSTs test admission
 before body validation and availability; every loopback-only POST also gets a forwarding-header row.
 Keep its explicit board-read
-allowlists and expected statuses in sync with SECURITY.md. A new route needs a matrix row. A
+allowlists and expected statuses in sync with SECURITY.md. A new route needs a matrix row, and so
+does a new request method. `test_http_api.py` follows every POST step and refuses a reply written
+before the body was read or drained. A
 duplicate admission header is refused with 403 by the admission gate; only a defective header block
 is a 400.
 `test_workflow_caches.py` and `test_release_workflow.py` scan all workflows and local action YAML:

@@ -76,6 +76,8 @@ class ReadingRoutes(http_server.RouteBase):
         """
         # Admission precedes availability reads: a remote peer learns neither body validity
         # nor whether a reading provider or its store is enabled.
+        # Every route that calls this has already passed `_resource_admitted`, which asks both of
+        # these, so no request reaches the 403 here.
         if self._is_document_navigation() or not self._reader_resource_ok():
             return 403
         config = self.server.application.config
@@ -274,6 +276,8 @@ class ReadingRoutes(http_server.RouteBase):
     def _reading_dispatch(self, payload: dict[str, Any]) -> None:
         application = self.server.application
         refusal: int | None
+        # `_reading` is the only route here and has asked this already, so no request is refused
+        # by this second time.
         if not self._resource_admitted():
             self._refuse_resource()
             return

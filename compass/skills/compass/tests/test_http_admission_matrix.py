@@ -28,6 +28,7 @@ from compass_runtime import (
     interaction_prototype,
     observation,
     project_context,
+    reading_policy,
     transcript_lookup,
 )
 from compass_runtime import annotations as annotation_store
@@ -452,6 +453,9 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             "proxy": [("Forwarded", "for=192.0.2.10")],
             "transfer": [("Transfer-Encoding", "chunked")],
             "malformed": [("Bad ", "value")],
+            # Another local port's frame is the same site and sends no Origin.
+            "iframe": [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Dest", "iframe")],
+            "frame": [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Dest", "frame")],
             "stale-capability": [("X-Compass-Capability", "old-process-capability")],
         }
         headers += extra.get(kind, [])
@@ -481,6 +485,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         board_fetch = [("Sec-Fetch-Site", "same-origin")]
         signed_in = [*board_fetch, ("X-ExeDev-Email", "reader@example.com")]
         headers = {
+            "foreign": [("Host", "evil.example")],
             "lan": named,
             "allowed-name": named + board_fetch,
             "login-proxy": named + forwarded,
@@ -998,6 +1003,76 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                     self.assertEqual("admission-refused", json.loads(response.read())["reason"])
                     self.assertTrue(response.will_close)
                 self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_is_refused_a_foreign_address_on_every_method_the_board_answers(self) -> None:
+        answered = {
+            name.removeprefix("do_")
+            for name in dir(http_api._RequestHandler)
+            if name.startswith("do_")
+        }
+        for method in sorted(answered):
+            for path in sorted(GET | POST):
+                with self.subTest(method=method, path=path):
+                    self.assertEqual(403, self.request(method, path, "foreign"))
+        # A new method needs its own rows, so every admission class above reaches it too.
+        self.assertEqual({method for method, _path in ROWS}, answered)
+
+    def test_a_reader_cannot_open_a_private_read_as_a_page_of_its_own(self) -> None:
+        # Typed or clicked from the board, so no cross-site rule applies to it.
+        for path in (
+            "/api/sessions",
+            "/api/live-monitor",
+            "/api/session",
+            "/api/summary",
+            "/api/reading-long-plan",
+            "/api/reading-long-history",
+        ):
+            with self.subTest(path=path):
+                self.assertNotEqual(403, self.request("GET", path, "direct"))
+                self.assertEqual(403, self.request("GET", path, "local-navigation"))
+
+    def test_a_status_line_receipt_is_refused_when_a_page_submits_it(self) -> None:
+        self.assertEqual(200, self.request("POST", "/api/usage/claude", "local", {}))
+        self.assertEqual(403, self.request("POST", "/api/usage/claude", "local-navigation", {}))
+
+    def test_a_reader_cannot_hold_a_long_lived_read_open_from_a_frame(self) -> None:
+        for path in ("/api/stream", "/api/ask/MATRIX"):
+            for kind in ("iframe", "frame"):
+                with self.subTest(path=path, kind=kind):
+                    self.assertEqual(403, self.request("GET", path, kind))
+
+    def test_a_reader_cannot_start_a_usage_read_by_opening_the_data_as_a_page(self) -> None:
+        with mock.patch.object(self.httpd.application, "request_usage_fetch") as fetch:
+            for kind in ("navigation", "local-navigation"):
+                with self.subTest(kind=kind):
+                    self.assertEqual(200, self.request("GET", "/api/data?usage=1", kind))
+                    fetch.assert_not_called()
+            self.assertEqual(200, self.request("GET", "/api/data?usage=1", "local"))
+            fetch.assert_called_once_with()
+
+    def test_a_reader_elsewhere_cannot_spend_a_goal_call_by_reading_a_project(self) -> None:
+        app = self.httpd.application
+        config = dataclasses.replace(
+            app.config, observer_model_enabled=True, model_calls_disabled=False
+        )
+        path = "/api/project-context?" + urlencode(
+            {"project": "team", "session": "claude:x", "refresh": "1", "observer_model": "1"}
+        )
+        # The stop is raised before any model is reached, so no kind here can start one.
+        with (
+            mock.patch.object(app, "config", config),
+            mock.patch.object(
+                reading_policy,
+                "goal_call",
+                side_effect=reading_policy.GoalStoppedError("store-unavailable"),
+            ) as goal_call,
+        ):
+            for kind in ("lan", "cross-port", "login-proxy", "local-navigation"):
+                with self.subTest(kind=kind):
+                    self.assertEqual(200, self.request("GET", path, kind))
+                    goal_call.assert_not_called()
+            self.request("GET", path, "direct")
+            goal_call.assert_called_once()
 
     def test_a_reader_cannot_navigate_to_a_panel_or_badge_even_from_the_board(self) -> None:
         for path in ("/api/paseo/session", "/api/paseo/checks"):
