@@ -1849,6 +1849,18 @@ class DRC4731CodeSensitiveParserStampTest(unittest.TestCase):
             parser.write_text(changed, encoding="utf-8")
             self.assertNotEqual(before, mark_abstention.parser_digest())
 
+    def test_a_scorer_is_told_a_packet_is_stale_when_a_file_that_admits_it_changes(self) -> None:
+        # The prompt cap, the harnesses whose words are kept, and the stores a lifecycle is in.
+        names = ("model_runners.py", "transcript_lookup.py", "history.py", "ends.py")
+        runtime = self.copy_stamped_files(*names)
+        with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):
+            for name in names:
+                with self.subTest(name=name):
+                    before = mark_abstention.parser_digest()
+                    with (runtime / name).open("a") as handle:
+                        handle.write("\nDERIVATION_PROBE = 1\n")
+                    self.assertNotEqual(before, mark_abstention.parser_digest())
+
     def test_shared_byte_reader_change_invalidates_a_frozen_packet(self) -> None:
         runtime = self.copy_stamped_files()
         with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):

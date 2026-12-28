@@ -48,13 +48,21 @@ class Refuse(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Refuse())
 sys.path[:0] = ["scripts", "scripts/tests"]
 RUNTIME = os.path.join(os.getcwd(), "compass", "skills", "compass", "compass_runtime") + os.sep
-FROZEN = ("freeze_case", "content_refusal", "provenance")
+FROZEN = ("freeze_case", "content_refusal", "provenance", "_observed_stores")
 SCRIPTS = os.path.join(os.getcwd(), "scripts") + os.sep
 open_calls, called, harness = [], {"claude": set(), "codex": set()}, ["claude"]
 
 
 def inside(path, root):
     return path[len(root) :].replace(os.sep, "/")
+
+
+def loaded():
+    return [
+        inside(os.path.abspath(module.__file__), RUNTIME)
+        for name, module in list(sys.modules.items())
+        if name.startswith("compass_runtime") and getattr(module, "__file__", None)
+    ]
 
 
 def profile(frame, event, arg):
@@ -70,9 +78,9 @@ def profile(frame, event, arg):
             called[harness[0]].add(inside(code.co_filename, RUNTIME))
 
 
-import codex_case_sources as sources
 import mark_abstention as marker
-from codex_source_support import config, entry, rollout
+
+sys.path.insert(0, marker._SKILL)
 from compass_runtime.config import build_runtime_config
 
 SID, START = "c1a2b3c4-0000-4000-8000-000000000001", 1790218800
@@ -82,6 +90,7 @@ def record(kind, offset, content, **more):
     stamp = datetime.fromtimestamp(START + offset, UTC).isoformat().replace("+00:00", "Z")
     message = {"role": kind, "content": content}
     base = {"type": kind, "isSidechain": False, "cwd": str(repo), "sessionId": SID}
+    message.update(more.pop("message", {}))
     return json.dumps({**base, "uuid": f"u{offset}", "timestamp": stamp, "message": message, **more})
 
 
@@ -97,6 +106,11 @@ for args in (["init", "-q"], ["add", "."], [*who, "commit", "-qm", "a"]):
 call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "npm run verify"}}
 said = {"type": "tool_result", "tool_use_id": "b1", "content": "3 passed in 0.1s", "is_error": False}
 result = {"stdout": "3 passed in 0.1s", "stderr": "", "interrupted": False}
+listed = "bazel test //fixture:check"
+(root / "compass-project-checks.json").write_text(json.dumps({"projects": {str(repo): [listed]}}))
+listed_call = {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": listed}}
+helper = {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"prompt": "verify the fixture"}}
+pasted = "Please check this pasted text.\\n\\n" + "alpha beta gamma delta fixture.\\n" * 220
 transcript = root / f"{SID}.jsonl"
 transcript.write_text(
     "\\n".join(
@@ -104,6 +118,16 @@ transcript.write_text(
             record("user", 5, "make the tests pass"),
             record("assistant", 8, [call]),
             record("user", 9, [said], toolUseResult=result),
+            record("user", 10, pasted),
+            record("assistant", 11, [listed_call]),
+            record("user", 12, [{**said, "tool_use_id": "b2"}], toolUseResult=result),
+            record("assistant", 13, [helper]),
+            record(
+                "user",
+                14,
+                [{**said, "tool_use_id": "a1"}],
+                toolUseResult={"agentId": "abc123", "status": "completed"},
+            ),
         ]
     )
     + "\\n"
@@ -112,7 +136,12 @@ home = {"HOME": str(root), "COMPASS_HOME": str(root)}
 runtime = build_runtime_config(
     environ=home, platform_name="linux", os_name="posix", launcher_path=root / "server.py"
 )
-seen = [{"harness": "claude", "sid": SID, "state": "idle", "last_activity": START + 20}]
+# The dashboard's own stores, read as the scorer reads them.
+who_and_when = {"harness": "claude", "sid": SID}
+stored = {**who_and_when, "project": "p", "state": "idle", "last_activity": START + 20}
+(root / "compass-history.json").write_text(json.dumps({"v": 1, "entries": [stored]}))
+ended = {**who_and_when, "at": START + 21}
+(root / "compass-ends.json").write_text(json.dumps({"v": 1, "entries": [ended]}))
 spec = {
     "harness": "claude",
     "sid": SID,
@@ -122,29 +151,42 @@ spec = {
     "intent": {"goal": "make the tests pass", "lines": [{"text": "the tests pass"}]},
     "transcript": str(transcript),
 }
-path = rollout(root / "codex/sessions/2026/11/07")
-path.write_text(path.read_text().replace("/synthetic/project", str(repo).replace(os.sep, "/")))
 index = {SID[:8]: str(transcript)}
 threading.setprofile(profile)
 sys.setprofile(profile)
 with mock.patch.object(marker, "CLAUDE_PROJECTS_ROOT", str(root)):
-    for production in (False, True):
+    seen, ends = marker._observed_stores(str(root))
+    for production, row in ((False, {}), (True, {}), (False, {"ended_at": START + 21})):
         case = marker.freeze_case(
-            runtime, spec, [], observations=seen, production_reading=production
+            runtime,
+            {**spec, "row": {**spec["row"], **row}},
+            [],
+            observations=seen,
+            ends=ends,
+            production_reading=production,
         )
-        refusal = marker.provenance(case, observations=seen, ends=[], index=index, config=runtime)
+        refusal = marker.provenance(
+            case, observations=seen, ends=ends, index=index, config=runtime
+        )
         print("claude", case["origin"], refusal)
+claude_loaded = loaded()
 harness[0] = "codex"
+sys.setprofile(None)
+threading.setprofile(None)
+# Imported here, so what only a Codex case loads is not counted for Claude.
+import codex_case_sources as sources
+from codex_source_support import config, entry, rollout
+
+path = rollout(root / "codex/sessions/2026/11/07")
+path.write_text(path.read_text().replace("/synthetic/project", str(repo).replace(os.sep, "/")))
+threading.setprofile(profile)
+sys.setprofile(profile)
 case = sources.freeze_case(config(root), entry(root / "codex/sessions", path))
 print("codex", case["origin"], sources.content_refusal(config(root), case, str(path)))
 sys.setprofile(None)
 threading.setprofile(None)
-loaded = [
-    inside(os.path.abspath(module.__file__), RUNTIME)
-    for name, module in list(sys.modules.items())
-    if name.startswith("compass_runtime") and getattr(module, "__file__", None)
-]
-trace = {"loaded": loaded, **{name: sorted(files) for name, files in called.items()}}
+trace = {"claude_loaded": claude_loaded, "codex_loaded": loaded()}
+trace.update({name: sorted(files) for name, files in called.items()})
 (root / "trace.json").write_text(json.dumps(trace))
 '''
 # Runtime files a freeze loads that neither stamp names: why each cannot change a case, and every
@@ -221,6 +263,109 @@ UNSTAMPED: dict[str, tuple[str, frozenset[str]]] = {
 }
 
 
+# Files only the Codex list names, held to the same rule for a Claude case.
+CODEX_ONLY: dict[str, tuple[str, frozenset[str]]] = {
+    "codex_transcripts.py": (
+        "Reads Codex rollouts; every read of it is on a Codex path.",
+        frozenset(
+            {
+                "_codex_non_turn_record",
+                "_codex_scan_record",
+                "codex_child_head",
+                "codex_meta",
+                "codex_parent",
+            }
+        ),
+    ),
+    "collectors/codex.py": ("The board's Codex collector.", frozenset()),
+    "entry_numbers.py": (
+        "Numbers the entries on a session's page; a case holds no number.",
+        frozenset({"message_index", "tool_positions"}),
+    ),
+    "link_hosts.py": (
+        "Says which hosts a link in the Work map or a reading's route may name; no case holds one.",
+        frozenset(),
+    ),
+    "redaction/__init__.py": ("The package marker.", frozenset()),
+    "redaction/direction.py": (
+        (
+            "Masks for a direction review, which annotation_prompts.py alone asks redaction/prose.py "
+            "for, and no freeze loads it."
+        ),
+        frozenset({"_direction_logins", "_direction_masks", "_direction_paths"}),
+    ),
+    "spacedock.py": (
+        (
+            "A Codex freeze binds a dispatch to its work item with it. Its Claude readers are the "
+            "board's project views, which a Claude freeze never calls."
+        ),
+        frozenset(
+            {
+                "SD_STAGE_RE",
+                "SdMismatchError",
+                "boot_entity_dir",
+                "dispatch_artifact_identity",
+                "dispatch_candidates",
+                "dispatch_directories",
+                "entity_files",
+                "is_fresh",
+                "read_dispatch_artifact",
+                "read_frontmatter",
+                "read_workflow",
+                "transcript_boot",
+                "workflow_dirs",
+            }
+        ),
+    ),
+    "observer.py": (
+        "The board's observed goals, read by project_context.py, which a Claude freeze never calls.",
+        frozenset(
+            {
+                "CodexGoalModel",
+                "NO_GOAL",
+                "analyze",
+                "derive_child_assignment",
+                "publish_family",
+                "publish_sidecar",
+                "read_sidecar",
+            }
+        ),
+    ),
+    "reading_maps.py": ("No file on the Claude list reads it.", frozenset()),
+    "semantic_history.py": (
+        (
+            "The board's stored timeline. A work item is named for a Spacedock dispatch or gate, "
+            "and a case's facts are messages and tool reports."
+        ),
+        frozenset(
+            {
+                "HISTORY_WINDOW_SEC",
+                "backfill_plan",
+                "read",
+                "reconcile_directions",
+                "reconcile_project",
+                "update",
+                "workflow_work_item_id",
+            }
+        ),
+    ),
+    "session_goals.py": (
+        "The `/goal` a board row is named with; a case takes its row and intent from its spec.",
+        frozenset({"goal_history_known", "session_goal"}),
+    ),
+    "settings.py": ("No file on the Claude list reads it.", frozenset()),
+    "transcripts.py": (
+        (
+            "The Antigravity and Pi readers, and the first message the board offers as a goal; a "
+            "case's intent is written in its spec."
+        ),
+        frozenset(
+            {"antigravity_direction", "antigravity_transcript", "first_prompt_record", "pi_meta"}
+        ),
+    ),
+}
+
+
 def imported_from(node: ast.ImportFrom, path: str) -> str:
     """The dotted module an import in the runtime file `path` names, relative ones resolved."""
     if not node.level:
@@ -229,33 +374,46 @@ def imported_from(node: ast.ImportFrom, path: str) -> str:
     return ".".join([*package[: len(package) - node.level + 1], *filter(None, [node.module])])
 
 
-def runtime_names_read(source: str, path: str, module: str) -> set[str]:  # noqa: C901 - one walk
+def bound_names(tree: ast.Module, path: str) -> dict[str, str]:
+    """What each name an import binds in `path` stands for, as a dotted path."""
+    bound: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                # `import a.b` binds `a`, and `import a.b as c` binds `c` to all of `a.b`.
+                written = alias.name if alias.asname else alias.name.partition(".")[0]
+                bound[alias.asname or written] = written
+        elif isinstance(node, ast.ImportFrom):
+            written = imported_from(node, path)
+            bound.update({a.asname or a.name: f"{written}.{a.name}" for a in node.names})
+    return bound
+
+
+def runtime_names_read(source: str, path: str, module: str) -> set[str]:
     """The names a file reads from `compass_runtime.<module>`, type annotations aside."""
     tree = ast.parse(source)
-    package, _, leaf = f"compass_runtime.{module}".rpartition(".")
-    aliases: set[str] = set()
-    names: dict[str, str] = {}
+    prefix = "".join(f"{part}." for part in ("compass_runtime", module) if part)
+    bound = bound_names(tree, path)
     annotations: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            written_from = imported_from(node, path)
-            if written_from == package:
-                aliases |= {a.asname or a.name for a in node.names if a.name == leaf}
-            elif written_from == f"{package}.{leaf}":
-                names.update({a.asname or a.name: a.name for a in node.names})
         for field in ("annotation", "returns"):
             written = getattr(node, field, None)
             if isinstance(written, ast.AST):
                 annotations |= {id(part) for part in ast.walk(written)}
     read: set[str] = set()
     for node in ast.walk(tree):
-        if id(node) in annotations:
+        if id(node) in annotations or not isinstance(node, ast.Name | ast.Attribute):
             continue
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            if node.value.id in aliases:
-                read.add(node.attr)
-        elif isinstance(node, ast.Name) and node.id in names:
-            read.add(names[node.id])
+        parts: list[str] = []
+        base: ast.expr = node
+        while isinstance(base, ast.Attribute):
+            parts.append(base.attr)
+            base = base.value
+        if not isinstance(base, ast.Name) or base.id not in bound:
+            continue
+        dotted = ".".join([bound[base.id], *reversed(parts)])
+        if dotted.startswith(prefix):
+            read.add(dotted.removeprefix(prefix).partition(".")[0])
     return read
 
 
@@ -436,36 +594,69 @@ class StampHelperTest(unittest.TestCase):
         # The trace saw the message parser and the git reads of the session's folder.
         for harness in ("claude", "codex"):
             self.assertLessEqual({"message_records.py", "rooted_path.py"}, set(trace[harness]))
+        # The lifecycle came from the stores on disk, so their readers are in the trace.
+        self.assertEqual(3, done.stdout.count("claude recorded []"), done.stdout)
+        self.assertLessEqual({"ends.py", "history.py"}, set(trace["claude"]))
         advice = "stamp the file, or add it to UNSTAMPED with why it cannot change a case"
         self.assertEqual(set(), set(trace["claude"]) - claude, advice)
         self.assertEqual(set(), set(trace["codex"]) - codex, advice)
-        self.assertEqual(set(), set(trace["loaded"]) - codex - set(UNSTAMPED), advice)
+        unread = set(UNSTAMPED)
+        self.assertEqual(
+            set(), set(trace["claude_loaded"]) - claude - unread - set(CODEX_ONLY), advice
+        )
+        self.assertEqual(set(), set(trace["codex_loaded"]) - codex - unread, advice)
+
+    def test_a_new_read_of_an_unstamped_file_is_seen_however_it_is_imported(self) -> None:
+        for source in (
+            "import compass_runtime.turns as turns\nturns.IDLE_TYPES",
+            "import compass_runtime.turns\ncompass_runtime.turns.IDLE_TYPES",
+            "import compass_runtime as runtime\nruntime.turns.IDLE_TYPES",
+            "from compass_runtime import turns as t\nt.IDLE_TYPES",
+            "from . import turns\nturns.IDLE_TYPES",
+            "from .turns import IDLE_TYPES\nIDLE_TYPES",
+            "def read():\n    import compass_runtime.turns as turns\n\n    return turns.IDLE_TYPES",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual({"IDLE_TYPES"}, runtime_names_read(source, "io.py", "turns"))
+        nested = "import compass_runtime.collectors.pi as pi\npi.session_copies"
+        self.assertEqual({"session_copies"}, runtime_names_read(nested, "io.py", "collectors.pi"))
+        typed = "from . import turns\n\n\ndef read(one: turns.TurnState) -> turns.TurnState: ...\n"
+        self.assertEqual(set(), runtime_names_read(typed, "io.py", "turns"))
 
     def test_a_stamped_file_cannot_start_reading_an_unstamped_one_unnoticed(self) -> None:
-        stamped = [
-            REPO / name for name in stamp.fingerprinted_files() if name.startswith(RUNTIME_PREFIX)
-        ]
-        for name, (reason, allowed) in UNSTAMPED.items():
-            with self.subTest(name=name):
-                self.assertTrue(reason)
-                self.assertTrue((REPO / RUNTIME_PREFIX / name).is_file())
-                self.assertNotIn(REPO / RUNTIME_PREFIX / name, stamped)
-                module = name.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-                read = set().union(
-                    *(
-                        runtime_names_read(
-                            path.read_text(encoding="utf-8"),
-                            path.relative_to(REPO / RUNTIME_PREFIX).as_posix(),
-                            module,
+        claude = {RUNTIME_PREFIX + name for name in mark_abstention._PARSER_FILES}
+        codex = {n for n in stamp.fingerprinted_files() if n.startswith(RUNTIME_PREFIX)}
+        # Each list is audited alone: a file on one of them is unstamped for the other.
+        self.assertEqual({RUNTIME_PREFIX + name for name in CODEX_ONLY}, codex - claude)
+        self.assertEqual(set(), claude - codex)
+        for harness, listed, unstamped in (
+            ("claude", claude, {**UNSTAMPED, **CODEX_ONLY}),
+            ("codex", codex, UNSTAMPED),
+        ):
+            stamped = [REPO / name for name in sorted(listed)]
+            for name, (reason, allowed) in unstamped.items():
+                with self.subTest(harness=harness, name=name):
+                    self.assertTrue(reason)
+                    self.assertTrue((REPO / RUNTIME_PREFIX / name).is_file())
+                    self.assertNotIn(REPO / RUNTIME_PREFIX / name, stamped)
+                    module = name.removesuffix(".py").removesuffix("__init__")
+                    module = module.strip("/").replace("/", ".")
+                    read = set().union(
+                        *(
+                            runtime_names_read(
+                                path.read_text(encoding="utf-8"),
+                                path.relative_to(REPO / RUNTIME_PREFIX).as_posix(),
+                                module,
+                            )
+                            for path in stamped
                         )
-                        for path in stamped
                     )
-                )
-                # A submodule imported from its package is that file's own entry, not a name in it.
-                package = REPO / RUNTIME_PREFIX / name.removesuffix("__init__.py")
-                if name.endswith("/__init__.py"):
-                    read -= {path.stem for path in package.glob("*.py")}
-                self.assertEqual(set(), read - allowed)
+                    # A submodule imported from its package is that file's own entry, not a name
+                    # in it.
+                    if name.endswith("__init__.py"):
+                        package = REPO / RUNTIME_PREFIX / name.removesuffix("__init__.py")
+                        read -= {path.stem for path in package.iterdir()}
+                    self.assertEqual(set(), read - allowed)
 
     def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
         out = io.StringIO()

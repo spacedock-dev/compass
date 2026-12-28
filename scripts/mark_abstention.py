@@ -2336,12 +2336,9 @@ _PARSER_FILES = (
     # What a freeze also calls, measured: the screening that masks a case's words, then what
     # reads the session's folder, its declared checks and its row.
     "records.py",
-    "link_hosts.py",
     "command_reads.py",
     "harness_prompts.py",
     "value_scrub.py",
-    "redaction/__init__.py",
-    "redaction/direction.py",
     "redaction/flags.py",
     "redaction/headers.py",
     "redaction/lexer.py",
@@ -2368,8 +2365,13 @@ _PARSER_FILES = (
     "events.py",
     "rooted_path.py",
     "sessions.py",
-    "spacedock.py",
     "supervise.py",
+    # The prompt cap a production case is held to, and which harnesses keep the reader's words.
+    "model_runners.py",
+    "transcript_lookup.py",
+    # The stores a case's lifecycle is vouched from.
+    "history.py",
+    "ends.py",
 )
 
 

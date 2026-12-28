@@ -73,9 +73,12 @@ def parser_digest() -> str:
         root / name
         for name in (
             *marker._PARSER_FILES,
+            # Codex cases alone: a Claude freeze calls nothing in these.
+            "link_hosts.py",
+            "redaction/__init__.py",
+            "redaction/direction.py",
+            "spacedock.py",
             "observer.py",
-            "model_runners.py",
-            "transcript_lookup.py",
             "transcripts.py",
             "codex_transcripts.py",
             "collectors/codex.py",
