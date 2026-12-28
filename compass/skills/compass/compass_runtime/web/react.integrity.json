@@ -999,7 +999,7 @@
       },
       {
         "file": "frontend/src/observed/landing.ts",
-        "sha256": "5fada79997ca6d8d5ab5ea69ccf709c904603f1ced811b8c64edc2a1288a2e95"
+        "sha256": "a0fe815dacbb2e67977f91aa6e94f4bd268d6f8f1027a27fbae15c4586a7d755"
       },
       {
         "file": "frontend/src/observed/location.ts",

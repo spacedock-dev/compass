@@ -8407,8 +8407,9 @@ ruling above that say otherwise:
 - A terminal task notification pairs when it is recorded only as a `queue-operation`, and only when
   that record is the one notice and nothing else and names the launch's task. A queued message from
   a person has the same record shape.
-- An ended session is not listed for an unpaired launch, because its background commands end with
-  it. An open session is still listed after thirty minutes.
+- An ended session is not listed for an unpaired launch, because its background commands
+  normally end with it. `/clear` is a known exception: a command can outlive the session it
+  cleared, and Claude Code then gives its notice to the new session. An open session is still listed after thirty minutes.
 
 
 ### Amended 2026-12-16 (owner): Helper run counts

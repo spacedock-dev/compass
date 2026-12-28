@@ -539,7 +539,7 @@ def _delegated_risky(source: Row, generated: float | None) -> bool:
     count, unpaired = source.get("delegated_launches"), source.get("delegated_unpaired")
     if not (_integer(count) and count >= 0 and _integer(unpaired) and unpaired >= 0):
         return False
-    # A session's background commands end with it (owner, 2026-12-28).
+    # Background commands normally end with their session (owner, 2026-12-28).
     if _positive(source.get("ended_at")):
         return False
     quiet = _positive(source.get("delegated_quiet_since"))
