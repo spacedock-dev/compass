@@ -685,6 +685,44 @@ def nested_examples() -> list[tuple[str, str]]:
     return examples
 
 
+# A login inside another command's quoted option, with its own quote left open. The
+# first four are one `sh -c` script and the last two are split into words.
+OPEN_NESTED = (
+    ('redis-cli -e"mysql -u me -a \'{}" x', True),
+    ('redis-cli --host="http GET x -a \'{}" x', True),
+    ('redis-cli x "redis-cli -a \'{}" && ls', True),
+    ("mysql --init-command='redis-cli -a \"{}' && ls", True),
+    ('sshpass --opt="redis-cli -p \'{}\\" x', False),
+    ('sshpass -p\\"http --host=redis-cli -p \'{}\\" x', False),
+    ('sh -c "curl --password \'{}" && ls', True),
+    ('password="\\nredis-cli x "redis-cli -a \'{}" && ls', True),
+)
+# A later argument closes the stray quote.
+REOPENED_NESTED = (
+    ("redis-cli x \"redis-cli -a '{}\" && echo 'hi'", True),
+    ("mysql -e \"time redis-cli -a '{}\" && echo 'hi'", True),
+)
+
+
+# Nested quoting where counting the newly hidden part would move the output cut back.
+MANGLED_NESTED = (
+    "redis-cli x \"mysql -a -p\\\"{}\"' sh -c -h redis-cli -a 'docker login -p\\\"{} && echo 'hi' && ls && ",
+    (
+        "env mysql x \"docker login -p'--host=\"sh -c -a '{} ; ' x sshpass -p\\\"redis-cli -px "
+        '\'redis-cli -p "{} ; \n$ mysql -h mysql -a -a \\\'{} && ls" && echo "\n'
+    ),
+    (
+        "docker exec c -p \"-a \\'{} redis-cli; http -a me:'$ mysql -h mysql -h {}\\\"\n"
+        "docker login -e \"--host=sh -c --host=sudo -E redis-cli --host={} http ' && "
+    ),
+    "mysql -a \\'sh -c -p\\\"x '{} && echo 'hi' && redis-cli -p'-u me sshpass -p{} && echo 'hi' && ",
+)
+
+
+def script_words(raw: str, *, script: bool) -> list[str]:
+    return ["sh", "-c", raw] if script else raw.split()
+
+
 def launched_chain_examples() -> list[tuple[str, str]]:
     """Logins after another command, or a client an option names by accident."""
     _, value, _ = spelling("b00000")
@@ -1395,6 +1433,79 @@ class CommandReaders(unittest.TestCase):
             for surface, shown in render(raw, value).items():
                 with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
                     self.assertTrue(value not in shown and patterns.SECRET_MARKER in shown)
+
+    def test_readers_never_see_a_login_with_an_open_quote_where_output_repeats_it(self) -> None:
+        choose = random.Random(1946)
+        letters = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        for command, script in OPEN_NESTED + REOPENED_NESTED:
+            for length in range(6, 24):
+                value = "".join(choose.choices(letters, k=length))
+                raw = command.format(value)
+                words = script_words(raw, script=script)
+                known = word_masks.masked_values(words)
+                shown = {
+                    "command": " ".join(word_masks.mask_words(words)),
+                    "echo": value_scrub.scrub_values("echo " + value, known),
+                    "tail": check_results._scrubbed_tail("value " + value + " ok", known),
+                    "whole": check_results._scrubbed_tail(raw + "\n" + value, known),
+                }
+                for surface, text in shown.items():
+                    with self.subTest(command=command, length=length, surface=surface):
+                        self.assertTrue(value not in text and patterns.SECRET_MARKER in text)
+
+    def test_readers_keep_the_words_a_closed_login_shares_with_its_output(self) -> None:
+        # The inner quote is part of this value, so its first word is not one of its own.
+        for lead in ("", 'say "hi\n'):
+            known = word_masks.masked_values(["sh", "-c", lead + "- redis-cli -a 'pass\" word77'"])
+            with self.subTest(lead=lead):
+                self.assertEqual("pass it on", value_scrub.scrub_values("pass it on", known))
+        closed = "- redis-cli -a 'word77' && run tests"
+        self.assertEqual(["word77"], word_masks.masked_values(["sh", "-c", closed]))
+        # A quote inside can open the next login's value. Nothing closes at it.
+        for opening, label in (
+            ("redis-cli -a \"docker login -p'word77 x", "docker login -p"),
+            ("redis-cli --opt='redis-cli -a \"-u me -a \\'word77'", "-u me -a "),
+        ):
+            known = word_masks.masked_values(["sh", "-c", opening])
+            with self.subTest(label=label):
+                self.assertFalse({label, label.strip(), label + "\\"} & set(known))
+
+    def test_readers_never_see_older_output_because_a_nested_login_is_hidden(self) -> None:
+        limit = check_results.TOOL_REPORT_TAIL_CHARS
+        # Each older character is different, so any that shows counts once.
+        older = "".join(chr(0x4E00 + i) for i in range(2 * limit))
+        choose = random.Random(1942)
+        nested = [command for command, _ in OPEN_NESTED + REOPENED_NESTED]
+        hidden = 0
+        for command in (*nested, *MANGLED_NESTED):
+            for size in (4, 5, 6, 8, 12, 20):
+                values = [
+                    "".join(choose.choices("bcdfghjkmnpqrstvwxz2345", k=size))
+                    for _ in range(command.count("{}"))
+                ]
+                raw = command.format(*values)
+                for script in (True, False):
+                    known = word_masks.masked_values(script_words(raw, script=script))
+                    before = word_masks.EchoValues(known.counted, known.earlier)
+                    hidden += len(set(known).difference(before))
+                    for pad in (0, 29, 58):
+                        output = older + raw + "\n" + "x" * pad
+                        shown = set(check_results._scrubbed_tail(output, known))
+                        cut = set(check_results._scrubbed_tail(output, before))
+                        with self.subTest(command=command, script=script, size=size, pad=pad):
+                            self.assertFalse(shown & set(older) - cut)
+        self.assertGreater(hidden, 0)
+
+    def test_readers_never_see_the_end_of_a_login_the_output_cut_falls_inside(self) -> None:
+        limit = check_results.TOOL_REPORT_TAIL_CHARS
+        value = "bcdfghjkmnpqrstvwxz2"
+        known = word_masks.masked_values(["sh", "-c", OPEN_NESTED[2][0].format(value)])
+        for left in range(1, len(value)):
+            output = "older " + value + " " + "x" * (limit - left - 1)
+            shown = check_results._scrubbed_tail(output, known)
+            with self.subTest(left=left):
+                self.assertTrue(value[-left:] + " x" not in shown)
+                self.assertTrue(output.endswith(shown) and "x" in shown)
 
     def test_readers_keep_a_login_private_after_another_command_or_a_client_option(self) -> None:
         _, value, parts = spelling("b00000")

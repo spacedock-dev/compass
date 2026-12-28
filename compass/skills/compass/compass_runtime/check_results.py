@@ -677,6 +677,22 @@ class _CallValues(set[str]):
     def __init__(self) -> None:
         super().__init__()
         self.earlier: set[str] = set()
+        self.counted: set[str] = set()
+
+
+def _hidden_after_cut(output: str, values: list[str]) -> str:
+    """The end of `output` with `values` hidden in it. The cut is already made, so hiding a
+    value here never brings back text the cut left out."""
+    if not values:
+        return output[-TOOL_REPORT_TAIL_CHARS:]
+    first = cut = max(0, len(output) - TOOL_REPORT_TAIL_CHARS)
+    for value in values:
+        # The cut can fall inside one, and what is left of it is no longer the value.
+        at = output.find(value, max(0, cut - len(value) + 1), cut + len(value) - 1)
+        if at >= 0:
+            first = max(first, at + len(value))
+    tail = value_scrub.scrub(output[first:], values)
+    return tail.text[-TOOL_REPORT_TAIL_CHARS:] if tail.complete else TAIL_WITHHELD
 
 
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
@@ -687,15 +703,14 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
 
     Held across collections by digest of the output and of the value set, so a changed set is
     scrubbed again and an unchanged one costs a hash, not a compile (`_scrubbed_tails`)."""
-    aliases = sorted(set(values))
-    earlier = (
-        sorted(set(values.earlier))
-        if isinstance(values, (redaction_words.EchoValues, _CallValues))
-        else aliases
-    )
+    aliases = earlier = sorted(set(values))
+    after: list[str] = []
+    if isinstance(values, (redaction_words.EchoValues, _CallValues)):
+        aliases, earlier = sorted(set(values.counted)), sorted(set(values.earlier))
+        after = sorted(set(values).difference(aliases))
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256(repr((aliases, earlier)).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(repr((aliases, earlier, after)).encode("utf-8", "surrogatepass")).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
@@ -703,9 +718,12 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     scrubbed = value_scrub.scrub(text, aliases)
     prior = scrubbed if earlier == aliases else value_scrub.scrub(text, earlier)
     tail = (
-        redaction_output.redact_output(
-            text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
-        )[-TOOL_REPORT_TAIL_CHARS:]
+        _hidden_after_cut(
+            redaction_output.redact_output(
+                text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
+            ),
+            after,
+        )
         if scrubbed.complete and prior.complete
         else TAIL_WITHHELD
     )

@@ -57,7 +57,7 @@ from .headers import (
     _wrapped_value_is_secret,
     _wrapped_values,
 )
-from .logins import _LOGIN_START, _pasted_logins
+from .logins import _LOGIN_START, _open_quote_parts, _pasted_logins
 from .patterns import (
     _CODE_VALUE_RE,
     _ENCODED_HEADER,
@@ -717,6 +717,8 @@ class EchoValues(list[str]):
         super().__init__(values)
         self.earlier = earlier
         self.extend(set(earlier).difference(values))
+        # What an output tail is cut with. A value left out of it is hidden after the cut.
+        self.counted = list(self)
 
 
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
@@ -740,8 +742,12 @@ def masked_values(words: list[str], *, results: Redactions | None = None) -> Ech
         or any(word.endswith("=") for word in words)
         or ("-" in result.text and _LOGIN_START.search(result.text))
     ):
-        return EchoValues(values, _echo_values(words, results.earlier) + earlier)
-    return EchoValues(values, values)
+        found = EchoValues(values, _echo_values(words, results.earlier) + earlier)
+    else:
+        found = EchoValues(values, values)
+    # Left out of `counted`: hiding one more value before the cut can move the cut back.
+    found.extend(set(_open_quote_parts(result.text, values)).difference(found))
+    return found
 
 
 def _echo_values(words: list[str], results: Redactions, *, launched: bool = True) -> list[str]:

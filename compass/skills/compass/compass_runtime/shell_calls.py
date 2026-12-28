@@ -821,6 +821,7 @@ class _ShellCall:
             aliases = redaction_words.masked_values(list(part.raw), results=self.redactions)
             self.masked_values.update(aliases, part.hidden_values)
             self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
+            self.masked_values.counted.update(aliases.counted, part.hidden_values)
         self.masked = {
             piece
             for value in self.masked_values
