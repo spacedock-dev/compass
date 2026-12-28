@@ -83,6 +83,9 @@ _ROWS: Final = {
         ("auth-padded", "Authorization=maple742815=\r\n {}"),
         ("bearer", "Bearer {}"),
         ("digest", 'Authorization: Digest username="me", response="{}"'),
+        ("service-header", "X-Auth-Key: {}"),
+        ("service-plain", "X-Honeycomb-Team: {}"),
+        ("service-quoted", "curl -H 'X-Registry-Auth: {}'"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),

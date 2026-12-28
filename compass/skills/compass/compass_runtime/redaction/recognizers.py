@@ -328,6 +328,11 @@ _API_HEADER = re.compile(
     rf"""(?:["']\s*+:\s*+(?=["'])|["']?[ \t]*+:[ \t]*+)"""
     rf"""(?:(?(scheme)[fb]?)(?:{_QUOTED_SCALAR})|([^\s"',;]+))"""
 )
+_API_HINTS = (
+    "-key",
+    *_names("header", "scheme"),
+    *(name for name in _names("header", "api") if "-key" not in name),
+)
 _WEBHOOK = re.compile(
     r"""(?i)\bhttps?://(?:hooks\.slack\.com(?::443|:80)?/(?=services/[^/\s]+/[^/\s]+/)|"""
     r"""(?:canary\.|ptb\.)?discord(?:app)?\.com(?::443|:80)?/(?=api/(?:v[0-9]+/)?webhooks/[0-9]+/))"""
@@ -602,7 +607,7 @@ def _request_matches(
         for accept in _ACCEPT.finditer(text):
             if not re.fullmatch("[a-zA-Z]{1,15}(?:/[a-zA-Z]{1,15})?", accept[1]):
                 yield _secret_span(*accept.span(1), _SECRET_MARKER, contextual=True)
-    if "-key" in lower or "authorization" in lower:
+    if any(map(lower.__contains__, _API_HINTS)):
         for header in _API_HEADER.finditer(text):
             group = header.lastindex or 0
             if (

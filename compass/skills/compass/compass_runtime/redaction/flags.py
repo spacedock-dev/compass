@@ -291,6 +291,10 @@ _MASK_HEADER_NARROW: Final = _alternatives(
 _MASK_HEADER_WIDE: Final = (
     rf"(?:{_pattern('header', 'scheme', 'pairs')}|[\w-]*{_pattern('header', 'suffix')})"
 )
+# A service key's name need not end in key. Only a whole argument takes these names: in
+# model text a line ending in a header name is not joined to the next one, and that join
+# is what hides some values there.
+_MASK_HEADER_ARGUMENT: Final = rf"(?:{_MASK_HEADER_WIDE}|{_pattern('header', 'api')})"
 _MASK_HEADER_FLAGS: Final = frozenset(_names("flag", "header"))
 _MASK_HEADER_OPENERS: Final = _alternatives(
     name + ("=" if name.startswith("--") else "") for name in _MASK_HEADER_FLAGS
@@ -319,12 +323,13 @@ _MASK_WORD_FORMS: Final = (
 # a header flag with its value joined (`--header='Cookie: a=b'`, `-H'X-Token: v'`),
 # and a git `extraheader` config key in any dotted spelling.
 _MASK_HEADER_VALUE_FORMS: Final = (
-    re.compile(rf"^(['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$", re.IGNORECASE | re.DOTALL),
+    re.compile(rf"^(['\"]?{_MASK_HEADER_ARGUMENT}\s*:\s*).+$", re.IGNORECASE | re.DOTALL),
     re.compile(
-        rf"^({_MASK_HEADER_OPENERS}['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$", re.IGNORECASE | re.DOTALL
+        rf"^({_MASK_HEADER_OPENERS}['\"]?{_MASK_HEADER_ARGUMENT}\s*:\s*).+$",
+        re.IGNORECASE | re.DOTALL,
     ),
     re.compile(
-        rf"^(['\"]?[^\s=]*extraheader=['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$",
+        rf"^(['\"]?[^\s=]*extraheader=['\"]?{_MASK_HEADER_ARGUMENT}\s*:\s*).+$",
         re.IGNORECASE | re.DOTALL,
     ),
 )

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from .flags import _additional_matches
-from .patterns import _SECRET_MARKER
+from .patterns import _SECRET_MARKER, _SERVICE_HEADERS, _alternatives
 from .recognition import Redactions
 from .recognizers import (
     _API_HEADER,
@@ -27,6 +28,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
+# The tail was cut while these values were still in view. Keep that cut, because a shorter
+# line would bring back text from before it.
+_SERVICE_VALUE = re.compile(rf"(?i){_alternatives(_SERVICE_HEADERS)}[\"']?\s*+:")
+
+
 def _wrapped_key(text: str) -> bool:
     # Both passes share the header recognizers. A single long scalar
     # already shrank in the earlier output and must keep its public label.
@@ -36,6 +42,7 @@ def _wrapped_key(text: str) -> bool:
             or _OPAQUE_ARGUMENT.match(text, header.end())
             for header in _API_HEADER.finditer(text)
         )
+        or _SERVICE_VALUE.search(text) is not None
         or any(_KEY_CONTINUATION.match(text, field.end()) for field in _CLOUD_FIELD.finditer(text))
         or (
             # An endpoint with a query is newly hidden whole. Its shorter

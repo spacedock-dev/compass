@@ -180,6 +180,14 @@ class CredentialReaders(unittest.TestCase):
             row("header", "x-api-key", "api", "colon"),
             row(
                 "header",
+                "x-auth-key x-functions-key x-master-key x-secret-key x-n8n-api-key "
+                "x-consumer-key x-rapidapi-key x-registry-auth fastly-key x-honeycomb-team",
+                "api",
+                "colon",
+                "request",
+            ),
+            row(
+                "header",
                 "api-key x-goog-api-key ocp-apim-subscription-key dd-api-key anthropic-api-key",
                 "api",
                 "colon",
