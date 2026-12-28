@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2689723,
+    "bytes": 2690115,
     "file": "react.html",
-    "sha256": "d6331e519e2b63940d8acd35ff5878718f8cd8a0f9ca93cddaf1c228f6425dfe"
+    "sha256": "2fa319182ebccd1e87b47d0e148efd99380ea54394459911d50e40470072ef4a"
   },
   "format": 1,
   "frontend": "react",
@@ -307,7 +307,7 @@
       },
       {
         "file": "frontend/src/attention/model.ts",
-        "sha256": "66c555b78b9509695dfc945e768b085443470b49b66412c2213a16ebc2be397b"
+        "sha256": "9b8f40148fffb3cba95e7e446ba7b774127e1f61fc4acff8949ae18263a81412"
       },
       {
         "file": "frontend/src/attention/reports.ts",
@@ -323,7 +323,7 @@
       },
       {
         "file": "frontend/src/attention/text.ts",
-        "sha256": "c4ab47ed91beee53382864a68d3d297a5f8aac94320b26b2f123ebdc5c19d2c8"
+        "sha256": "9d253256dc1212219930b13f8420f524dc57609e3584c7a785938251a73547d7"
       },
       {
         "file": "frontend/src/capacity/CapacityStrip.tsx",
@@ -1027,7 +1027,7 @@
       },
       {
         "file": "frontend/src/observed/session.ts",
-        "sha256": "7f3ddd2d3c728f3b2108aadfc509d7a3c2684dcfa37c1be0d08dece5edfafd07"
+        "sha256": "ef357aaf6a9355788e7f3d1d3aecfb80cf3142e95097fe25ea5462efa4a4876e"
       },
       {
         "file": "frontend/src/observed/values.ts",
@@ -1311,7 +1311,7 @@
       },
       {
         "file": "frontend/src/sessions/detail.ts",
-        "sha256": "0c412271324c41ffd28b1620c94c2f16c3cf395e7fc0a26a2f465b32fe11fe30"
+        "sha256": "0def550026392de6f3ddd2d1eed52b28a289c771a01e9c530789a88d946d5e89"
       },
       {
         "file": "frontend/src/sessions/filterStore.ts",
