@@ -26,6 +26,7 @@ from compass_runtime import (
     codex_transcripts,
     daemon_log,
     daemon_start,
+    drift_steps,
     ends,
     focus,
     git_status,
@@ -34,6 +35,7 @@ from compass_runtime import (
     notifications,
     quota,
     reading_records,
+    reading_wording,
     semantic_history,
     shell_lexer,
     terminal_client,
@@ -4989,12 +4991,13 @@ class HowToChecksTest(unittest.TestCase):
         guide = " ".join(self.read_guide("docs/how-to/12-check-progress.md").split())
         before = guide.split("## Before you start", 1)[1].split("\n## ", 1)[0]
         self.assertIn("installed **and signed in**", before)
-        printed = (self.ROOT / RUNTIME / "reading_wording.py").read_text(encoding="utf-8")
-        steps = (self.ROOT / RUNTIME / "drift_steps.py").read_text(encoding="utf-8")
-        self.assertIn("Claude Code said it is not logged in", before)
-        self.assertIn("Claude Code said it is not logged in", printed)
-        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", before)
-        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", steps)
+        # The messages as published today. The module that holds them also keeps older sentences
+        # for reading saved records, so a search of its source would pass on the wrong one.
+        token = reading_wording.WITHHELD_CLAUDE_LOGIN
+        quoted = re.search(r'says so: "([^"]+)", then "Next step: ([^"]+)"', before)
+        assert quoted is not None, "The guide no longer quotes what a signed-out check says"
+        self.assertIn(quoted[1], reading_wording.WITHHELD[token])
+        self.assertEqual(drift_steps.STEPS[drift_steps.WITHHELD[token]]["sentence"], quoted[2])
 
     def test_the_missing_harness_guide_links_the_table_that_says_what_each_result_means(
         self,
