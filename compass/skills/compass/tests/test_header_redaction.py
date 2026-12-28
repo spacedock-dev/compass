@@ -523,6 +523,13 @@ class OlderMasksStayTest(HeaderCase):
             ("X-Auth-Key:\n  Release2025 is out", "Release2025", "page clip row model direction"),
             ("X-Auth-Key:\n7f3e9c1 is the commit", "7f3e9c1", "page clip row model direction"),
             ("X-Auth-Key:\n  node20\nnext", "node20", "page clip row model direction"),
+            ("X-Auth-Key:\nserver2024's logs", "server2024", "page clip row model direction"),
+            # The start of a value is an ordinary word where another mask stands before it.
+            (
+                f"X-Auth-Key: summary7f3a9c1e and password={key} summary of it",
+                "summary of it",
+                "page clip row model direction",
+            ),
             ("my-X-Auth-Key: reference", "reference", EVERY),
             *(
                 (f"{start}{path} is read first", path, "page clip row model direction output")
