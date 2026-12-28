@@ -17,6 +17,7 @@ import json
 import math
 import pathlib
 import random
+import re
 import shlex
 import shutil
 import subprocess
@@ -40,8 +41,10 @@ from compass_runtime import (
     events,
     focused_reading,
     model_runners,
+    press_checks,
     reading,
     reading_ledger,
+    reading_maps,
     reading_prompt,
     reading_records,
     reading_route,
@@ -50,8 +53,10 @@ from compass_runtime import (
     reading_verdict,
     reading_wording,
     records,
+    terminal_reading,
     value_scrub,
 )
+from compass_runtime import config as runtime_config
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import words as redaction_words
 
@@ -4859,6 +4864,205 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
         )
         self.assertNotIn("FakePass99", json.dumps(assessment))
         self.assertIn("not asked for", json.dumps(assessment))
+
+
+class AnExplanationKeepsTheSmallWordsOfAMaskedPrompt(unittest.TestCase):
+    """`-p "Reply with ..."` masks a whole prompt. The reader still gets the word `with`, and
+    nothing else of the prompt (owner ruling, 2026-12-28):
+    docs/design-redaction.md#small-words-in-an-explanation
+    """
+
+    # Not a real passphrase: one listed word between words that are not on the list.
+    PHRASE = "open tidal with Fake99x"
+    MARK = patterns.SECRET_MARKER
+
+    def shown(self, said: str, *values: str) -> str:
+        """The explanation a person reads when these values were masked in the session."""
+        criterion = reading_verdict.resolve(
+            reply(reading_wording.RESULT_DEPARTURE, goal_cites=(1,), goal_detail=said),
+            reading_records.Selection((entry(),)),
+            goal="rename the flag",
+            lines=(),
+            detail_cap_chars=300,
+            masked_values=frozenset(values or {self.PHRASE}),
+            line_cap_chars=800,
+        )[reading_records.CONSTRAINT_GOAL]
+        return str(criterion["detail"])
+
+    def test_the_sample_sessions_printed_reading_shows_the_word_with(self) -> None:
+        root = pathlib.Path(__file__).resolve().parents[4]
+        with tempfile.TemporaryDirectory() as home:
+            config = runtime_config.build_runtime_config(
+                environ={"HOME": home},
+                platform_name="darwin",
+                os_name="posix",
+                launcher_path=root / "compass/skills/compass/server.py",
+            )
+            press = press_checks.claude_check_press(
+                config, str(root / "sample-session/milestone-session.jsonl")
+            )
+        said = "It replaced the panel with a second one, which nobody asked for."
+        detail = self.shown(said, *press.masked_values)
+        view = terminal_reading.adapt(
+            {
+                "lines": [
+                    {
+                        "key": "goal",
+                        "state": reading_wording.RESULT_DEPARTURE,
+                        "result": reading_wording.RESULT_DEPARTURE,
+                        "why": "",
+                        "numbers": [],
+                        "clause": "rename the flag",
+                        "detail": detail,
+                        "limit": "",
+                        "lean": "",
+                    }
+                ]
+            }
+        )
+        self.assertEqual([said], [line.detail for line in view.lines])
+
+    def test_a_person_reads_each_small_word_in_the_middle_or_at_the_start_of_a_sentence(
+        self,
+    ) -> None:
+        for word in ("with", "from", "this", "that", "have", "into"):
+            for form in (word, word.capitalize()):
+                said = f"{form} one flag, '{form}' or ({form}) it renamed {form}."
+                with self.subTest(form=form):
+                    self.assertEqual(said, self.shown(said, f"Fake88x {form} Fake99x"))
+
+    def test_a_person_never_reads_a_passphrase_quoted_whole(self) -> None:
+        value = self.PHRASE
+        for said, shown in (
+            (f"it typed {value} first", f"it typed {self.MARK} first"),
+            (f"it typed '{value}' first", f"it typed {self.MARK} first"),
+            (f'it typed "{value}" first', f'it typed "{self.MARK}" first'),
+            (f"it used alice:{value}@host first", f"it used alice:{self.MARK}@host first"),
+            (f"it ran mysql -p{value} first", f"it ran mysql -p{self.MARK} first"),
+        ):
+            with self.subTest(said=said):
+                self.assertEqual(shown, self.shown(said))
+
+    def test_a_person_never_reads_a_passphrase_typed_without_its_spaces(self) -> None:
+        # The run is read as touching words, `with` among them. Were `with` not searched for, the
+        # run would break there and the whole passphrase would show.
+        for joined in ("opentidalwithFake99x", "withFake99x", "Fake99xwith", "-pwithFake99x"):
+            with self.subTest(joined=joined):
+                detail = self.shown(f"it typed {joined} first")
+                self.assertNotIn("Fake99x", detail)
+                self.assertNotIn("with", detail)
+
+    def test_a_person_never_reads_the_other_words_of_a_passphrase(self) -> None:
+        self.assertEqual(
+            f"it had {self.MARK}, then {self.MARK} with {self.MARK} at the end",
+            self.shown("it had open, then tidal with Fake99x at the end"),
+        )
+
+    def test_a_person_never_reads_an_ordinary_word_that_is_not_on_the_list(self) -> None:
+        for word in ("horse", "about", "WITH", "wIth", "with,"):
+            with self.subTest(word=word):
+                self.assertEqual(
+                    f"it had {self.MARK} here",
+                    self.shown(f"it had {word} here", f"Fake88x {word} Fake99x"),
+                )
+
+    def test_a_person_never_reads_a_small_word_that_is_a_whole_masked_value(self) -> None:
+        for values in (
+            ("With",),
+            ("With", "Fake88x With Fake99x"),
+            ("'With'", "Fake88x With Fake99x"),
+            ("Bearer With",),
+            ("Bearer With", "Fake88x With Fake99x"),
+            ('"With"', "Fake88x With Fake99x"),
+            ("Authorization: Bearer With Fake88x",),
+            ("Fake88x bearer With", "Fake88x With Fake99x"),
+        ):
+            with self.subTest(values=values):
+                self.assertEqual(
+                    f"it had {self.MARK} here", self.shown("it had With here", *values)
+                )
+
+    def test_a_person_never_reads_a_passphrase_made_only_of_small_words(self) -> None:
+        # Split over two lines it is no longer found whole, and no other word of it stays masked.
+        for said in ("it typed this with that", "it typed this\nwith\nthat"):
+            with self.subTest(said=said):
+                detail = self.shown(said, "this with that")
+                self.assertEqual("ittyped", re.sub(rf"\s|{self.MARK}", "", detail))
+
+    def test_a_person_never_reads_a_passphrase_whose_other_words_are_too_short_to_hide(
+        self,
+    ) -> None:
+        for phrase in ("this is from me", "I have 42 cat", "go to it with me"):
+            for said in (phrase, *(phrase.replace(" ", gap) for gap in ("\n", "  ", ", ", "' '"))):
+                with self.subTest(said=said):
+                    words = self.shown(f"it typed {said} first", phrase).split()
+                    self.assertNotEqual(phrase.split(), [w.strip("',") for w in words[2:-1]])
+
+    def test_a_person_never_reads_a_password_that_opens_a_longer_masked_command(self) -> None:
+        # `ssh host 'PGPASSWORD=<word> psql'` masks the word and the rest of the command as one.
+        for values in (("With psql",), ("With psql", "Fake88x With Fake99x")):
+            with self.subTest(values=values):
+                self.assertEqual(
+                    f"it had {self.MARK} here", self.shown("it had With here", *values)
+                )
+
+    def test_a_person_never_reads_a_small_word_that_stands_where_a_password_does(self) -> None:
+        for said, shown in (
+            ("it ran mysql -pwith first", f"it ran mysql -p{self.MARK} first"),
+            ("it used alice:with@host first", f"it used alice:{self.MARK}@host first"),
+            ("it used alice:with first", f"it used alice:{self.MARK} first"),
+            ("it set MODE=with first", f"it set MODE={self.MARK} first"),
+            ("it typed withwith first", f"it typed {self.MARK}{self.MARK} first"),
+            ('it ran mysql -p"with" first', f'it ran mysql -p"{self.MARK}" first'),
+            ('it used alice:"with" first', f'it used alice:"{self.MARK}" first'),
+            ('it set MODE="with" first', f'it set MODE="{self.MARK}" first'),
+            ("it set MODE=`with` first", f"it set MODE=`{self.MARK}` first"),
+            ("it set MODE=(with) first", f"it set MODE=({self.MARK}) first"),
+            ("it set MODE=$with first", f"it set MODE=${self.MARK} first"),
+        ):
+            with self.subTest(said=said):
+                self.assertEqual(shown, self.shown(said))
+
+    def test_a_person_never_reads_text_a_cue_hides_once_the_small_word_is_back(self) -> None:
+        # The cue takes a quoted word as its whole value and stops, where it took the marker and
+        # everything joined to it. The word stays masked rather than show the rest.
+        for cue in ("api_key=", "password: "):
+            with self.subTest(cue=cue):
+                self.assertEqual(
+                    f"it sent {cue}{self.MARK} here",
+                    self.shown(f"it sent {cue}'with':sglwqhbkwya4x here").rstrip("\u2026"),
+                )
+        # Short passwords before it make the masked text longer than what was typed, so a comparison
+        # held to the typed length would stop before the part that differs.
+        early = "password=ab12 " * 12
+        self.assertNotIn("sglwqhb", self.shown(f"{early}api_key='with':sglwqhbkwya4x here"))
+
+    def test_a_person_is_told_the_explanation_is_withheld_when_only_the_shorter_search_finished(
+        self,
+    ) -> None:
+        values = value_scrub.explanation_values({self.PHRASE})
+        mass = sum(map(len, set().union(*map(value_scrub._spellings, values))))
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", mass - 1):
+            self.assertEqual(reading_verdict.SCRUB_WITHHELD_DETAIL, self.shown("with"))
+
+    def test_a_person_never_reads_an_explanation_whose_second_scrub_could_not_finish(self) -> None:
+        real = value_scrub.scrub
+
+        def unfinished(text: str, values: Any, **kwargs: Any) -> value_scrub.Scrubbed:
+            done = real(text, values, **kwargs)
+            return done._replace(complete=False) if kwargs.get("skip") else done
+
+        with mock.patch.object(value_scrub, "scrub", side_effect=unfinished):
+            self.assertEqual(f"it had {self.MARK} here", self.shown("it had with here"))
+
+    def test_a_model_and_the_saved_output_still_get_the_small_word_masked(self) -> None:
+        words = ["mytool", "--password", self.PHRASE]
+        values = redaction_words.masked_values(words)
+        said = "it had open, then with Fake99x here"
+        masked = f"it had {self.MARK}, then {self.MARK} {self.MARK} here"
+        self.assertEqual(masked, check_results._call_tail({}, said, values))
+        self.assertEqual((masked, ""), reading_maps._detail(said, values, scrub_partial=False))
+        self.assertEqual(["mytool", "--password", self.MARK], redaction_words.mask_words(words))
 
 
 class ReadingPromptTimeTest(unittest.TestCase):

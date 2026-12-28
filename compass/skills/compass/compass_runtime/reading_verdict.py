@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 from . import (
@@ -15,6 +16,7 @@ from . import (
     value_scrub,
     verdict_words,
 )
+from .redaction import patterns
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -253,7 +255,11 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     # The values the calls masked come out before the shape filter runs, so a short
     # password the agent quoted is held as masked in the explanation as on its line.
     # Only the values that can be a credential: `true` from `CI=true` stays a word.
-    scrub = value_scrub.scrub(raw_detail, value_scrub.explanation_values(masked_values), prose=True)
+    scrub = _with_small_words(
+        raw_detail,
+        value_scrub.scrub(raw_detail, value_scrub.explanation_values(masked_values), prose=True),
+        masked_values,
+    )
     scrubbed = scrub.text
     # A press that dropped masked values past its bound cannot say the explanation is clear of
     # them, and neither can a scrub that could not search them all (`value_scrub.scrub`), so the
@@ -282,6 +288,35 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     if result:
         criterion["result"] = result
     return _lean_kept(_with_lean(criterion, row.get("lean") if own_unverifiable else None), name)
+
+
+def _with_small_words(
+    raw: str, scrub: value_scrub.Scrubbed, masked_values: Collection[str]
+) -> value_scrub.Scrubbed:
+    """`scrub` of an explanation, with a small word such as `with` out of a masked prompt shown.
+
+    Kept only when the shape filter leaves the same text either way but for those words, each
+    standing on its own. A passphrase typed without its spaces, or a cue such as `api_key=` before
+    the word, would otherwise show text the full scrub hides:
+    docs/design-redaction.md#small-words-in-an-explanation
+    """
+    small = value_scrub.explanation_small_words(masked_values)
+    if not scrub.complete or not any(word in raw for word in small):
+        return scrub
+    shown = value_scrub.scrub(
+        raw, value_scrub.explanation_values(masked_values), prose=True, skip=small
+    )
+
+    # Joined to the text before it, a word can be a password: `-pwith`, `MODE="with"`, `$with`.
+    alone = re.compile(rf"(?<![^\s(])(?<!\S\()(['\"`]?)(?:{'|'.join(sorted(small))})\1")
+
+    def without_small_words(text: str) -> str:
+        # Uncut: each character can become a marker, and a cut would compare only the start.
+        text = redaction_rows.safe_text(text, len(text) * len(patterns.SECRET_MARKER))
+        return alone.sub(patterns.SECRET_MARKER, text)
+
+    same = without_small_words(shown.text) == without_small_words(scrub.text)
+    return shown if shown.complete and same else scrub
 
 
 def _with_lean(criterion: reading_records.Criterion, lean: Any) -> reading_records.Criterion:

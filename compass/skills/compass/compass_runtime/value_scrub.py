@@ -29,6 +29,15 @@ _EXPLANATION_WORDS: Final = frozenset(
     | _MASK_AUTH_WORDS
 )
 
+# Grammar, never a word someone picks for a passphrase, so one alone says nothing about the
+# prompt or passphrase it came from. As typed mid-sentence and opening one, and no other casing.
+# docs/design-redaction.md#small-words-in-an-explanation
+_SMALL_WORDS: Final = frozenset(
+    form
+    for word in ("with", "from", "this", "that", "have", "into")
+    for form in (word, word.capitalize())
+)
+
 
 def explanation_values(values: Iterable[str]) -> set[str]:
     """The masked values worth removing from prose a reader will read.
@@ -56,6 +65,28 @@ def explanation_values(values: Iterable[str]) -> set[str]:
             ):
                 keep.add(piece)
     return keep
+
+
+def explanation_small_words(values: Iterable[str]) -> frozenset[str]:
+    """The small words an explanation may show though a masked value holds them (`scrub`'s `skip`).
+
+    Only a word inside a longer value that `explanation_values` keeps whole. It is left out where it
+    can be the credential: a value of its own, quoted or not, the first word of a value (a nested
+    command's value runs on past its password), or the word after an auth scheme. It is also left
+    out where every other word of the value is listed or too short to search for, because then
+    nothing else would stay masked.
+    """
+    inside: set[str] = set()
+    alone: set[str] = set()
+    for value in values:
+        pieces = [piece.strip("'\"") for piece in value.split()]
+        if any(len(piece) >= SCRUB_MIN_CHARS and piece not in _SMALL_WORDS for piece in pieces):
+            for before, piece in itertools.pairwise(["", *pieces]):
+                credential = not before or before.lower() in _MASK_AUTH_WORDS
+                (alone if credential else inside).add(piece)
+        else:
+            alone.update(pieces)
+    return _SMALL_WORDS & inside - alone
 
 
 class Scrubbed(NamedTuple):
@@ -121,7 +152,9 @@ def scrub_values(text: str, values: Iterable[str], *, prose: bool = False) -> st
     return scrub(text, values, prose=prose).text
 
 
-def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
+def scrub(
+    text: str, values: Iterable[str], *, prose: bool = False, skip: frozenset[str] = frozenset()
+) -> Scrubbed:
     """`text` with every value a command line masked replaced by the marker.
 
     A masked command line still leaves the value in two other places: an echoed
@@ -141,12 +174,16 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     A value of `_LONG_SPELLING_MIN` characters or more is found by `_LongIndex`, so one very long
     value costs work linear in the text, not text times its length.
 
+    A word in `skip` is not searched for on its own. That can show more than the word: a passphrase
+    typed without its spaces is found as a run of its words, and the run breaks where one is
+    missing. The caller compares the result with a scrub that skips nothing.
+
     It fails closed. A set of values too heavy to compile (`SCRUB_SPELLING_MASS_MAX`), values
     that each extend the last past `_TRIE_DEPTH_MAX`, a text that holds nearly every stand-in, or
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
     """
-    spellings = set().union(*map(_spellings, values))
+    spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))
     if not spellings:
         return Scrubbed(text, complete=True)
     if sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX:
