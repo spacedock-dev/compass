@@ -4709,10 +4709,11 @@ class LinkHostCredentialTest(unittest.TestCase):
 
     def test_a_reader_is_shown_no_host_that_holds_a_credential(self) -> None:
         # Made up, and built at runtime so no credential-shaped literal sits in the file.
-        fake = "ghp_" + "a1B2c3D4e5" * 4
-        for target in (f"https://{fake}.example.com/a", f"www.{fake}.example.com"):
-            with self.subTest(shape=target.split("g")[0]):
-                self.assertIsNone(link_hosts._validated_link_host(target))
+        # The second is recognised only in capitals, which a lowercased host has lost.
+        for name, fake in (("token", "ghp_" + "a1B2c3D4e5" * 4), ("key id", "AKIA" + "B7" * 8)):
+            for start in ("https://", "www."):
+                with self.subTest(credential=name, start=start):
+                    self.assertIsNone(link_hosts._validated_link_host(f"{start}{fake}.example.com"))
 
     def test_a_reader_is_shown_an_ordinary_host(self) -> None:
         self.assertEqual(

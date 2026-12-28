@@ -1433,43 +1433,68 @@ def _two_processes_save(home: str, saves: int, script: str = "") -> tuple[list[s
 _SINKS = frozenset({"_commit", "_write", "save"})
 
 
-def _called_by_function() -> dict[tuple[str, str], set[str]]:
-    """The names each runtime function calls, by module and function.
+def _store_names(tree: ast.AST) -> tuple[set[str], dict[str, str]]:
+    """What one module calls the store module, and the names it imports from it."""
+    modules, names = {"annotation_file"}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            store = isinstance(node, ast.ImportFrom) and (node.module or "").endswith(
+                "annotation_file"
+            )
+            for alias in node.names:
+                if store:
+                    names[alias.asname or alias.name] = alias.name
+                elif alias.name.endswith("annotation_file"):
+                    modules.add(alias.asname or alias.name)
+    return modules, names
 
-    Outside the annotation modules only calls on `annotation_file` are kept, so a `save` or a
-    `_commit` belonging to something else is not read as the goal store's.
+
+def _named_by_function() -> dict[tuple[str, str], tuple[set[str], set[str]]]:
+    """What each runtime function names, by module and function: the store's, and its module's own.
+
+    A name counts whether it is called or handed on, as `functools.partial` is. Outside the
+    annotation modules only names reached through `annotation_file` count as the store's, so a
+    `save` or a `_commit` belonging to something else is not read as the goal store's.
     """
-    calls: dict[tuple[str, str], set[str]] = {}
+    found: dict[tuple[str, str], tuple[set[str], set[str]]] = {}
     for path in (SKILL_DIR / "compass_runtime").rglob("*.py"):
         own = path.stem.startswith("annotation")
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules, imported = _store_names(tree)
+        for function in ast.walk(tree):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            names = calls.setdefault((path.stem, node.name), set())
-            for func in (call.func for call in ast.walk(node) if isinstance(call, ast.Call)):
-                if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                    if own or func.value.id == "annotation_file":
-                        names.add(func.attr)
-                elif own and isinstance(func, ast.Name):
-                    names.add(func.id)
-    return calls
+            store, local = found.setdefault((path.stem, function.name), (set(), set()))
+            for node in ast.walk(function):
+                if isinstance(node, ast.Attribute):
+                    local.add(node.attr)
+                    if own or ast.unparse(node.value).rpartition(".")[2] in modules:
+                        store.add(node.attr)
+                elif isinstance(node, ast.Name):
+                    local.add(node.id)
+                    if own or node.id in imported:
+                        store.add(imported.get(node.id, node.id))
+    return found
 
 
 def _store_writers() -> set[tuple[str, str]]:
     """Every public function that writes the goal store, read off the source.
 
-    A function writes if it calls one of `_SINKS`, or a private function that writes. Read from
-    every runtime module, so a writer added outside the annotation modules is found too.
+    A function writes if it names one of `_SINKS`, or a private function that writes: one of its
+    own module's, or any annotation module's. Read from every runtime module, so a writer added
+    outside the annotation modules is found too. A name put together at run time is not seen.
     """
-    calls = _called_by_function()
+    named = _named_by_function()
     plumbing = {("annotation_file", name) for name in (*_SINKS, "_repair_locked")}
-    writing = {key for key, names in calls.items() if key not in plumbing and names & _SINKS}
+    writing = {key for key, (store, _) in named.items() if key not in plumbing and store & _SINKS}
     while True:
-        private = {name for stem, name in writing if name.startswith("_")}
+        private = {key for key in writing if key[1].startswith("_")}
+        shared = {name for stem, name in private if stem.startswith("annotation")}
         more = {
             key
-            for key, names in calls.items()
-            if key not in plumbing | writing and key[0].startswith("annotation") and names & private
+            for key, (store, local) in named.items()
+            if key not in plumbing | writing
+            and (store & shared or any((key[0], name) in private for name in local))
         }
         if not more:
             return {key for key in writing if not key[1].startswith("_")}
