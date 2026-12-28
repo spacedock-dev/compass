@@ -284,9 +284,9 @@ does not apply the earlier review or copied correction. Open the Direction picke
 Older receipts leave messages at their cutoff open. A reading includes directions at its cutoff.
 
 Delegated work appears in Right now. An unpaired launch followed by thirty quiet
-minutes in the last turn adds a Worth a look item and a question to copy into the session. The item
-says how many background tasks have no recorded end; Show technical details has the launches and
-their clocks. Missing or partial attribution says Compass
+minutes in the last turn adds a Worth a look item. The item says how many background tasks this
+session started have no recorded end, and gives no number where the recorded counts disagree; Show
+technical details has the launches and their clocks. Missing or partial attribution says Compass
 cannot see all the work; a missing count is not zero. It records no finding about whether a
 process is running or finished.
 

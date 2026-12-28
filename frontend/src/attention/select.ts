@@ -178,6 +178,11 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
     for (const copy of copies) {
       if (sharedWarnings.has(sourceByRow.get(copy) ?? {})) add(reasonFor('collision', copy));
     }
+    // A stop with uncommitted work lists nothing by itself; a listed row still says what is left there.
+    for (const copy of copies) {
+      if (!copy.isEnded && copy.outcomeKnown && sourceByRow.get(copy)?.['dirty'] === true)
+        add(reasonFor('stop-dirty', copy));
+    }
     reasons.set(sessionKey(row), found);
   };
   for (const copies of byIdentity.values()) {

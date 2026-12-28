@@ -31,6 +31,11 @@ says "1 change" and "3 changes". `frontend/test/entry_departure.ts` reads the re
 way, and every other word is still held to the recording. The session page's "Worth a look" card is
 new, so the session-page comparison sets it aside.
 
+Departure (2026-12-28, failure counts): the recorded page wrote "Bash failed 7 times", but the record
+names only the last failing tool. The board says "7 tool calls failed, most recently Bash", with the
+longest run where it is shorter. `frontend/test/failure_departure.ts` reads that back into the
+recorded shape.
+
 On 2026-12-18 the direction comparison began keeping a message open at an old
 receipt's exact cutoff (seed 56). The differential test takes that tie from the
 recorded later directions. Only a reviewed identity can now close it.

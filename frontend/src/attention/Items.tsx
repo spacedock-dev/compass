@@ -70,6 +70,7 @@ export function SessionItem({
   subject,
   risk,
   reason,
+  uncommitted,
   onMark,
   markDisabled,
   markPending,
@@ -83,6 +84,8 @@ export function SessionItem({
   readonly subject?: Subject | undefined;
   readonly risk?: BoardRisk;
   readonly reason?: SessionReason;
+  /** A stopped session's uncommitted work, kept on the row under the reason that lists it. */
+  readonly uncommitted?: string | undefined;
   readonly onMark?: (() => void) | undefined;
   readonly markDisabled?: boolean;
   readonly markPending?: boolean;
@@ -172,6 +175,7 @@ export function SessionItem({
                   {reason.detail}
                 </p>
               ) : null}
+              {uncommitted ? <p data-authored>{uncommitted}</p> : null}
             </div>
           ) : null}
         </div>

@@ -225,6 +225,15 @@ describe('the groups', () => {
           dirty: true,
           changed: 3,
         },
+        {
+          harness: 'claude',
+          sid: 'stop-one',
+          project: 'p',
+          state: 'idle',
+          finished_at: NOW - 60,
+          dirty: true,
+          changed: 1,
+        },
         { harness: 'claude', sid: 'end', project: 'p', ended_at: NOW - 20 },
         { harness: 'claude', sid: 'end-clean', project: 'p', ended_at: NOW - 20, dirty: false },
       ]),
@@ -235,6 +244,7 @@ describe('the groups', () => {
     expect(facts('stop')).toBe('Stop observed');
     expect(facts('stop-clean')).toBe('Stop observed; git state clean');
     expect(facts('stop-dirty')).toBe('Stop observed with uncommitted work · 3 changes');
+    expect(facts('stop-one')).toBe('Stop observed with uncommitted work · 1 change');
     // A bare end is the tile, the descriptor's end age and the Now line; nothing repeats it.
     expect(facts('end')).toBeNull();
     expect(facts('end-clean')).toBe('Git state reported clean');

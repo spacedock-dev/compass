@@ -1,11 +1,13 @@
 import { AUTHORED_REASONS, type SessionReason } from '../attention/reasons';
+import { useDrift } from '../drift/context';
+import { workList } from '../drift/workList';
 import { GLOSSARY, SESSION_ROW_WORDS } from '../language/glossary';
 import type { Row } from '../observed';
 import { useShell } from '../shell/context';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Icon } from '../ui/icons';
-import { showActivityLog } from './fullActivityKey';
+import { goToActivityLog } from './fullActivityKey';
 
 /* Why "Needs you" lists this session, on the session's own page: the row's reason, its facts and one next
    step. The reasons come from the list's own selector, so the card leaves when the listing does. */
@@ -19,13 +21,25 @@ export function ReasonCard({
   readonly session: Row;
 }) {
   const { controls } = useShell();
+  const { model } = useDrift();
   if (!reasons.length) return null;
-  const openLog = () => {
-    showActivityLog(controls, project, session);
-    document
-      .querySelector('[data-next-session-full-activity]')
-      ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  // The rows the Activity log would draw now, so the card never sends the reader to a log without them.
+  const rows = reasons.some((reason) => reason.log)
+    ? workList({
+        session: model.session,
+        payload: model.payload,
+        source: model.source,
+        annotation: model.annotation,
+        draft: model.draft,
+        cited: model.cited,
+        generated: model.generated,
+      }).rows
+    : [];
+  const holds = {
+    entry: rows.length > 0,
+    failure: rows.some(({ head }) => 'check' in head && head.check?.result === 'failed'),
   };
+  const openLog = () => goToActivityLog(controls, project, session);
   return (
     <Card
       as="section"
@@ -40,32 +54,35 @@ export function ReasonCard({
         <Icon name="worth-a-look" />
         {SESSION_ROW_WORDS.worthALook}
       </h2>
-      {reasons.map((reason, index) => (
-        <div key={reason.kind} className="grid gap-1" data-next-session-reason={reason.kind}>
-          <p className={`m-0 font-semibold${index ? '' : ' text-[var(--worth-a-look)]'}`}>
-            {reason.label}
-          </p>
-          {reason.detail ? (
-            <p
-              className="m-0 text-body [overflow-wrap:anywhere]"
-              data-authored={AUTHORED_REASONS.has(reason.kind) || undefined}
-            >
-              {reason.detail}
+      {reasons.map((reason, index) => {
+        const log = reason.log && holds[reason.log.needs] ? reason.log : null;
+        return (
+          <div key={reason.kind} className="grid gap-1" data-next-session-reason={reason.kind}>
+            <p className={`m-0 font-semibold${index ? '' : ' text-[var(--worth-a-look)]'}`}>
+              {reason.label}
             </p>
-          ) : null}
-          <p className="m-0 text-body text-muted-foreground">{reason.step}</p>
-          {reason.log ? (
-            <Button
-              type="button"
-              emphasis="quiet"
-              className="justify-self-start px-0"
-              onClick={openLog}
-            >
-              {`Open ${GLOSSARY.activityLog.plain}`}
-            </Button>
-          ) : null}
-        </div>
-      ))}
+            {reason.detail ? (
+              <p
+                className="m-0 text-body [overflow-wrap:anywhere]"
+                data-authored={AUTHORED_REASONS.has(reason.kind) || undefined}
+              >
+                {reason.detail}
+              </p>
+            ) : null}
+            <p className="m-0 text-body text-muted-foreground">{log?.step ?? reason.step}</p>
+            {log ? (
+              <Button
+                type="button"
+                emphasis="quiet"
+                className="justify-self-start px-0"
+                onClick={openLog}
+              >
+                {`Open ${GLOSSARY.activityLog.plain}`}
+              </Button>
+            ) : null}
+          </div>
+        );
+      })}
     </Card>
   );
 }

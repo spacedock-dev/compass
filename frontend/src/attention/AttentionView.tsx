@@ -315,7 +315,8 @@ function Board({
       sessionRisk(session, collision ? 'collision' : 'risk', session.titleText, reason.detail);
     // The observed model words a failure run its own way; a reader gets one wording for it.
     const risk = reason.kind === 'loop' ? { ...published, nowText: reason.detail } : published;
-    return { session, reason, risk, subject: collision ?? subjects.get(key) };
+    const left = selection?.reasons.get(key)?.find(({ kind }) => kind === 'stop-dirty')?.detail;
+    return { session, reason, left, risk, subject: collision ?? subjects.get(key) };
   });
   const ready = selection?.readyToWrapUp ?? [];
   const shownBoardRisks = quotaRisks
@@ -401,7 +402,7 @@ function Board({
       </QueueSection>
       <QueueSection section="risk" title={SESSION_ROW_WORDS.worthALook} size={risks.length}>
         {() =>
-          risks.map(({ session, reason, risk, subject }) => (
+          risks.map(({ session, reason, left, risk, subject }) => (
             <SessionItem
               key={sessionKey(session)}
               row={session}
@@ -411,6 +412,7 @@ function Board({
               subject={subject}
               risk={risk}
               reason={reason}
+              uncommitted={left}
               {...rowMark(session, 'Dismissed')}
             />
           ))

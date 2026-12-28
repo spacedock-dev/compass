@@ -48,11 +48,14 @@ function Page({
   payload = {},
   others = [],
   hash = '#n=session:demo:claude:s1',
+  facts = ENTRIES,
 }: {
   readonly session: Row;
   readonly payload?: Row;
   readonly others?: readonly Row[];
   readonly hash?: string;
+  /** What the board's context holds of the session's record, which Activity log draws. */
+  readonly facts?: readonly Row[];
 }) {
   const [shell] = useState(() => {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -116,12 +119,12 @@ function Page({
       fetch: async (url) => {
         if (url.startsWith('/api/data')) return json(board);
         if (url.startsWith('/api/project-context'))
-          return json({ semantic: { facts: [] }, sources: { work: { tool_reports: [] } } });
+          return json({ semantic: { facts }, sources: { work: { tool_reports: [] } } });
         if (url.startsWith('/api/session-record'))
           return json({
             state: 'ok',
             session: SESSION,
-            entries: ENTRIES,
+            entries: facts,
             next: null,
             reached_start: true,
           });
@@ -150,6 +153,7 @@ const UNCOMMITTED = {
 };
 const WORKING = {
   state: 'working',
+  headless: false,
   state_detail: 'running Bash',
   tasks: [{ subject: 'Add the retry limit', status: 'in_progress' }],
 };
@@ -158,7 +162,20 @@ const FAILURES = { loop: { errors: 5, tool: 'Bash' } };
 
 const FILES = '3 changes: src/queue/retry.ts, src/queue/worker.ts and 1 more';
 const COMMIT = 'Open the session’s folder and commit the changes you want to keep.';
-const READ_FAILURE = 'Read the last failure to see whether it still matters.';
+const UNCOMMITTED_LINE = ['Ended with uncommitted work', FILES, COMMIT] as const;
+const CHECK_LOG = 'Check the failures in the Activity log. It may not list every one.';
+const FIVE = '5 tool calls failed in a row, most recently Bash.';
+/* A message and a check that passed: nothing in the record shows a failure. */
+const NO_FAILURE = [
+  entry(3, { summary: 'Looking again.' }),
+  entry(2, {
+    type: 'tool_report',
+    subject: 'check',
+    result: 'passed',
+    result_source: 'flag',
+    summary: 'pytest tests/queue',
+  }),
+];
 
 async function page(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
@@ -188,7 +205,29 @@ async function saysNothing(canvasElement: HTMLElement) {
 
 export const UncommittedWork: Story = {
   render: () => <Page session={UNCOMMITTED} />,
-  play: ({ canvasElement }) => says(canvasElement, ['Ended with uncommitted work', FILES, COMMIT]),
+  play: async ({ canvasElement }) => {
+    await says(canvasElement, UNCOMMITTED_LINE);
+    const region = within(await card(canvasElement));
+    await expect(region.getByText(FILES).hasAttribute('data-authored')).toBe(true);
+  },
+};
+
+export const AnUnreadableFolder: Story = {
+  render: () => (
+    <Page
+      session={{
+        ...ENDED,
+        dirty: true,
+        git_reading: { state: 'unreadable', read_at: G - 600 },
+      }}
+    />
+  ),
+  play: ({ canvasElement }) =>
+    says(canvasElement, [
+      'Ended with uncommitted work',
+      'The checkout could not be read; last read 10 minutes ago',
+      'Check that the session’s folder is still there and can be opened.',
+    ]),
 };
 
 export const RepeatedFailuresThatRecovered: Story = {
@@ -198,22 +237,98 @@ export const RepeatedFailuresThatRecovered: Story = {
   play: async ({ canvasElement }) => {
     await says(canvasElement, [
       'Repeated tool failures',
-      'Bash failed 5 times. Later calls worked.',
-      READ_FAILURE,
+      `${FIVE} Later calls worked.`,
+      CHECK_LOG,
+      'Open Activity log',
+    ]);
+    const region = within(await card(canvasElement));
+    await expect(region.getByText(/tool calls failed/).hasAttribute('data-authored')).toBe(false);
+  },
+};
+
+export const FailuresFromDifferentTools: Story = {
+  render: () => (
+    <Page
+      session={{ ...WORKING, loop: { errors: 5, failures: 8, tool: 'Read', recovered: true } }}
+    />
+  ),
+  play: ({ canvasElement }) =>
+    says(canvasElement, [
+      'Repeated tool failures',
+      '8 tool calls failed, most recently Read. The longest run was 5 in a row. Later calls worked.',
+      CHECK_LOG,
+      'Open Activity log',
+    ]),
+};
+
+/* The long turn beside it needs only an entry, so its button says the record has arrived. */
+export const FailuresTheLogDoesNotHold: Story = {
+  render: () => (
+    <Page
+      session={{ ...WORKING, ...FAILURES, turn: { long: true, elapsed_h: '47m' } }}
+      facts={NO_FAILURE}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = within(await card(canvasElement));
+    await region.findByRole('button', { name: 'Open Activity log' });
+    await says(canvasElement, [
+      'Repeated tool failures',
+      FIVE,
+      'Look at the last failure in the session’s terminal.',
+      'Long-running turn',
+      '47 minutes into turn',
+      'Check the latest activity to see whether it is still moving.',
       'Open Activity log',
     ]);
   },
 };
 
+export const NoRecordToOpen: Story = {
+  render: () => <Page session={{ ...STOPPED, ...FAILURES }} facts={[]} />,
+  play: ({ canvasElement }) =>
+    says(canvasElement, [
+      'Repeated tool failures',
+      FIVE,
+      'Look at the last failure in the session’s transcript.',
+    ]),
+};
+
+export const ALongTurnWithNoRecord: Story = {
+  render: () => (
+    <Page session={{ ...WORKING, turn: { long: true, elapsed_h: '47m' } }} facts={[]} />
+  ),
+  play: ({ canvasElement }) =>
+    says(canvasElement, [
+      'Long-running turn',
+      '47 minutes into turn',
+      'Look in the session’s terminal to see whether it is still moving.',
+    ]),
+};
+
+const LONG_RECORD = [...ENTRIES, ...Array.from({ length: 30 }, (_, index) => entry(index + 4, {}))];
+
 export const TheFailureStepOpensActivityLog: Story = {
-  render: () => <Page session={{ ...WORKING, ...FAILURES }} />,
+  parameters: {
+    viewport: {
+      options: { laptop: { name: 'Laptop', styles: { width: '1280px', height: '700px' } } },
+    },
+  },
+  globals: { viewport: { value: 'laptop', isRotated: false } },
+  render: () => <Page session={{ ...WORKING, ...FAILURES }} facts={LONG_RECORD} />,
   play: async ({ canvasElement }) => {
     const region = within(await card(canvasElement));
-    await userEvent.click(region.getByRole('button', { name: 'Open Activity log' }));
+    const open = await region.findByRole('button', { name: 'Open Activity log' });
+    open.focus();
+    await userEvent.keyboard('{Enter}');
     const canvas = within(canvasElement);
     const tab = await canvas.findByRole('tab', { name: 'Activity log', selected: true });
-    await waitFor(() => expect(tab).toBeVisible());
-    await waitFor(() => expect(canvas.getByText('pytest tests/queue')).toBeVisible());
+    await waitFor(() => expect(tab).toHaveFocus());
+    const log = canvasElement.querySelector('[data-next-session-full-activity]') as HTMLElement;
+    await waitFor(() => {
+      expect(Math.abs(log.getBoundingClientRect().top)).toBeLessThan(window.innerHeight / 4);
+    });
+    await expect(canvas.getByText('pytest tests/queue')).toBeVisible();
   },
 };
 
@@ -224,7 +339,7 @@ export const QuietBackgroundWork: Story = {
         ...STOPPED,
         delegated_launches: 1,
         delegated_unpaired: 1,
-        delegated_visibility: 'full',
+        delegated_visibility: 'linked',
         delegated_latest_launch_at: G - 2820,
         delegated_quiet_since: G - 2820,
       }}
@@ -233,8 +348,8 @@ export const QuietBackgroundWork: Story = {
   play: ({ canvasElement }) =>
     says(canvasElement, [
       'Background work with no recent activity',
-      '1 background task has no recorded end. Nothing recorded for 47 minutes. A server left running can also show here. The latest one started 47 minutes ago.',
-      'Look in the session’s terminal to see whether it is still running.',
+      '1 background task this session started has no recorded end. Nothing recorded for 47 minutes. A server left running can also show here.',
+      'Check whether anything it started is still running on this computer.',
     ]),
 };
 
@@ -294,12 +409,10 @@ export const TwoReasons: Story = {
   render: () => <Page session={{ ...UNCOMMITTED, ...FAILURES }} />,
   play: async ({ canvasElement }) => {
     await says(canvasElement, [
-      'Ended with uncommitted work',
-      FILES,
-      COMMIT,
+      ...UNCOMMITTED_LINE,
       'Repeated tool failures',
-      'Bash failed 5 times',
-      READ_FAILURE,
+      FIVE,
+      CHECK_LOG,
       'Open Activity log',
     ]);
     const region = within(await card(canvasElement));
@@ -308,6 +421,30 @@ export const TwoReasons: Story = {
     await expect(ink('Ended with uncommitted work')).toBe(orange);
     await expect(ink('Repeated tool failures')).not.toBe(orange);
   },
+};
+
+export const StoppedWithUncommittedWork: Story = {
+  render: () => (
+    <Page
+      session={{
+        ...STOPPED,
+        ...FAILURES,
+        dirty: true,
+        changed: 3,
+        checkout_names: ['src/queue/retry.ts', 'src/queue/worker.ts'],
+      }}
+    />
+  ),
+  play: ({ canvasElement }) =>
+    says(canvasElement, [
+      'Repeated tool failures',
+      FIVE,
+      CHECK_LOG,
+      'Open Activity log',
+      'Uncommitted work',
+      FILES,
+      COMMIT,
+    ]),
 };
 
 export const TheRowAndThePageSayTheSame: Story = {
@@ -324,15 +461,10 @@ export const TheRowAndThePageSayTheSame: Story = {
       }),
     );
     await expect(row.getByText('Worth a look: Repeated tool failures')).toBeVisible();
-    const [line] = row.getAllByText('Bash failed 5 times');
+    const [line] = row.getAllByText(FIVE);
     await expect(line).toBeVisible();
     await userEvent.click(row.getByRole('link', { name: 'Open session' }));
-    await says(canvasElement, [
-      'Repeated tool failures',
-      'Bash failed 5 times',
-      READ_FAILURE,
-      'Open Activity log',
-    ]);
+    await says(canvasElement, ['Repeated tool failures', FIVE, CHECK_LOG, 'Open Activity log']);
     await expect(canvas.queryByText(/tool failures in a row/)).toBeNull();
   },
 };

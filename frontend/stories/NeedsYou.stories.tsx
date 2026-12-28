@@ -525,7 +525,9 @@ export const RecoveredFailuresSayLaterCallsWorked: Story = {
     const worth = lane(canvasElement, 'risk');
     const rowOf = (name: string) =>
       within(worth.getByRole('heading', { name }).closest('article') as HTMLElement);
-    const [said] = rowOf('Run the checks').getAllByText('Bash failed 4 times. Later calls worked.');
+    const [said] = rowOf('Run the checks').getAllByText(
+      '4 tool calls failed in a row, most recently Bash. Later calls worked.',
+    );
     await expect(said).toBeVisible();
     await expect(rowOf('Deploy the preview').queryByText(/later calls worked/i)).toBeNull();
     await expect(worth.queryByRole('heading', { name: 'Review the parser' })).toBeNull();
@@ -550,9 +552,9 @@ export const PartlyReadTurnCountsOnlyTries: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole('heading', { name: 'Run the checks' });
     const worth = lane(canvasElement, 'risk');
-    const [said] = worth.getAllByText('4 failed tries in a row (most recently Bash)');
+    const [said] = worth.getAllByText('4 failed tries in a row (most recently Bash).');
     await expect(said).toBeVisible();
-    await expect(worth.queryByText(/this turn|failed 4 times/i)).toBeNull();
+    await expect(worth.queryByText(/this turn|tool calls? failed|failed 4 times/i)).toBeNull();
   },
 };
 
