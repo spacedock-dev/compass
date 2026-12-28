@@ -36,23 +36,13 @@ from compass_runtime import (
 )
 
 from . import support
-from .support import HANDLER_MODULES, SERVER_PATH
+from .support import DASHBOARD_MODULES, SERVER_PATH
 from .test_terminal_sessions import PAYLOAD
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 MANIFEST = SERVER_PATH.parents[2] / ".claude-plugin" / "plugin.json"
-HEAVY = (
-    "compass_runtime.cli",
-    "compass_runtime.http_api",
-    "compass_runtime.focused_context",
-    *HANDLER_MODULES,
-    "compass_runtime.aggregate",
-    "compass_runtime.board_rows",
-    "compass_runtime.collection_lanes",
-    "compass_runtime.harness_registry",
-)
 
 
 class FakeDashboard:
@@ -202,7 +192,7 @@ class LightPathTest(unittest.TestCase):
 
         expected = json.loads(MANIFEST.read_text(encoding="utf-8"))["version"]
         self.assertEqual((0, f"{expected}\n"), (done.returncode, done.stdout))
-        loaded = [name for name in HEAVY if f" {name}\n" in done.stderr]
+        loaded = [name for name in DASHBOARD_MODULES if f" {name}\n" in done.stderr]
         self.assertEqual([], loaded)
 
     def test_a_person_asking_for_a_summary_dispatches_without_dashboard_imports(self) -> None:
@@ -214,6 +204,45 @@ class LightPathTest(unittest.TestCase):
                 self.assertEqual(0, entry.main(args))
             main.assert_not_called()
             summary.assert_called_once()
+
+    def test_a_person_reading_a_summary_never_loads_the_dashboard_modules(self) -> None:
+        # The dispatch test above replaces the handler, so only a run of the real one, through a
+        # board that answers, shows what the handler itself imports.
+        row = {"harness": "claude", "sid": "sess-1"}
+        answers = {
+            path: (200, {"Content-Type": "application/json"}, json.dumps(body).encode())
+            for path, body in (
+                ("/api/session?harness=claude&sid=sess-1", {"session": row}),
+                ("/api/summary?harness=claude&sid=sess-1", {"session": row, "summary": {}}),
+            )
+        }
+        with (
+            FakeDashboard(version=terminal_client.release_version(), answers=answers) as board,
+            tempfile.TemporaryDirectory() as home,
+        ):
+            argv = [str(SERVER_PATH), "--summary", "--session", "claude:sess-1"]
+            # Only discovery is replaced: left alone it would try the desk's own default port.
+            script = (
+                "import runpy,sys;"
+                f"sys.path.insert(0,{str(SERVER_PATH.parent)!r});"
+                "from compass_runtime import terminal_client as t;"
+                f"t.ensure_dashboard=lambda *a,**k:t.Dashboard({board.port},4242,100.0,None);"
+                f"sys.argv={argv!r};"
+                f"runpy.run_path({str(SERVER_PATH)!r},run_name='__main__')"
+            )
+            done = subprocess.run(
+                [sys.executable, "-X", "importtime", "-c", script],
+                env={**os.environ, "COMPASS_HOME": home, "PYTHONDONTWRITEBYTECODE": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+
+        # The summary exchange is the handler's last step, so an early refusal cannot pass.
+        self.assertIn(("GET", "/api/summary?harness=claude&sid=sess-1"), board.requests)
+        loaded = [name for name in DASHBOARD_MODULES if f" {name}\n" in done.stderr]
+        self.assertEqual([], loaded)
 
     def test_a_person_cannot_mix_summary_modifiers_or_other_operations(self) -> None:
         for args in (
@@ -1605,7 +1634,7 @@ class SessionsCommandTest(HomeCase):
             f"terminal_client.DEFAULT_PORT = {closed_port()}\n"
             "code = entry.main(['--sessions'])\n"
             "print(code, [m for m in sys.modules if m in "
-            f"{HEAVY!r}])\n"
+            f"{DASHBOARD_MODULES!r}])\n"
         )
         with tempfile.TemporaryDirectory() as home:
             done = subprocess.run(

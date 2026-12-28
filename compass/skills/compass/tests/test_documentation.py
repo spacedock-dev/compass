@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -23,11 +24,18 @@ from compass_runtime import (
     claude_data,
     cli,
     codex_transcripts,
+    daemon_log,
+    daemon_start,
+    drift_steps,
     ends,
     focus,
     git_status,
     history,
+    lifecycle,
+    notifications,
+    quota,
     reading_records,
+    reading_wording,
     semantic_history,
     shell_lexer,
     terminal_client,
@@ -39,7 +47,9 @@ from compass_runtime import (
 )
 from compass_runtime import config as runtime_config
 from compass_runtime import events as runtime_events
+from compass_runtime import io as runtime_io
 from compass_runtime.plan import tracker_source
+from compass_runtime.state import build_runtime_state
 
 from .decision_citations import citation_errors
 from .support import (
@@ -53,7 +63,7 @@ from .test_terminal_drift import drift, stored
 from .test_terminal_sessions import PAYLOAD as SESSIONS_PAYLOAD
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 from .test_first_layer_words import PUBLIC_TRACKER_TOKENS, _glossary_words
 
 
@@ -3808,15 +3818,56 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             "a whitelist of three scoped clauses and not a general permission to execute",
             self.KEPT_FLAT,
         )
-        for shipped in (
-            "compass_runtime/notifications.py",
-            "compass_runtime/daemon_log.py",
-            "compass_runtime/daemon_start.py",
-            "compass_runtime/quota.py",
-        ):
-            source = (SERVER_PATH.parent / shipped).read_text(encoding="utf-8")
-            with self.subTest(module=shipped):
-                self.assertIn("subprocess", source)
+
+    def test_the_programs_compass_already_ran_are_still_run(self) -> None:
+        # The section says a general permission to execute would make paths Compass already ships
+        # into security bugs, so each is driven to the point where it starts its program.
+        started: list[str] = []
+
+        class StoppedError(OSError):
+            pass
+
+        def record(argv: list[str], **_options: object) -> None:
+            started.append(argv[0])
+            raise StoppedError
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        log = str(Path(folder.name) / "compass.log")
+        config = make_config(platform_name="darwin")
+        args = cli.build_parser().parse_args([])
+
+        def write_a_log() -> None:
+            with runtime_io.open_owner_append(log) as handle:
+                daemon_log._start_log_writer(handle)
+
+        paths: dict[str, tuple[Callable[[], object], str]] = {
+            "banner": (
+                lambda: notifications.notify_mac(config, "t", "m", diagnostic_sink=lambda _: None),
+                "/usr/bin/osascript",
+            ),
+            "log writer": (write_a_log, terminal_client.launch_argv()[0]),
+            "background start": (
+                lambda: daemon_start.spawn_detached(config, args, log),
+                sys.executable,
+            ),
+            "quota": (
+                lambda: quota.fetch_usage(
+                    config,
+                    build_runtime_state(config, started=0),
+                    "claude",
+                    dict(quota.FETCH_VENDORS)["claude"],
+                    diagnostic_sink=str,
+                ),
+                "/usr/bin/security",
+            ),
+        }
+        for name, (run, program) in paths.items():
+            started.clear()
+            with self.subTest(path=name), mock.patch.object(subprocess, "Popen", record):
+                with contextlib.suppress(StoppedError):
+                    run()
+                self.assertEqual([program], started)
 
     def test_the_plan_documents_died_with_their_promotion(self) -> None:
         # Leaving either in place states the contract in two places and lets them
@@ -4680,12 +4731,24 @@ CHECK_NOT_RUN_IN = (
 
 RUNTIME = "compass/skills/compass/compass_runtime/"
 GLOSSARY = "frontend/src/language/glossary.ts"
+
+
+def footer_line() -> str:
+    """The status line as composed for one other session waiting and one harness that cannot say."""
+    return terminal_footer.compose_footer({}, terminal_footer.Line(1, ("Droid",)), 0)
+
+
+def state_file_name() -> str:
+    return Path(lifecycle.state_path(make_config(), 4871)).name
+
+
 # What each setup guide's check quotes, word for word. Each row is the words the guide prints, the
-# file that prints them, and the words to find there (the guide's own, when the row names none).
+# file that prints them or a function that composes them, and the words to find there (the guide's
+# own, when the row names none).
 # A file of "" is a program Compass does not own: a harness's output or a command the reader
 # types. A wording change in a guide or in its source turns the test red, so a check cannot drift
 # from what the board and the commands say.
-CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
+CHECK_WORDS: dict[str, tuple[tuple[str, str | Callable[[], str], tuple[str, ...]], ...]] = {
     "docs/how-to/02-old-python.md": (
         (
             "Compass needs Python 3.12 or newer",
@@ -4767,8 +4830,8 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         ("--no-usage", "", ()),
     ),
     "docs/how-to/20-status-line.md": (
-        ("1 waiting", RUNTIME + "terminal_footer.py", (" waiting",)),
-        ("waits not reported for", RUNTIME + "terminal_footer.py", ()),
+        ("1 waiting", footer_line, ()),
+        ("waits not reported for", footer_line, ()),
         ('{"ok":true,"usage":1}', RUNTIME + "quota.py", ('"ok": True, "usage"',)),
         ('"usage":0', RUNTIME + "quota.py", ('"usage": 0',)),
         ("--no-usage", "", ()),
@@ -4787,7 +4850,7 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
     ),
     "docs/how-to/23-ports-and-state.md": (
         ("Compass: running on port 4871", RUNTIME + "lifecycle.py", ("Compass: running on port ",)),
-        ("compass-4871.json", RUNTIME + "lifecycle.py", ('f"compass-{port}.json"',)),
+        ("compass-4871.json", state_file_name, ()),
     ),
 }
 
@@ -4863,7 +4926,10 @@ class HowToChecksTest(unittest.TestCase):
                     self.assertIn(words, section, "The check no longer quotes these words")
                     if not source:
                         continue
-                    printed = " ".join((self.ROOT / source).read_text(encoding="utf-8").split())
+                    if isinstance(source, str):
+                        printed = " ".join((self.ROOT / source).read_text(encoding="utf-8").split())
+                    else:
+                        printed = source()
                     for found in source_words or (words,):
                         self.assertIn(found, printed, f"{source} no longer prints this")
 
@@ -4925,12 +4991,13 @@ class HowToChecksTest(unittest.TestCase):
         guide = " ".join(self.read_guide("docs/how-to/12-check-progress.md").split())
         before = guide.split("## Before you start", 1)[1].split("\n## ", 1)[0]
         self.assertIn("installed **and signed in**", before)
-        printed = (self.ROOT / RUNTIME / "reading_wording.py").read_text(encoding="utf-8")
-        steps = (self.ROOT / RUNTIME / "drift_steps.py").read_text(encoding="utf-8")
-        self.assertIn("Claude Code said it is not logged in", before)
-        self.assertIn("Claude Code said it is not logged in", printed)
-        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", before)
-        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", steps)
+        # The messages as published today. The module that holds them also keeps older sentences
+        # for reading saved records, so a search of its source would pass on the wrong one.
+        token = reading_wording.WITHHELD_CLAUDE_LOGIN
+        quoted = re.search(r'says so: "([^"]+)", then "Next step: ([^"]+)"', before)
+        assert quoted is not None, "The guide no longer quotes what a signed-out check says"
+        self.assertIn(quoted[1], reading_wording.WITHHELD[token])
+        self.assertEqual(drift_steps.STEPS[drift_steps.WITHHELD[token]]["sentence"], quoted[2])
 
     def test_the_missing_harness_guide_links_the_table_that_says_what_each_result_means(
         self,

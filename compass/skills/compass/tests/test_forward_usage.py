@@ -26,7 +26,7 @@ from unittest import mock
 from compass_runtime import cli, entry, quota, terminal_client, terminal_dispatch, terminal_footer
 
 from .support import (
-    HANDLER_MODULES,
+    DASHBOARD_MODULES,
     SERVER_PATH,
     RuntimeTestCase,
     build_app,
@@ -308,20 +308,7 @@ class ForwardUsageLightPathTest(unittest.TestCase):
             )
 
         self.assertEqual((0, ""), (done.returncode, done.stdout))
-        loaded = [
-            name
-            for name in (
-                "compass_runtime.cli",
-                "compass_runtime.http_api",
-                "compass_runtime.focused_context",
-                *HANDLER_MODULES,
-                "compass_runtime.aggregate",
-                "compass_runtime.board_rows",
-                "compass_runtime.collection_lanes",
-                "compass_runtime.harness_registry",
-            )
-            if f" {name}\n" in done.stderr
-        ]
+        loaded = [name for name in DASHBOARD_MODULES if f" {name}\n" in done.stderr]
         self.assertEqual([], loaded)
         # Nothing but the interpreter's own import timings reaches stderr.
         self.assertEqual(

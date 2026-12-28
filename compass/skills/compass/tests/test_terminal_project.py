@@ -22,7 +22,7 @@ from compass_runtime import (
 )
 from compass_runtime.terminal_sessions import _owner
 
-from .support import HANDLER_MODULES, SERVER_PATH
+from .support import DASHBOARD_MODULES, SERVER_PATH
 from .test_terminal_client import ClockedDashboard, FakeDashboard
 
 FIXTURES = Path(__file__).resolve().parents[4] / "frontend/test/fixtures"
@@ -976,16 +976,7 @@ class ProjectCommandTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(1, done.returncode)
-            for module in (
-                "compass_runtime.cli",
-                "compass_runtime.http_api",
-                "compass_runtime.focused_context",
-                *HANDLER_MODULES,
-                "compass_runtime.aggregate",
-                "compass_runtime.board_rows",
-                "compass_runtime.collection_lanes",
-                "compass_runtime.harness_registry",
-            ):
+            for module in DASHBOARD_MODULES:
                 self.assertNotIn(" " + module + "\n", done.stderr)
 
     def test_a_person_uses_the_light_dispatch_with_an_explicit_session(self) -> None:

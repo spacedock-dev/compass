@@ -110,6 +110,22 @@ def handler_classes() -> list[type]:
 # Every module that holds a piece of the handler. A terminal command loads none of them.
 HANDLER_MODULES = tuple(dict.fromkeys(cls.__module__ for cls in handler_classes()))
 
+# What a quick terminal command leaves alone: the board, and the records and runner a model call
+# goes through. One list, so a module is named once for every command that is held to it.
+DASHBOARD_MODULES = (
+    "compass_runtime.cli",
+    "compass_runtime.http_api",
+    "compass_runtime.focused_context",
+    *HANDLER_MODULES,
+    "compass_runtime.aggregate",
+    "compass_runtime.board_rows",
+    "compass_runtime.collection_lanes",
+    "compass_runtime.harness_registry",
+    "compass_runtime.reading_policy",
+    "compass_runtime.lane_permission",
+    "compass_runtime.guarded_model",
+)
+
 
 def handler_sources() -> dict[str, str]:
     """The source of every file that holds a piece of the request handler, by file name."""
