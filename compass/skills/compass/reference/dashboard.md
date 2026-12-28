@@ -46,7 +46,9 @@ Pi relocation: `PI_CODING_AGENT_SESSION_DIR` is an authoritative direct session-
 Every Sessions row shows a named icon tile beside the title, in a column that lines up from row
 to row. Under the title,
 one line names the agent, the project and how long ago the session started, and when it ended
-once it has. A session that published no start says so. The next line says what the session is
+once it has. A session that published no start says so. A title taken from a prompt
+drops a leading heading mark and paired code marks, so `# Fix the parser` reads `Fix the parser`;
+`Fix #12` and `#general` keep theirs. The next line says what the session is
 doing now, and a session waiting on you shows what it is waiting for under it. A stopped or
 ended session states how it ended and its git state once, leaving out a git state nobody
 measured. The Goal cell beside it can show a goal, a prompt or a saved expected outcome. An empty
@@ -351,10 +353,28 @@ request and the harness's reason. Answer a native prompt in its terminal. A ques
 through `ask_operator` offers its response buttons
 on the session page. Unanswered questions expire, and `--no-ask` disables that lane.
 
-**Worth a look** lists sessions with repeated tool failures, long turns, quiet launches,
-conflicting source evidence, a measured shared label, or uncommitted work at an observed end.
-A quiet launch is background work that Compass could have seen end and did not, for thirty minutes.
-Shell `&` jobs are not listed, and neither is a session that has ended.
+**Worth a look** lists sessions with repeated tool failures, long turns, background work with no
+recent activity, conflicting source evidence, a measured shared label, or uncommitted work at an
+observed end. Background work with no recent activity is work that Compass could have seen end and
+did not, for thirty minutes. Shell `&` jobs are not listed, and neither is a session that has ended.
+
+A listed session's own page says why in a **Worth a look** card: at the top of the right column, or
+above the goal on a narrow window. It uses the row's words and facts, gives one next step for each
+reason, and leaves when the session leaves the list. Where a session has more than one reason, all
+are there and the one that lists it comes first. A stopped session's uncommitted work stays on its
+row and is one of those reasons. The card offers "Open Activity log" only when the log holds
+entries for that step; for repeated failures it needs a failed entry, and the log lists checks and
+commands rather than every tool call. A waiting question has no card, because the page
+already leads with it, and neither does a session under **Ready to wrap up**.
+
+A session that ended with uncommitted work is checked again when Compass refreshes the board or a
+session sends it an event, at most once a minute. Its row names up to three of the changed files
+and counts the rest, on this computer only. Each counted change is one line of `git status`, so a new
+folder counts as one. The row says "3 changes" rather than "3 changed files" for that reason. The row leaves the list while the checkout is clean or
+its folder is gone, which says nothing about whether the changes were kept, and returns if
+uncommitted work shows up there again. If the checkout cannot be read, for example because its disk
+is not connected or its worktree was moved, the row stays or returns and says how long ago the work
+was last seen.
 Tool calls sent together count as one try, which failed only if none of them worked. When later
 calls worked the row says so, and once that session has ended it is not listed.
 Open the session to investigate, or Dismiss the row. Show technical details holds the evidence

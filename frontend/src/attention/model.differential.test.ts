@@ -1,3 +1,4 @@
+import { recordedFailureWords } from '../../test/failure_departure';
 import { restoredMemberKeys, unchangedAttention } from '../../test/location_departure';
 import type { AttentionModel, Subject } from './model';
 import { describe, expect, it } from 'vitest';
@@ -235,7 +236,10 @@ describe('the sentences a subject is read through agree with the legacy builders
             maskSource(subjectSource(subject, model)),
           ];
           for (const [at, name] of ['now', 'outcome', 'next', 'source'].entries()) {
-            const found = firstDifference(canonical(recorded[at]), canonical(current[at]));
+            const found = firstDifference(
+              canonical(recorded[at]),
+              canonical(recordedFailureWords(current[at])),
+            );
             if (found)
               failures.push(`seed ${String(seed)} ${section}[${String(index)}] ${name}: ${found}`);
           }

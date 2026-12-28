@@ -39,6 +39,16 @@ from compass_runtime import stream as runtime_stream
 from compass_runtime.collectors import codex
 
 
+def _without_file_names(body: bytes) -> bytes:
+    """The board without the names of uncommitted files, which stay on this computer."""
+    if b'"checkout_files"' not in body:
+        return body
+    board = json.loads(body)
+    board.pop("checkout_files", None)
+    # ASCII-escaped, as `collect_json` writes it: a title can hold a lone surrogate.
+    return json.dumps(board, separators=(",", ":")).encode()
+
+
 class BoardRoutes(http_server.RouteBase):
     def _plan_get(self) -> None:
         if not self._loopback_read_ok():
@@ -547,6 +557,8 @@ class BoardRoutes(http_server.RouteBase):
         if query.get("usage", ["0"])[0] == "1" and not self._is_document_navigation():
             self.server.application.request_usage_fetch()
         revision, body = self.server.application.collect_json(show_all=show_all)
+        if not self._direct_loopback():
+            body = _without_file_names(body)
         # The cursor rides in a header rather than the body, so the
         # documented JSON contract and every curl caller stay untouched.
         self._send(

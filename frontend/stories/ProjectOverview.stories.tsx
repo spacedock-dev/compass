@@ -188,7 +188,7 @@ export const Overview: Story = {
     const end = within(canvas.getByRole('region', { name: 'How today’s sessions ended' }));
     await expect(end.getByRole('heading', { name: 'Worth a look' })).toBeVisible();
     await expect(
-      end.getByText('Ended with uncommitted work (2 changed entries)', { exact: true }),
+      end.getByText('Ended with uncommitted work (2 changes)', { exact: true }),
     ).toBeVisible();
     await expect(end.getByRole('heading', { name: 'Ready to wrap up' })).toBeVisible();
     await expect(end.getByText('Ended with a clean working tree', { exact: true })).toBeVisible();
@@ -334,7 +334,7 @@ function endStory(
       for (const other of [
         'No outcome was published',
         'No session ends were reported today.',
-        'Ended with uncommitted work (2 changed entries)',
+        'Ended with uncommitted work (2 changes)',
         'Ended with a clean working tree',
       ].filter((text) => text !== answer))
         await expect(end.queryByText(other, { exact: true })).toBeNull();
@@ -349,7 +349,7 @@ const askFor = (row: ReturnType<typeof session>) => ({
 
 export const DirtyEndWithOpenRequest = endStory(
   dirty,
-  'Ended with uncommitted work (2 changed entries)',
+  'Ended with uncommitted work (2 changes)',
   askFor(dirty),
 );
 export const CleanEndWithOpenRequest = endStory(
@@ -359,7 +359,7 @@ export const CleanEndWithOpenRequest = endStory(
 );
 export const EndWithNoBoardTimestamp = endStory(
   dirty,
-  'Ended with uncommitted work (2 changed entries)',
+  'Ended with uncommitted work (2 changes)',
   { generated: null },
   'The board has no timestamp to determine which sessions ended today.',
 );
@@ -529,6 +529,31 @@ export const UsageWithoutAReading: Story = {
     await userEvent.click(copy);
     await waitFor(() =>
       expect(clipboard).toContain('claude --resume b2c3d4e5-1111-4222-8333-555500000002'),
+    );
+  },
+};
+
+const titled = (sid: string, text: string) => ({
+  ...session('Builder: run pytest now', 'working'),
+  sid,
+  active: true,
+  instruction: { label: 'asked', text, at: STAMP - 240 },
+});
+export const InstructionThatOnlyRepeatsTheTitleIsLeftOut: Story = {
+  args: {
+    sessions: [
+      titled('repeats', '# Builder: run `pytest` now'),
+      titled('differs', '# Builder: run `mypy` now'),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show technical details' }));
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[data-next-instruction]')).toHaveLength(1),
+    );
+    await expect(canvasElement.querySelector('[data-next-instruction]')).toHaveTextContent(
+      '# Builder: run `mypy` now',
     );
   },
 };

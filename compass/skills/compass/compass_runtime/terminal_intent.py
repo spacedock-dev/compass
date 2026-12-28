@@ -110,7 +110,7 @@ def prompt_candidate(row: Mapping[str, Any], source: str) -> Draft | None:
         if asked is not None:
             text, at = _text(asked.get("text")), _number(asked.get("at"))
     elif row.get("prompt_states_work") is True and "title" not in held_fields:
-        text, at = _text(row.get("title")), _number(row.get("prompt_at"))
+        text, at = terminal_sessions.latest_codex_words(row), _number(row.get("prompt_at"))
     if row.get("harness") == "codex" and "codex_prompt_sources" in row:
         at = _native_prompt_at(row, source)
         if at is None:
@@ -176,7 +176,7 @@ def _focused_latest_prompt(row: Mapping[str, Any], latest: Any) -> Draft | None:
         and isinstance(version := row.get("codex_hold_version"), str)
         and latest.get("hold_version") == version
         and latest.get("displayed_at") == row.get("prompt_at")
-        and (text := _text(latest.get("text"))) == row.get("title")
+        and (text := _text(latest.get("text"))) == terminal_sessions.latest_codex_words(row)
         and text
         and (at := _number(latest.get("at"))) is not None
         and at > 0

@@ -398,7 +398,7 @@ export function outcomeLine(outcome: string, git: string): string {
     ? outcome.slice(0, -GIT_NOT_MEASURED.length)
     : outcome;
   const end = ENDED_FACTS[said] ?? said;
-  const changed = /^\d+ changed entries$/.test(git) ? git : '';
+  const changed = /^\d+ changes?\b/.test(git) ? git : '';
   return end && changed ? `${end} · ${changed}` : end || changed;
 }
 

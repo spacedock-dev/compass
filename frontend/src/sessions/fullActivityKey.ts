@@ -20,6 +20,26 @@ export function showActivityLog(controls: Controls, project: string, session: Ro
   controls.disclosures.set(key, true);
 }
 
+/* A press that leaves the reader in the log: once the panel has settled, focus is on its tab and its top
+   is at the top of the window. A saved filter could hide what they were sent to read, so it is dropped. */
+export function goToActivityLog(controls: Controls, project: string, session: Row): void {
+  const key = fullActivityKey(project, session);
+  controls.activityLogFilters.forget(key);
+  showActivityLog(controls, project, session);
+  requestAnimationFrame(() =>
+    afterPanelSettles(() => {
+      if (!controls.disclosures.isOpen(key)) return;
+      const box = document.querySelector('[data-next-session-full-activity]');
+      // Scroll before focus: the page holds a focused control where it was (`useHoldStill`), so focusing
+      // first sends the scroll back.
+      box?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({
+        preventScroll: true,
+      });
+    }),
+  );
+}
+
 export function showEvidence(
   { disclosures, technicalTabs }: Controls,
   project: string,

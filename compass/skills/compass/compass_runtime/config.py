@@ -588,6 +588,8 @@ class RuntimeConfig:
     # the two scalars it would have published, which is the disclosure `None`
     # already carries for every other refusal on this path.
     git_probe_max_inflight: int
+    git_reread_floor_sec: float
+    git_reread_max_inflight: int
     # The focus command's three bounds. The timeout is well under the git
     # probe's because a tmux command answers over a UNIX socket rather than by
     # walking a tree, and this one runs on the request thread the reader is
@@ -1224,6 +1226,8 @@ def build_runtime_config(
         usage_fetch_timeout_sec=10,
         git_probe_timeout_sec=10.0,
         git_probe_max_inflight=32,
+        git_reread_floor_sec=60.0,
+        git_reread_max_inflight=4,
         focus_timeout_sec=2.0,
         focus_floor_sec=1.0,
         focus_body_cap_bytes=1_024,

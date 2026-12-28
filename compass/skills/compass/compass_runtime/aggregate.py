@@ -53,12 +53,20 @@ if TYPE_CHECKING:
     from . import collection_lanes
     from .config import RuntimeConfig
     from .events import Overlay
+    from .git_status import GitStatus
     from .sessions import Session
     from .state import RuntimeState
     from .unasked import Lane as UnaskedLane
 
 
 type Collection = dict[str, Any]
+
+
+def _name_files(named: list[dict[str, Any]], session: Session, git: GitStatus | None) -> None:
+    """Beside the rows and never on one: model prompts are built from rows."""
+    if git is not None and git.files and session["dirty"] is True:
+        key = {"harness": session["harness"], "sid": session["sid"]}
+        named.append({**key, "names": list(git.files)})
 
 
 class Application:
@@ -404,11 +412,11 @@ class Application:
             notify=notify and not in_quiet,
         )
         out_sessions, cleared = board_rows._subtract_dismissed(out_sessions, cleared_marks)  # noqa: SLF001
+        self._settle_checkouts(out_sessions, history_fields, passive=passive)
         if notify and not in_quiet:
             reach.maybe_reach_nudge(config, state, out_sessions, now=now)
-        source = self.overlays
         declarations: dict[tuple[str, str], dict[str, str]] = getattr(
-            source, "parent_declarations", dict
+            self.overlays, "parent_declarations", dict
         )()
         declared_sessions.attach(out_sessions, declarations, config=config, now=now)
         board_rows._attach_cached_goals(config, out_sessions)  # noqa: SLF001
@@ -881,6 +889,28 @@ class Application:
             if str(session["harness"]) not in runtime_events.IDENTITY_NORMALIZERS:
                 session["acquisition"] = runtime_events.ACQUISITION_SCAN
 
+    def _settle_checkouts(
+        self, out_sessions: list[Session], fields: dict[str, Any], *, passive: bool
+    ) -> None:
+        """Keep the file names of published rows alone, then ask for their next readings.
+
+        On any collection but a passive one, a hook event's included. `reread_git` decides which
+        readings are due.
+        """
+        published = {(row["harness"], row["sid"]) for row in out_sessions}
+        named = [
+            entry
+            for entry in fields.pop("checkout_files", ())
+            if (entry["harness"], entry["sid"]) in published
+        ]
+        if named:
+            fields["checkout_files"] = named
+        if passive or self.overlays is None:
+            return
+        for session in out_sessions:
+            if session["git_reading"] is not None:
+                self.overlays.reread_git(str(session["harness"]), str(session["sid"]))
+
     def _attach_command_reports(self, out_sessions: list[Session]) -> dict[str, Any]:
         enabled = self.config.irreversible_enabled and self.overlays is not None
         reports = self.overlays.command_reports() if enabled and self.overlays is not None else []
@@ -932,6 +962,7 @@ class Application:
         # Once per collection, like the delivery record, and after the branch
         # above so --no-events never opens the file.
         stored_ends = runtime_ends.restored(runtime_ends.load(self.config))
+        named: list[dict[str, Any]] = []
         for session in out_sessions:
             harness, sid = str(session["harness"]), str(session["sid"])
             overlays = source.overlays_for(harness, sid)
@@ -978,6 +1009,7 @@ class Application:
                     # mark above is: a reading taken at a session end must still
                     # lose to any overlay saying the session is alive again.
                     git=None if git is None else (git.dirty, git.changed),
+                    git_reading=None if git is None else git.published(),
                 )
                 if harness in {"pi", "opencode"} and patch.get("state") == "needs_input":
                     since = patch.get("blocked_since")
@@ -988,6 +1020,7 @@ class Application:
                         patch["state_detail"] = f"Waiting for input · {duration}"
                 self._note_dispute(session, patch, overlays, now=now)
                 runtime_events.apply_patch(session, board_rows._keep_wait_detail(session, patch))  # noqa: SLF001
+                _name_files(named, session, git)
                 board_rows._settle_stopped_session(session)  # noqa: SLF001
                 if (
                     harness in {"pi", "opencode"}
@@ -1007,7 +1040,8 @@ class Application:
         with self.state.dispute_lock:
             for key in [k for k in self.state.dispute_episodes if k not in collected]:
                 del self.state.dispute_episodes[key]
-        return self._history_fields(out_sessions, now=now)
+        history = self._history_fields(out_sessions, now=now)
+        return {**history, "checkout_files": named} if named else history
 
     def _restored_end(self, activity: float, stored: float) -> float:
         """A session end an earlier run of this board observed, or 0.0.

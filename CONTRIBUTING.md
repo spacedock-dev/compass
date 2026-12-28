@@ -469,8 +469,8 @@ citation check in `frontend/test/docCitations.test.ts` fails when a cited headin
 
 The macOS jobs [never hold a merge](AGENTS.md#optional-macos-jobs), so run such a change on a Mac
 yourself if you can. They run only for a change on the reviewed platform-sensitive list in
-`scripts/ci_scope.py` (the launchers, the exit watch, the daemon, file locks, notifications, the
-development server, Terminal automation and their tests, the timing bounds that failed only on
+`scripts/ci_scope.py` (the launchers, the exit watch, the daemon, file locks, the private folder a
+model call starts in, notifications, the development server, Terminal automation and their tests, the timing bounds that failed only on
 macOS runners, the shared test config, and the toolchain and dependency pins), for the gate's own
 wiring, and for a path the detector does not recognise. The merge queue skips the macOS and Python
 3.15 portability legs. The queue runs the Python 3.12 floor when it is the entry's only Python

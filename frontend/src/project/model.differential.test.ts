@@ -1,4 +1,5 @@
 import { recordedSessionStatus } from '../../test/recordedSessionStatus';
+import { recordedEntryNoun } from '../../test/entry_departure';
 import { recordedLocationNotes } from '../../test/location_departure';
 import { describe, expect, it } from 'vitest';
 import { instructionSourceDeviation } from '../../test/projectWordDeviation';
@@ -30,7 +31,7 @@ describe('the project model reads as the legacy model does', () => {
         const at = `seed ${String(seed)} ${JSON.stringify(label)}`;
         const check = (name: string, left: unknown, right: unknown) => {
           const found = firstDifference(
-            canonical(recordedSessionStatus(recordedLocationNotes(left))),
+            canonical(recordedEntryNoun(recordedSessionStatus(recordedLocationNotes(left)))),
             canonical(recordedSessionStatus(recordedLocationNotes(right))),
           );
           if (found) failures.push(`${at} ${name}: ${found}`);

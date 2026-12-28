@@ -1,5 +1,6 @@
 import { nextNumber } from '../api/bootstrap';
 import { isRecord, promptCopied, promptHeld, type Row } from '../observed';
+import { withoutTitleMarks } from '../observed/values';
 
 /* The slice of the Intent step's semantics that a session row reads, and nothing the editor owns. The
    Intent step owns the goal box, the adopted-prompt menu and every held draft; a row only has to say what
@@ -106,7 +107,8 @@ export function assignmentOf(source: Row | undefined): string {
   const assignment = sessionInstruction(source, 'asked');
   const text = assignment ? String(assignment['text'] || '').trim() : '';
   const title = String(source?.['title'] || source?.['last_prompt'] || '').trim();
-  return text && text !== title ? text : '';
+  const repeats = title && withoutTitleMarks(text) === withoutTitleMarks(title);
+  return repeats ? '' : text;
 }
 
 export interface PromptCandidate {
@@ -115,6 +117,11 @@ export interface PromptCandidate {
   readonly source: string;
   /** The words are an excerpt of the prompt: the server's `first_prompt_cut`, absent from an older one. */
   readonly cut?: boolean;
+}
+
+/* The newest Codex prompt with the marks its title drops: the server's `latest_codex_words`. */
+function latestCodexWords(session: Row): string {
+  return String(session['title_prompt'] || session['title'] || '');
 }
 
 export function canVerifyLatestPrompt(session: Row): boolean {
@@ -135,7 +142,7 @@ function verifiedLatestPrompt(session: Row, proof: unknown): PromptCandidate | n
   const at = nextNumber(proof['at']);
   const text = proof['text'];
   return typeof text === 'string' &&
-    text === session['title'] &&
+    text === latestCodexWords(session) &&
     proof['displayed_at'] === session['prompt_at'] &&
     proof['hold_version'] === session['codex_hold_version'] &&
     at !== null &&
@@ -165,7 +172,7 @@ export function promptCandidate(
       at = nextNumber(asked['at']);
     }
   } else if (session['prompt_states_work'] === true && !promptHeld(session, 'title')) {
-    text = String(session['title'] || '');
+    text = latestCodexWords(session);
     at = nextNumber(session['prompt_at']);
   }
   if (source === 'latest-prompt' && !text) return verifiedLatestPrompt(session, latestProof);

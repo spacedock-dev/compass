@@ -31,6 +31,15 @@ _EXPLANATION_WORDS: Final = frozenset(
     | _MASK_AUTH_WORDS
 )
 
+# Grammar, never a word someone picks for a passphrase, so one alone says nothing about the
+# prompt or passphrase it came from. As typed mid-sentence and opening one, and no other casing.
+# docs/design-redaction.md#small-words-in-an-explanation
+_SMALL_WORDS: Final = frozenset(
+    form
+    for word in ("with", "from", "this", "that", "have", "into")
+    for form in (word, word.capitalize())
+)
+
 
 class MaskedValues(frozenset[str]):
     """The values a call or a session masked. `added` holds those of request headers, which are
@@ -82,6 +91,28 @@ def _credentials(values: Iterable[str]) -> set[str]:
             ):
                 keep.add(piece)
     return keep
+
+
+def explanation_small_words(values: Iterable[str]) -> frozenset[str]:
+    """The small words an explanation may show though a masked value holds them.
+
+    Only a word inside a longer value that `explanation_values` keeps whole. It is left out where it
+    can be the credential: a value of its own, quoted or not, the first word of a value (a nested
+    command's value runs on past its password), or the word after an auth scheme. It is also left
+    out where every other word of the value is listed or too short to search for, because then
+    nothing else would stay masked.
+    """
+    inside: set[str] = set()
+    alone: set[str] = set()
+    for value in values:
+        pieces = [piece.strip("'\"") for piece in value.split()]
+        if any(len(piece) >= SCRUB_MIN_CHARS and piece not in _SMALL_WORDS for piece in pieces):
+            for before, piece in itertools.pairwise(["", *pieces]):
+                credential = not before or before.lower() in _MASK_AUTH_WORDS
+                (alone if credential else inside).add(piece)
+        else:
+            alone.update(pieces)
+    return _SMALL_WORDS & inside - alone
 
 
 class Scrubbed(NamedTuple):
@@ -189,8 +220,16 @@ def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = Fa
     return Scrubbed(rows.HEADERS.cover(shown, source, echoed=echoed.text), complete=True)
 
 
-def _base_scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
-    spellings = set().union(*map(_spellings, values))
+def _base_scrub(
+    text: str, values: Iterable[str], *, prose: bool = False, skip: frozenset[str] = frozenset()
+) -> Scrubbed:
+    """`scrub` without the `added` list.
+
+    A word in `skip` is not searched for on its own. That can show more than the word: a passphrase
+    typed without its spaces is found as a run of its words, and the run breaks where one is
+    missing. The caller compares the result with a scrub that skips nothing.
+    """
+    spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))
     if not spellings:
         return Scrubbed(text, complete=True)
     if sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX:

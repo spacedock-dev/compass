@@ -32,6 +32,15 @@ export function identityPart(value: unknown): string {
   return String(value || '');
 }
 
+/* A prompt line without the Markdown marks its session's title drops (`prompt_words._plain_words`), so the
+   two can be compared. Every code mark goes, because a cut line can hold one half of a pair. */
+export function withoutTitleMarks(value: string): string {
+  return value
+    .replace(/^#{1,6} /, '')
+    .replaceAll('`', '')
+    .trim();
+}
+
 export function records(value: unknown): Row[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }

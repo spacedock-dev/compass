@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attentionBoard } from '../../test/attention_boards';
 import { projectStatusBoard } from '../../test/project_boards';
@@ -167,7 +167,9 @@ describe('the four queues', () => {
     const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
     Object.assign(gate, { loop: { errors: 4, tool: 'Bash', recovered: true } });
     await open(board);
-    expect(document.body.textContent).toContain('Bash failed 4 times · Later calls worked');
+    expect(document.body.textContent).toContain(
+      '4 tool calls failed in a row, most recently Bash · Later calls worked',
+    );
   });
 
   it.each([
@@ -177,16 +179,120 @@ describe('the four queues', () => {
       { errors: 4, together: true, recovered: true },
       '4 failed tries in a row · Later calls worked',
     ],
-    [{ errors: 4, failures: 4, together: true, tool: 'Bash' }, 'Bash failed 4 times'],
-    [{ errors: 4, failures: 9, together: true, tool: 'Bash' }, 'Bash failed 9 times'],
-    [{ errors: 4, tool: 'Bash' }, 'Bash failed 4 times'],
+    // Sent together, so the calls were not one after another.
+    [
+      { errors: 4, failures: 4, together: true, tool: 'Bash' },
+      '4 tool calls failed, most recently Bash',
+    ],
+    [
+      { errors: 4, failures: 9, together: true, tool: 'Bash' },
+      '9 tool calls failed, most recently Bash. The longest run was 4 tries in a row',
+    ],
+    [{ errors: 4, tool: 'Bash' }, '4 tool calls failed in a row, most recently Bash'],
+    // The turn's failures came from different tools, so the count is charged to none of them.
+    [
+      { errors: 5, failures: 8, tool: 'Read' },
+      '8 tool calls failed, most recently Read. The longest run was 5 in a row',
+    ],
+    [{ errors: 1, failures: 7, tool: 'Read' }, '7 tool calls failed, most recently Read'],
+    [{ errors: 1 }, '1 tool call failed'],
   ])('claims a count of calls only where one is known: %o', async (loop, words) => {
     const board = attentionBoard() as { sessions: Record<string, unknown>[] };
     const gate = board.sessions.find((row) => row['sid'] === 'gate-1') as Record<string, unknown>;
     Object.assign(gate, { loop });
     await open(board);
-    expect(document.body.textContent).toContain(words);
-    if (!words.startsWith('Bash')) expect(document.body.textContent).not.toMatch(/failed 4 times/);
+    const said = document.querySelector(
+      '[data-next-attention-subject="session:[\\"claude\\",\\"gate-1\\"]"]',
+    )?.textContent;
+    expect(said).toContain(words);
+    if (!words.includes('call')) expect(said).not.toMatch(/tool calls? failed/);
+    expect(said).not.toMatch(/(Bash|Read) failed \d/);
+    if (!words.includes('longest')) expect(said).not.toContain('longest run');
+    if (!words.includes('calls failed in a row'))
+      expect(said).not.toContain('call failed in a row');
+  });
+
+  it('words a listed failure run one way, on its row and in its technical details', async () => {
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        {
+          harness: 'claude',
+          project: 'P',
+          sid: 'f',
+          state: 'working',
+          loop: { errors: 5, tool: 'Bash' },
+        },
+      ],
+    });
+    const row = section('risk')?.querySelector('article') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Show technical details' }));
+    expect(
+      within(row).getAllByText('5 tool calls failed in a row, most recently Bash.').length,
+    ).toBeGreaterThan(1);
+    expect(row.textContent).not.toContain('tool failures in a row');
+  });
+
+  it('holds Compass’s own sentences to plain wording and leaves file names as published', async () => {
+    const session = { harness: 'claude', project: 'P' };
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        { ...session, sid: 'f', state: 'working', loop: { errors: 5 } },
+        { ...session, sid: 'd', state: 'idle', ended_at: 999_000, dirty: true, changed: 2 },
+      ],
+    });
+    const line = (sid: string) =>
+      document.querySelector(
+        `[data-next-attention-subject="session:[\\"claude\\",\\"${sid}\\"]"] .next-attention-risk-observation > p`,
+      );
+    expect(line('d')?.hasAttribute('data-authored')).toBe(true);
+    expect(line('f')?.hasAttribute('data-authored')).toBe(false);
+  });
+
+  it('keeps a stopped session’s changes and file names on its row, under the reason', async () => {
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        {
+          harness: 'claude',
+          project: 'P',
+          sid: 's',
+          state: 'idle',
+          finished_at: 999_000,
+          loop: { errors: 5, tool: 'Bash' },
+          dirty: true,
+          changed: 3,
+          checkout_names: ['src/retry.ts', 'src/worker.ts'],
+        },
+      ],
+    });
+    const row = section('risk')?.querySelector('article') as HTMLElement;
+    const lines = [...row.querySelectorAll('.next-attention-risk-observation > p')];
+    expect(lines.map((line) => [line.textContent, line.hasAttribute('data-authored')])).toEqual([
+      ['5 tool calls failed in a row, most recently Bash.', false],
+      ['3 changes: src/retry.ts, src/worker.ts and 1 more', true],
+    ]);
+  });
+
+  it('holds the shared-label sentence to plain wording, since Compass wrote all of it', async () => {
+    const twin = {
+      harness: 'claude',
+      project: 'shared',
+      project_identity_source: 'working directory path',
+      state: 'idle',
+      finished_at: 999_000,
+    };
+    await open({
+      generated: 1_000_000,
+      sessions: [
+        { ...twin, sid: 's1', project_key: 'path:one' },
+        { ...twin, sid: 's2', project_key: 'path:two' },
+      ],
+    });
+    const line = section('risk')?.querySelector('.next-attention-risk-observation > p');
+    expect(line?.textContent).toContain('share this display label');
+    expect(line?.hasAttribute('data-authored')).toBe(false);
   });
 
   it('keeps a lower-priority signal on the subject that outranks it, labelled, rather than erasing it', async () => {
@@ -207,7 +313,7 @@ describe('the four queues', () => {
       'Repeated tool failures',
     );
     expect(subject.textContent).toContain(
-      'Repeated tool failures: Bash failed 4 times, nothing succeeded',
+      'Repeated tool failures: 4 tool calls failed, most recently Bash, and nothing succeeded. The longest run was 2 in a row',
     );
     expect(subject.querySelector('[data-layer="technical"]')?.textContent).toContain(
       'Sources disagree',
@@ -279,11 +385,10 @@ describe('published times on the board', () => {
     const observation = document.querySelector(
       '[data-next-attention-kind="quiet-launch"] .next-attention-risk-observation > p',
     );
-    expect(observation?.textContent).toContain('2 recorded launches');
     expect(observation?.textContent).toContain(
-      "1 of this session's launches has no recorded completion",
+      '1 background task this session started has no recorded end.',
     );
-    expect(observation?.textContent).toContain('Latest launch 6 minutes ago');
+    expect(document.body.textContent).not.toContain('latest one started');
   });
 
   it('shows how long an unowned request has waited even without the board clock', async () => {

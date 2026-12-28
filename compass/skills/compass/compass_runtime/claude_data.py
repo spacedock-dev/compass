@@ -234,7 +234,7 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
         # Behind the `ai-title` check: a generated name is the session's identity and stays.
         goal = session_goals.session_goal(config, state, path)
         if goal is not None:
-            title = prompt_words.prompt_title(config, goal["text"])
+            title = prompt_words.prompt_title(config, goal["text"], plain=True)
     if title is None:
         title = _prompt_title(config, state, path)
 
@@ -280,7 +280,7 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 prompt = records.extract_text(records.message_dict(record).get("content")).strip()
                 if not _prompt_names_session(prompt):
                     continue
-                candidate = prompt_words.prompt_title(config, prompt)
+                candidate = prompt_words.prompt_title(config, prompt, plain=True)
                 # The opener of a goal no longer held names nothing; the next prompt does.
                 # Only when no held goal is authoritative: a read that started mid-file and saw
                 # no goal event may have missed a set, so the opener stays as the last resort.
@@ -288,6 +288,8 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 if harness_prompts.compass_command(prompt) or (
                     candidate
                     and candidate.split()[0] == "/goal"
+                    # A prompt that only quotes the command reads `/goal` once its marks go.
+                    and not prompt.startswith(("`", "#"))
                     and session_goals.goal_history_known(state, path)
                 ):
                     continue

@@ -294,6 +294,9 @@ class EndsSource:
     def finished_at(self, *_: str) -> float:
         return 0.0
 
+    def reread_git(self, harness: str, sid: str) -> None:
+        del harness, sid
+
     def git_for(self, *_: str) -> None:
         return None
 

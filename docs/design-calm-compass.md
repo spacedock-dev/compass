@@ -323,6 +323,8 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Quiet | Idle | The observed turn-end state | Ended or a scan-only absence | Projects uses No recent activity |
 | Ended | Finished, Finished cleanly | End evidence and any observed outcome | A turn end or proof of success | Ready to wrap up requires a clean end |
 | Worth a look | At risk | The underlying warning or end evidence | A session state or progress level | Shows as a flag on a state |
+| Background work with no recent activity | Quiet delegated launch | Unpaired delegated launches and how long nothing was recorded | A process check or a failure | Needs you, the session page and Sessions |
+| {count} changes | {count} changed entries | Lines of `git status --porcelain`, one of which may be an untracked folder | A count of changed files | Needs you, the session page, Sessions and the terminal |
 | Ready to wrap up | Close the loop | The observed end and outcome | Worth a look | Needs you badge excludes this section |
 | On track | None or low | `none_or_low` | Proof of completion or Can't tell | Session card and header, with meter and Help explaining it |
 | Slightly off course | Medium | `medium` | Off course or a live estimate on a row | Row pill requires a stored departure |
@@ -747,6 +749,7 @@ rulings govern where they change an earlier decision.
 | [DRC-5503](https://linear.app/recce/issue/DRC-5503) | Where the glossary applies. | [Owner ruling, 2026-11-22](#drc-5503-owner-ruling-2026-11-22) |
 | [DRC-5506](https://linear.app/recce/issue/DRC-5506) | Remove the 26 real-data captures from main. | [Owner ruling, 2026-11-22](#drc-5506-owner-ruling-2026-11-22) |
 | [DRC-5531](https://linear.app/recce/issue/DRC-5531) | Ship four whole slices and keep fix releases moving. | [Owner ruling, 2026-11-22](#drc-5531-owner-ruling-2026-11-22) |
+| #2012 | A listed session says why on its page, in a card. | [Owner ruling, 2026-12-28](#2012-owner-ruling-2026-12-28) |
 
 ### DRC-5473 Owner ruling, 2026-11-22
 
@@ -1050,6 +1053,25 @@ The [DRC-5500 follow-up](#drc-5500-owner-follow-up-ruling-2026-11-22) closes the
 > Fix releases keep shipping throughout. Between slices, pages not yet rebuilt may show the new palette over their old layouts; that is accepted. DRC-5515 does not land on its own: it lands as part of slice 1.
 >
 > The project overview's How this ships section is updated to these slices. DRC-5523 records the ruling in the Calm Compass record.
+
+### #2012 Owner ruling, 2026-12-28
+
+A session that "Needs you" lists says why on its own page. The owner chose between two prototypes.
+
+* **A card, not lines under the title.** The reason is a card at the top of the right column, built
+  like the cards beside it. Lines under the title looked half-finished. On a phone the right column
+  falls below the goal, so the card comes before the Goal card there, on screen and in reading order.
+* **Two reasons share the one card.** The reason that lists the session comes first and is the only
+  orange one.
+* **No Dismiss on the session page.** Dismissing takes the session off the board, which would empty
+  the page the reader is on.
+* **Plain words.** "Quiet delegated launch" became "Background work with no recent activity". The
+  first layer does not say "delegated", "launch" or "entries". The uncommitted count reads "3
+  changes": `git status` lines are not always files.
+
+The row and the card read one list from one selector, so they share their words and leave together.
+A waiting question adds no card, because the page leads with it, and neither does a session under
+Ready to wrap up.
 
 ## Screenshot evidence policy
 

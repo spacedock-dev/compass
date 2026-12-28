@@ -25,7 +25,7 @@ config, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_COUNT`. This key override closes all
 other operator configuration, including ignore and filter rules, remains in effect. Clean means
 no porcelain entries under these rules, not discovery of ignored content.
 
-Two things about how it is spawned are part of the boundary rather than details of it.
+Two things about how it is spawned are part of the boundary.
 
 **The executable is resolved, not looked up by the child.** `git` above is the name the contract
 prints; what runs is an absolute path resolved once against a PATH the probe controls. Measured
@@ -36,8 +36,8 @@ than position: a leading `.`, a leading empty element, an interior empty element
 all hijacked, and trailing forms did not.
 
 Every non-absolute PATH element is dropped, and the resolution refuses a relative answer as well.
-Both ends, not either: the first version of this dropped a named pair, the empty element and `.`,
-which reads like the whole property and was not. Measured 2026-09-07, a bare `relbin` survived that
+Both ends, not either: the first version dropped only a named pair, the empty element and `.`.
+Measured 2026-09-07, a bare `relbin` survived that
 filter, and then the two directories parted company: the resolver validated a `git` under the
 dashboard's own working directory while the child resolved the same relative string against the
 directory being probed, which is session-supplied. It published seven changed entries for a
@@ -89,17 +89,16 @@ rather than git writing on the probe's behalf.
 executed by one probe, with the flag present. That half is not clone-portable, and there the
 comparison with `core.fsmonitor` holds: both need the inspected repository's own config to name a
 program. The comparison does **not** extend to the git-lfs case above, where committed content plus
-a ubiquitous global install is the whole precondition. The two are kept apart here because blurring
-them is what made the first version of this section wrong.
+a ubiquitous global install is the whole precondition.
 
 The trigger is a tracked path matching a filter attribute whose content git must hash, and **it does
 not require a modified file.** A tree git itself reports clean invoked the driver on each of three
 consecutive probes, because the racy-clean state that makes git hash the path is exactly what
-`--no-optional-locks` declines to clear. So this recurs rather than happening once. What genuinely
+`--no-optional-locks` declines to clear. So this recurs. What genuinely
 reaches nothing is a repository with no matching tracked path: the attribute on its own, with
 nothing it applies to, installed and ran nothing, measured.
 
-No flag closes it, and this was looked for rather than assumed. `--attr-source` and
+No flag closes it. `--attr-source` and
 `GIT_ATTR_SOURCE` pointed at the empty tree do suppress the driver, and on a real git-lfs
 repository they then report a merely-touched pointer file as modified, so the answer stops being
 true. Clearing the driver with `-c filter.lfs.clean= -c filter.lfs.process=` makes git fail the
@@ -117,9 +116,9 @@ cannot be armed, so the Linux and Windows arms are unmeasured rather than verifi
 `git status` discovers repository metadata by walking upward from the directory it runs in. The
 probe passes the session's own working directory as cwd and passes nothing that bounds the walk.
 With an ordinary `.git` directory and no working-tree redirection, it answers about the containing
-repository. That walk has two outcomes, and only one of them is what a reader wants.
+repository.
 
-The common outcome is the right one, and it is why the feature is useful at all. A session working
+The common outcome is the right one. A session working
 in `repo/src/components` gets `repo`'s reading, which is the answer to whether that session left
 work behind. Measured 2026-09-07 against this tree: a probe at a dirty repository's root and a probe
 three levels inside it published an identical `dirty=True, changed=3`, while a directory with no
@@ -132,15 +131,14 @@ checked out at `$HOME` can reach this. It is not reachable on the machine these 
 taken on, where `git -C "$HOME" rev-parse --show-toplevel` finds no repository at all, and that is a
 fact about one machine rather than a property of the design.
 
-Decided 2026-09-07, and recorded rather than fixed. Three measurements settled it, and
-the first is the one to read before proposing anything here:
+Decided 2026-09-07, and recorded rather than fixed. Three measurements settled it:
 
-- The confinement this was originally filed with does not work. `GIT_CEILING_DIRECTORIES` set to the
+- The confinement originally proposed does not work. `GIT_CEILING_DIRECTORIES` set to the
   probed directory changed nothing in either arm: the probe three levels inside the repository still
   published the parent's `dirty=True, changed=3`, identical to the same probe with no ceiling set.
   Only a ceiling at the probed directory's parent changes the outcome, and that publishes `null` for
-  any session not sitting exactly at a repository root. So this is not a fix that was weighed and
-  declined on cost. It was measured not to do the thing it was proposed to do.
+  any session not sitting exactly at a repository root. It was measured not to do the thing it was
+  proposed to do.
 - Confining the walk costs a reading people rely on. Of 48 recorded session directories still
   present on the machine measured, 30 sat at a repository root, 10 inside a repository below its
   root, and 8 in no repository at all. A parent ceiling would blank one in four of the
@@ -151,9 +149,8 @@ the first is the one to read before proposing anything here:
   there is no probe.
 
 So the trade was a common correct reading against a hazard nobody here can currently reach, and the
-ruling keeps the reading. What it costs a reader is written down rather than left to be discovered: a
-git reading names a session's directory, but the repository git discovers may be an unrelated
-ancestor such as `$HOME`.
+ruling keeps the reading. The cost: a git reading names a session's directory, but the repository git
+discovers may be an unrelated ancestor such as `$HOME`.
 
 **Local metadata can also select a different working tree.** Git can read
 `core.worktree` from the discovered `.git/config` and compare another directory's contents against
@@ -166,15 +163,36 @@ metadata left the reading clean, while an untracked file beside the gitfile made
 selection and working-tree redirection are separate mechanisms. The probe retains its one-command
 design and does not confine either one.
 
-What the probe publishes, per session, is two fields and nothing else:
+What the probe publishes, per session, is `dirty`, `changed`, `git_reading` (`read_at`, `state`) and,
+for a reader on this computer, up to three names. `null` means no reading is available: never
+attempted or refused, no usable result, or retired after resumed work. It does not mean clean. Most
+harnesses emit no `session_ended`, so most rows carry `null`. `changed` counts porcelain entries rather than files: a new directory of three files is one entry. `state` is `read`, `unreadable` (the counts date
+from `read_at`) or `gone` (the checkout is not there; `dirty` and `changed` are `null`, and nothing
+is said about the changes).
 
-    {dirty: bool | None, changed: int | None}
+### Reading a listed checkout again
 
-Both fields are nullable, and `null` means no reading available: never attempted (including refused),
-attempted without a usable result, or retired after resumed work. It makes no clean-tree inference.
-The probe fires on `session_ended`, and most harnesses do not emit that event today, so most rows
-carry `null`. `changed` counts porcelain entries rather than files: git collapses an untracked
-directory into a single entry, so a new directory holding three files is one entry, not three.
+A session that ended with uncommitted work is read again whenever the board is collected, a hook
+event's collection included (a passive read starts nothing), at most once a minute per session and
+four at once, off the request. One whose end read clean never is. A later clean or `gone` does
+not stop it: a stash can be popped, a disk can come back.
+
+File status is compared before and after. The same command and environment run at the first
+repository's root only while that repository is there. `gone` means its folder is missing or
+replaced on a mounted disk, and git records no other existing folder for that worktree. Any
+other doubt reads `unreadable` and shows the last counts that saw work. An answer from before the
+session resumed or ended again is dropped.
+
+### File names
+
+The first three porcelain entries are named (a rename by its new name), decoded, with credential
+shapes masked, control characters replaced, and cut to 80 characters. They are published for listed
+sessions under a top-level `checkout_files` key, never on a session row, which model prompts are
+built from.
+`/api/data` omits the key for any reader that is not a direct loopback peer, a signed-in one included.
+No prompt Compass builds carries a name. `--sessions` prints them, so a session that runs it
+through the skill sees them, and so does its model provider, beside the titles and prompts it
+already prints.
 
 What is never read:
 
@@ -183,45 +201,32 @@ What is never read:
 - Branch and upstream state of any kind. The branch name, its tracking branch, and how far ahead or
   behind it sits are all outside this feature.
 
-Porcelain output names paths. Those pathnames are matching hints and are never echoed to
-`/api/data`, the same rule and the same wording this document applies to `cwd`.
+The only readings are on the `session_ended` edge and the re-reads above, never on a turn stop, which would put one subprocess in the repository per turn.
 
-The cadence is one-shot, on the `session_ended` edge. Never a poll, never on demand, and never on a
-turn stop: the completion stamp written when a turn stops is a different edge, and probing there
-would put one subprocess in the user's repository per turn for the life of the session.
+One edge per session does not bound how many probes run at once: the event budget still allowed 240
+live probes per harness, 960 across the four event sources. So a session already being probed is refused a second probe, and the process holds at most 32 in flight across every harness.
 
-The cadence is not a bound on how many probes run at once, and that took a second gate. One edge per
-session at most once each still allowed 240 live probes per harness and 960 across the four event
-sources, because the event budget refills for the whole of a probe's ten seconds, and each one is a
-real `git status` in a real repository. So a session already being probed is refused a second probe,
-and the process holds at most 32 in flight across every harness.
-
-The two gates cost different things, and only one of them costs a stale reading. A session refused
-because its own probe is already running keeps the reading that probe produces, which can be up to
-ten seconds old and stays until another session end arrives. A session refused by the ceiling
-publishes no reading at all: no first probe ran for it, and releasing a slot re-dispatches nothing.
-There is no automatic recovery without another eligible end event. Measured with the ceiling set
-to 2 and four distinct ends: after every in-flight probe drained and collection ran, the two probed
-sessions read `dirty=True, changed=5`, both refused ones read null, and the dispatch count stayed
-at 2. Redelivering `session_ended` for a refused key in the same process dispatched a third probe
-and supplied its reading. The decision to retain refusal is recorded in
+A session refused because its own probe is running keeps that probe's reading. A session refused by the ceiling publishes no reading at all until another eligible end event: releasing a slot re-dispatches nothing.
+Measured with the ceiling at 2 and four ends, the two probed sessions read `dirty=True, changed=5`,
+the two refused ones read null, and redelivering `session_ended` for a refused key dispatched a
+third probe. Retaining refusal is recorded in
 [N-9's rejected list](../design-needs-input.md#n-9-idle-was-two-situations-and-only-an-event-can-separate-them).
 
-The off switch is `--no-git`. The probe is on by default and that flag turns it off. It mirrors
-`--no-spacedock` at every one of that flag's sites, including the branch that forwards flags to a
-respawned daemon, so a restart cannot re-enable a probe the user disabled. With the probe off no
-git command runs at all, and both fields stay `null`.
+The off switch is `--no-git`. It is on by default, and the flag is forwarded to a respawned daemon like
+`--no-spacedock`, so a restart cannot re-enable a probe the user disabled. With the probe off no
+git command runs at all, and the three fields stay `null`.
 
 A violation of any boundary in this section is a security bug: a git command other than the one
 above, any of its fixed options dropped, a read of file contents or diffs or branch state, a pathname
-reaching a response, a probe on any edge but session end, a probe while the feature is off, an
+reaching a response other than the masked names above, one reaching a reader that is not on this
+computer or a prompt Compass builds, a probe other than at session end or the bounded re-read above,
+a probe while the feature is off, an
 executable taken from anywhere but the resolved absolute path, a reading published about any
 repository but the one git discovers from the directory it names, subject to the metadata and
 working-tree selection described above, or any write inside the user's repository
 that Compass's own argv could have prevented.
 
-Two of those clauses are narrower than they read, and both narrowings are the residuals above rather
-than relaxations. A filter driver the inspected repository configured for itself may write where it
+Two of those clauses are narrower than they read, by the residuals above. A filter driver the inspected repository configured for itself may write where it
 likes, and no argv Compass can pass stops it; what the argv must prevent, and now does, is git
 writing on the probe's behalf. And the reading clause says repository rather than directory on
 purpose: git's discovery normally selects the containing repository, which is the correct answer

@@ -1,3 +1,4 @@
+import { CHECKOUT_GONE, checkoutGone, checkoutText } from '../observed/checkout';
 import { nextNumber } from '../api/bootstrap';
 import { type BoardRisk, delegatedWork, isRecord, promptCopied, type Row } from '../observed';
 import { UNCONFIRMED_WAIT_NOTE } from '../observed/session';
@@ -26,7 +27,7 @@ export const KIND_LABELS = new Map<string, string>([
   ['long-turn', 'Long-running turn'],
   ['collision', 'Label shared across locations'],
   ['checkout', 'Concurrent sessions in one checkout'],
-  ['quiet-launch', 'Quiet delegated launch'],
+  ['quiet-launch', 'Background work with no recent activity'],
   ['stop-dirty', 'Stop observed with uncommitted work'],
   ['stop-clean', 'Stop observed; git state clean'],
   ['stop-unknown', 'Stop observed; git state not measured'],
@@ -140,18 +141,19 @@ function attributionNow(detail: Signal['detail'], generated: number | null): str
 
 /* Shared by the stop and end kinds because the git half of the sentence is the same reading either way;
    only what happened to the session differs. */
-function closeText(kind: string, detail: Signal['detail']): string {
-  if (kind.endsWith('-dirty')) {
-    return Number.isInteger(detail.changedEntries)
-      ? `${String(detail.changedEntries)} changed entries`
-      : 'Uncommitted work observed';
-  }
+function closeText(kind: string, detail: Signal['detail'], generated: number | null): string {
+  if (kind.endsWith('-dirty'))
+    return checkoutText(
+      detail.checkout ?? { changed: detail.changedEntries ?? undefined },
+      generated,
+    );
+  if (checkoutGone(detail.checkout ?? {})) return CHECKOUT_GONE;
   if (kind.endsWith('-clean')) return 'Git state reported clean';
   return 'Git state was not measured';
 }
 
-export function dirtyEndText(detail: Signal['detail']): string {
-  return `${kindLabel('end-dirty')}: ${closeText('end-dirty', detail)}`;
+export function dirtyEndText(detail: Signal['detail'], generated: number | null): string {
+  return `${kindLabel('end-dirty')}: ${closeText('end-dirty', detail, generated)}`;
 }
 
 export interface NowRow {
@@ -163,6 +165,31 @@ export function inputNow(session: Row | null): NowRow {
   const text = String(session?.['state_detail'] || '').trim() || 'Needs-input state reported';
   const note = session?.['wait_unconfirmed'] ? expandDurationUnits(UNCONFIRMED_WAIT_NOTE) : '';
   return { text, note };
+}
+
+/* The record keeps only the last failing tool, so the count is never charged to it: a turn's failures
+   can come from several tools. The longest run is said when it is smaller than the total. */
+export function loopNow(detail: Signal['detail']): NowRow {
+  const tool = text(detail.tool).trim();
+  const recent = tool ? `, most recently ${tool}` : '';
+  const note = detail.recovered === true ? 'Later calls worked' : '';
+  const run = detail.errors as number;
+  // Calls sent together are one try, and with no turn total the run of tries is all there is.
+  if (detail.triesOnly === true) {
+    const tries = `${String(run)} failed tries in a row`;
+    return { text: tool ? `${tries} (most recently ${tool})` : tries, note };
+  }
+  // The model passes the turn total only where it is bigger than the peak run.
+  const split = detail.failures != null;
+  const total = detail.failures ?? run;
+  const calls = `${String(total)} tool ${total === 1 ? 'call' : 'calls'} failed`;
+  const inARow = !split && detail.together !== true && total > 1 ? ' in a row' : '';
+  const barren = detail.barren === true ? ', and nothing succeeded' : '';
+  const longest =
+    split && run > 1
+      ? `. The longest run was ${String(run)}${detail.together ? ' tries' : ''} in a row`
+      : '';
+  return { text: `${calls}${inARow}${recent}${barren}${longest}`, note };
 }
 
 function signalNow(signal: Signal, subject: Subject, model: AttentionModel): NowRow {
@@ -178,25 +205,7 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
   if (signal.kind === 'attribution') {
     return { text: attributionNow(detail, model.generated), note: '' };
   }
-  if (signal.kind === 'loop') {
-    const tool = text(detail.tool).trim();
-    // The count said out loud is the turn total wherever it is bigger, because the peak run
-    // understates a turn a success split in two.
-    const count = detail.failures == null ? detail.errors : detail.failures;
-    const what = tool ? `${tool} failed` : 'Tool failures reported';
-    const note = detail.recovered === true ? 'Later calls worked' : '';
-    if (detail.triesOnly === true) {
-      const tries = `${String(detail.errors)} failed tries in a row`;
-      return { text: tool ? `${tries} (most recently ${tool})` : tries, note };
-    }
-    return {
-      text:
-        detail.barren === true
-          ? `${what} ${String(count)} times, nothing succeeded`
-          : `${what} ${String(count)} times`,
-      note,
-    };
-  }
+  if (signal.kind === 'loop') return loopNow(detail);
   if (signal.kind === 'quota') {
     /* The pace is stated beside the level whenever it was measured, because the level alone cannot say
        why a row at 34% is here and a row at 88% is not. */
@@ -232,12 +241,13 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
       note: 'Compare title, worktree, id and start time',
     };
   }
-  if (signal.kind.startsWith('stop-')) return { text: closeText(signal.kind, detail), note: '' };
+  if (signal.kind.startsWith('stop-'))
+    return { text: closeText(signal.kind, detail, model.generated), note: '' };
   if (signal.kind.startsWith('end-')) {
     /* The age of the END and never of the stop: they are different moments, and an ended row usually
        carries no stop at all. */
     const since = formatTimestamp(detail.endedAt, model.generated, { style: 'same-day-relative' });
-    const sentence = closeText(signal.kind, detail);
+    const sentence = closeText(signal.kind, detail, model.generated);
     return {
       text: since ? `${sentence} · ended ${since}` : sentence,
       note: 'This session id reported its own end',

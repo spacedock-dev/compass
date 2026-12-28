@@ -313,6 +313,10 @@ REVIEWED: Final = {
     ),
     "prompt_words.py:prompt_title": ("_base_title cover", COVERED),
     "prompt_words.py:bounded_title": ("_base_text _base_title cover", COVERED),
+    "prompt_words.py:_plain_words": (
+        "_base_secrets",
+        "Older readings only, for `_base_title`, whose every caller covers.",
+    ),
     "prompt_words.py:_base_title": (
         "_PROMPT_TAG_RE _base_secrets*2 _command_argument",
         "Older readings only. Every caller covers its own answer.",
@@ -346,6 +350,10 @@ REVIEWED: Final = {
     "reading_prompt.py:_newest_final": ("_base_field _base_text cover", COVERED),
     "reading_prompt.py:build_prompt": ("_field_text*2", FIELDS),
     "reading_verdict.py:_resolve_one": ("_base_scrub _base_text finished", COVERED),
+    "reading_verdict.py:_with_small_words": (
+        "_base_scrub _base_text",
+        "Older readings only, for `_resolve_one`, which covers. The second is only compared.",
+    ),
     "record_text.py:_message_title": ("_base_direction _base_text _semantic_line cover", COVERED),
     "record_text.py:_message_words": ("_base_direction _base_text cover", COVERED),
     "redaction/direction.py:_direction_paths": (

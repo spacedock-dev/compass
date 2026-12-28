@@ -79,7 +79,7 @@ it.each([
     await page.settle();
     const flags = page.container.querySelectorAll('[data-next-row-worth-a-look]');
     expect(flags).toHaveLength(1);
-    expect(flags[0]?.textContent).toContain('Ended with uncommitted work (2 changed entries)');
+    expect(flags[0]?.textContent).toContain('Ended with uncommitted work (2 changes)');
     expect(
       within(flags[0]?.closest('article') as HTMLElement).getByLabelText('Ended'),
     ).toBeDefined();
@@ -111,7 +111,7 @@ it('keeps an exact request and one dirty-end fact when the same session counts a
     row.querySelector('[data-next-row-worth-a-look], .next-operation-outcome--bad'),
   ).toBeNull();
   // The end and git facts are said once: the dirty end, then the one git fact it lacks.
-  expect(within(row).getByText('Ended with uncommitted work · 2 changed entries')).toBeVisible();
+  expect(within(row).getByText('Ended with uncommitted work · 2 changes')).toBeVisible();
 });
 
 it('counts the same rows in the cards, list segments and header', async () => {

@@ -449,6 +449,7 @@ def codex_instruction(
     except OSError:
         return {
             "title": None,
+            "title_prompt": None,
             "last_prompt": "",
             "instruction": None,
             "prompt_states_work": False,
@@ -468,16 +469,16 @@ def codex_instruction(
     # left for `prompt_title` to take. The bound is the cap plus one because
     # `clip` appends its ellipsis after cutting, and `safe_text` only ever
     # shortens, so this cannot truncate what rendering already bounded.
-    title = (
-        prompt_words.bounded_title(
-            config, prompt[0], harness_prompts.PROMPT_TITLE_CAP_CHARS
-        ).strip()
+    cap = harness_prompts.PROMPT_TITLE_CAP_CHARS
+    title, marked = (
+        prompt_words.bounded_title(config, prompt[0] if prompt else "", cap, plain=plain).strip()
         or None
-        if prompt
-        else None
+        for plain in (True, False)
     )
     result = {
         "title": title,
+        # The same line as the reader typed it, which is what a goal is offered from.
+        "title_prompt": marked if marked != title else None,
         # A title also exists for a bare continuation; the row must not adopt that as work.
         "prompt_states_work": bool(prompt and prompt_words.states_work(config, prompt[0])),
         "prompt_at": prompt[1] if prompt and prompt[1] > 0 else None,

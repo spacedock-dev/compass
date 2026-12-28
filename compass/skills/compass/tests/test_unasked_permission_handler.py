@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import email.message
 import io
 import json
 from email.message import Message
@@ -24,6 +25,9 @@ class UnaskedGrantHandlerTest(socket_tests.UnaskedGrantHTTPTest):
     def _board(self, port: Any) -> tuple[Any, bytes]:
         handler: Any = object.__new__(http_api._RequestHandler)
         handler.server = SimpleNamespace(application=port)
+        # A reader on this computer: the route asks before it answers.
+        handler.client_address = ("127.0.0.1", 0)
+        handler.headers = email.message.Message()
         sent: list[tuple[Any, bytes]] = []
         handler._send = mock.Mock(
             side_effect=lambda body, _ctype, **kwargs: sent.append((kwargs["headers"], body))

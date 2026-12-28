@@ -742,7 +742,8 @@ configuration is an unknown path to `ci_scope.py`, so changing it conservatively
 
 `platform` is not a lane but a switch on three of them: a macOS job runs only when its lane and
 `platform` are both on. It is on for the reviewed `PLATFORM_PATHS` in `scripts/ci_scope.py` (the
-launchers, the exit watch, the daemon, file locks, osascript notifications, the development server
+launchers, the exit watch, the daemon, file locks, the private folder a model call starts in,
+osascript notifications, the development server
 `pnpm test:dev` drives, Terminal automation and the harness drivers, and their tests; the scrub and
 footer timing bounds that failed only on the slower macOS runners; the shared test config, which takes
 `sys.platform`; and the toolchain and dependency pins the macOS legs install, whose native bindings

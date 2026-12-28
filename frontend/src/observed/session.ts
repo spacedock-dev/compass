@@ -1,3 +1,4 @@
+import { CHECKOUT_GONE, checkoutGone, checkoutText } from './checkout';
 import { nativeSession } from './native';
 import { nextNumber } from '../api/bootstrap';
 import { SESSION_ROW_WORDS, SHOWN } from '../language/glossary';
@@ -213,15 +214,13 @@ export function observeSession(
         ? ' with uncommitted work'
         : source['dirty'] === false
           ? '; git state clean'
-          : '; git state not measured')
+          : checkoutGone(source)
+            ? '; checkout no longer there'
+            : '; git state not measured')
     : '';
-  let git = '';
-  if (gitKnown) {
-    git = source['dirty'] ? 'Uncommitted work observed' : 'Git state reported clean';
-    const changed = source['changed'];
-    if (source['dirty'] && Number.isInteger(changed) && (changed as number) >= 0)
-      git = `${String(changed)} changed entries`;
-  }
+  let git = checkoutGone(source) ? CHECKOUT_GONE : '';
+  if (gitKnown)
+    git = source['dirty'] ? checkoutText(source, generated) : 'Git state reported clean';
   const sharedText = shared;
   const turn: Row = isRecord(source['turn']) ? source['turn'] : {};
   const turnElapsed = trimmed(turn['elapsed_h']);

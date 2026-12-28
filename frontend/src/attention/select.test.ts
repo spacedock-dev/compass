@@ -122,8 +122,8 @@ it('describes the recorded git entries and handles an unpublished count', () => 
   const selection = attentionSelectionFor(worthALookBoard());
   if (!selection) throw new Error('Board selection is absent');
   const reasons = new Map([...selection.worthALook].map(([{ sid }, reason]) => [sid, reason]));
-  expect(reasons.get('dirty-end')).toBe('Ended with uncommitted work (2 changed entries)');
-  expect(reasons.get('dirty-one-entry')).toBe('Ended with uncommitted work (1 changed entry)');
+  expect(reasons.get('dirty-end')).toBe('Ended with uncommitted work (2 changes)');
+  expect(reasons.get('dirty-one-entry')).toBe('Ended with uncommitted work (1 change)');
   expect(reasons.get('dirty-unknown-count')).toBe('Ended with uncommitted work');
   expect(reasons.get('disagreement')).toBe(
     'A stop was recorded while the session still reported activity',
@@ -139,7 +139,7 @@ it('represents the measured dirty copy in either order', () => {
   ]) {
     const selection = attentionSelectionFor({ generated, sessions });
     expect([...(selection?.worthALook.values() ?? [])]).toEqual([
-      'Ended with uncommitted work (2 changed entries)',
+      'Ended with uncommitted work (2 changes)',
     ]);
   }
 });
