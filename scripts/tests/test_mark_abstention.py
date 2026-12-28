@@ -1246,6 +1246,7 @@ class APersonsQualificationCoversCompassTurnDetectionTest(unittest.TestCase):
             runtime.mkdir()
             source = Path(mark_abstention._SKILL, "compass_runtime")
             for name in {*mark_abstention._PARSER_FILES, "compass_turns.py"}:
+                (runtime / name).parent.mkdir(exist_ok=True)
                 (runtime / name).write_bytes((source / name).read_bytes())
             with mock.patch.object(mark_abstention, "_SKILL", folder):
                 before = mark_abstention.parser_digest()

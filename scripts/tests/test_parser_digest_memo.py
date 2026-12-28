@@ -43,12 +43,21 @@ class ParserDigestMemoTest(unittest.TestCase):
         memo.install()
         self.addCleanup(memo.uninstall)
 
-    def test_the_memo_keeps_only_32_distinct_sources(self) -> None:
+    def test_the_memo_keeps_only_256_distinct_sources(self) -> None:
         memo.cached_ast.cache_clear()
         self.addCleanup(memo.cached_ast.cache_clear)
-        for value in range(33):
+        for value in range(257):
             marker.parser_ast(f"value = {value}".encode())
-        self.assertEqual(32, memo.cached_ast.cache_info().currsize)
+        self.assertEqual(256, memo.cached_ast.cache_info().currsize)
+
+    def test_the_memo_has_room_for_every_stamped_file(self) -> None:
+        memo.cached_ast.cache_clear()
+        self.addCleanup(memo.cached_ast.cache_clear)
+        marker.parser_digest()
+        sources.parser_digest()
+        cached = memo.cached_ast.cache_info()
+        # The stamps read their files in one order, so a full cache would miss on every read.
+        self.assertTrue(cached.maxsize and cached.currsize < cached.maxsize, cached)
 
     def _assert_swap(self, real: Callable[[], str], current: Callable[[], str]) -> None:
         path = self.runtime / "sample.py"
