@@ -690,7 +690,9 @@ On 2026-12-28 the page grew by 1,072 bytes to 2,690,115 bytes compared with main
 
 On 2026-12-28 the page grew by 1,516 bytes to 2,691,631 bytes, so an uncommitted work row names its files, says how old a reading is and says when its checkout is gone, and a long quiet spell reads in hours.
 
-The packaged page may be at most **2,691,631 bytes**.
+The same day it grew by 176 bytes to 2,691,807 bytes, so a task or instruction line that repeats the title apart from its code marks is left out.
+
+The packaged page may be at most **2,691,807 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

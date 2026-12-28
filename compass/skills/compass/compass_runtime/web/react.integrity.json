@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2691631,
+    "bytes": 2691807,
     "file": "react.html",
-    "sha256": "ce9438c806bbcbac15c7e9c2b909ae357ff821bd9522ecc6691fd58f337ea765"
+    "sha256": "079eafbd5759d4c55e2b2b938727377740f737cceb9eaccbbd4d2dd9a89d6524"
   },
   "format": 1,
   "frontend": "react",
@@ -1035,7 +1035,7 @@
       },
       {
         "file": "frontend/src/observed/values.ts",
-        "sha256": "9391b928e63e08b13fea01e9e1564dded83eb398dcc2d4b539d7cf10a3f8917b"
+        "sha256": "cb26f40fd7c141665a5001a039dac28c485a2ede5348803fbf270dacf61f0f4b"
       },
       {
         "file": "frontend/src/plan/PlanNotice.tsx",
@@ -1099,7 +1099,7 @@
       },
       {
         "file": "frontend/src/project/activity.ts",
-        "sha256": "0755c619c861848109851ce319f35ff7727d05cc89364d05cc818e53ac5a1b68"
+        "sha256": "42b188cd0d8b67811b43caa0d1a24d5642732d93c0dd24e058117b9ec171371f"
       },
       {
         "file": "frontend/src/project/course.ts",
@@ -1339,7 +1339,7 @@
       },
       {
         "file": "frontend/src/sessions/intent.ts",
-        "sha256": "615f2af0d435da97a2855ae6482e846fc37713ad65f92f0d0f07b7765a22b677"
+        "sha256": "e98bded45ce51ea3bf491cb24766853c249b106f937985ccb12ac7b78dd5b464"
       },
       {
         "file": "frontend/src/sessions/notes.ts",
