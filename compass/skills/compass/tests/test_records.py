@@ -36,6 +36,7 @@ from compass_runtime import (
     check_results,
     command_reads,
     harness_prompts,
+    link_hosts,
     quota,
     records,
     value_scrub,
@@ -4701,6 +4702,22 @@ class AReaderSharingFlags(unittest.TestCase):
     def test_a_reader_keeps_the_argument_after_a_closed_flag_quote(self) -> None:
         self.check_flag("--password 'SyntheticWord' --Next")
         self.check_flag("--password , 'SyntheticFirst SyntheticLast' --Next")
+
+
+class LinkHostCredentialTest(unittest.TestCase):
+    """A link's host that holds something Compass masks is never shown, even unmasked."""
+
+    def test_a_reader_is_shown_no_host_that_holds_a_credential(self) -> None:
+        # Made up, and built at runtime so no credential-shaped literal sits in the file.
+        fake = "ghp_" + "a1B2c3D4e5" * 4
+        for target in (f"https://{fake}.example.com/a", f"www.{fake}.example.com"):
+            with self.subTest(shape=target.split("g")[0]):
+                self.assertIsNone(link_hosts._validated_link_host(target))
+
+    def test_a_reader_is_shown_an_ordinary_host(self) -> None:
+        self.assertEqual(
+            "docs.example.com", link_hosts._validated_link_host("https://docs.example.com/a")
+        )
 
 
 if __name__ == "__main__":
