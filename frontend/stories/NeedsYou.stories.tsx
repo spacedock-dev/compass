@@ -479,6 +479,25 @@ export const EndedSessionIsNotChasedForALaunch: Story = {
   },
 };
 
+export const LongQuietLaunchReadsInHours: Story = {
+  args: {
+    rows: [
+      {
+        ...openLaunch,
+        sid: 'open',
+        title: 'Run the dev server',
+        delegated_quiet_since: generated - 707 * 60,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('heading', { name: 'Run the dev server' });
+    await expect(lane(canvasElement, 'risk').getByRole('list')).toHaveTextContent(
+      'Nothing recorded for 11 hours 47 minutes.',
+    );
+  },
+};
+
 const failedRun = {
   ...claude,
   state: 'idle',

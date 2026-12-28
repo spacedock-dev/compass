@@ -46,7 +46,9 @@ Pi relocation: `PI_CODING_AGENT_SESSION_DIR` is an authoritative direct session-
 Every Sessions row shows a named icon tile beside the title, in a column that lines up from row
 to row. Under the title,
 one line names the agent, the project and how long ago the session started, and when it ended
-once it has. A session that published no start says so. The next line says what the session is
+once it has. A session that published no start says so. A title taken from a prompt
+drops a leading heading mark and paired code marks, so `# Fix the parser` reads `Fix the parser`;
+`Fix #12` and `#general` keep theirs. The next line says what the session is
 doing now, and a session waiting on you shows what it is waiting for under it. A stopped or
 ended session states how it ended and its git state once, leaving out a git state nobody
 measured. The Goal cell beside it can show a goal, a prompt or a saved expected outcome. An empty

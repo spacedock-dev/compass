@@ -469,7 +469,9 @@ def codex_instruction(
     # `clip` appends its ellipsis after cutting, and `safe_text` only ever
     # shortens, so this cannot truncate what rendering already bounded.
     rendered = (
-        prompt_words.prompt_title(config, prompt[0], harness_prompts.PROMPT_TITLE_CAP_CHARS)
+        prompt_words.prompt_title(
+            config, prompt[0], harness_prompts.PROMPT_TITLE_CAP_CHARS, plain=True
+        )
         if prompt
         else None
     )

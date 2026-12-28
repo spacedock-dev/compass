@@ -99,7 +99,21 @@ def _command_argument(raw: str) -> str:
     return literal
 
 
-def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> str | None:
+# A heading mark opening the line, and a single pair of code marks: the two pieces of Markdown a
+# title is read without. `#general`, `Fix #12` and a lone or doubled backtick are words.
+_HEADING_MARK_RE = re.compile(r"^#{1,6} ")
+_CODE_MARKS_RE = re.compile(r"(?<!`)`([^`]+)`(?!`)")
+
+
+def _plain_words(line: str) -> str:
+    plain = _CODE_MARKS_RE.sub(r"\1", _HEADING_MARK_RE.sub("", line)).strip()
+    # Masked again, because a mark can be all that kept a credential from being recognised.
+    return rows.redact_secrets(plain) if plain else line
+
+
+def prompt_title(
+    config: RuntimeConfig, text: str, limit: int | None = 80, *, plain: bool = False
+) -> str | None:
     """A readable one-line title from a raw user prompt, or None.
 
     Slash commands keep their name and any arguments, so `/plugin` reads as
@@ -107,7 +121,8 @@ def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> st
     wrapper tags removed and falls back to the first line with real content in
     it, which is what makes a `<teammate-message>` show the instruction instead
     of the envelope. ``None`` leaves the rendered words whole for a direction;
-    ordinary titles retain their character bound.
+    ordinary titles retain their character bound. ``plain`` is for a session's name:
+    it drops the Markdown marks a heading or quoted word arrives with.
     """
     # Capture the original framing first: a cued value next to a closing
     # wrapper can consume that wrapper when the entire record is redacted.
@@ -123,6 +138,8 @@ def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> st
     for line in _PROMPT_TAG_RE.sub("", text).split("\n"):
         collapsed = " ".join(shorten_paths(config, line).split())
         if collapsed:
+            if plain:
+                collapsed = _plain_words(collapsed)
             return clip(collapsed, limit) if limit is not None else collapsed
     return None
 

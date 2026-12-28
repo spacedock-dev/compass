@@ -1,6 +1,7 @@
 import { changedEntries, checkoutGone } from './checkout';
 import { nativeSession } from './native';
 import { nextNumber } from '../api/bootstrap';
+import { formatDurationWords } from '../shell/format';
 import {
   clock,
   endedAt,
@@ -68,7 +69,7 @@ export function delegatedWork(
     (activityTime ? ` Last recorded activity ${activityTime}.` : '');
   const quietText =
     risky && age !== null
-      ? ` Nothing recorded for ${String(Math.floor(age / 60))} minutes. A server left running can also show here.`
+      ? ` Nothing recorded for ${String(formatDurationWords(age))}. A server left running can also show here.`
       : '';
   return {
     draw: launches > 0,
