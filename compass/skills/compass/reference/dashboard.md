@@ -362,7 +362,7 @@ A listed session's own page says why in a **Worth a look** card: at the top of t
 above the goal on a narrow window. It uses the row's words and facts, gives one next step for each
 reason, and leaves when the session leaves the list. Where a session has more than one reason, all
 are there and the one that lists it comes first. A stopped session's uncommitted work stays on its
-row and is one of those reasons. The card offers **Open Activity log** only when the log holds
+row and is one of those reasons. The card offers "Open Activity log" only when the log holds
 entries for that step; for repeated failures it needs a failed entry, and the log lists checks and
 commands rather than every tool call. A waiting question has no card, because the page
 already leads with it, and neither does a session under **Ready to wrap up**.
