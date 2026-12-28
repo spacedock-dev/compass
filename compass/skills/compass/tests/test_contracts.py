@@ -1108,6 +1108,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # imports no module that imports aggregate, so this stays inward.
         "compass_runtime.aggregate": {
             # A kept board can report an end after the reader closes the session page.
+            "compass_runtime.git_status",
             "compass_runtime.session_outline",
             "compass_runtime.store_coverage",
             "compass_runtime.codex_holds",
@@ -3025,6 +3026,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.focus": {"compass_runtime.rooted_path"},
         # Plan uses the supervisor for process-group cleanup around its bounded pipes.
         "compass_runtime.git_status": {
+            # File names from the probe are masked before anything keeps them.
+            "compass_runtime.redaction",
             "compass_runtime.rooted_path",
             "compass_runtime.supervise",
         },

@@ -198,6 +198,7 @@ class ListProjectionTest(unittest.TestCase):
                 "annotate",
                 "annotate_unreadable",
                 "reading_routes",
+                "checkout_files",
             }
             & payload.keys(),
             projected.keys(),
@@ -226,6 +227,7 @@ class ListProjectionTest(unittest.TestCase):
             "wait_unconfirmed",
             "blocked_since",
             "title",
+            "title_prompt",
             "first_prompt_control",
             "last_activity",
             "tasks",
@@ -235,6 +237,7 @@ class ListProjectionTest(unittest.TestCase):
             "turn_end_at",
             "headless",
             "dirty",
+            "git_reading",
             "changed",
             "source_gaps",
             "instruction",
@@ -879,6 +882,58 @@ class SessionsRenderTest(unittest.TestCase):
         text = "\n".join(terminal_sessions.render_sessions(payload))
 
         self.assertIn("Title not published", text)
+
+
+class CheckoutReadingRenderTest(unittest.TestCase):
+    """The words for an ended session's uncommitted work, which the board says too."""
+
+    def render(
+        self, *, names: list[str] | None = None, age: float = 0.0, state: str = "read", **row: Any
+    ) -> str:
+        generated = PAYLOAD["generated"]
+        sid = next(r["sid"] for r in PAYLOAD["sessions"] if r.get("ended_at"))
+        row.setdefault("dirty", True)
+        row.setdefault("changed", 1)
+        payload = with_rows(
+            **{sid: {**row, "git_reading": {"read_at": generated - age, "state": state}}}
+        )
+        harness = next(r["harness"] for r in payload["sessions"] if r["sid"] == sid)
+        if names:
+            payload["checkout_files"] = [{"harness": harness, "sid": sid, "names": names}]
+        lines = terminal_sessions.render_sessions(terminal_sessions.list_payload(payload))
+        return "\n".join(lines)
+
+    def test_a_reader_sees_one_changed_entry_named(self) -> None:
+        self.assertIn(
+            "Session ended with uncommitted work \u00b7 1 changed entry: notes.txt\n",
+            self.render(names=["notes.txt"]) + "\n",
+        )
+
+    def test_a_reader_sees_the_first_files_and_how_many_more(self) -> None:
+        self.assertIn(
+            "\u00b7 5 changed entries: a.txt, b.py, c.md and 2 more\n",
+            self.render(changed=5, names=["a.txt", "b.py", "c.md"]) + "\n",
+        )
+
+    def test_a_file_name_cannot_recolour_the_readers_terminal(self) -> None:
+        self.assertNotIn("\x1b", self.render(names=["a\x1b[31mb.txt"]))
+
+    def test_a_reader_is_told_how_old_an_unreadable_checkouts_reading_is(self) -> None:
+        self.assertIn(
+            "1 changed entry: notes.txt \u00b7 the checkout could not be read; last read 3 hours ago",
+            self.render(names=["notes.txt"], age=10_800, state="unreadable"),
+        )
+
+    def test_a_reader_is_told_when_a_reading_is_no_longer_current(self) -> None:
+        self.assertIn(
+            "2 changed entries \u00b7 read 5 minutes ago", self.render(changed=2, age=300)
+        )
+
+    def test_a_reader_is_told_a_gone_checkout_is_gone_and_nothing_more(self) -> None:
+        text = self.render(dirty=None, changed=None, state="gone")
+        self.assertIn("Session ended; checkout no longer there", text)
+        self.assertNotIn("Session ended with uncommitted work", text)
+        self.assertNotIn("saved", text)
 
 
 class SessionsPrintableTest(unittest.TestCase):

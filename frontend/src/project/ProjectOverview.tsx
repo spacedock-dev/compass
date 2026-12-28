@@ -205,7 +205,7 @@ function EndResults({
     {
       label: words.worthALook,
       rows: ends.filter(({ source }) => source?.['dirty'] === true),
-      note: (source: ProjectSession['source']) => dirtyEndReason(source ?? {}),
+      note: (source: ProjectSession['source']) => dirtyEndReason(source ?? {}, generated),
     },
     {
       label: GLOSSARY.readyToWrapUp.plain,

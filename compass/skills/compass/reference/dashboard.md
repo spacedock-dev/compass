@@ -46,7 +46,9 @@ Pi relocation: `PI_CODING_AGENT_SESSION_DIR` is an authoritative direct session-
 Every Sessions row shows a named icon tile beside the title, in a column that lines up from row
 to row. Under the title,
 one line names the agent, the project and how long ago the session started, and when it ended
-once it has. A session that published no start says so. The next line says what the session is
+once it has. A session that published no start says so. A title taken from a prompt
+drops a leading heading mark and paired code marks, so `# Fix the parser` reads `Fix the parser`;
+`Fix #12` and `#general` keep theirs. The next line says what the session is
 doing now, and a session waiting on you shows what it is waiting for under it. A stopped or
 ended session states how it ended and its git state once, leaving out a git state nobody
 measured. The Goal cell beside it can show a goal, a prompt or a saved expected outcome. An empty
@@ -355,6 +357,14 @@ on the session page. Unanswered questions expire, and `--no-ask` disables that l
 conflicting source evidence, a measured shared label, or uncommitted work at an observed end.
 A quiet launch is background work that Compass could have seen end and did not, for thirty minutes.
 Shell `&` jobs are not listed, and neither is a session that has ended.
+
+A session that ended with uncommitted work is checked again when Compass refreshes the board or a
+session sends it an event, at most once a minute. Its row names up to three of the changed files
+and counts the rest, on this computer only. The row leaves the list while the checkout is clean or
+its folder is gone, which says nothing about whether the changes were kept, and returns if
+uncommitted work shows up there again. If the checkout cannot be read, for example because its disk
+is not connected or its worktree was moved, the row stays or returns and says how long ago the work
+was last seen.
 Tool calls sent together count as one try, which failed only if none of them worked. When later
 calls worked the row says so, and once that session has ended it is not listed.
 Open the session to investigate, or Dismiss the row. Show technical details holds the evidence

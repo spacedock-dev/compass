@@ -1,3 +1,4 @@
+import { CHECKOUT_GONE, checkoutGone, checkoutText } from '../observed/checkout';
 import { nextNumber } from '../api/bootstrap';
 import { type BoardRisk, delegatedWork, isRecord, promptCopied, type Row } from '../observed';
 import { UNCONFIRMED_WAIT_NOTE } from '../observed/session';
@@ -140,18 +141,19 @@ function attributionNow(detail: Signal['detail'], generated: number | null): str
 
 /* Shared by the stop and end kinds because the git half of the sentence is the same reading either way;
    only what happened to the session differs. */
-function closeText(kind: string, detail: Signal['detail']): string {
-  if (kind.endsWith('-dirty')) {
-    return Number.isInteger(detail.changedEntries)
-      ? `${String(detail.changedEntries)} changed entries`
-      : 'Uncommitted work observed';
-  }
+function closeText(kind: string, detail: Signal['detail'], generated: number | null): string {
+  if (kind.endsWith('-dirty'))
+    return checkoutText(
+      detail.checkout ?? { changed: detail.changedEntries ?? undefined },
+      generated,
+    );
+  if (checkoutGone(detail.checkout ?? {})) return CHECKOUT_GONE;
   if (kind.endsWith('-clean')) return 'Git state reported clean';
   return 'Git state was not measured';
 }
 
-export function dirtyEndText(detail: Signal['detail']): string {
-  return `${kindLabel('end-dirty')}: ${closeText('end-dirty', detail)}`;
+export function dirtyEndText(detail: Signal['detail'], generated: number | null): string {
+  return `${kindLabel('end-dirty')}: ${closeText('end-dirty', detail, generated)}`;
 }
 
 export interface NowRow {
@@ -232,12 +234,13 @@ function signalNow(signal: Signal, subject: Subject, model: AttentionModel): Now
       note: 'Compare title, worktree, id and start time',
     };
   }
-  if (signal.kind.startsWith('stop-')) return { text: closeText(signal.kind, detail), note: '' };
+  if (signal.kind.startsWith('stop-'))
+    return { text: closeText(signal.kind, detail, model.generated), note: '' };
   if (signal.kind.startsWith('end-')) {
     /* The age of the END and never of the stop: they are different moments, and an ended row usually
        carries no stop at all. */
     const since = formatTimestamp(detail.endedAt, model.generated, { style: 'same-day-relative' });
-    const sentence = closeText(signal.kind, detail);
+    const sentence = closeText(signal.kind, detail, model.generated);
     return {
       text: since ? `${sentence} · ended ${since}` : sentence,
       note: 'This session id reported its own end',

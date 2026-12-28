@@ -27,6 +27,8 @@ import { observationAge } from '../shell/format';
 export type Section = 'needs' | 'risk' | 'close' | 'next';
 
 export interface Detail {
+  /* The session row an end or stop was read from, for what it says about its checkout. */
+  readonly checkout?: Row;
   readonly ask?: Row;
   readonly owner?: Row;
   readonly session?: Row;
@@ -519,6 +521,7 @@ function stopSignal(session: Row, sourceIndex: number): Signal | null {
     detail: {
       finishedAt: finished ? (finishedAt as number) : null,
       endedAt: ended,
+      ...(session['git_reading'] || session['checkout_names'] ? { checkout: session } : {}),
       changedEntries:
         Number.isInteger(changed) && (changed as number) >= 0 ? (changed as number) : null,
     },

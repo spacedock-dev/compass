@@ -2402,6 +2402,7 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
         9: "nine",
         11: "eleven",
         10: "ten",
+        12: "twelve",
     }
     # Terminated on a period FOLLOWED BY A SPACE, because `tasks[].subject`
     # carries a period of its own and a bare `\.` stops inside the first entry.

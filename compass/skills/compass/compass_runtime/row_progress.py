@@ -61,6 +61,7 @@ _SESSION_FIELDS = frozenset(
         "first_prompt_at",
         "prompt_states_work",
         "title",
+        "title_prompt",
         "prompt_at",
         "session_goal",
         "first_prompt_control",

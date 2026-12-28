@@ -688,7 +688,9 @@ On 2026-12-28 the page grew by 296 bytes: tailwind-merge 3.7.3 adds 1,156 and th
 
 On 2026-12-28 the page grew by 1,072 bytes to 2,690,115 bytes compared with main at c47fcb310, so Needs you leaves out ended sessions that have nothing left to check, says when later tool calls worked and claims no turn total for a partly read turn.
 
-The packaged page may be at most **2,690,115 bytes**.
+On 2026-12-28 the page grew by 1,692 bytes to 2,691,807 bytes compared with main at 87f233215, so an uncommitted work row names its files, says how old a reading is and says when its checkout is gone, a long quiet spell reads in hours, and a task or instruction line that only repeats the title is left out.
+
+The packaged page may be at most **2,691,807 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

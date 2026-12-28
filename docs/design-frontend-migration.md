@@ -26,6 +26,10 @@ The [route stories](../frontend/stories/PlanRoute.stories.tsx) and
 
 ## Held to recorded answers
 
+Departure (2026-12-28, entry counts): the recorded page wrote "1 changed entries". The count now
+agrees with its noun. `frontend/test/entry_departure.ts` reads the recorded words that way, and
+every other word is still held to the recording.
+
 On 2026-12-18 the direction comparison began keeping a message open at an old
 receipt's exact cutoff (seed 56). The differential test takes that tie from the
 recorded later directions. Only a reviewed identity can now close it.

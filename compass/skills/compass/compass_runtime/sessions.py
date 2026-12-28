@@ -682,6 +682,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "model": None,
         "consumption": None,
         "title": None,
+        # Codex: the prompt line `title` was drafted from, where the title dropped its marks.
+        "title_prompt": None,
         "last_prompt": "",
         "prompt_states_work": False,
         "prompt_at": None,
@@ -997,6 +999,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # directory into one entry, so every rendering must say entries.
         "dirty": None,
         "changed": None,
+        # When the two above were read and whether that reading still holds, or None.
+        "git_reading": None,
         # Whether this run holds a terminal a focus command could name. A BIT and
         # never the target: SECURITY.md's focus section forbids echoing one, and
         # what a page needs is only enough to render nothing dead. False covers

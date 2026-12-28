@@ -356,7 +356,7 @@ def _info(config: RuntimeConfig, scan: dict[str, Any]) -> dict[str, Any] | None:
     title = (
         name
         if isinstance(name, str) and name
-        else (prompt_words.prompt_title(config, prompts[0]) if prompts else None)
+        else (prompt_words.prompt_title(config, prompts[0], plain=True) if prompts else None)
     )
     usage_events = [
         (entry["timestamp"], entry["usage"])

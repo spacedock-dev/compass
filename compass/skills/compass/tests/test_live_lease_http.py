@@ -63,6 +63,9 @@ class _EndedSource:
     def ended_at(self, harness: str, sid: str) -> float:
         return NOW - 10 if self.ended and (harness, sid) == ("claude", SHORT) else 0.0
 
+    def reread_git(self, harness: str, sid: str) -> None:
+        del harness, sid
+
     def git_for(self, harness: str, sid: str) -> None:
         del harness, sid
 

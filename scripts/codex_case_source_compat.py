@@ -444,4 +444,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "b8a3e18da04a620fb35e77b5ab7a69e930be1cee1deaee5fecfed69ba0a289f9": (
         "838cdab57ba6afa6aa5eb3bfa7a99d05829068a81bdb8e4ea5aae10e1dda743e"
     ),
+    # the uncommitted work re-read and title marks: board collection and session titles only, which
+    # no Codex case reads
+    "5b719cf9e920b0fe4cfa4ea4210be646246486ab22d837b583287296c8dbd4d7": (
+        "cb7b7c6de2b82c2bdac3a3546d0144b27c87c79d09770b6027ed460e8e57a8e5"
+    ),
+    "b6ffd2eba8aadc000f0d500446e734663c2d8ff35bd953677a0f27d857509891": (
+        "c3bd606c31a4a51d0066dd7a739e302b48e498d06cdc168525eaa795b3a5b597"
+    ),
+    "7a0dc14d707805da166da4c9188e95b81ade39580cda0de1a71d5462b816080e": (
+        "838cdab57ba6afa6aa5eb3bfa7a99d05829068a81bdb8e4ea5aae10e1dda743e"
+    ),
 }

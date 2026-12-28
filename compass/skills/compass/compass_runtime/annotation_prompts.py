@@ -191,6 +191,11 @@ def _first_prompt_words(row: dict[str, Any], source: str) -> tuple[Any, Any]:
     return row.get("first_prompt"), row.get("first_prompt_at")
 
 
+def latest_codex_words(row: Mapping[str, Any]) -> Any:
+    """The newest Codex prompt as the reader typed it, which the title shows without its marks."""
+    return row.get("title_prompt") or row.get("title")
+
+
 def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | None]:
     """Resolve the producer's source, never a client-authored goal or observer text."""
     harness = row.get("harness")
@@ -210,7 +215,7 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
             return "", None
         text, at = instruction.get("text"), instruction.get("at")
     elif source == "latest-prompt" and row.get("prompt_states_work") is True:
-        text, at = row.get("title"), row.get("prompt_at")
+        text, at = latest_codex_words(row), row.get("prompt_at")
     elif source == reading_records.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES:
         goal = records.as_dict(row.get("session_goal"))
         # The excerpt where the goal is longer than the Goal field holds, so the words the page

@@ -227,7 +227,7 @@ class _Latest:
         at: float,
     ) -> None:
         title = prompt_words.prompt_title(
-            config, text.strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS
+            config, text.strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS, plain=True
         )
         if at != self.row.get("prompt_at") or rows.safe_text(
             title, harness_prompts.PROMPT_TITLE_CAP_CHARS + 1

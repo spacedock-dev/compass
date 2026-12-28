@@ -26,6 +26,7 @@ from compass_runtime import (
     codex_reading,
     correction,
     departures,
+    drift_evidence,
     focused_context,
     harness_registry,
     http_api,
@@ -39,6 +40,7 @@ from compass_runtime import (
     terminal_client,
     terminal_goal,
     terminal_intent,
+    terminal_sessions,
     transcript_words,
     unasked,
 )
@@ -1241,6 +1243,47 @@ class CodexHoldTest(unittest.TestCase):
                     self.assertEqual(0, code, err.getvalue())
                     (saved,) = annotation_file.load(self.config)
                     self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
+
+    def test_the_goal_offered_and_saved_keeps_the_code_marks_its_title_drops(self) -> None:
+        port = self.start_server()
+        self.assertTrue(codex_holds.register(self.config, SID, START))
+        codex_holds.close_locked(self.config, {SID: ("check", START + 3)})
+        opening = self.records.copy()
+        marked = "Rename `parse_v1` to `parse_v2` in the docs"
+        for delta in (0, 1):  # Paired on the row, then verified when the reader asks.
+            with (
+                self.subTest(mirror_delta_ms=delta),
+                mock.patch.dict(globals(), {"OTHER": marked}),
+            ):
+                self.records = opening.copy()
+                Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
+                self.captured_turn(1 + delta, mirror_delta_ms=delta)
+                row = self.row()
+                self.assertEqual("Rename parse_v1 to parse_v2 in the docs", row["title"])
+                if delta:
+                    offer = self.context(port, prompts=True)["latest_prompt"]
+                    self.assertEqual(marked, offer["text"])
+                else:
+                    self.assertEqual(
+                        marked, annotation_prompts.prompt_candidate(row, "latest-prompt")[0]
+                    )
+                    draft = drift_evidence.intent_draft({"annotate": True}, row, None)
+                    self.assertEqual(marked, (draft or {}).get("text"))
+                    self.assertEqual(
+                        ("Goal \u00b7 your latest prompt", marked),
+                        terminal_sessions._goal(row, annotate=True, unreadable=False),
+                    )
+                out, err = io.StringIO(), io.StringIO()
+                code = terminal_goal.run(
+                    GoalRequest(adopt=True),
+                    named=terminal_client.Session("codex", SID, "explicit"),
+                    board=terminal_client.LoopbackBoard(port),
+                    out=out,
+                    err=err,
+                )
+                self.assertEqual(0, code, err.getvalue())
+                (saved,) = annotation_file.load(self.config)
+                self.assertEqual(marked, saved["revisions"][-1]["goal"])
 
     def test_captured_mirror_refuses_when_copy_holds_either_record(self) -> None:
         port = self.start_server()

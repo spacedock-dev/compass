@@ -1,5 +1,7 @@
+import { changedEntries, checkoutGone } from './checkout';
 import { nativeSession } from './native';
 import { nextNumber } from '../api/bootstrap';
+import { formatDurationWords } from '../shell/format';
 import {
   clock,
   endedAt,
@@ -67,7 +69,7 @@ export function delegatedWork(
     (activityTime ? ` Last recorded activity ${activityTime}.` : '');
   const quietText =
     risky && age !== null
-      ? ` Nothing recorded for ${String(Math.floor(age / 60))} minutes. A server left running can also show here.`
+      ? ` Nothing recorded for ${String(formatDurationWords(age))}. A server left running can also show here.`
       : '';
   return {
     draw: launches > 0,
@@ -182,11 +184,13 @@ export function landingOf(
       : null;
   const independent =
     source['dirty'] === true
-      ? `${changed === null ? 'Uncommitted work was' : `${String(changed)} changed ${changed === 1 ? 'entry was' : 'entries were'}`} observed, ` +
+      ? `${changed === null ? 'Uncommitted work was' : `${changedEntries(changed)} ${changed === 1 ? 'was' : 'were'}`} observed, ` +
         'which shows work happened and not that the requested output exists'
       : source['dirty'] === false
         ? 'The working tree was observed clean, which is not evidence a deliverable exists'
-        : "Git state was not measured, so nothing was observed apart from the session's own account";
+        : checkoutGone(source)
+          ? 'Uncommitted work was seen in a checkout that is no longer there, and nothing says what became of it'
+          : "Git state was not measured, so nothing was observed apart from the session's own account";
   return {
     endKind,
     ...pair('end', endText, endWhy),

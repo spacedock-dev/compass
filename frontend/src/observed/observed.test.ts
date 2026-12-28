@@ -359,6 +359,14 @@ describe('delegated work states what it cannot see', () => {
     expect(delegatedWork({ ...row, ended_at: null }, NOW).risky).toBe(true);
   });
 
+  it('gives a long quiet spell in hours and a short one in minutes', () => {
+    const row = { delegated_launches: 1, delegated_unpaired: 1 };
+    const said = (seconds: number) =>
+      delegatedWork({ ...row, delegated_quiet_since: NOW }, NOW + seconds).text;
+    expect(said(707 * 60)).toContain('Nothing recorded for 11 hours 47 minutes.');
+    expect(said(45 * 60)).toContain('Nothing recorded for 45 minutes.');
+  });
+
   it('draws only where a launch was recorded, and is risky only after half an hour of silence with an unpaired launch', () => {
     const row = { delegated_launches: 1, delegated_unpaired: 1, delegated_visibility: 'partial' };
     const quiet = delegatedWork({ ...row, delegated_quiet_since: NOW - 1800 }, NOW);

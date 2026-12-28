@@ -362,13 +362,13 @@ of decisions rather than a category.
 
 The reason the ban became an allowlist is that it was stricter than the product around it and the
 asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
-the enumeration, and the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
+the enumeration, and the carriers that reach the page raw are these twelve: `title`, `title_prompt`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. More reaches the page through `rows.safe_text` (in `redaction/rows.py`), including the observer's
-derived goal and Codex's `title`, which is a prompt because Codex writes no generated title. And
+derived goal and Codex's `title`, which is a prompt because Codex writes no generated title.
 `GET /api/observe` already writes prompt-derived text to disk as a sidecar under
 `~/.compass/observer/`, redacted on the way in and written owner-only. Prompt
-text on disk in Compass's own state was therefore already a shipped pattern with a review behind
+text on disk in Compass's own state was already a shipped pattern with a review behind
 it, and the history store was the one place holding a harder line than the surface it records.
 
 A field carrying prompt-derived text may be kept only when every one of these holds:
@@ -857,12 +857,12 @@ rule in [Tool output in a Claude Code reading](readings.md#tool-output-in-a-clau
 ## Published text (credential redaction)
 
 Transcripts keep prompts verbatim, including pasted keys. In `board_rows`'s two tables,
-the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
+the carriers that reach the page raw are these twelve: `title`, `title_prompt`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. The same sweep checks the instruction line's `text`.
 Other prompts reach the page through `rows.safe_text`. These include the observer's derived goal,
 ask questions and options, Codex titles (Codex uses a prompt as the title), and focused project
-context's `prompt_choices[].text` (up to five reader prompts of 1,000 characters each, 240 before
+context's `prompt_choices[].text` (up to five prompts of 1,000 characters each, 240 before
 2026-10-27). Since 2026-10-03 that path also covers the first sentence of each agent message,
 up to 112 characters in an `agent_message` fact's `summary` on `/api/project-context`.
 The first line of a Claude plan, an `AskUserQuestion` question and Codex plan steps come from tool

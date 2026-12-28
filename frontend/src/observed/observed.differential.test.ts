@@ -3,6 +3,7 @@ import {
   omitProjectStateSubtotals,
   recordedSessionStatus,
 } from '../../test/recordedSessionStatus';
+import { recordedEntryNoun } from '../../test/entry_departure';
 import { recordedLocationNotes } from '../../test/location_departure';
 import { describe, expect, it } from 'vitest';
 import { instructionSourceDeviation } from '../../test/projectWordDeviation';
@@ -102,7 +103,7 @@ describe('nextObserved and observe agree over generated payloads', () => {
       const mine = withoutHistory(
         observe(withoutCodexRecordedStops(payload)) as unknown as Record<string, unknown>,
       );
-      const found = firstDifference(canonical(old), canonical(mine));
+      const found = firstDifference(canonical(recordedEntryNoun(old)), canonical(mine));
       if (found) failures.push(`seed ${String(seed)}: ${found}`);
       if (failures.length >= 5) break;
     }

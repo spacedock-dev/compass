@@ -824,7 +824,8 @@ def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any
     ):
         return None
     displayed = reading_records.valid_prompt_time(row.get("prompt_at"))
-    if displayed is None or not isinstance(row.get("title"), str) or not row["title"].strip():
+    words = annotation_prompts.latest_codex_words(row)
+    if displayed is None or not isinstance(words, str) or not words.strip():
         return None
     sid = str(row["sid"])
     source = codex_holds.fact_reference(_latest_codex_source(application, row), sid)
@@ -835,7 +836,7 @@ def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any
     if codex_holds.held(windows, source) or codex_holds.held(windows, displayed_ref):
         return None
     return {
-        "text": row["title"],
+        "text": words,
         "at": source["at"],
         "displayed_at": displayed,
         "hold_version": codex_holds.version(windows),

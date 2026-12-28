@@ -1,3 +1,4 @@
+import { checkoutAge, checkoutEntries } from '../observed/checkout';
 import type { BoardSnapshot } from '../store/board';
 import { observedFor } from '../observed/select';
 import { sessionKey, sessionState, sessionStop, type ObservedSession } from '../observed';
@@ -50,11 +51,10 @@ export interface AttentionSelection {
 
 const selectionByBody = new WeakMap<object, AttentionSelection>();
 
-export function dirtyEndReason(source: Row): string {
-  const changed = source['changed'];
-  const reason = 'Ended with uncommitted work';
-  if (typeof changed !== 'number' || !Number.isInteger(changed) || changed < 0) return reason;
-  return `${reason} (${String(changed)} changed ${changed === 1 ? 'entry' : 'entries'})`;
+export function dirtyEndReason(source: Row, generated: number | null): string {
+  const entries = checkoutEntries(source);
+  const count = entries ? ` (${entries})` : '';
+  return `Ended with uncommitted work${count}${checkoutAge(source, generated)}`;
 }
 
 function sessionRiskReason(signal: Signal, source: Row, ended: boolean): string | undefined {
@@ -151,7 +151,7 @@ function buildSelection(body: object, payload: Row, model: AttentionModel): Atte
     const dirty = copies.find((row) => row.isEnded && sourceByRow.get(row)?.['dirty'] === true);
     const dirtySource = dirty && sourceByRow.get(dirty);
     if (dirty && dirtySource) {
-      worthALook.set(dirty, dirtyEndReason(dirtySource));
+      worthALook.set(dirty, dirtyEndReason(dirtySource, model.generated));
       continue;
     }
     const risky = copies.find((row) => sessionReasons.has(row));
