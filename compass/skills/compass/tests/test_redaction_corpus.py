@@ -1530,6 +1530,9 @@ class CommandReaders(unittest.TestCase):
         closed = "- redis-cli -a 'word77' && run tests"
         known = word_masks.masked_values(["sh", "-c", closed])
         self.assertEqual((["word77"], frozenset()), (list(known), known.added))
+        # A value with no quote of its own has not run past one.
+        known = word_masks.masked_values(["sh", "-c", '-ptests"'])
+        self.assertEqual("tests pass", value_scrub.scrub_values("tests pass", known))
         # A quote inside can open the next login's value. Nothing closes at it.
         for opening, label in (
             ("redis-cli -a \"docker login -p'word77 x", "docker login -p"),
@@ -1591,7 +1594,7 @@ class CommandReaders(unittest.TestCase):
                     self.assertEqual(before, sum(char in shown for char in older))
 
     def test_readers_never_see_a_nested_login_that_ran_in_a_substitution(self) -> None:
-        for wrapper in ("echo $({})", "echo `{}`", "cat <({})"):
+        for wrapper in ("echo $({})", "echo `{}`", "cat <({})", "echo $(echo $({}))"):
             value = nested_login_value(wrapper)
             known = called(wrapper.format(NESTED_CALL.format(value)))
             with self.subTest(wrapper=wrapper):

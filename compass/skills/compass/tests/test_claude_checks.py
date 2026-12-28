@@ -1930,6 +1930,17 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertFalse("FakePass99" in shown or "FakeKey2z9Q" in shown)
         self.assertTrue(press.masked_values_partial)
 
+    def test_a_longer_password_stays_whole_beside_the_nested_login_inside_it(self) -> None:
+        login, longer = "FakeLogin7", "FakeLong9"
+        nested = f'redis-cli x "redis-cli -a \'{login}" && ls'
+        self.session.bash("ssh h " + shlex.quote(nested), "ok")
+        self.session.bash(f"CREDS='{longer},-p{login}' ./deploy", "ok")
+        known = value_scrub.explanation_values(self.press().masked_values)
+        for said in (f"It used {longer},-p{login} to deploy.", f"It had {login} there."):
+            shown = value_scrub.scrub_values(said, known, prose=True)
+            with self.subTest(said=said):
+                self.assertFalse(login in shown or longer in shown)
+
     def test_a_command_behind_the_rtk_prefix_is_masked_like_the_bare_command(self) -> None:
         self.session.bash("rtk vault login hvs.FakeFake99", "ok")
         self.session.bash("pytest -q", "3 passed in 0.1s")
