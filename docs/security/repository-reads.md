@@ -133,11 +133,12 @@ fact about one machine rather than a property of the design.
 
 Decided 2026-09-07, and recorded rather than fixed. Three measurements settled it:
 
-- The confinement this was originally filed with does not work. `GIT_CEILING_DIRECTORIES` set to the
+- The confinement originally proposed does not work. `GIT_CEILING_DIRECTORIES` set to the
   probed directory changed nothing in either arm: the probe three levels inside the repository still
   published the parent's `dirty=True, changed=3`, identical to the same probe with no ceiling set.
   Only a ceiling at the probed directory's parent changes the outcome, and that publishes `null` for
-  any session not sitting exactly at a repository root.
+  any session not sitting exactly at a repository root. It was measured not to do the thing it was
+  proposed to do.
 - Confining the walk costs a reading people rely on. Of 48 recorded session directories still
   present on the machine measured, 30 sat at a repository root, 10 inside a repository below its
   root, and 8 in no repository at all. A parent ceiling would blank one in four of the
@@ -178,7 +179,7 @@ not stop it: a stash can be popped, a disk can come back.
 
 File status is compared before and after. The same command and environment run at the first
 repository's root only while that repository is there. `gone` means its folder is missing or
-replaced, on a disk still mounted, and git records no other existing folder for that worktree. Any
+replaced on a mounted disk, and git records no other existing folder for that worktree. Any
 other doubt reads `unreadable` and shows the last counts that saw work. An answer from before the
 session resumed or ended again is dropped.
 
@@ -225,8 +226,7 @@ repository but the one git discovers from the directory it names, subject to the
 working-tree selection described above, or any write inside the user's repository
 that Compass's own argv could have prevented.
 
-Two of those clauses are narrower than they read, and both narrowings are the residuals above rather
-than relaxations. A filter driver the inspected repository configured for itself may write where it
+Two of those clauses are narrower than they read, by the residuals above. A filter driver the inspected repository configured for itself may write where it
 likes, and no argv Compass can pass stops it; what the argv must prevent, and now does, is git
 writing on the probe's behalf. And the reading clause says repository rather than directory on
 purpose: git's discovery normally selects the containing repository, which is the correct answer
