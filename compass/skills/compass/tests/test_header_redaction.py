@@ -616,7 +616,8 @@ class OlderMasksStayTest(HeaderCase):
 
     def test_a_reader_never_sees_a_service_key_in_a_saved_label_or_a_selector(self) -> None:
         for name in SERVICE_HEADERS:
-            value = made()
+            # A digit inside it: letters with digits only at the end can be a folder's name.
+            value = made(15) + made(17)
             for label in (f"team {name}: {value}", f"team {name}<b>:</b> {value}"):
                 for shown in (
                     rows.redact_project_label(label),

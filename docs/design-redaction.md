@@ -189,7 +189,8 @@ quote follows it.
 
 In a project label or a session selector only the ten service names are read, and only over a value
 that is not made of words. A dash or a break there is part of a folder's name, and hiding more would
-make two folders look the same.
+make two folders look the same. So a key of letters with digits only at its end stays there, because
+it reads like `ReleaseNotes2025`: about 1 random 32-character key in 3,000. The page hides it.
 
 ### Accepted limits
 
