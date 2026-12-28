@@ -860,6 +860,11 @@ class FilteredTwiceTest(unittest.TestCase):
         self.private(iter([("project", label)]), key)
         self.assertEqual(label, rows.redact_project_label(label))
 
+    def test_a_reader_still_sees_a_whole_project_name_that_starts_like_a_cut_comment(self) -> None:
+        # Only the end of a longer name can start inside a comment.
+        for folder in (">build2025a", "!>release2025a notes"):
+            self.assertEqual(folder, sessions.bounded_project_label(CONFIG, f"-{folder}"))
+
     def test_an_issue_with_a_key_below_its_first_line_gives_no_done_when(self) -> None:
         for name in ("X-Api-Key", "X-Goog-Api-Key"):
             text = f"Done when: it ships\n{name}:\n{made(24)}"
