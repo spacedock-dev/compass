@@ -684,7 +684,9 @@ On 2026-12-20 the page grew by 508 bytes to 2,688,479 bytes compared with main s
 
 On 2026-12-20 the page grew by 268 bytes to 2,688,747 bytes compared with main at c6cf9f746 to explain when a reader can retry Undo and when Refresh updates the board.
 
-The packaged page may be at most **2,688,747 bytes**.
+On 2026-12-28 the page grew by 296 bytes: tailwind-merge 3.7.3 adds 1,156 and the bundler in Vite 8.4.2 saves 860.
+
+The packaged page may be at most **2,689,043 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

@@ -10,11 +10,7 @@ import type {
 } from '../api/types';
 
 export type ObserverRequestState =
-  | 'ready'
-  | 'error'
-  | 'store-unavailable'
-  | 'stopped-by-pause'
-  | 'unstopped-after-pause';
+  'ready' | 'error' | 'store-unavailable' | 'stopped-by-pause' | 'unstopped-after-pause';
 
 export type DataFailure =
   | { readonly kind: 'http-error'; readonly status: number }

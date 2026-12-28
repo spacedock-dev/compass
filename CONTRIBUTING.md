@@ -224,6 +224,67 @@ measurement tooling and its receipts were retired once the default had flipped t
 [migration contract](docs/design-frontend-migration.md#fluidity-measurements) keeps the method and the
 figures that were recorded.
 
+#### Updating frontend packages
+
+This covers every package in the root `package.json` and what those packages pull in. The pnpm binary
+has [its own procedure](AGENTS.md#quality-gate).
+
+Dependabot proposes these weekly: one pull request for all minor and patch releases, and one for each
+major. It changes `package.json` and `pnpm-lock.yaml` only. The build hashes both files into
+`react.integrity.json`, so its pull request stays red on the production bundle check until someone
+rebuilds the page. Treat it as the list of what to update, do the steps below on your own branch, and
+put `Closes #N` for it in the pull request.
+
+Use the exact Node from `.node-version` and the pnpm that `package.json` pins.
+
+1. Choose versions at least fourteen days old, and write them into `package.json` exactly, with no
+   range. Move a family together: `vitest` with `@vitest/*`, `playwright` with `@playwright/test`,
+   `storybook` with `@storybook/*`, `react` with `react-dom`. A major version gets its own pull
+   request, after you have read its migration guide.
+2. Regenerate the lockfile. The setting is fourteen days in minutes, and pnpm then refuses any
+   package younger than that, including ones you did not name:
+
+   ```bash
+   pnpm install --lockfile-only --ignore-scripts --config.minimumReleaseAge=20160
+   ```
+
+   To move a package that only another package depends on, such as one with an advisory, update it
+   within its parent's range. `package.json` does not change:
+
+   ```bash
+   pnpm update <package> --depth Infinity --lockfile-only --no-save --ignore-scripts --config.minimumReleaseAge=20160
+   ```
+
+   Add an `overrides` entry in `pnpm-workspace.yaml` only when no release in the parent's range has
+   the fix, with a comment saying when it can go. Check the entries already there: `pnpm why <package>`
+   shows whether anything still needs one.
+3. Prove the lockfile, then install the browser it pins:
+
+   ```bash
+   pnpm install --frozen-lockfile --ignore-scripts
+   pnpm exec playwright install chromium
+   ```
+
+4. Rebuild the page and look at what moved:
+
+   ```bash
+   pnpm build
+   git diff --stat
+   ```
+
+   A development tool should change only hashes in `react.integrity.json`. If `react.html` changed,
+   a shipped package or the bundler caused it, so say which in the pull request.
+   A larger page also fails its size check. Find out which package grew it by building with only that
+   one changed, then raise the bound and record the reason in the
+   [Sample session record](docs/design-sample-session.md#how-big-it-may-be).
+5. Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build:storybook`, `pnpm test:stories` and
+   `pnpm audit`. A new Biome can format old files differently; `pnpm format` applies that, and then
+   the page needs step 4 again. CI runs the [whole list](AGENTS.md#pre-pr-checks).
+
+Leave `frozenLockfile` out of `pnpm-workspace.yaml`. It stops Dependabot from writing the lockfile, and
+the update job then fails without opening a pull request. If a week passes with no proposal, look at the
+**Dependabot Updates** runs in the Actions tab before assuming everything is current.
+
 #### Adding a shadcn component
 
 Use the hand-written `components.json`; `shadcn init` cannot detect this layout. Preview an addition

@@ -63,13 +63,7 @@ export function parseSummaryPreference(value: unknown): SummaryGrant | null {
 }
 
 export type JobState =
-  | 'running'
-  | 'stopping'
-  | 'complete'
-  | 'partial'
-  | 'cancelled'
-  | 'refused'
-  | 'interrupted';
+  'running' | 'stopping' | 'complete' | 'partial' | 'cancelled' | 'refused' | 'interrupted';
 const JOB_STATES: readonly string[] = [
   'running',
   'stopping',
@@ -115,8 +109,7 @@ export const jobActive = (job: SummaryJob | null): boolean =>
 
 /** Admitted text, or the place a withheld string held, with why. */
 export type Shown =
-  | { readonly text: string; readonly cut: boolean }
-  | { readonly withheld: string };
+  { readonly text: string; readonly cut: boolean } | { readonly withheld: string };
 
 /* The producer withholds a string holding a tick; one that reaches the page anyway is withheld here too,
    because a result is never a check mark

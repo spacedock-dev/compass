@@ -459,6 +459,12 @@ class FrontendWiringControlsTest(unittest.TestCase):
             with self.subTest(job=name):
                 self.check_bootstrap(jobs()[name])
 
+    def test_dependabot_can_rewrite_the_project_lockfile(self) -> None:
+        # Dependabot runs `pnpm install --lockfile-only`, which a workspace-wide freeze refuses.
+        # Every install in CI passes --frozen-lockfile itself, so the setting guards nothing there.
+        workspace = yaml.safe_load((ROOT / "pnpm-workspace.yaml").read_text())
+        self.assertNotIn("frozenLockfile", workspace)
+
     @staticmethod
     def label_check(step: dict[str, Any]) -> bool:
         return step.get("id") == "exception"

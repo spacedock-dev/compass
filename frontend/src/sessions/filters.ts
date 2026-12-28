@@ -27,14 +27,7 @@ import { worktreeOf } from './worktree';
 export type DateField = 'started' | 'active';
 export type When = 'any' | 'hour' | 'today' | 'yesterday' | 'week' | 'unstamped';
 export type Facet =
-  | 'project'
-  | 'group'
-  | 'harness'
-  | 'headless'
-  | 'state'
-  | 'drift'
-  | 'goal'
-  | 'progress';
+  'project' | 'group' | 'harness' | 'headless' | 'state' | 'drift' | 'goal' | 'progress';
 export type DriftValue = 'recorded' | 'checked' | 'unchecked';
 export type GoalValue = 'saved' | 'drafted' | 'none';
 export type SessionSegment = 'all' | 'worth' | StateSegment;
