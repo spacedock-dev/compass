@@ -22,13 +22,10 @@ from .flags import (
     _MASK_HEADER_NARROW,
 )
 from .headers import (
-    _HEADER_NAME,
     _SCHEME_WORD,
-    _SERVICE_VALUE,
     _auth_scheme,
     _auth_value_is_secret,
     _credential_name_lower,
-    _laid_flat,
 )
 from .patterns import (
     _AUTH_CREDENTIAL_WORD,
@@ -48,7 +45,7 @@ from .recognition import (
     _plain_line,
     _redaction_spans,
 )
-from .rows import _ordinary_key_name_spans
+from .rows import HEADERS, _ordinary_key_name_spans
 from .spans import (
     _after_view_cut,
     _before_view_cut,
@@ -178,18 +175,6 @@ def _direction_prior(context: str, found: list[_SecretSpan]) -> str:
             for flag in _ADDITIONAL_START.finditer(context)
             if (operand := _LINE_END_OPERAND.match(context, flag.end()))
         )
-    # The review ends as one line. A mask can cover the name of a header joined to the value, or a
-    # folded value that line takes for a scheme, so read the line while they are still there. Only
-    # then: an extra mask anywhere else can take the quote a later reading ends at.
-    if _MASK_PROSE_LINE_BREAK.search(context) and (
-        _laid_flat(context)[1]
-        or any(
-            (name := _HEADER_NAME.search(context, span.body_first, span.body_last))
-            and name.start() > span.body_first
-            for span in found
-        )
-    ):
-        found.extend(Redactions().read(_MASK_PROSE_LINE_BREAK.sub(" ", context)).bodies())
     return " ".join(_write_marked(context, found).split())
 
 
@@ -214,6 +199,23 @@ def mask_prose(
     A caller that shares a separate field renderer can preserve the original
     spelling if the prose scan found no mask to apply and the text stays nonempty.
     """
+    shown = _base_prose(
+        text,
+        preserve_layout_if_unmasked=preserve_layout_if_unmasked,
+        direction=direction,
+        results=results,
+    )
+    covered = HEADERS.cover(shown, text)
+    return covered if covered == shown else " ".join(covered.split())
+
+
+def _base_prose(
+    text: str,
+    *,
+    preserve_layout_if_unmasked: bool = False,
+    direction: bool = False,
+    results: Redactions | None = None,
+) -> str:
 
     if _withhold_markup(text):
         return _SECRET_MARKER
@@ -390,14 +392,7 @@ def _prose_wraps(
 ) -> None:
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
-        header = above and below and _MASK_HEADER_ALONE.fullmatch(above[-1][2])
-        if header and _SERVICE_VALUE.search(above[-1][2]):
-            # The name alone is no half of a value, but the line under it can still hold one
-            # around a cue of its own.
-            first, last, word = below[0]
-            if _redaction_spans(word, joined_words=True):
-                found.append(_secret_span(first, last, _SECRET_MARKER))
-        elif above and below and not header:
+        if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
             # A complete pasted field can match on its own. Joining
             # the next sentence to it would hide both the label and
             # the first word of the sentence as a wrapped credential.
@@ -512,8 +507,7 @@ def _prose_secret_matches(
                     or (
                         index + 1 < len(line)
                         and (
-                            # The next mask can belong to a header joined to this word.
-                            (masked_next and not _HEADER_NAME.search(word))
+                            masked_next
                             or _AUTH_PLACEHOLDER.fullmatch(line[index + 1])
                             or _CODE_VALUE_RE.match(line[index + 1])
                         )

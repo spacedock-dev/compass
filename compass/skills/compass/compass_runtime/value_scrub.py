@@ -10,7 +10,8 @@ import shlex
 import string
 import sys
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
+from itertools import chain
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
 
 from .redaction.patterns import _MASK_AUTH_WORDS, _SECRET_MARKER
 
@@ -30,7 +31,27 @@ _EXPLANATION_WORDS: Final = frozenset(
 )
 
 
-def explanation_values(values: Iterable[str]) -> set[str]:
+class MaskedValues(frozenset[str]):
+    """The values a call or a session masked. `added` holds those of request headers, which are
+    searched for after the rest, so the older search runs as if they were not here."""
+
+    added: frozenset[str]
+
+    def __new__(cls, values: Iterable[str] = (), added: Iterable[str] = ()) -> Self:
+        masked = super().__new__(cls, values)
+        masked.added = frozenset(added)
+        return masked
+
+
+def joined_values(groups: Iterable[frozenset[str]]) -> MaskedValues:
+    groups = list(groups)
+    return MaskedValues(
+        chain.from_iterable(groups),
+        chain.from_iterable(getattr(group, "added", ()) for group in groups),
+    )
+
+
+def explanation_values(values: Iterable[str]) -> MaskedValues:
     """The masked values worth removing from prose a reader will read.
 
     A command line masks every `NAME=value`, so `CI=true` and `--env MODE=test`
@@ -42,6 +63,10 @@ def explanation_values(values: Iterable[str]) -> set[str]:
     The accepted loss is a lowercase-letters-only password, which the check
     line still masks and the output tail still scrubs.
     """
+    return MaskedValues(_credentials(values), _credentials(getattr(values, "added", ())))
+
+
+def _credentials(values: Iterable[str]) -> set[str]:
     keep: set[str] = set()
     for value in values:
         pieces = value.split()
@@ -145,7 +170,15 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     that each extend the last past `_TRIE_DEPTH_MAX`, a text that holds nearly every stand-in, or
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
+
+    Values that carry an `added` list are searched for first, then that list on what is left.
     """
+    first = _scrub(text, values, prose=prose)
+    added = getattr(values, "added", ())
+    return _scrub(first.text, added, prose=prose) if added and first.complete else first
+
+
+def _scrub(text: str, values: Iterable[str], *, prose: bool) -> Scrubbed:
     spellings = set().union(*map(_spellings, values))
     if not spellings:
         return Scrubbed(text, complete=True)

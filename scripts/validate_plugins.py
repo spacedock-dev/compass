@@ -559,6 +559,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/redaction/__init__.py",
     "skills/compass/compass_runtime/redaction/direction.py",
     "skills/compass/compass_runtime/redaction/flags.py",
+    "skills/compass/compass_runtime/redaction/header_masks.py",
     "skills/compass/compass_runtime/redaction/headers.py",
     "skills/compass/compass_runtime/redaction/lexer.py",
     "skills/compass/compass_runtime/redaction/logins.py",

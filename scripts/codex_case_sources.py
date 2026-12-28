@@ -81,6 +81,7 @@ def parser_digest() -> str:
             "redaction/__init__.py",
             "redaction/direction.py",
             "redaction/flags.py",
+            "redaction/header_masks.py",
             "redaction/headers.py",
             "redaction/lexer.py",
             "redaction/logins.py",
@@ -619,7 +620,7 @@ def masked_check_values(
     try:
         with _historical_cuts(config, case, transcript) as (cut, cuts):
             tally = _check_tally(config, cut, cuts)
-            return frozenset(tally.masked_values), bool(tally.masked_values_partial)
+            return tally.all_masked(), bool(tally.masked_values_partial)
     except (OSError, frozen_facts.FrozenCheckCutoffUnreachableError) as error:
         raise marker.FreezeError("codex-check-scrub-unconfirmed") from error
 

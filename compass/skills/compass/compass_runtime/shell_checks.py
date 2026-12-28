@@ -182,6 +182,8 @@ class _Part(NamedTuple):
     syntax: tuple[str, ...] = ()
     # Named values in executed substitutions can be echoed into the same tail.
     hidden_values: tuple[str, ...] = ()
+    # The request header values among them, which are searched for after the rest.
+    hidden_added: tuple[str, ...] = ()
     has_substitution: bool = False
     over_limit: bool = False
     overflow_title: str = ""
@@ -189,17 +191,18 @@ class _Part(NamedTuple):
     appends_args: bool = False
 
 
-def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
+def _body_facts(body: str) -> tuple[bool, tuple[str, ...], tuple[str, ...]]:
     """A substitution's effects and masked values, under the same segment rules.
 
-    The text stays private: only its named values reach the call's tail scrub.
+    The text stays private: only its named values reach the call's tail scrub. Request header
+    values come apart from the rest, as `EchoValues.added` keeps them.
     """
     if body == _UNREAD_BODY:
-        return False, ()
+        return False, (), ()
     try:
         parts = _call_parts(body)
     except _Unbalanced:
-        return False, ()
+        return False, (), ()
     reads = all(
         not part.over_limit
         and not part.hides_change
@@ -211,12 +214,13 @@ def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
         )
         for part in parts
     )
-    masked = tuple(
-        value
-        for part in parts
-        for value in (*redaction_words.masked_values(list(part.raw)), *part.hidden_values)
-    )
-    return reads, masked
+    masked: list[str] = []
+    added: list[str] = []
+    for part in parts:
+        values = redaction_words.masked_values(list(part.raw))
+        masked.extend((*values, *part.hidden_values))
+        added.extend((*values.added, *part.hidden_added))
+    return reads, tuple(masked), tuple(added)
 
 
 # A memo keyed by the command text is process-wide, so it holds whatever text a session ran. A
@@ -270,14 +274,15 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             at = command.overflow_start
             suffix = segment.words[at:]
             overflow_title = shell_lexer._command_line(  # noqa: SLF001
-                [*segment.words[:at], *redaction_words.mask_words(suffix)]
+                [*segment.words[:at], *redaction_words._base_words(suffix)]  # noqa: SLF001
             )
             words, rtk = [_OPAQUE_WORD], False
         else:
             words, rtk = command.words, command.filtered
         bodies = [_body_facts(body) for body in segment.bodies]
-        hides = not all(reads for reads, _values in bodies)
-        hidden_values = tuple(value for _reads, values in bodies for value in values)
+        hides = not all(reads for reads, _values, _added in bodies)
+        hidden_values = tuple(value for _reads, values, _added in bodies for value in values)
+        hidden_added = tuple(value for _reads, _values, added in bodies for value in added)
         inner = _shell_wrapper_line(words) if depth < _SHELL_WRAPPER_DEPTH else None
         try:
             spliced = _call_parts(inner[0], depth + 1) if inner is not None else []
@@ -290,7 +295,7 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             parts.append(
                 _Part(words, rtk, segment.joiner, segment.redirects, hides, background,
                       launches, segment.opens, segment.closes, outer, tuple(segment.words),
-                      segment.syntax, hidden_values, bool(bodies),
+                      segment.syntax, hidden_values, hidden_added, bool(bodies),
                       command.over_limit, overflow_title, command.assignments,
                       command.appends_args)
             )  # fmt: skip
@@ -310,6 +315,9 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
                 hidden_values=(*hidden_values, *part.hidden_values)
                 if index == 0
                 else part.hidden_values,
+                hidden_added=(*hidden_added, *part.hidden_added)
+                if index == 0
+                else part.hidden_added,
                 syntax=(*segment.syntax, *part.syntax) if index == 0 else part.syntax,
                 rtk=part.rtk or rtk,
                 joiner=segment.joiner if index == last else part.joiner,

@@ -107,20 +107,6 @@ _LDAP = (
     "ldappasswd",
 )
 _LONG_JOINS = "space equals control"
-# Services that name their own key header, from a sweep of 22. Other names ending in key
-# stay readable in a message, where `primary-key: users` is ordinary text.
-_SERVICE_HEADERS = (
-    "x-auth-key",
-    "x-functions-key",
-    "x-master-key",
-    "x-secret-key",
-    "x-n8n-api-key",
-    "x-consumer-key",
-    "x-rapidapi-key",
-    "x-registry-auth",
-    "fastly-key",
-    "x-honeycomb-team",
-)
 _CUES: Final = (
     _Cue(
         "flag",
@@ -235,15 +221,6 @@ _CUES: Final = (
     _Cue("header", ("authorization",), "scheme", "colon equals comma"),
     _Cue("header", ("proxy-authorization",), "scheme", "colon equals comma", "request"),
     _Cue("header", ("x-api-key",), "api", "colon"),
-    _Cue(
-        "header",
-        _SERVICE_HEADERS,
-        "api",
-        "colon",
-        # Not "all": that mask takes the whole next word, and with it the name of a
-        # header joined to the value.
-        "request",
-    ),
     _Cue(
         "header",
         (
@@ -833,8 +810,6 @@ _SECRET_CUE_HINTS: Final = (
     "sig=",
     "signature=",
     *_names("header", "scheme", "pairs"),
-    # Every other key header holds "key" or "auth", which are hints below.
-    *(name for name in _names("header", "api") if "key" not in name and "auth" not in name),
     *_names("scheme"),
     *(name[2:].lower() for name in _names("flag", "scalar", "extended", "npm")),
     "auth",

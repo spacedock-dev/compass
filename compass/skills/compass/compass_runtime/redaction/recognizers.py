@@ -9,15 +9,11 @@ from urllib.parse import unquote
 
 from .flags import _CURL_EXAMPLES
 from .headers import (
-    _HEADER_NAME,
     _NAMED_AUTH_PARAMETER,
-    _WORD_PATH,
     _WRAPPED_PARAMS,
     _auth_scheme,
     _credential_name_lower,
     _decodes_to_login,
-    _each_header,
-    _laid_flat,
     _mark_secret,
     _may_wrap_header,
     _wrapped_values,
@@ -49,7 +45,6 @@ from .patterns import (
     _names,
     _pattern,
 )
-from .programs import _MASK_KNOWN_PROGRAMS
 from .spans import (
     _secret_span,
     _SecretSpan,
@@ -333,11 +328,6 @@ _API_HEADER = re.compile(
     rf"""(?:["']\s*+:\s*+(?=["'])|["']?[ \t]*+:[ \t]*+)"""
     rf"""(?:(?(scheme)[fb]?)(?:{_QUOTED_SCALAR})|([^\s"',;]+))"""
 )
-_API_HINTS = (
-    "-key",
-    *_names("header", "scheme"),
-    *(name for name in _names("header", "api") if "-key" not in name),
-)
 _WEBHOOK = re.compile(
     r"""(?i)\bhttps?://(?:hooks\.slack\.com(?::443|:80)?/(?=services/[^/\s]+/[^/\s]+/)|"""
     r"""(?:canary\.|ptb\.)?discord(?:app)?\.com(?::443|:80)?/(?=api/(?:v[0-9]+/)?webhooks/[0-9]+/))"""
@@ -398,9 +388,9 @@ _SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
 
 
-def _key_tail(text: str, at: int, path: tuple[int, int] | None = None) -> Iterator[_SecretSpan]:
+def _key_tail(text: str, at: int) -> Iterator[_SecretSpan]:
     continuation = _KEY_CONTINUATION.match(text, at)
-    if not continuation or (path and continuation.end() == path[1]):
+    if not continuation:
         return
     # Keep the entire wrap unless it is known wording introducing the
     # header. A short final fragment can precede any other phrase, so
@@ -415,42 +405,7 @@ def _key_tail(text: str, at: int, path: tuple[int, int] | None = None) -> Iterat
 # A header line ends at a break that does not fold into the next line.
 _FOLD = re.compile(rf"[{_BREAK_CHARS}][ \t]")
 _LINE_END = re.compile(rf"[ \t]*+[{_BREAK_CHARS}]++")
-# The gap before a token that starts a line of its own.
-_OWN_LINE = re.compile(r"[ \t]*+[\r\n]++")
-_NEXT_TOKEN = re.compile(r"\s++(\S++)")
-# Some keys are written in capitals alone, so a name such as README cannot prove a path.
-_CAPITALS = re.compile(r"[A-Z](?![a-z])")
-_PATH_SENTENCE = re.compile(r"\s*+(?:$|[A-Z]?[a-z]++ [a-z]++(?=[\s.!?]|$))")
 _SPACES = re.compile(r"\s*+")
-
-
-def _path_line(
-    text: str, header: re.Match[str], source_slice: Callable[[int, int], str] | None, *, split: bool
-) -> tuple[int, int] | None:
-    """A file path that starts its own line under a key, so not the rest of the key."""
-    token = _NEXT_TOKEN.match(text, header.end())
-    if token is None or not _WORD_PATH.fullmatch(token[1]) or _CAPITALS.search(token[1]):
-        return None
-    source = source_slice or (lambda a, b: text[a:b])
-    gap = source(token.start(), token.start(1))
-    # A review reads its own masked line again. A path the first reading took for a key is gone.
-    if gap == " " and header[header.lastindex or 0] == _SECRET_MARKER:
-        return token.span(1)
-    # A command split into words has lost its line breaks. There a path has to end the command
-    # or open a sentence, because a wrapped key can go on after a piece that looks like a path.
-    if not _OWN_LINE.fullmatch(gap) and not (
-        split and gap == " " and _PATH_SENTENCE.match(text, token.end())
-    ):
-        return None
-    if (spaces := _SPACES.match(text, token.end())) and _FOLD.search(source(*spaces.span())):
-        return None
-    # A quote still open on the header's line holds the next line too.
-    window = max(0, header.start() - 512)
-    above = _MASK_PROSE_LINE_BREAK.split(source(window, header.start()))
-    line = above[-1] + source(*header.span())
-    if (window and len(above) == 1) or any(line.count(quote) % 2 for quote in "'\""):
-        return None
-    return token.span(1)
 
 
 def _public_argument(
@@ -636,59 +591,8 @@ def _decoded_requests(text: str) -> Iterator[_SecretSpan]:
         yield from _webhooks(text)
 
 
-_JOINED_PROGRAM = re.compile(rf"[&|;(]++{_alternatives(_MASK_KNOWN_PROGRAMS)}\Z")
-_JOINED = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};)++")
-_BEFORE_NAME = re.compile(r"(?:%[0-9a-fA-F]{2}|&#?\w{1,8};|[^\w%])++$")
-
-
-def _before_program(text: str, first: int, last: int) -> int:
-    """Where a value ends when a command is joined to it. Its login needs the program's name."""
-    joined = _JOINED_PROGRAM.search(text, max(first, last - 32), last)
-    return joined.start() if joined else last
-
-
-def _before_next_cue(text: str, first: int, last: int) -> int:
-    """Where a value ends when another cue is joined to it.
-
-    That cue can owe a value of its own, so its name has to stay in view."""
-    if name := _HEADER_NAME.search(text, first, last + 1):
-        start = max(first, name.start() - 32)
-        join = _BEFORE_NAME.search(text[start : name.start()])
-        last = start + join.start() if join else name.start()
-    if (joined := _JOINED.search(text, first, last)) and _SHORT_CUES.search(
-        text[joined.end() : last].lower()
-    ):
-        return joined.start()
-    return last
-
-
-def _laid_out_matches(
-    text: str, source_slice: Callable[[int, int], str] | None, *, split: bool
-) -> Iterator[_SecretSpan]:
-    """A header value behind a dash or on the folded line, read as one plain line would be."""
-    flat, bare = _laid_flat(text, source_slice)
-    found = (
-        _secret_matches(
-            flat,
-            source_slice=source_slice or (lambda first, last: text[first:last]),
-            # Reading the copy's own copy would go as deep as a run of header names is long.
-            laid_out=False,
-            split=split,
-        )
-        if flat != text
-        else ()
-    )
-    for first, last in itertools.chain(((s.body_first, s.body_last) for s in found), bare):
-        if (end := _before_next_cue(text, first, last)) > first:
-            yield _secret_span(first, end, _SECRET_MARKER, contextual=True)
-
-
 def _request_matches(
-    text: str,
-    source_slice: Callable[[int, int], str] | None = None,
-    *,
-    laid_out: bool = True,
-    split: bool = False,
+    text: str, source_slice: Callable[[int, int], str] | None = None
 ) -> Iterator[_SecretSpan]:
     lower = text.lower()
     if "headers={" in lower or "cookies={" in lower:
@@ -698,8 +602,8 @@ def _request_matches(
         for accept in _ACCEPT.finditer(text):
             if not re.fullmatch("[a-zA-Z]{1,15}(?:/[a-zA-Z]{1,15})?", accept[1]):
                 yield _secret_span(*accept.span(1), _SECRET_MARKER, contextual=True)
-    if any(map(lower.__contains__, _API_HINTS)):
-        for header in _each_header(_API_HEADER, text):
+    if "-key" in lower or "authorization" in lower:
+        for header in _API_HEADER.finditer(text):
             group = header.lastindex or 0
             if (
                 not header[group]
@@ -712,19 +616,12 @@ def _request_matches(
             if header["scheme"] and (scheme := _SCHEME_PREFIX.match(text, first, last)):
                 first = scheme.end()
             if first < last:
-                yield from _header_value(text, first, _before_program(text, first, last))
+                yield from _header_value(text, first, last)
             if header["scheme"]:
                 continue
-            path = _path_line(text, header, source_slice, split=split)
-            yield from _key_tail(text, header.end(), path)
-            if path:
-                continue
-            argument = _OPAQUE_ARGUMENT.match(text, header.end())
-            # The next line's header name is long too, and it can owe a value of its own.
-            if (
-                argument
-                and not _HEADER_NAME.match(text, argument.start(1))
-                and not _public_argument(argument, header.start(), source_slice)
+            yield from _key_tail(text, header.end())
+            if (argument := _OPAQUE_ARGUMENT.match(text, header.end())) and not _public_argument(
+                argument, header.start(), source_slice
             ):
                 yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:
@@ -764,10 +661,6 @@ def _request_matches(
                 )
     if "cookie" in lower or ("curl" in lower and "=" in text):
         yield from _cookies(text, source_slice)
-    # An earlier reading of a command leaves these out, so that hiding one keeps every word
-    # the title hid beside it.
-    if laid_out and ("cookie" in lower or any(map(lower.__contains__, _API_HINTS))):
-        yield from _laid_out_matches(text, source_slice, split=split)
 
 
 # Without a delimiter only a standalone scheme or netrc password
@@ -781,14 +674,12 @@ def _secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     pasted: list[_SecretSpan] | None = None,
-    laid_out: bool = True,
-    split: bool = False,
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
     extra = found if pasted is None else pasted
     extra.extend(_file_matches(text, source_slice))
-    extra.extend(_request_matches(text, source_slice, laid_out=laid_out, split=split))
+    extra.extend(_request_matches(text, source_slice))
     extra.extend(_vendor_matches(text))
     if _may_wrap_header(text) and _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(

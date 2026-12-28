@@ -453,7 +453,7 @@ def _claude_evidence(
         cwd=cwd,
         captured_at=captured,
         source_digest=source_digest,
-        masked_values=frozenset(tally.masked_values),
+        masked_values=tally.all_masked(),
         partial=bool(
             tally.masked_values_partial
             or tally.parent_failed
@@ -3061,10 +3061,15 @@ def _read_group_assessments(
     outputs = {key: press.replay_tool_output(cases[key]) for key in keys}
     first_output = outputs[first]
     if one_digest:
+        _read_runtime()
+        from compass_runtime import value_scrub  # noqa: PLC0415
+
         # Codex settles the group against one reading digest.
         first_output = replace(
             first_output,
-            masked_values=frozenset().union(*(output.masked_values for output in outputs.values())),
+            masked_values=value_scrub.joined_values(
+                output.masked_values for output in outputs.values()
+            ),
             masked_values_partial=any(output.masked_values_partial for output in outputs.values()),
         )
     reply = _SharedReply(guarded)

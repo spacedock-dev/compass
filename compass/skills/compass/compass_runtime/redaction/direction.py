@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .output import redact_output
-from .rows import safe_text
+from .rows import _base_text
 from .spans import (
     _marked_view,
     _mask_intervals,
@@ -27,7 +27,7 @@ def _direction_paths(prior: str, old: str, rendered: str, results: Redactions) -
     # Finish both earlier row passes while their evidence still exists.
     for _ in range(2):
         previous = " ".join(
-            safe_text(
+            _base_text(
                 previous, 2 * len(previous) + 64, expanded=False, results=results.earlier
             ).split()
         )
@@ -44,7 +44,7 @@ def _direction_logins(prior: str, old: str, narrow: str, rendered: str, counted:
     shown = _direction_paths(prior, old, narrow, counted)
     for _ in range(2):
         shown = " ".join(
-            safe_text(shown, 2 * len(shown) + 64, expanded=False, results=counted).split()
+            _base_text(shown, 2 * len(shown) + 64, expanded=False, results=counted).split()
         )
     if shown in (prior, rendered):
         return rendered

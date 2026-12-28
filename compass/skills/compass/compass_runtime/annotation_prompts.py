@@ -83,24 +83,26 @@ def direction_review(
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
     results = results or recognition.Redactions()
-    masked = prose.mask_prose(headers.protect_header_sentence(raw), direction=True, results=results)
+    masked = prose._base_prose(  # noqa: SLF001
+        headers.protect_header_sentence(raw), direction=True, results=results
+    )
     whole = " ".join(
-        redaction_rows.safe_text(
+        redaction_rows._base_text(  # noqa: SLF001
             masked, 2 * len(masked) + 64, expanded=False, results=results
         ).split()
     )
-    text = redaction_rows.safe_text(
+    text = redaction_rows._base_text(  # noqa: SLF001
         whole, annotation_words.DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results
     )
     # A shorter mask can bring an unseen suffix inside the review limit.
     # Keep the earlier cut when its source positions no longer line up.
     if len(raw) > annotation_words.DIRECTION_TEXT_CAP_CHARS and len(masked) < len(raw):
-        old = prose.mask_prose(
+        old = prose._base_prose(  # noqa: SLF001
             headers.protect_header_sentence(raw), direction=True, results=results.earlier
         )
         if old != masked:
             prior = " ".join(
-                redaction_rows.safe_text(
+                redaction_rows._base_text(  # noqa: SLF001
                     old, 2 * len(old) + 64, expanded=False, results=results.earlier
                 ).split()
             )
@@ -113,6 +115,7 @@ def direction_review(
     # `cut` is the record reader's own word that less arrived than was typed,
     # for a command that renders shorter than the cap it was cut at.
     clipped = cut or text != whole or len(raw) >= annotation_words.DIRECTION_TEXT_CAP_CHARS
+    text = redaction_rows.HEADERS.cover(text, raw)
     return (
         text,
         clipped,

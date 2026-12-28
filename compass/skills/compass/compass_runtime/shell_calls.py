@@ -821,9 +821,10 @@ class _ShellCall:
             aliases = redaction_words.masked_values(list(part.raw), results=self.redactions)
             self.masked_values.update(aliases, part.hidden_values)
             self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
+            self.masked_values.added.update(aliases.added, part.hidden_added)
         self.masked = {
             piece
-            for value in self.masked_values
+            for value in (*self.masked_values, *self.masked_values.added)
             for piece in (value, *value.split())
             if len(piece) >= _SCRUB_MIN_CHARS
         }

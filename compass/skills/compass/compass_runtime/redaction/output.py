@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .flags import _additional_matches
-from .headers import _SERVICE_VALUE, _laid_flat
 from .patterns import _SECRET_MARKER
 from .recognition import Redactions
 from .recognizers import (
@@ -37,10 +36,6 @@ def _wrapped_key(text: str) -> bool:
             or _OPAQUE_ARGUMENT.match(text, header.end())
             for header in _API_HEADER.finditer(text)
         )
-        # The tail was cut while these values were still in view. Keep that cut, because a
-        # shorter line would bring back text from before it.
-        or _SERVICE_VALUE.search(text) is not None
-        or _laid_flat(text)[0] != text
         or any(_KEY_CONTINUATION.match(text, field.end()) for field in _CLOUD_FIELD.finditer(text))
         or (
             # An endpoint with a query is newly hidden whole. Its shorter

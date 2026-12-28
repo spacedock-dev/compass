@@ -289,7 +289,7 @@ _MASK_HEADER_NARROW: Final = _alternatives(
 # because `Cookie:` and `password:` are also ordinary words in a command or a
 # sentence (`grep -n 'Authorization:' server.log` names no value).
 _MASK_HEADER_WIDE: Final = (
-    rf"(?:{_pattern('header', 'scheme', 'pairs', 'api')}|[\w-]*{_pattern('header', 'suffix')})"
+    rf"(?:{_pattern('header', 'scheme', 'pairs')}|[\w-]*{_pattern('header', 'suffix')})"
 )
 _MASK_HEADER_FLAGS: Final = frozenset(_names("flag", "header"))
 _MASK_HEADER_OPENERS: Final = _alternatives(
@@ -321,8 +321,7 @@ _MASK_WORD_FORMS: Final = (
 _MASK_HEADER_VALUE_FORMS: Final = (
     re.compile(rf"^(['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$", re.IGNORECASE | re.DOTALL),
     re.compile(
-        rf"^({_MASK_HEADER_OPENERS}['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$",
-        re.IGNORECASE | re.DOTALL,
+        rf"^({_MASK_HEADER_OPENERS}['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$", re.IGNORECASE | re.DOTALL
     ),
     re.compile(
         rf"^(['\"]?[^\s=]*extraheader=['\"]?{_MASK_HEADER_WIDE}\s*:\s*).+$",

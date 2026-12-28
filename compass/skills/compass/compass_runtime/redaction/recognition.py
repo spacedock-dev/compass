@@ -108,7 +108,7 @@ def _isolated_logins(
     _join_echoes(view, runs, joined, aliases)
 
 
-def _cue_matches(  # noqa: PLR0913 - independent outputs and reading switches
+def _cue_matches(
     text: str,
     *,
     legacy_only: bool = False,
@@ -118,7 +118,6 @@ def _cue_matches(  # noqa: PLR0913 - independent outputs and reading switches
     commands: list[_SecretSpan] | None = None,
     logins: list[_SecretSpan] | None = None,
     launched: bool = True,
-    laid_out: bool = True,
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
@@ -157,7 +156,7 @@ def _cue_matches(  # noqa: PLR0913 - independent outputs and reading switches
                 commands.extend(command_spans)
     if not transformed or view.text == text:
         return found
-    found.extend(_discover_cues(view, inner, aliases, laid_out=laid_out))
+    found.extend(_discover_cues(view, inner, aliases))
     # A tag can hold a second cue which the visible stream never sees.
     # Their interiors are disjoint, so each is inspected at most once.
     for first, last in view.events():
@@ -169,7 +168,7 @@ def _cue_matches(  # noqa: PLR0913 - independent outputs and reading switches
                 _secret_span(
                     first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
                 )
-                for s in _discover_cues(attribute, inner, aliases, laid_out=laid_out)
+                for s in _discover_cues(attribute, inner, aliases)
             )
     # Assignment runs and decoded commands can register the same echo.
     # Keep its first position, as the command scrubber does.
@@ -266,8 +265,6 @@ def _discover_cues(
     view: _CueView,
     inner: list[tuple[str, str]] | None,
     aliases: list[tuple[str, str]] | None = None,
-    *,
-    laid_out: bool = True,
 ) -> list[_SecretSpan]:
     plain = view.text
     mixed_form = False
@@ -288,11 +285,7 @@ def _discover_cues(
                             chars[at] = " "
         plain = "".join(chars)
     if mixed_form or _new_cue(view) or "aws_secret_access_key" in plain.lower():
-        matches = (
-            _secret_matches(plain, source_slice=view, laid_out=laid_out)
-            if _needs_secret_scan(plain)
-            else []
-        )
+        matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
         matches.extend(_additional_matches(plain, launched=False))
         matches.extend(_curl_secret_matches(plain, source_slice=view))
     else:
@@ -346,7 +339,6 @@ def _inline_secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     pasted: list[_SecretSpan] | None = None,
-    laid_out: bool = True,
 ) -> list[_SecretSpan]:
     """Map credentials in a formatting-free view back to their original spans.
 
@@ -406,9 +398,7 @@ def _inline_secret_matches(
     found = (
         [
             original(match)
-            for match in _secret_matches(
-                plain, source_slice=from_source, prose=prose, pasted=extra, laid_out=laid_out
-            )
+            for match in _secret_matches(plain, source_slice=from_source, prose=prose, pasted=extra)
         ]
         if scan
         else []
@@ -533,11 +523,8 @@ def _long_markup_matches(text: str) -> list[_SecretSpan]:
 
 
 class _Recognition:
-    def __init__(
-        self, text: str, *, earlier: bool = False, launched: bool = True, laid_out: bool = True
-    ) -> None:
+    def __init__(self, text: str, *, earlier: bool = False, launched: bool = True) -> None:
         self.text = text
-        self.laid_out = laid_out
         self.is_earlier = earlier
         self.launched = launched
         self.inner: list[tuple[str, str]] = []
@@ -556,7 +543,6 @@ class _Recognition:
                 commands=self.commands,
                 logins=self.logins,
                 launched=launched,
-                laid_out=laid_out,
             )
             # A new mask can erase the next cue. Keep independent word and
             # row caches only where the two paths can actually diverge.
@@ -588,7 +574,7 @@ class _Recognition:
 
     @cached_property
     def core(self) -> list[_SecretSpan]:
-        return _redaction_spans(self.text, laid_out=self.laid_out)
+        return _redaction_spans(self.text)
 
     @cached_property
     def additional(self) -> list[_SecretSpan]:
@@ -608,12 +594,6 @@ class _Recognition:
 
 def _recognize(text: str) -> _Recognition:
     return _Recognition(text)
-
-
-def _label_bodies(text: str) -> list[_SecretSpan]:
-    """The masks for a folder or selector. A dash or break there is part of a name, never the
-    layout of a request header, and hiding more would make two folders look the same."""
-    return _Recognition(text, laid_out=False).bodies()
 
 
 class Redactions:
@@ -686,25 +666,18 @@ def _redaction_spans(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     joined_words: bool = False,
-    laid_out: bool = True,
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
     # A new file or request mask can erase a cue in the marked view.
     # Project its old matches first, then union the new spans at source offsets.
     pasted: list[_SecretSpan] = []
-    inline = _inline_secret_matches(
-        text, source_slice=source_slice, prose=prose, pasted=pasted, laid_out=laid_out
-    )
+    inline = _inline_secret_matches(text, source_slice=source_slice, prose=prose, pasted=pasted)
     derive = bool(inline or pasted)
     found = list(inline)
     found.extend(_curl_secret_matches(text, source_slice=source_slice))
     if _needs_secret_scan(text):
-        found.extend(
-            _secret_matches(
-                text, source_slice=source_slice, prose=prose, pasted=pasted, laid_out=laid_out
-            )
-        )
+        found.extend(_secret_matches(text, source_slice=source_slice, prose=prose, pasted=pasted))
     if derive:
         view, project, source_interval = _marked_view(text, found)
 
@@ -713,7 +686,7 @@ def _redaction_spans(
             return text[first:last] if source_slice is None else source_slice(first, last)
 
         derived = (
-            _secret_matches(view, source_slice=derived_source, prose=prose, laid_out=laid_out)
+            _secret_matches(view, source_slice=derived_source, prose=prose)
             if _needs_secret_scan(view)
             else []
         )

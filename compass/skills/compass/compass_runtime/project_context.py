@@ -457,18 +457,26 @@ def _context_sessions(
 
 def masked_focus(focus: tuple[str, str]) -> tuple[str, str]:
     """An unmatched selector is request text, even in an unavailable answer."""
+    cover = redaction_rows.HEADERS.cover_label
+    harness, sid = map(cover, _base_focus(focus))
+    joined = f"{harness}:{sid}"
+    return (harness, sid) if cover(joined) == joined else (harness, patterns.SECRET_MARKER)
+
+
+def _base_focus(focus: tuple[str, str]) -> tuple[str, str]:
+    label = redaction_rows._base_label  # noqa: SLF001
     harness, sid = focus
     shown = (
-        redaction_rows.redact_project_label(harness, selector=("", ":" + sid)),
-        redaction_rows.redact_project_label(sid, selector=(harness + ":", "")),
+        label(harness, selector=("", ":" + sid)),
+        label(sid, selector=(harness + ":", "")),
     )
     # The selector colon can itself introduce a value. A joined mask may
     # consume that boundary, so never split the filtered string back apart.
     # The clipped rule can hide that evidence, so ask with it and without it.
     selector = ":".join(focus)
     for clipped in (True, False):
-        joined = redaction_rows.redact_project_label(selector, clipped=clipped)
-        parts = (redaction_rows.redact_project_label(part, clipped=clipped) for part in focus)
+        joined = label(selector, clipped=clipped)
+        parts = (label(part, clipped=clipped) for part in focus)
         if joined != selector and joined != ":".join(parts):
             return shown[0], patterns.SECRET_MARKER
     return shown
