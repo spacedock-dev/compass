@@ -11,6 +11,7 @@ from .flags import _CURL_EXAMPLES
 from .headers import (
     _HEADER_NAME,
     _NAMED_AUTH_PARAMETER,
+    _WORD_PATH,
     _WRAPPED_PARAMS,
     _auth_scheme,
     _credential_name_lower,
@@ -395,9 +396,9 @@ _SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
 
 
-def _key_tail(text: str, at: int) -> Iterator[_SecretSpan]:
+def _key_tail(text: str, at: int, path: tuple[int, int] | None = None) -> Iterator[_SecretSpan]:
     continuation = _KEY_CONTINUATION.match(text, at)
-    if not continuation:
+    if not continuation or (path and continuation.end() == path[1]):
         return
     # Keep the entire wrap unless it is known wording introducing the
     # header. A short final fragment can precede any other phrase, so
@@ -412,7 +413,42 @@ def _key_tail(text: str, at: int) -> Iterator[_SecretSpan]:
 # A header line ends at a break that does not fold into the next line.
 _FOLD = re.compile(rf"[{_BREAK_CHARS}][ \t]")
 _LINE_END = re.compile(rf"[ \t]*+[{_BREAK_CHARS}]++")
+# The gap before a token that starts a line of its own.
+_OWN_LINE = re.compile(r"[ \t]*+[\r\n]++")
+_NEXT_TOKEN = re.compile(r"\s++(\S++)")
+# Some keys are written in capitals alone, so a name such as README cannot prove a path.
+_CAPITALS = re.compile(r"[A-Z](?![a-z])")
+_PATH_SENTENCE = re.compile(r"\s*+(?:$|[A-Z]?[a-z]++ [a-z]++(?=[\s.!?]|$))")
 _SPACES = re.compile(r"\s*+")
+
+
+def _path_line(
+    text: str, header: re.Match[str], source_slice: Callable[[int, int], str] | None, *, split: bool
+) -> tuple[int, int] | None:
+    """A file path that starts its own line under a key, so not the rest of the key."""
+    token = _NEXT_TOKEN.match(text, header.end())
+    if token is None or not _WORD_PATH.fullmatch(token[1]) or _CAPITALS.search(token[1]):
+        return None
+    source = source_slice or (lambda a, b: text[a:b])
+    gap = source(token.start(), token.start(1))
+    # A review reads its own masked line again. A path the first reading took for a key is gone.
+    if gap == " " and header[header.lastindex or 0] == _SECRET_MARKER:
+        return token.span(1)
+    # A command split into words has lost its line breaks. There a path has to end the command
+    # or open a sentence, because a wrapped key can go on after a piece that looks like a path.
+    if not _OWN_LINE.fullmatch(gap) and not (
+        split and gap == " " and _PATH_SENTENCE.match(text, token.end())
+    ):
+        return None
+    if (spaces := _SPACES.match(text, token.end())) and _FOLD.search(source(*spaces.span())):
+        return None
+    # A quote still open on the header's line holds the next line too.
+    window = max(0, header.start() - 512)
+    above = _MASK_PROSE_LINE_BREAK.split(source(window, header.start()))
+    line = above[-1] + source(*header.span())
+    if (window and len(above) == 1) or any(line.count(quote) % 2 for quote in "'\""):
+        return None
+    return token.span(1)
 
 
 def _public_argument(
@@ -618,12 +654,16 @@ def _before_next_cue(text: str, first: int, last: int) -> int:
 
 
 def _laid_out_matches(
-    text: str, source_slice: Callable[[int, int], str] | None
+    text: str, source_slice: Callable[[int, int], str] | None, *, split: bool
 ) -> Iterator[_SecretSpan]:
     """A header value behind a dash or on the folded line, read as one plain line would be."""
     flat, bare = _laid_flat(text, source_slice)
     found = (
-        _secret_matches(flat, source_slice=source_slice or (lambda first, last: text[first:last]))
+        _secret_matches(
+            flat,
+            source_slice=source_slice or (lambda first, last: text[first:last]),
+            split=split,
+        )
         if flat != text
         else ()
     )
@@ -637,6 +677,7 @@ def _request_matches(
     source_slice: Callable[[int, int], str] | None = None,
     *,
     laid_out: bool = True,
+    split: bool = False,
 ) -> Iterator[_SecretSpan]:
     lower = text.lower()
     if "headers={" in lower or "cookies={" in lower:
@@ -663,7 +704,10 @@ def _request_matches(
                 yield from _header_value(text, first, last)
             if header["scheme"]:
                 continue
-            yield from _key_tail(text, header.end())
+            path = _path_line(text, header, source_slice, split=split)
+            yield from _key_tail(text, header.end(), path)
+            if path:
+                continue
             if (argument := _OPAQUE_ARGUMENT.match(text, header.end())) and not _public_argument(
                 argument, header.start(), source_slice
             ):
@@ -708,7 +752,7 @@ def _request_matches(
     # An earlier reading of a command leaves these out, so that hiding one keeps every word
     # the title hid beside it.
     if laid_out and ("cookie" in lower or any(map(lower.__contains__, _API_HINTS))):
-        yield from _laid_out_matches(text, source_slice)
+        yield from _laid_out_matches(text, source_slice, split=split)
 
 
 # Without a delimiter only a standalone scheme or netrc password
@@ -722,12 +766,13 @@ def _secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     pasted: list[_SecretSpan] | None = None,
+    split: bool = False,
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
     extra = found if pasted is None else pasted
     extra.extend(_file_matches(text, source_slice))
-    extra.extend(_request_matches(text, source_slice))
+    extra.extend(_request_matches(text, source_slice, split=split))
     extra.extend(_vendor_matches(text))
     if _may_wrap_header(text) and _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(

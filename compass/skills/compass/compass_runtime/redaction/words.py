@@ -558,7 +558,7 @@ def _owed_argument(words: list[str], i: int, left: int) -> bool:
 
 def _pasted_matches(text: str, *, earlier: bool = False) -> Iterable[_SecretSpan]:
     yield from _file_matches(text)
-    yield from _request_matches(text, laid_out=not earlier)
+    yield from _request_matches(text, laid_out=not earlier, split=True)
     if not earlier:
         for first, last in _bare_authorization(text):
             yield _secret_span(first, last, _SECRET_MARKER, contextual=True)

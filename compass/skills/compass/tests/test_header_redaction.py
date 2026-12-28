@@ -48,6 +48,7 @@ COOKIE_HEADERS = ("Cookie", "Set-Cookie")
 DIGEST = 'Digest nc=1, response="{}"'
 STARTS = ("", "-", "--")
 FOLDS = (" ", "\n ", "\n\t", "\r\n ", "\r\n")
+PATHS = ("src/app/report.md", "/usr/local/bin/tool", "compass_runtime/redaction/output.py")
 LETTERS = string.ascii_letters + string.digits
 
 
@@ -70,8 +71,10 @@ def answers(raw: str, echo: str) -> Iterator[tuple[str, str]]:
 
 
 class HeaderCase(unittest.TestCase):
-    def private(self, raw: str, value: str, *, surfaces: str = "", **case: str) -> None:
-        for surface, shown in answers(raw, value):
+    def private(
+        self, raw: str, value: str, *, surfaces: str = "", echo: str = "", **case: str
+    ) -> None:
+        for surface, shown in answers(raw, echo or value):
             if surfaces and surface not in surfaces.split():
                 continue
             with self.subTest(surface=surface, **case):
@@ -248,6 +251,100 @@ class HeaderLayoutTest(HeaderCase):
         self.readable(raw, "server.log", surfaces="words echo")
 
 
+class PathAfterKeyTest(HeaderCase):
+    """A file path on its own line is not the rest of the key above it."""
+
+    def test_a_reader_still_sees_a_file_path_on_the_line_after_a_key(self) -> None:
+        for name, path, gap, rest in itertools.product(
+            KEY_HEADERS, PATHS, ("\n", "\r\n"), ("", " is ready", "\nIt is ready.")
+        ):
+            value = made()
+            raw = f"{name}: {value}{gap}{path}{rest}"
+            self.readable(raw, path, surfaces=" ".join(SURFACES), name=name, gap=gap, rest=rest)
+            self.private(raw, value, name=name, path=path, gap=gap, rest=rest)
+
+    def test_a_reader_still_sees_the_path_however_the_key_was_laid_out(self) -> None:
+        for form, path in itertools.product(
+            ("-X-Api-Key: {}", "--X-Api-Key: {}", "X-Api-Key:\n {}", "X-Api-Key:\n{}", "{}"), PATHS
+        ):
+            value = made()
+            key = form.format(value) if form != "{}" else f"curl -H 'X-Api-Key: {value}'"
+            self.readable(f"{key}\n{path} is ready", path, surfaces=" ".join(SURFACES), form=form)
+            # Split into words, an apostrophe or a far start leaves the header's line unknown.
+            for before in ("It's sent as below.", "We ran it again. " * 40):
+                raw = f"{before}\n{key}\n{path} is ready"
+                self.readable(raw, path, surfaces="page clip row model direction output", form=form)
+                self.private(raw, value, form=form, path=path)
+
+    def test_a_reader_still_sees_a_path_between_a_key_and_an_authorization_header(self) -> None:
+        for path in (*PATHS, "/usr/bin/tool"):
+            value, token = made(), made()
+            raw = f"X-Api-Key: {value}\n{path}\nAuthorization: Bearer {token}"
+            # Split into words it could be the end of the key, so a command keeps it hidden.
+            self.readable(raw, path, surfaces="page clip row model direction output")
+            self.private(raw, value, path=path)
+            self.private(raw, token, path=path)
+
+    def test_a_reader_never_sees_the_rest_of_a_wrapped_key_that_has_slashes(self) -> None:
+        for name, gap, form in itertools.product(
+            KEY_HEADERS,
+            ("\n", "\r\n", "\n ", "\r\n\t"),
+            (
+                "{0}/{1}/{2}",
+                "/{0}/{1}/{2}",
+                "{0}/{1}/{2}.md",
+                "src/app/{0}{1}{2}",
+                "src/app/{0}{1}.md",
+                "{0}/{1}/{2},",
+                "{0}/{1}/{2}'",
+                '{0}/{1}/{2}"',
+                "{0}/{1}/{2}==",
+                "{0}/{1}/{2} is ready",
+            ),
+        ):
+            parts = made(9), made(9), made(9)
+            wrapped = form.format(*parts)
+            raw = f"{name}: {made()}{gap}{wrapped}"
+            echo = wrapped.partition(" ")[0].rstrip("'\",")
+            for part in parts if "{2}" in form else parts[:2]:
+                self.private(raw, part, echo=echo, name=name, gap=gap, form=form)
+
+    def test_a_reader_never_sees_the_rest_of_a_wrapped_key_made_only_of_capitals(self) -> None:
+        for gap, form in itertools.product(
+            ("\n", "\r\n"), ("{0}/{1}/{2}", "/usr/local/{0}{1}{2}.txt", "docs/{0}/{1}/{2} is ready")
+        ):
+            parts = [word().upper()[:9] for _ in range(3)]
+            wrapped = form.format(*parts)
+            raw = f"X-Api-Key: {made()}{gap}{wrapped}"
+            for part in parts:
+                self.private(raw, part, echo=wrapped.partition(" ")[0], gap=gap, form=form)
+
+    def test_a_reader_never_sees_a_path_that_may_be_part_of_the_key(self) -> None:
+        path = "/usr/local/bin/tool"
+        for raw in (
+            f"X-Api-Key: {made()}\n {path} is ready",
+            f"X-Api-Key: {made()}\n\t{path}",
+            f"X-Api-Key: {made()}\n\u00a0{path} is ready",
+            f"X-Api-Key: {made()} {path} is ready",
+            f"X-Api-Key: '{made()}\n{path} is ready'",
+            f"X-Api-Key: {made()}\n'{path}'",
+            f"X-Api-Key: {made()}\n{path}\n {made(9)}",
+            f"X-Api-Key: {made()}\n{path}, then",
+            f"X-Api-Key: {made()}\n{path}{made(9)} is ready",
+            f"X-Api-Key: {made()}\n{path}\n{made(9)}\nAuthorization: Bearer {made()}",
+        ):
+            self.private(raw, path[1:], surfaces="page clip row model direction output")
+
+    def test_a_reader_never_sees_a_path_a_split_command_may_have_cut_from_a_key(self) -> None:
+        path = "usr/local/bin/tool"
+        for after in ("next", made(9), f"next {made(9)}", "wilQ=="):
+            words = ["cmd", "X-Api-Key:", made(), path, *after.split()]
+            with self.subTest(words=len(words)):
+                self.assertFalse(path in " ".join(mask_words(words)))
+                known = redaction_words.masked_values(words)
+                self.assertFalse(path in value_scrub.scrub_values(f"echo {path}", known))
+
+
 class HeaderTimeTest(unittest.TestCase):
     # Measures process CPU time for long runs of header names and joined separators.
     REAL_TIME_TESTS = True
@@ -264,6 +361,8 @@ class HeaderTimeTest(unittest.TestCase):
             ("-Authorization: ", "&#44;"),
             ("-X-Api-Key: ", "%20"),
             ("X-Api-Key:\n ", "src/app/"),
+            (f"X-Api-Key: {value}\n", "src/app/"),
+            ("", f"X-Api-Key: {value}\nsrc/app/report.md is ready\n"),
             ("Authorization:\n ", "a."),
         ):
             text = start + unit * (100_000 // len(unit)) + " key"

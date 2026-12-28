@@ -91,6 +91,10 @@ _ROWS: Final = {
         ("auth-dashed", "--Authorization: {}"),
         ("auth-folded", "Authorization:\r\n {}"),
         ("auth-proxy", "Proxy-Authorization: {}"),
+        # A path on its own line is not the key's. The rest of a wrapped key can hold slashes too.
+        ("api-path", "X-Api-Key: {}\nsrc/app/report.md is ready"),
+        ("api-path-end", "-X-Api-Key: {}\r\n/usr/local/bin/tool"),
+        ("api-slashes", "X-Api-Key: " + "maple" * 6 + "\n{}", "slashes"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),
@@ -197,6 +201,7 @@ _ROWS: Final = {
         ("sentence", "Next sentence follows."),
         ("setting", "region=west"),
         ("public-path", "/v1/projects/metrics"),
+        ("path-line", "src/app/report.md is ready"),
         ("public-query", "https://example.org/a?lang=en"),
         ("search", 'grep -e "redis-cli -a README.md"'),
         ("runner", "docker compose up -d"),
@@ -366,6 +371,7 @@ def value(place: int, kind: str, layout: str) -> str:
         "short": _SHORT[place],
         "path": f"/v1/{first}/{second}",
         "option": f"--{first}-{second}",
+        "slashes": f"{first}/{number}{second}/{first.title()}.md",
         "code": "$" + first + number,
         "phrase": f"{first} {second}{number}",
         "body": (first + number + second.title()) * 2 + "Q7",

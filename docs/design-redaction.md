@@ -141,6 +141,13 @@ An added mask ends before a joined separator with another cue after it, because 
 the next value. A command's earlier reading leaves these masks out, so its title still hides every
 word it used to.
 
+A long word after an API key is hidden as the rest of a wrapped key. A file path that starts the next
+line is not: whole words between at least two slashes, or one slash and a file extension. It has to
+start the line without an indent, with no quote open above it and no indented line below it. A path
+with digits, a word in capitals or a capital inside a word stays hidden, because a key fragment can
+look the same. A split command has lost its line breaks, so there the path also has to end the
+command or open a sentence.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.
