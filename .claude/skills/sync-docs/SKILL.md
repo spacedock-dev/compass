@@ -285,7 +285,7 @@ grep -nE '^class [A-Za-z]+Routes' compass/skills/compass/compass_runtime/http_*.
 # CLI flags and their defaults. These live in cli.build_parser now, not in the
 # launcher: `server.py` is seven lines and greps of it silently find nothing.
 grep -E -A4 'add_argument\(' "$I" | grep -E '"--|default='
-# The launcher contract: one import of cli.main and nothing else.
+# The launcher contract: one import of compass_runtime.entry.main and nothing else.
 cat "$S"
 # The harness registry: one row per supported harness, in the order the page
 # renders its chips. Read it from `harness_registry.default_harnesses` rather than by
@@ -314,7 +314,7 @@ grep -nE '^(_REPORT_KEY_ORDER|def (store_primaries|candidate_report|diagnose|ren
 grep -nE '^(STORE_ENV_VARS|COMPASS_HOME_ENV) = ' "$C"
 # Immutable configuration fields, builders, and locked defaults
 grep -nE '^(class RuntimeConfig|def (build_runtime_config|resolve_store_roots|store_roots|primary_store))' "$C"
-awk '/return RuntimeConfig\\(/,/^    \\)/' "$C"
+awk '/return RuntimeConfig[(]/,/^    [)]/' "$C"
 # Mutable state fields, lock/dictionary factories, and builder/helper bodies
 sed -n '/^class CollectMemoEntry/,$p' "$R"
 # Python floor: the ruff target and the mypy pin must agree, and match the docs
