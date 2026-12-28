@@ -672,7 +672,7 @@ Every PR must pass the `quality-gate` required check (`.github/workflows/quality
 `scripts/ci_scope.py`, which decides which lanes the diff can affect, and each measurable job is
 gated on its lane:
 
-The dashboard suite includes three security review tripwires. `test_security_primitives.py`
+The dashboard suite includes four security review tripwires. `test_security_primitives.py`
 walks production Python ASTs in the runtime, top-level shipped scripts and Gemini/Droid hook
 copies, and refuses new HTTP openers, subprocess sites or raw file operations outside its reviewed
 inventory. A process entry pins its module, class-qualified lexical owner and argv shape; file
@@ -688,6 +688,10 @@ exercise all three checkers. Non-gap file entries name the function enforcing th
 the exemption. The lexical checker follows static aliases, constant `getattr` and runner defaults,
 and refuses unresolved attributes on primitive modules. It is not interprocedural dataflow or
 dynamic-import analysis.
+
+`test_filter_chains.py` lists every runtime function that puts one text through two redaction
+filters, or uses a reading without header masks. A new one needs an entry with a one-line reason,
+after the review [the redaction design](docs/design-redaction.md#header-masks-go-on-last) describes.
 
 `test_http_admission_matrix.py` derives routes from the HTTP dispatch dictionaries and prefix
 handlers, including terminal operations and the WebSocket, and holds every route to navigation,
