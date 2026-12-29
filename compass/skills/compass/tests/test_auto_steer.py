@@ -648,6 +648,39 @@ class PermissionAndCount(AutoSteerCase):
             )
             self.assertEqual({}, other.read())
 
+    def test_a_record_too_big_to_be_one_of_compass_s_allows_nothing(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            store = auto_steer_store.Store(self.config.state_home, SID)
+            raw = store.path.read_bytes()
+            store.path.write_bytes(raw + b" " * auto_steer_store.RECORD_CAP_BYTES)
+            self.assertEqual({}, store.read())
+            store.path.write_bytes(raw)
+            self.assertTrue(store.read()["on"])
+
+    def test_off_that_lands_while_compass_reads_the_session_makes_no_offer(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            store = auto_steer_store.Store(self.config.state_home, SID)
+            real = auto_steer_rule.worked
+
+            def off_lands(*args: Any) -> bool:
+                store.switch(on=False, now=self.now)
+                return real(*args)
+
+            with mock.patch.object(auto_steer_rule, "worked", off_lands):
+                offered = auto_steer.offer(self.application, SID, resting=True)
+            self.assertEqual(("", "off"), offered)
+            self.assertIsNone(self.record()["offer"])
+
+    def test_an_id_is_spent_even_when_the_count_cannot_be_saved(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            note_id = self.offer()
+            with mock.patch.object(auto_steer, "count_release", return_value=None):
+                self.assertEqual(("", "not-saved"), self.claim(note_id))
+            self.assertEqual(("", "unknown-id"), self.claim(note_id))
+
     def test_words_that_are_not_a_digest_get_a_plain_refusal(self) -> None:
         with self.board() as port:
             self.assertEqual("words-changed", self.switch(port, words="\u00e9")["reason"])
@@ -1592,6 +1625,12 @@ class TheStopHook(AutoSteerCase):
             self.assertIn(LINE, self.run_hook())
             self.assertIsNone(self.pause())
             self.assertEqual("", self.state_of(port)["quiet"])
+
+    def test_a_session_id_that_is_a_path_is_never_looked_up(self) -> None:
+        with mock.patch("auto_steer_hook.os.path.lexists") as looked:
+            for bad in ("../../notes", SID + "/x", 7, None):
+                self.assertEqual("", self.run_hook(session_id=bad))
+        looked.assert_not_called()
 
     def test_a_session_turned_off_again_leaves_no_mark(self) -> None:
         with self.board() as port:

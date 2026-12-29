@@ -694,7 +694,7 @@ def _trimmed(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def confirm(application: Any, session_id: str, note_id: str) -> bool:
-    """The hook saying it printed the note. Kept for diagnosis; the page still says "sent"."""
+    """The hook saying it printed the note, which is what lets the page call it sent."""
     if not SESSION.fullmatch(session_id):
         return False
     store = Store(application.config.state_home, session_id)
