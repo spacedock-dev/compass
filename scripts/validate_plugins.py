@@ -202,10 +202,11 @@ SHARED_FRONTMATTER_FIELDS = {"name", "description", "license", "allowed-tools"}
 # `Bash(python3 *launch.py* *server.py* --sessions*)` also approved `python3 -c "<code>" …`, and
 # a `:*` prefix rule would approve any flag after the action. Claude Code expands the variable to
 # the directory holding SKILL.md, so the rule names that install's command and no other.
+# Letting Compass write into a session is never pre-approved: Claude Code asks the person.
 ALLOWED_TOOL_RULE_RE = re.compile(
     r'Bash\(python3 "\$\{CLAUDE_SKILL_DIR\}/launch\.py" "\$\{CLAUDE_SKILL_DIR\}/server\.py"'
     r"(?: --summary --(?:update|again)| --(?:monitor|auto-steer) --off"
-    r"| --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
+    r"|(?! --auto-steer\)) --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
 )
 # The skill now carries font software whose OFL terms must survive distribution;
 # pinning the expression prevents its metadata from reverting to Apache-only.

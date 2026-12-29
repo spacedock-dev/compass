@@ -772,7 +772,10 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
         rules = re.findall(r"Bash\(([^)]*)\)", match.group(1))
         self.assertEqual(", ".join(f"Bash({rule})" for rule in rules), match.group(1))
         expected = [
-            command.replace("<skill-dir>", "${CLAUDE_SKILL_DIR}") for _, command in self.rows()
+            command.replace("<skill-dir>", "${CLAUDE_SKILL_DIR}")
+            for action, command in self.rows()
+            # Letting Compass write into the session is the one action Claude Code still asks about.
+            if action != "auto-steer on"
         ]
         self.assertEqual(rules, expected)
 

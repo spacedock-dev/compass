@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from urllib.parse import ParseResult
 
 TYPED_ACTION = "auto-steer on"
+MAX_ID_CHARS = 64
 
 
 class AutoSteerRoutes(http_server.RouteBase):
@@ -76,6 +77,7 @@ class AutoSteerRoutes(http_server.RouteBase):
             or not 0 < len(sid) <= 36
             or not isinstance(on, bool)
             or payload.get("typed_action", TYPED_ACTION) != TYPED_ACTION
+            or not isinstance(payload.get("words", ""), str)
         ):
             self._reject(400)
             return
@@ -91,9 +93,21 @@ class AutoSteerRoutes(http_server.RouteBase):
             uuid = self._typed_record(harness, str(row["sid"]), payload)
             if not uuid:
                 return
+        # A label for the page, not proof: a local caller can claim to be any of the three.
+        origin = "typed" if uuid else "terminal" if payload.get("from") == "terminal" else "page"
         application, refused = self.server.application, "not-saved"
         try:
-            refused = auto_steer.switch(application, row, on=on, port=self.server.server_port)
+            if uuid and auto_steer.headless_prompt(application, str(row["sid"])):
+                refused = "headless"
+            else:
+                refused = auto_steer.switch(
+                    application,
+                    row,
+                    on=on,
+                    port=self.server.server_port,
+                    words=payload.get("words", ""),
+                    origin=origin,
+                )
         finally:
             if uuid and refused:
                 typed_press.release(application.config, uuid)
@@ -106,18 +120,33 @@ class AutoSteerRoutes(http_server.RouteBase):
             auto_steer.HARNESS, self.headers.get("X-Compass-Capability")
         )
 
-    def _auto_steer_note(self) -> None:
-        """The Stop hook asking whether to speak. The capability comes first: a session id is
-        not public, and an accepted request can use up one of the session's notes."""
+    def _auto_steer_hook_ids(self, *names: str) -> list[str] | None:
+        """The named strings from the Stop hook's own request, or None once refused.
+
+        The capability comes first: a session id is not public, and an accepted request can use up
+        one of the session's notes."""
         if not self._auto_steer_authorized():
             self._reject(403)
-            return
+            return None
         payload = self._auto_steer_body()
         if payload is None:
-            return
-        session_id = payload.get("session_id")
-        if not isinstance(session_id, str):
+            return None
+        values = [payload.get(name) for name in names]
+        if not all(isinstance(value, str) and len(value) <= MAX_ID_CHARS for value in values):
             self._reject(400)
-            return
-        text, reason = auto_steer.speak(self.server.application, session_id)
-        self._auto_steer_answer(200, {"note": text, "reason": reason})
+            return None
+        return [str(value) for value in values]
+
+    def _auto_steer_offer(self) -> None:
+        if (ids := self._auto_steer_hook_ids("session_id")) is not None:
+            note_id, reason = auto_steer.offer(self.server.application, ids[0])
+            self._auto_steer_answer(200, {"id": note_id, "reason": reason})
+
+    def _auto_steer_claim(self) -> None:
+        if (ids := self._auto_steer_hook_ids("session_id", "id")) is not None:
+            text, reason = auto_steer.claim(self.server.application, *ids)
+            self._auto_steer_answer(200, {"note": text, "reason": reason})
+
+    def _auto_steer_confirm(self) -> None:
+        if (ids := self._auto_steer_hook_ids("session_id", "id")) is not None:
+            self._auto_steer_answer(200, {"ok": auto_steer.confirm(self.server.application, *ids)})

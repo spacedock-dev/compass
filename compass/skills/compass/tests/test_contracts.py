@@ -1411,6 +1411,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_sessions",
             "compass_runtime.transcript_lookup",
             "compass_runtime.typed_press",
+            "compass_runtime.redaction",
         },
         "compass_runtime.auto_steer_rule": set(),
         "compass_runtime.auto_steer_store": {

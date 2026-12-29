@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
 FOLDER: Final = "auto-steer"
-RECORD_CAP_BYTES: Final = 64 * 1024
-LOCK_WAIT_SEC: Final = 2.0
+RECORD_CAP_BYTES: Final = 512 * 1024
+# Shorter than the hook waits for a claim, so a busy record is a refusal and not a late note.
+LOCK_WAIT_SEC: Final = 0.5
+RELEASED: Final = "released.json"
 SESSION: Final = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
@@ -69,19 +71,50 @@ class Store:
             root=self.home,
         )
 
-    def switch(self, *, on: bool, now: float, port: int | None = None) -> bool:
+    def switch(
+        self, *, on: bool, now: float, port: int | None = None, approved: Any = None
+    ) -> bool:
         """Save the permission; the notes and their count stay. False when it was not saved."""
         if not on and self.read().get("on") is not True:
             return True  # Nothing is allowed already, a damaged record included.
         try:
             with self.held() as record:
-                changed = {"on": on, "changed_at": now}
+                changed: dict[str, Any] = {"on": on, "changed_at": now}
+                changed.update(offer=None, off_reason=None)
+                if approved is not None:
+                    changed["approved"] = approved
                 if port is not None:
                     changed["port"] = port
                 self.write({**record, **changed})
         except OSError:
             return False
         return True
+
+
+def count_release(home: str, *, now: float, limit: int, window: float) -> bool | None:
+    """Count one note against the whole machine before it is released. False when over the limit.
+
+    None when the count could not be read or saved, which also releases nothing. A time later than
+    `now` still counts, so a clock set back does not open the limit.
+    """
+    path = Path(home) / FOLDER / RELEASED
+    try:
+        with runtime_io.held_file_lock(f"{path}.lock", wait=LOCK_WAIT_SEC, root=home) as lock:
+            if lock != runtime_io.LOCK_HELD:
+                return None
+            times: Any = []
+            if os.path.lexists(path):
+                with os.fdopen(runtime_io.open_regular(path, root=home), "rb") as stream:
+                    times = json.loads(stream.read(RECORD_CAP_BYTES))
+            if not isinstance(times, list) or any(type(at) not in (int, float) for at in times):
+                return None
+            recent = [at for at in times if at > now - window]
+            if len(recent) >= limit:
+                return False
+            runtime_io.atomic_write_owner_only(str(path), json.dumps([*recent, now]), root=home)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return True
 
 
 def named(home: str, sid: str) -> list[Store]:

@@ -13,10 +13,18 @@ import os
 import re
 import sys
 
+TYPE_CHECKING = False  # `typing` costs an import at every stop
+if TYPE_CHECKING:
+    from typing import Any
+
 MAX_PAYLOAD_BYTES = 1 << 20
 FOLDER = "auto-steer"  # `auto_steer_store.FOLDER`, before any runtime module is imported
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-ANSWER_SEC = 4.0
+# Deciding reads the session's history: about a second on a warm board. Claiming is one small file
+# under a lock, so a slow answer means something is wrong, and no quick answer means no note.
+OFFER_SEC = 2.5
+CLAIM_SEC = 1.0
+CONFIRM_SEC = 0.5
 
 
 def _record_path(session_id: str) -> str:
@@ -26,7 +34,7 @@ def _record_path(session_id: str) -> str:
     return os.path.join(home, FOLDER, session_id + ".json")
 
 
-def main() -> int:  # noqa: PLR0911 - one exit per check, cheapest first
+def main() -> int:  # noqa: C901, PLR0911 - one exit per check, cheapest first
     try:
         raw = sys.stdin.buffer.read(MAX_PAYLOAD_BYTES + 1)
         event = json.loads(raw) if len(raw) <= MAX_PAYLOAD_BYTES else None
@@ -50,17 +58,22 @@ def main() -> int:  # noqa: PLR0911 - one exit per check, cheapest first
         token = event_hook.capability(port, "claude")
         if token is None:
             return 0
-        reply = client.post(
-            port,
-            "/api/auto-steer/note",
-            {"session_id": session_id},
-            timeout=ANSWER_SEC,
-            headers={"X-Compass-Capability": token},
-        )
-        note = reply.data.get("note") if reply.status == 200 else None
+
+        def ask(step: str, timeout: float, **ids: str) -> dict[str, Any]:
+            body = {"session_id": session_id, **ids}
+            sent = {"X-Compass-Capability": token}
+            path = "/api/auto-steer/" + step
+            reply = client.post(port, path, body, timeout=timeout, headers=sent)
+            return reply.data if reply.status == 200 and isinstance(reply.data, dict) else {}
+
+        note_id = ask("offer", OFFER_SEC).get("id")
+        if not isinstance(note_id, str) or not note_id:
+            return 0
+        note = ask("claim", CLAIM_SEC, id=note_id).get("note")
         if isinstance(note, str) and note:
             context = {"hookEventName": "Stop", "additionalContext": note}
-            print(json.dumps({"hookSpecificOutput": context}))
+            print(json.dumps({"hookSpecificOutput": context}), flush=True)
+            ask("confirm", CONFIRM_SEC, id=note_id)
     except Exception:  # noqa: BLE001 - a note is never worth disturbing the session for
         return 0
     return 0
