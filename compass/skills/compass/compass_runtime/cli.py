@@ -490,7 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=claude_reading_model_arg,
         default=runtime_config.CLAUDE_READING_DEFAULT_MODEL,
         help=(
-            "explicit Claude reading model; Sonnet/Opus generation 5 or later (default Sonnet 5.5)"
+            "explicit Claude reading model; Sonnet/Opus generation 5 or later (default Sonnet 5.6)"
         ),
     )
     parser.add_argument(

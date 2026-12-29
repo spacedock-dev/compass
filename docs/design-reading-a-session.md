@@ -2749,7 +2749,7 @@ and the fact that they are CLI restrictions rather than an OS sandbox, are in
 ### Amended 2026-10-05: selected Claude model keeps the Sonnet baseline
 
 The owner replaced the single Sonnet 5 pin with a baseline policy. The selected explicit model
-must meet the Sonnet 5 floor; the default request is Sonnet 5.5. Configuration, the published
+must meet the Sonnet 5 floor; the default request was Sonnet 5.5 until 2026-12-29, when the owner raised it to Sonnet 5.6. Configuration, the published
 route, the command and the reading stamp name that same selection. An unavailable selection
 fails without retrying another model. [docs/security/readings.md](security/readings.md#amended-2026-10-05-claude-reading-model-baseline)
 owns admission, provenance and the limit of the text-only model receipt. This opens no measured
@@ -11155,7 +11155,7 @@ preference to today's route would silently change the next reading on another ro
 
 The policy measures the assembled UTF-8 prompt and explicit system prompt. Its extended path
 recognizes only direct Claude routes with the exact IDs `claude-sonnet-5`, `claude-sonnet-5-5`,
-`claude-opus-5` and `claude-opus-5-5`. It starts with a 1,000,000-token window and a 2 MiB byte
+`claude-sonnet-5-6`, `claude-opus-5` and `claude-opus-5-5`. It starts with a 1,000,000-token window and a 2 MiB byte
 ceiling. The [model overview](https://platform.claude.com/docs/en/models/overview) and
 [Claude Code context documentation](https://code.claude.com/docs/en/model-config#extended-context)
 are the external basis, not evidence of account access. Unknown IDs, remapped models, gateways,

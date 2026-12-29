@@ -628,7 +628,7 @@ cut and arm the plan did not choose reads `not-run`.
 
 As of the owner's 2026-10-05 amendment, `--read --claude-reading-model <id>` chooses an admitted
 Claude model under the [Sonnet baseline policy](../security/readings.md#amended-2026-10-05-claude-reading-model-baseline).
-The default is `claude-sonnet-5-5`. Give the same selection to the dry run and the spending run:
+The default is `claude-sonnet-5-6`. Give the same selection to the dry run and the spending run:
 the plan and each charged record bind the selected model, admission policy and restricted argv
 digest. Every charged attempt, including an unusable reply, also binds its tag to that producer
 in the spend ledger. The ledger records a digest of the tag's output location rather than its raw
