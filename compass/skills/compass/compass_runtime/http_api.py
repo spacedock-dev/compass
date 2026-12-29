@@ -24,6 +24,7 @@ from compass_runtime import config as runtime_config
 from compass_runtime import events as runtime_events
 from compass_runtime import (
     http_asks,
+    http_auto_steer,
     http_board,
     http_goal_find,
     http_intent,
@@ -171,6 +172,7 @@ class _RequestHandler(
     http_press.PressRoutes,
     http_model_lanes.ModelLaneRoutes,
     http_goal_find.GoalFindRoutes,
+    http_auto_steer.AutoSteerRoutes,
     http_asks.AskRoutes,
     http_settings.SettingsRoutes,
     BaseHTTPRequestHandler,
@@ -1000,6 +1002,7 @@ class _RequestHandler(
             "/api/paseo/session": self._paseo,
             "/api/paseo/checks": self._paseo,
             "/api/live-monitor": self._live_monitor_state,
+            "/api/auto-steer": self._auto_steer_state,
             "/api/summary": self._summary_get,
             "/api/sessions": self._sessions,
             "/api/observe": self._observe,
@@ -1299,6 +1302,8 @@ class _RequestHandler(
             "/api/reading-long-discard": self._reading_long_discard,
             "/api/goal/find": self._goal_find,
             "/api/live-monitor": self._live_monitor,
+            "/api/auto-steer": self._auto_steer,
+            "/api/auto-steer/note": self._auto_steer_note,
             "/api/summary": self._summary,
             "/api/summary/cancel": self._summary_cancel,
             "/api/summary/delete": self._summary_delete,

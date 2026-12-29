@@ -2,7 +2,7 @@
 name: compass
 description: See what coding agents and their helpers are doing, which sessions are waiting on you, and how work lines up with your goals. Local dashboard for Claude Code, Codex, Pi, Gemini, Antigravity, Copilot, OpenCode, Cursor, Goose, and Droid. Use for "open compass" or "monitor agent progress".
 license: Apache-2.0 AND OFL-1.1
-allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --update), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summaries off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --goal), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --project), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions waiting), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --pause-model-calls)
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --update), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summaries off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --goal), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --project), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions waiting), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --auto-steer), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --auto-steer --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --pause-model-calls)
 ---
 
 # Compass
@@ -37,6 +37,8 @@ or supply a session id. Ask the person to run the command from the terminal wher
 | `drift again` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --drift again` |
 | `monitor on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor` |
 | `monitor off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor --off` |
+| `auto-steer on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer` |
+| `auto-steer off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer --off` |
 | `pause` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --pause-model-calls` |
 
 `summary` prints this Claude Code session's stored summary, including stale or partial phases,
@@ -82,6 +84,11 @@ to a terminal; other local processes can still access it.
 `monitor off` stops this terminal holder. Never add `--session`. Run `monitor on` only when the
 person typed that action; it can spend on model checks. Compass verifies the typed command once
 before saving a drafted goal or starting. It prints what it sends when disclosure is due, the saved goal with its source and session page URL, or why it makes no check yet. With saved outcome lines it leaves the goal alone. Never repeat it on your own, including after a dashboard restart.
+
+`auto-steer on` lets Compass send this Claude Code session a short note, in fixed words with the
+goal the person saved, when the agent looks about to finish. `auto-steer off` stops it. Never add
+`--session`, and run `auto-steer on` only when the person typed that action; Compass checks. Never
+save a goal to make it work. The note is from Compass, not the person.
 
 Resolve `<skill-dir>` to the directory holding this `SKILL.md`, as `## Start` does, and write the
 command exactly as the table spells it, both paths in double quotes. Claude Code runs that exact

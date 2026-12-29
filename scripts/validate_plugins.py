@@ -204,7 +204,8 @@ SHARED_FRONTMATTER_FIELDS = {"name", "description", "license", "allowed-tools"}
 # the directory holding SKILL.md, so the rule names that install's command and no other.
 ALLOWED_TOOL_RULE_RE = re.compile(
     r'Bash\(python3 "\$\{CLAUDE_SKILL_DIR\}/launch\.py" "\$\{CLAUDE_SKILL_DIR\}/server\.py"'
-    r"(?: --summary --(?:update|again)| --monitor --off| --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
+    r"(?: --summary --(?:update|again)| --(?:monitor|auto-steer) --off"
+    r"| --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
 )
 # The skill now carries font software whose OFL terms must survive distribution;
 # pinning the expression prevents its metadata from reverting to Apache-only.
@@ -503,6 +504,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/notify_hook.py",
     "skills/compass/event_hook.py",
     "skills/compass/plan_summary_hook.py",
+    "skills/compass/auto_steer_hook.py",
     "skills/compass/statusline_hook.py",
     "skills/compass/agy_hook.py",
     "skills/compass/opencode_plugin.js",
@@ -526,6 +528,11 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/reftable.py",
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
+    "skills/compass/compass_runtime/auto_steer.py",
+    "skills/compass/compass_runtime/auto_steer_rule.py",
+    "skills/compass/compass_runtime/auto_steer_store.py",
+    "skills/compass/compass_runtime/http_auto_steer.py",
+    "skills/compass/compass_runtime/terminal_auto_steer.py",
     # `--drift`: the drift, goal and summary commands need these three.
     "skills/compass/compass_runtime/terminal_drift.py",
     "skills/compass/compass_runtime/terminal_intent.py",

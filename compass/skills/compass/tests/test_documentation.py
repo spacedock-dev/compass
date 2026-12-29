@@ -730,6 +730,8 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
                 expected = {
                     "monitor on": ["--monitor"],
                     "monitor off": ["--monitor", "--off"],
+                    "auto-steer on": ["--auto-steer"],
+                    "auto-steer off": ["--auto-steer", "--off"],
                     "pause": ["--pause-model-calls"],
                     "summary update": ["--summary", "--update"],
                     "summary again": ["--summary", "--again"],
@@ -740,7 +742,12 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
 
     def test_every_question_the_client_answers_has_an_action_unless_it_is_not_one(self) -> None:
         offered = {command[len(self.LAUNCHER) :].strip() for _, command in self.rows()}
-        expected = {"--monitor --off", "--summary --update", "--summary --again"}
+        expected = {
+            "--monitor --off",
+            "--auto-steer --off",
+            "--summary --update",
+            "--summary --again",
+        }
         for operation in terminal_dispatch.OPERATIONS:
             if operation.flag in self.NOT_ACTIONS:
                 continue

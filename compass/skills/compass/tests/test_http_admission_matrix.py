@@ -54,6 +54,7 @@ GET = {
     "/api/plan",
     "/api/session",
     "/api/live-monitor",
+    "/api/auto-steer",
     "/api/summary",
     "/api/sessions",
     "/api/observe",
@@ -90,6 +91,8 @@ POST = {
     "/api/reading-long-discard",
     "/api/goal/find",
     "/api/live-monitor",
+    "/api/auto-steer",
+    "/api/auto-steer/note",
     "/api/summary",
     "/api/summary/cancel",
     "/api/summary/delete",
@@ -1022,6 +1025,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         for path in (
             "/api/sessions",
             "/api/live-monitor",
+            "/api/auto-steer",
             "/api/session",
             "/api/summary",
             "/api/reading-long-plan",
@@ -1143,6 +1147,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         # A remote reader passes admission and sees these buttons, so a bare 403 surfaced as a
         # failed summary or an unreadable message. Every other route keeps its own answer.
         explained = {
+            "/api/auto-steer",
             "/api/correction",
             "/api/correction/copied",
             "/api/direction",
@@ -1184,6 +1189,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         reader = {
             ("POST", path)
             for path in (
+                "/api/auto-steer",
                 "/api/correction",
                 "/api/correction/copied",
                 "/api/direction",
@@ -1200,6 +1206,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         } | {
             ("GET", path)
             for path in (
+                "/api/auto-steer",
                 "/api/live-monitor",
                 "/api/reading-long-history",
                 "/api/reading-long-plan",
