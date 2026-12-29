@@ -2,7 +2,7 @@ import type { GoalCheckReceipt, GoalCheckRequest, GoalCheckSetting } from '../ap
 import { isSampleSession } from '../intent/liveMonitor';
 import { isRecord, type Row } from '../observed';
 import { clock, datedClock } from '../observed/values';
-import type { Quiet, SentCheck, Situation, Unreachable } from './GoalCheckCard';
+import type { Quiet, Saving, SentCheck, Situation, Unreachable } from './GoalCheckCard';
 
 /* What `GET /api/auto-steer` publishes, read strictly: a state this cannot read draws no card, because a card
    that guessed could show words nobody approved. */
@@ -184,6 +184,25 @@ export function queued<T extends { readonly asked: GoalCheckRequest }>(
   if (!('note' in next.asked) && [{ asked: saving }, ...waiting].some(off)) return [...waiting];
   if (off(next)) return [...waiting.filter(({ asked }) => 'note' in asked), next];
   return [...waiting.filter((one) => !same(one)), next];
+}
+
+/** What the card shows as saving, from the presses not yet answered, oldest first. */
+export function savingOf(presses: readonly GoalCheckRequest[], state: GoalCheckState): Saving {
+  let saving: Saving = {};
+  const marks: string[] = [];
+  for (const asked of presses) {
+    if ('note' in asked) marks.push(asked.note);
+    else if ('check' in asked) saving = { ...saving, now: asked.check ? 'check' : 'cancel' };
+    else if (!asked.on || !state.on) saving = { ...saving, on: asked.on };
+    // Approve these words, or Continue, which names the setting already in force.
+    else if (
+      (state.wordsChanged && asked.words !== undefined) ||
+      (state.sessionLimit !== null && !saving.setting && asked.setting === state.setting)
+    )
+      saving = { ...saving, now: 'approve' };
+    else saving = { ...saving, setting: asked.setting };
+  }
+  return { ...saving, marks };
 }
 
 /** What to say under a refused press, or nothing when the card's new state already says why. */

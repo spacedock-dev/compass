@@ -653,14 +653,14 @@ does not store that raw corpus or add a new interpretation of tool payloads. The
 The ask lane states:
 
 - `claude_data.input_summary` reads two fields of two Claude tools. `ExitPlanMode` carries `plan`,
-  and what is kept is its first usable line, which is the plan's own title in practice.
+  and what is kept is its first usable line, usually the plan's title.
   `AskUserQuestion` carries `questions`, and what is kept is each item's `question`. Both go through
   `rows.safe_text` and are bounded at `config.input_summary_cap_chars`, 160 characters. The pair
   of tool names is `claude_data.INPUT_TOOLS`, and a tool absent from it and from
   `claude_data.WRITE_TOOLS` below has its input read by nothing.
 - `claude_data._written_files` reads one field of the four Claude write tools in
   `claude_data.WRITE_TOOLS` (`Write`, `Edit`, `MultiEdit` and `NotebookEdit`): the `file_path` or
-  `notebook_path` the call names, kept only when it is an absolute path. Nothing else of the input
+  `notebook_path` the call names, kept only when absolute. Nothing else of the input
   is read, including what was written. The join's only other read is the `is_error` flag of the
   call's result, so a refused or failed edit is dropped. Each path becomes
   its folder, at most four per session, held in memory for the Work map's [session join](work-map.md#plan-session-join) and never published,
@@ -675,7 +675,7 @@ The ask lane states:
   step's text through `rows.safe_text` and bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
   160 characters. Codex's own cap is well below both; these bound a malformed record.
 
-The operator-cockpit prototype also reads dispatch evidence:
+The cockpit prototype also reads dispatch evidence:
 
 - `collectors.codex._child_assignment` reads `spawn_agent` and `followup_task` arguments from
   the bounded transcript tail, matching a child task or target before summarizing its message.
@@ -696,7 +696,8 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
-- `helper_states.HelperLog` decodes each record of a Claude Code helper's log and uses its type,
+- A Claude Code helper's `.meta.json` gives its name, description, type and team.
+  `helper_states.HelperLog` decodes each record of its log and uses its type,
   subtype, time and origin; a message's id, stop reason, block types and API-error flag; each
   call's id and name, and the task id a `TaskStop` or `KillShell` input names; a result's call id,
   error flag, opening words, `isAsync` and task ids; a task notice's ids and status; a queue
@@ -799,7 +800,7 @@ results are discarded. This is best effort: startup, scheduling and transport ta
 so neither 5 ms nor the tests' 250 ms process containment is a universal real-time guarantee.
 Tests run forced sleep and pure-Python spin through the actual hook process. A GIL-held regex
 fails that containment, so none is used.
-An executor was rejected because it joins its workers at interpreter exit.
+An executor would join its workers at exit.
 
 Report after, never before. The matcher is reached only at `PostToolUse`, never a permission
 or pre-tool gate. Antigravity's `PreToolUse` is why this distinction matters: an empty object there

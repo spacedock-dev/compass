@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
@@ -42,6 +42,9 @@ from .support import (
     state_of,
     store_patch,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class ClaudeDataBoundTest(unittest.TestCase):
@@ -4399,6 +4402,131 @@ class DispatchedTeammateTest(RuntimeTestCase):
         for agent in session["subagents"]:
             waited = 300 if agent["name"] == "pending" else 170
             self.assertAlmostEqual(now - waited, agent["state_at"], delta=0.01)
+
+    def named_agent(self, proj: Path, who: str, *, age: float, now: float, **meta: Any) -> Path:
+        """A named background helper as Claude Code 2.1.358 writes it: only the meta file says who."""
+        agents = proj / self.PARENT / "subagents"
+        agents.mkdir(parents=True, exist_ok=True)
+        log = agents / f"agent-a{who}-0123456789abcdef.jsonl"
+        call = {
+            "type": "assistant",
+            "isSidechain": True,
+            "timestamp": self.stamp(now - age),
+            "message": {"id": "m", "content": [{"type": "tool_use", "id": "a", "name": "Bash"}]},
+        }
+        log.write_text(json.dumps(call) + "\n")
+        os.utime(log, (now - age, now - age))
+        identity = {
+            "agentType": "general-purpose",
+            "taskKind": "in_process_teammate",
+            "name": who,
+            "teamName": f"session-{self.PARENT[:8]}",
+            **meta,
+        }
+        log.with_name(log.stem + ".meta.json").write_text(json.dumps(identity))
+        return log
+
+    def roster_of(
+        self, *members: str, build: Callable[[Path, float], object], is_active: bool | None = None
+    ) -> tuple[dict[str, Any], list[tuple[str, str | None, bool]]]:
+        """The session, and each published helper's name, state and liveness."""
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self.project(tmp, now=now)
+            build(proj, now)
+            joined = (now - 300) * 1000
+            teams = self.registry(
+                tmp, [self.member(m, joined, is_active=is_active) for m in members]
+            )
+            session = self.collect_one(tmp, teams, now)
+        return session, sorted((a["name"], a["state"], a["active"]) for a in session["subagents"])
+
+    def test_a_named_background_helper_is_listed_once_and_has_started(self) -> None:
+        session, rows = self.roster_of(
+            "map-reader",
+            "slow-builder",
+            build=lambda proj, now: [
+                self.named_agent(proj, name, age=170, now=now)
+                for name in ("map-reader", "slow-builder")
+            ],
+        )
+        self.assertEqual([("map-reader", "tool", False), ("slow-builder", "tool", False)], rows)
+        self.assertNotIn("not started", str(session["state_detail"]))
+        self.assertNotEqual("needs_input", session["state"])
+
+    def test_a_named_helper_with_no_log_has_still_not_started(self) -> None:
+        def only_meta(proj: Path, now: float) -> None:
+            self.named_agent(proj, "map-reader", age=170, now=now).unlink()
+
+        session, rows = self.roster_of("map-reader", build=only_meta)
+        self.assertEqual([("map-reader", "not_started", False)], rows)
+        self.assertEqual("needs_input", session["state"])
+
+    def test_a_helper_marks_only_its_own_team_and_name_as_started(self) -> None:
+        for label, meta in (
+            ("another team", {"teamName": "session-ffff9999"}),
+            ("no team", {"teamName": None}),
+            ("a team that is no text", {"teamName": ["session-aaaa1111"]}),
+            ("another name", {"name": "someone-else"}),
+            ("a name that is no text", {"name": 7}),
+        ):
+            with self.subTest(label):
+
+                def one(proj: Path, now: float, meta: dict[str, Any] = meta) -> None:
+                    self.named_agent(proj, "map-reader", age=170, now=now, **meta)
+
+                _, rows = self.roster_of("map-reader", build=one)
+                self.assertIn(("map-reader", "not_started", False), rows)
+                self.assertEqual(2, len(rows))
+
+    def test_only_a_text_name_and_team_make_a_member(self) -> None:
+        self.assertEqual(
+            "map-reader@session-a",
+            claude_collector.member_id({"name": "map-reader", "teamName": "session-a"}),
+        )
+        for meta in (
+            {"name": 7, "teamName": "session-a"},
+            {"name": "", "teamName": "session-a"},
+            {"name": "map-reader", "teamName": ["session-a"]},
+            {"name": "map-reader", "teamName": ""},
+            {},
+        ):
+            self.assertIsNone(claude_collector.member_id(meta))
+
+    def test_a_named_helper_its_team_marks_inactive_is_not_running(self) -> None:
+        def fresh(proj: Path, now: float) -> None:
+            self.named_agent(proj, "map-reader", age=5, now=now)
+
+        for flag, row in (
+            (False, ("map-reader", "quiet", False)),
+            (True, ("map-reader", "tool", True)),
+            (None, ("map-reader", "tool", True)),
+        ):
+            with self.subTest(flag=flag):
+                session, rows = self.roster_of("map-reader", build=fresh, is_active=flag)
+                self.assertEqual([row], rows)
+                self.assertEqual(flag is not False, session["state_detail"] == "running 1 subagent")
+
+        def stranger(proj: Path, now: float) -> None:
+            self.named_agent(proj, "map-reader", age=5, now=now, teamName="session-ffff9999")
+
+        _, rows = self.roster_of("map-reader", build=stranger, is_active=False)
+        self.assertIn(("map-reader", "tool", True), rows)
+
+    def test_a_named_helper_costs_one_read_of_its_meta_file(self) -> None:
+        opened: list[str] = []
+        real = runtime_io.open_harness_text
+
+        def counting(path: Any, *args: Any, **kwargs: Any) -> Any:
+            opened.append(str(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(runtime_io, "open_harness_text", counting):
+            self.roster_of(
+                "map-reader",
+                build=lambda proj, now: self.named_agent(proj, "map-reader", age=170, now=now),
+            )
+        self.assertEqual(1, len([path for path in opened if path.endswith(".meta.json")]))
 
     def test_one_reading_ceiling_covers_every_helper_on_the_board(self) -> None:
         now = time.time()

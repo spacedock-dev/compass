@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from '../../stories/drift.scenario';
 import { goalCheckState } from '../../stories/goalCheck.scenario';
 import type { GoalCheckRequest } from '../api/types';
-import { lostLine, parseGoalCheck, queued, refusalLine, situationOf } from './goalCheck';
+import { lostLine, parseGoalCheck, queued, refusalLine, savingOf, situationOf } from './goalCheck';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -200,6 +200,143 @@ describe('a press made while another is being saved', () => {
       [true, 'keep'],
       [false, undefined],
     ]);
+  });
+});
+
+describe('while the board has not answered yet', () => {
+  /** A board that holds each answer until the test lets it go. */
+  const slow = (over: Record<string, unknown>, answer: GoalCheckScenario['answer']) => {
+    const check = script(over, answer);
+    let release: () => void = () => undefined;
+    const hold = () => {
+      check.slowPost = new Promise((resolve) => {
+        release = resolve;
+      });
+    };
+    hold();
+    // Whatever goes next is held as well, so each answer is let go on its own.
+    const settle = () =>
+      act(async () => {
+        const now = release;
+        hold();
+        now();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    return { check, settle };
+  };
+  const radio = (region: ReturnType<typeof within>, name: RegExp) =>
+    region.getByRole('radio', { name });
+  const busy = (element: HTMLElement) => element.getAttribute('aria-busy') === 'true';
+
+  it('moves the switch off at once, and puts it back when that is not saved', async () => {
+    const { check, settle } = slow({}, () => ({ reason: 'not-saved' }));
+    const { region } = await open(check);
+    const toggle = region.getByRole('switch');
+    await press(toggle);
+    expect([checked(toggle), busy(toggle)]).toEqual(['false', true]);
+    expect(region.queryAllByRole('radio')).toEqual([]);
+    await press(toggle);
+    await settle();
+    expect(check.posts).toHaveLength(1);
+    expect([checked(toggle), busy(toggle)]).toEqual(['true', false]);
+    expect(region.getAllByRole('radio')).toHaveLength(3);
+    expect(region.getByRole('alert')).toBeVisible();
+  });
+
+  it('moves the switch on at once, and lets off through behind it', async () => {
+    const { check, settle } = slow({ on: false }, (asked) => ({
+      state: { on: asked['on'] === true },
+    }));
+    const { region } = await open(check);
+    const toggle = region.getByRole('switch');
+    await press(toggle);
+    expect([checked(toggle), busy(toggle)]).toEqual(['true', true]);
+    // Nothing else is offered until the words are approved.
+    expect(region.queryAllByRole('radio')).toEqual([]);
+    await press(toggle);
+    expect(checked(toggle)).toBe('false');
+    await settle();
+    expect([checked(toggle), busy(toggle)]).toEqual(['false', true]);
+    await settle();
+    expect([checked(toggle), busy(toggle)]).toEqual(['false', false]);
+    expect(check.posts.map((post) => post['on'])).toEqual([true, false]);
+  });
+
+  it('shows the newest setting throughout, and goes back to what is saved', async () => {
+    const { check, settle } = slow({}, (asked) =>
+      asked['setting'] === 'keep' ? { state: { setting: 'keep' } } : { reason: 'not-saved' },
+    );
+    const { region } = await open(check);
+    await press(radio(region, /Keep checking/));
+    expect(checked(radio(region, /Keep checking/))).toBe('true');
+    expect(busy(region.getByRole('radiogroup'))).toBe(true);
+    await press(radio(region, /Only when I ask/));
+    expect(checked(radio(region, /Only when I ask/))).toBe('true');
+    await settle();
+    expect(checked(radio(region, /Only when I ask/))).toBe('true');
+    await settle();
+    expect(checked(radio(region, /Keep checking/))).toBe('true');
+    expect(busy(region.getByRole('radiogroup'))).toBe(false);
+    expect(region.getByRole('alert')).toBeVisible();
+  });
+
+  it('says a choice back to the setting in force was not saved beside the settings', async () => {
+    const { check, settle } = slow({}, (asked) =>
+      asked['setting'] === 'keep' ? { state: { setting: 'keep' } } : { reason: 'not-saved' },
+    );
+    const { region } = await open(check);
+    await press(radio(region, /Keep checking/));
+    await press(radio(region, /At the finish/));
+    await settle();
+    await settle();
+    expect(region.getByRole('radiogroup').nextElementSibling).toBe(region.getByRole('alert'));
+  });
+
+  it('marks a queued press as saving, and sends it once', async () => {
+    const { check, settle } = slow({}, (asked) =>
+      'check' in asked ? { reason: 'press-too-soon' } : {},
+    );
+    const { region } = await open(check);
+    await press(radio(region, /Keep checking/));
+    const now = region.getByRole('button', { name: 'Check the goal now' });
+    await press(now);
+    expect([busy(now), now.getAttribute('aria-disabled')]).toEqual([true, 'true']);
+    await press(now);
+    await settle();
+    expect(busy(now)).toBe(true);
+    await settle();
+    expect(busy(now)).toBe(false);
+    expect(check.posts.map((post) => post['check'])).toEqual([undefined, true]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Approve these words', { words_changed: true }],
+    ['Continue', { limit: 'session-limit' }],
+    ['Not useful: check 482913', {}],
+  ])('marks %s as saving, and leaves the setting alone', async (name, over) => {
+    const { check, settle } = slow(over, () => ({ reason: 'not-saved' }));
+    const { region } = await open(check);
+    const button = region.getByRole('button', { name });
+    await press(button);
+    expect(busy(button)).toBe(true);
+    expect(busy(region.getByRole('radiogroup'))).toBe(false);
+    expect(checked(radio(region, /At the finish/))).toBe('true');
+    await settle();
+    expect(busy(button)).toBe(false);
+    expect(region.getByRole('alert')).toBeVisible();
+  });
+
+  it('takes a lower setting for a setting, even while the words wait for approval', () => {
+    const state = parseGoalCheck(goalCheckState({ words_changed: true }));
+    if (!state) throw new Error('unreadable');
+    expect(savingOf([{ on: true, setting: 'ask' }], state)).toEqual({ setting: 'ask', marks: [] });
+  });
+
+  it('takes the setting in force for the newest choice when another is being saved', () => {
+    const state = parseGoalCheck(goalCheckState({ limit: 'session-limit' }));
+    if (!state) throw new Error('unreadable');
+    const choice = (setting: 'finish' | 'keep') => ({ on: true, setting, words: 'w' }) as const;
+    expect(savingOf([choice('keep'), choice('finish')], state).setting).toBe('finish');
   });
 });
 
