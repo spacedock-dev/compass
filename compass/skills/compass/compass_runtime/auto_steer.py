@@ -7,6 +7,7 @@ a note before handing over its words, so a hook that dies costs a note and never
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -29,6 +30,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 HARNESS: Final = "claude"
+# The hook stops waiting after four seconds (`auto_steer_hook.ANSWER_SEC`). The first look after a
+# dashboard starts took 40 on a long history, and a note nobody was waiting for must not be listed
+# as sent or use up the goal's one note.
+ANSWER_WITHIN_SEC: Final = 3.0
 # A long unattended stretch is the case this exists for, so read further back than a typed
 # press does. A stretch longer than this still counts the work inside it.
 TAIL_BYTES: Final = 16 * 1024 * 1024
@@ -97,7 +102,7 @@ def switch(application: Any, row: Mapping[str, Any], *, on: bool, port: int) -> 
     return "" if store.switch(on=on, port=port, now=application.clock()) else "not-saved"
 
 
-def _since_person(transcript: str) -> tuple[list[dict[str, Any]], bool] | None:
+def _since_person(transcript: str) -> list[dict[str, Any]] | None:
     """The main-thread records after the person's newest message, or None when unreadable."""
     lines = typed_press.tail_lines(transcript, TAIL_BYTES)
     if lines is None:
@@ -116,13 +121,14 @@ def _since_person(transcript: str) -> tuple[list[dict[str, Any]], bool] | None:
             found.append(record)
         elif prompt is not None and record.get("uuid") == prompt.get("uuid"):
             after = True
-    return found, after
+    return found
 
 
 def speak(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     application: Any, session_id: str
 ) -> tuple[str, str]:
     """`(note, "")` once every condition holds and the note is counted, else `("", why not)`."""
+    started = time.monotonic()
     if not SESSION.fullmatch(session_id):
         return "", "unavailable"
     store = Store(application.config.state_home, session_id)
@@ -146,7 +152,7 @@ def speak(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     if not transcript or Path(transcript).stem != session_id:
         return "", "unavailable"
     since = _since_person(transcript)
-    if since is None or not auto_steer_rule.worked(since[0]):
+    if since is None or not auto_steer_rule.worked(since):
         return "", "little-work"
     application.state.snapshot.clear()
     row = focused_context._published_row_of(application, HARNESS, sid)  # noqa: SLF001
@@ -161,6 +167,8 @@ def speak(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     floor = annotation_prompts.direction_floor(entry, row)
     if floor is None or correction.unsettled_directions(row, facts, floor=floor):
         return "", "later-message"
+    if time.monotonic() - started > ANSWER_WITHIN_SEC:
+        return "", "too-late"
     return _send(application, store, revision, goal, lines)
 
 

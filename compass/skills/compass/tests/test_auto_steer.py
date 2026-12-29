@@ -220,6 +220,14 @@ class PermissionAndCount(AutoSteerCase):
                 found.return_value = other
                 self.assertEqual(("", "unavailable"), self.speak())
 
+    def test_a_note_the_agent_stopped_waiting_for_is_not_listed_as_sent(self) -> None:
+        self.assertLess(auto_steer.ANSWER_WITHIN_SEC, auto_steer_hook.ANSWER_SEC)
+        with self.board() as port:
+            self.switch(port)
+            with mock.patch.object(auto_steer, "ANSWER_WITHIN_SEC", -1.0):
+                self.assertEqual(("", "too-late"), self.speak())
+            self.assertTrue(self.speak()[0])
+
     def test_a_small_piece_of_work_gets_no_note(self) -> None:
         with (
             self.board() as port,
