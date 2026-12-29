@@ -1400,11 +1400,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Compass's notes: the Stop hook imports the rule and the store, never the gate.
         "compass_runtime.auto_steer": {
             "compass_runtime.annotation_file",
-            "compass_runtime.annotation_prompts",
             "compass_runtime.annotation_view",
+            "compass_runtime.auto_steer_need",
             "compass_runtime.auto_steer_rule",
             "compass_runtime.auto_steer_store",
-            "compass_runtime.correction",
             "compass_runtime.drift_evidence",
             "compass_runtime.focused_context",
             "compass_runtime.reading_policy",
@@ -1413,12 +1412,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
             "compass_runtime.redaction",
         },
+        "compass_runtime.auto_steer_need": set(),
         "compass_runtime.auto_steer_rule": set(),
         "compass_runtime.auto_steer_store": {
             "compass_runtime.io",
         },
         "compass_runtime.http_auto_steer": {
             "compass_runtime.auto_steer",
+            "compass_runtime.events",
             "compass_runtime.focused_context",
             "compass_runtime.http_server",
             "compass_runtime.typed_press",
@@ -1562,6 +1563,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # lives, so the two collectors that had no reason to import it
         # now do. `redaction` is a leaf, so both edges stay inward.
         "compass_runtime.collectors.claude": {
+            "compass_runtime.auto_steer_store",
             "compass_runtime.store_coverage",
             "compass_runtime.transcripts",
             "compass_runtime.claude_data",

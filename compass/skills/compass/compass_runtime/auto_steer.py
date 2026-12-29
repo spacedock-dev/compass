@@ -1,6 +1,6 @@
 """Whether Compass may speak into one session now, and the note when it may.
 
-The board alone decides, because it holds the goal, the later messages and the pause. A note takes
+The board alone decides, because it holds the goal, the approval and the pause. A note takes
 three steps. `offer` decides and answers with a random ID and no words. `claim` spends that ID once,
 counts the note against every limit, saves it, and only then returns the words, so a hook that dies
 costs a note and never repeats one. `confirm` records that the hook printed it, which does not show
@@ -12,6 +12,7 @@ from a program running as the same user, which can read the token and these file
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import secrets
@@ -20,10 +21,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 from compass_runtime import (
     annotation_file,
-    annotation_prompts,
     annotation_view,
+    auto_steer_need,
     auto_steer_rule,
-    correction,
     drift_evidence,
     focused_context,
     reading_policy,
@@ -70,13 +70,11 @@ def _words(application: Any, sid: str) -> str:
     return auto_steer_rule.words_digest(goal, lines) if revision else ""
 
 
-def _approved(record: Mapping[str, Any]) -> tuple[str, float]:
-    """The digest of the words the person approved, and when."""
+def _approved(record: Mapping[str, Any]) -> str:
+    """The digest of the words the person approved, or ""."""
     approved = record.get("approved")
-    if not isinstance(approved, dict):
-        return "", 0.0
-    words, at = approved.get("words"), approved.get("at", 0.0)
-    return (words, float(at)) if isinstance(words, str) and type(at) in (int, float) else ("", 0.0)
+    words = approved.get("words") if isinstance(approved, dict) else None
+    return words if isinstance(words, str) else ""
 
 
 def headless_prompt(application: Any, sid: str) -> bool:
@@ -109,7 +107,7 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
         ),
         "on": on,
         "off_reason": record.get("off_reason"),
-        "words_changed": on and _approved(record)[0] != words,
+        "words_changed": on and _approved(record) != words,
         "approved_at": approved.get("at"),
         "approved_from": approved.get("from"),
         "paused": _paused(application),
@@ -117,6 +115,8 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
         "draft": draft["text"] if draft and not revision else None,
         "notes": [_shown(sent) for sent in record.get("notes", [])],
         "limit": auto_steer_rule.MAX_NOTES,
+        "quiet": record.get("quiet"),
+        "need_check_built": auto_steer_need.BUILT,
     }
 
 
@@ -227,7 +227,7 @@ def offer(  # noqa: PLR0911 - one exit per reason to stay quiet
     revision, goal, lines = _goal(application, sid)
     if not revision:
         return "", "goal-needed"
-    words, approved_at = _approved(record)
+    words = _approved(record)
     if auto_steer_rule.words_digest(goal, lines) != words:
         return "", "words-changed"
     transcript = transcript_lookup.resolve_transcript(
@@ -243,25 +243,25 @@ def offer(  # noqa: PLR0911 - one exit per reason to stay quiet
     row = focused_context._published_row_of(application, HARNESS, sid)  # noqa: SLF001
     if row is None or row.get("ended_at"):
         return "", "unavailable"
-    facts = focused_context._facts_of(  # noqa: SLF001
-        focused_context._session_context(application, dict(row))  # noqa: SLF001
-    )
-    entry = annotation_file.find(
-        annotation_file.active(application.config, application.state), HARNESS, sid
-    )
-    floor = annotation_prompts.direction_floor(entry, row)
-    # Approving the exact words answers every message before it: the person has just said these
-    # words are the goal. Only a message after both the goal and the approval is unsettled.
-    if floor is None or correction.unsettled_directions(row, facts, floor=max(floor, approved_at)):
-        return "", "later-message"
+    need = auto_steer_need.check(goal=goal, lines=lines, since_person=since)
+    if need != auto_steer_need.NEEDED:
+        _kept_quiet(store, need, application.clock())
+        return "", need if need == auto_steer_need.NOT_NEEDED else auto_steer_need.CANT_TELL
     return _issue(application, store, words, auto_steer_rule.goal_key(goal, lines))
+
+
+def _kept_quiet(store: Store, need: str, now: float) -> None:
+    """Keep the latest check that ended in silence, for the page's one line about it."""
+    with contextlib.suppress(OSError), store.held() as record:
+        if record.get("on") is True:
+            store.write({**record, "quiet": {"at": now, "need": need}})
 
 
 def _issue(application: Any, store: Store, words: str, key: str) -> tuple[str, str]:
     now = application.clock()
     try:
         with store.held() as record:
-            if record.get("on") is not True or _approved(record)[0] != words:
+            if record.get("on") is not True or _approved(record) != words:
                 return "", "off"
             if reason := over_limit(record, key, now):
                 return _stop(store, record, reason, now)
@@ -305,7 +305,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
             if not made["until"] - OFFER_SEC <= now <= made["until"]:
                 store.write(record)
                 return "", "expired"
-            if not words == made["words"] == _approved(record)[0]:
+            if not words == made["words"] == _approved(record):
                 store.write(record)
                 return "", "words-changed"
             if reason := over_limit(record, key, now):

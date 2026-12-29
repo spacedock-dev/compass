@@ -91,6 +91,20 @@ class Store:
         return True
 
 
+def kept_going(home: str, session_id: str, *, after: float, stop: float) -> bool:
+    """Whether the stop recorded at `stop` is one a note answered, so the turn went on.
+
+    Claude Code writes its stop record either way. A printed note between the agent's last words
+    (`after`) and that record tells the two apart, until the reply lands and settles it.
+    """
+    if not SESSION.fullmatch(session_id):
+        return False
+    return any(
+        sent.get("printed") is True and after <= sent["at"] <= stop
+        for sent in Store(home, session_id).read().get("notes", [])
+    )
+
+
 def count_release(home: str, *, now: float, limit: int, window: float) -> bool | None:
     """Count one note against the whole machine before it is released. False when over the limit.
 

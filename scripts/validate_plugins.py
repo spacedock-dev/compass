@@ -530,6 +530,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
     "skills/compass/compass_runtime/auto_steer.py",
+    "skills/compass/compass_runtime/auto_steer_need.py",
     "skills/compass/compass_runtime/auto_steer_rule.py",
     "skills/compass/compass_runtime/auto_steer_store.py",
     "skills/compass/compass_runtime/http_auto_steer.py",

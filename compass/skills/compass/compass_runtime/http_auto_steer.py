@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from compass_runtime import auto_steer, focused_context, http_server, typed_press
+from compass_runtime import auto_steer, events, focused_context, http_server, typed_press
 
 if TYPE_CHECKING:
     from urllib.parse import ParseResult
@@ -149,4 +149,17 @@ class AutoSteerRoutes(http_server.RouteBase):
 
     def _auto_steer_confirm(self) -> None:
         if (ids := self._auto_steer_hook_ids("session_id", "id")) is not None:
-            self._auto_steer_answer(200, {"ok": auto_steer.confirm(self.server.application, *ids)})
+            confirmed = auto_steer.confirm(self.server.application, *ids)
+            if confirmed and self.server.observation is not None:
+                # Claude Code goes on with the turn when a Stop hook hands it text, and nothing
+                # else says so: without this the board calls the session stopped until the reply.
+                self.server.observation.submit(
+                    auto_steer.HARNESS,
+                    {
+                        "v": events.ENVELOPE_VERSION,
+                        "event": "turn_started",
+                        "session_id": ids[0],
+                        "timestamp": self.server.application.clock(),
+                    },
+                )
+            self._auto_steer_answer(200, {"ok": confirmed})

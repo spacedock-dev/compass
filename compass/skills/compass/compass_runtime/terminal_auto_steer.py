@@ -75,14 +75,14 @@ def _report(answer: Mapping[str, Any]) -> int:
         used, limit = len(state["notes"]), state["limit"]
         print("Notes are on for this session, and only this one. You approved these exact words:")
         print("\n".join(_goal_lines(state["goal"])))
-        print(
-            "When the agent looks about to finish, Compass sends it back once to say what is done"
-        )
-        print("and what is still open. Then it lets the agent stop.")
+        print("When Compass sees a need as the agent finishes, it sends the agent back once, to")
+        print("finish what it can and say what is still open. Then it lets the agent stop.")
         print(
             "If these words change, by anyone's edit, notes pause until you approve the new ones."
         )
-        print("If you write something new to the agent, notes wait until you settle it.")
+        print("If you tell the agent something later that changes the plan, your later words win.")
+        if not state["need_check_built"]:
+            print("This version cannot tell yet when a note is needed, so it sends none.")
         print(
             f"Once for each goal, 10 minutes apart, {limit} for this session. Sent so far: {used}."
         )

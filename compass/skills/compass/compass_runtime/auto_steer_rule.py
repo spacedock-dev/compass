@@ -72,6 +72,14 @@ def worked(records: Iterable[Mapping[str, Any]]) -> bool:
     return changed and len(calls) >= MIN_CALLS
 
 
+# The whole answer to a message the person sent after saving the goal: the note still goes out, and
+# this sentence settles which words win. Silence instead would have stopped all 16 good moments in
+# the replay, because in each the person had written again.
+LATER_WORDS: Final = (
+    "If anything they said later changed the plan, their later words win: say so for that line."
+)
+
+
 def words_digest(goal: str, lines: Sequence[str]) -> str:
     """The exact words a person approved. Any difference at all is a different digest."""
     return hashlib.sha256(json.dumps([goal, list(lines)]).encode()).hexdigest()
@@ -102,14 +110,17 @@ def note(goal: str, lines: Sequence[str], note_id: str) -> str:
     head = (
         f"Note {short} is from Compass, an automated check, not from the person. The person "
         "turned these notes on for this session and approved the words quoted at the end. Their "
-        "own words in this conversation come first.\n\n"
-        "Compass has not judged the work. If something below is unfinished and you can finish it "
-        "within what the person asked, do that first. Then stop, and end your reply with this "
-        "list and nothing after it, one line for each number, so the person sees what is still "
-        "open:\n\n"
+        f"own words in this conversation come first. {LATER_WORDS}\n\n"
+        "Compass has not judged the work. First, check each numbered line at the end against "
+        "what has been done. Next, if one is not done and you can finish it within what the "
+        "person already asked for and allowed, go on and finish it. This note gives no new "
+        "permission: leave alone anything the person refused, held back or was not asked about. "
+        "Then stop, and end your reply with this list and nothing after it, one line for each "
+        "number:\n\n"
         f"Goal check {short}\n"
         "1. Done - what shows it, such as a command's result, a file or a link\n"
-        "2. Still open - what is missing\n\n"
+        "2. Still open - what is missing and why\n"
+        "3. Changed - what the person said later that changed it\n\n"
         'Write "Still open" for anything you did not finish or cannot show.\n\n'
         "What the person approved for this session:\n"
     )
@@ -118,13 +129,13 @@ def note(goal: str, lines: Sequence[str], note_id: str) -> str:
 
 
 _SAYS = re.compile(
-    r"[\s>*_-]*(\d{1,2})[.):]?[\s*_]*(done|still open)\b[\s*_]*(?=$|[-:.,;(\u2013\u2014])",
+    r"[\s>*_-]*(\d{1,2})[.):]?[\s*_]*(done|still open|changed)\b[\s*_]*(?=$|[-:.,;(\u2013\u2014])",
     re.IGNORECASE,
 )
 
 
 def said(reply: str, note_id: str, count: int) -> list[str]:
-    """What the agent said of each outcome: "done", "open" or "unsaid".
+    """What the agent said of each outcome: "done", "open", "changed" or "unsaid".
 
     Only the list the note asked for is read, under the heading that carries this note's own ID.
     Anything else, a number given twice included, is "unsaid": this never guesses at "done".
@@ -139,7 +150,7 @@ def said(reply: str, note_id: str, count: int) -> list[str]:
         match = _SAYS.match(line)
         if match is None:
             continue
-        number, word = int(match[1]), "done" if match[2].casefold() == "done" else "open"
+        number, word = int(match[1]), match[2].casefold().replace("still ", "")
         found[number] = word if number not in found else "unsaid"
     return [found.get(n, "unsaid") for n in range(1, count + 1)]
 
