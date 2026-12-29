@@ -16,14 +16,15 @@ sections below are the policy and take precedence over this summary.
 
 **Contents**
 
-Sections about one feature live on their own pages, and their entries below go straight there. Each
-left its heading here with a link, so an older link still finds it. The pages are
+Sections about one feature live on their own pages, linked below. Each left its heading here with a
+link. The pages are
 [integrations](docs/security/integrations.md), [local state](docs/security/local-state.md),
 [model calls](docs/security/model-calls.md), [quota and updates](docs/security/outbound-lookups.md),
 [reaching sessions](docs/security/reaching-sessions.md), [readings](docs/security/readings.md),
 [goal checks](docs/security/goal-checks.md), [CI and releases](docs/security/repository-ci.md),
 [repository reads](docs/security/repository-reads.md) and [Work map](docs/security/work-map.md).
 
+- [Scope](#scope)
 - [Launcher parent declarations and group labels](docs/security/integrations.md#launcher-parent-declarations-and-group-labels)
 - [Find goal](docs/security/model-calls.md#find-goal)
 - [Daily update checks](docs/security/outbound-lookups.md#daily-update-checks)
@@ -1044,7 +1045,7 @@ bridge on the same machine.
 Repeat the flag for another exact name. Names are case-insensitive and one trailing dot is
 stripped; only ASCII DNS labels are accepted (punycode for internationalized names). Invalid
 names, IP literals, wildcards and values containing a scheme, path or port are startup errors.
-On a loopback bind, the default or any other
+The flag alone changes no listening address. On a loopback bind, the default or any other
 address in `127.0.0.0/8`, `::1` or `localhost`, the names are admitted for whatever reaches that
 loopback, which is the local proxy and the machine's own processes. A loopback bind admits no
 remote address literal. Daemon detach, Windows respawn and automatic starts from terminal

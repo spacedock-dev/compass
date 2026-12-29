@@ -3695,7 +3695,7 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
         self.assertIn("## Hand-off requests (one verb into a session)", self.SECURITY)
 
     def test_the_verb_is_documented_as_unsent_and_the_parser_agrees(self) -> None:
-        self.assertIn("No shipped feature sends anything into a session", self.FLAT)
+        self.assertIn("No shipped feature sends such a request", self.FLAT)
         self.assertIn("That flag does not exist yet", self.SECTION)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.build_parser().parse_args(["--no-handoff"])

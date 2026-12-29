@@ -102,9 +102,32 @@ describe('what a board refresh does to it', () => {
   });
 });
 
+describe('a read that began before a press', () => {
+  it('never draws over the answer to the press', async () => {
+    const check = script({ on: false }, (asked) => ({ state: { on: asked['on'] === true } }));
+    const { region, refresh } = await open(check);
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    check.slowRead = slow;
+    await refresh();
+    delete check.slowRead;
+    await press(region.getByRole('switch'));
+    expect(checked(region.getByRole('switch'))).toBe('true');
+    await act(async () => {
+      release();
+      await slow;
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(checked(region.getByRole('switch'))).toBe('true');
+  });
+});
+
 describe('where the card is drawn', () => {
   it.each<[string, Scenario]>([
     ['another agent', { harness: 'codex' }],
+    ['a session that has ended', { session: { ended_at: 900 } }],
     ['a board that saves no goals', { payload: { annotate: false } }],
   ])('is not drawn for %s, and nothing is asked', async (_, scenario) => {
     const check = script();

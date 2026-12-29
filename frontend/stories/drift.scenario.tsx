@@ -141,6 +141,8 @@ export interface GoalCheckScenario {
   state: Record<string, unknown>;
   readonly posts: Record<string, unknown>[];
   gets?: number;
+  /** Hold a read's answer until this settles. The state it carries is the one it began with. */
+  slowRead?: Promise<void>;
   readonly answer?: (
     asked: Record<string, unknown>,
     state: Record<string, unknown>,
@@ -465,7 +467,9 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
           const check = scenario.goalCheck;
           if (!init?.body) {
             check.gets = (check.gets ?? 0) + 1;
-            return json({ state: check.state });
+            const reply = json({ state: check.state });
+            await check.slowRead;
+            return reply;
           }
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           check.posts.push(body);

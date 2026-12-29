@@ -548,7 +548,7 @@ writing it from memory before the cutoff. This is the boundary the hand-off requ
 to respect, and it is written before the code exists for the same reason the quota, git-probe,
 history and light-harness boundaries were.
 
-This section grants nothing on its own. No shipped feature sends anything into a session, and the
+This section grants nothing on its own. No shipped feature sends such a request, and the
 ask lane's direction claim is amended for this section and for nothing else.
 
 ### One verb, and what makes it one
