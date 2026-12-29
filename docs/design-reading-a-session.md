@@ -511,6 +511,33 @@ evidence and the board's saved file-based states. This lets it work with the boa
 [SECURITY.md](../SECURITY.md#what-can-reach-into-a-session) lists the fields, their destinations
 and the off switch.
 
+### Amended 2026-12-29 (owner): a goal check, with permission
+
+The owner ruled that Compass may write into a session the reader gave it permission for. The first
+use is the goal check, and it is narrow:
+
+- **Permission is for one session and exact words.** Turning it on approves the saved goal as shown.
+  Any later difference sends nothing until the reader approves again.
+- **Only those words.** The note is fixed text around the approved goal and its lines, signed by
+  Compass. No model writes any of it, and nothing from another session goes in.
+- **A routine check, never a judgement.** It comes when the agent pauses and does not say how the work
+  is going. No level, departure or correction is sent. Compass was wrong about too many real stops for
+  an automatic note to say something is off.
+- **A check may prompt ordinary work on an approved line.** In a trial the agent had stopped to ask for
+  the word, and the check stood in for it; the owner accepted that. It never stands in for a yes to
+  deleting, publishing, sending or spending: the note tells the agent to leave that step undone, report
+  the line as Still open and ask. That is an instruction the agent reads. Compass cannot enforce it.
+- **The message to copy is a main path.** Compass cannot reach an agent that has already stopped, so
+  the reader sends the same request in their own words, and the answer stays in the session.
+- **The answers are the agent's claims.** They are shown as what the agent said, and no reading, level
+  or evidence uses them.
+
+This meets the reopening conditions in [DEC-25](#dec-25-a-correction-stays-yours-to-copy) for this use
+alone: Claude Code's Stop hook is a measured transport bound to one session, and the session was shown
+receiving the note and acting on it. Limits, records and gaps are in
+[Goal checks](security/goal-checks.md). The page's part is in
+[the card ruling](design-calm-compass.md#goal-check-owner-ruling-2026-12-29).
+
 ### Owner amendment on 2026-12-12 for a draft in a host app
 
 A reader can press Put in composer to insert a correction into a host app's composer.
@@ -7465,6 +7492,12 @@ nothing is typed into a terminal, and `send-keys` contradicts that.
 [DEC-16](#dec-16-compass-does-not-write-into-a-session) stays closed. Its three reopening conditions
 stand unchanged: a measured, session-bound transport; acceptance by the receiving session shown
 working; and evidence that pasting by hand is not enough.
+
+### Amended 2026-12-29 (owner): a goal check is not a correction
+
+Compass may now send the reader's own approved goal words into a session, as a
+[goal check](#amended-2026-12-29-owner-a-goal-check-with-permission). A correction still says what
+Compass thinks went wrong, so it stays the reader's to copy.
 
 ### Amended 2026-11-08 (owner): the correction guard is a presentation guard
 

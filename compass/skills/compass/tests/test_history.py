@@ -1022,7 +1022,8 @@ class ForgetIsACommandAndNotARouteTest(HistoryStoreTestCase):
             for key in tables[0].keys
             if isinstance(key, ast.Constant) and isinstance(key.value, str)
         ]
-        self.assertEqual(24, len(routes))
+        # Four are goal checks: one sets them, three hand the Stop hook its note. None reads history.
+        self.assertEqual(28, len(routes))
         self.assertIn("/api/reading-long-discard", routes)
         prefixes = [
             node

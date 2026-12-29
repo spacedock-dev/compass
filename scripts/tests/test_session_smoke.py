@@ -220,7 +220,7 @@ class RefusalTest(unittest.TestCase):
 
 
 class SpendClassificationTest(unittest.TestCase):
-    def test_a_person_sees_seven_free_actions_and_six_that_can_spend(self) -> None:
+    def test_a_person_sees_nine_free_actions_and_eleven_that_can_spend(self) -> None:
         text = (ROOT / "compass/skills/compass/SKILL.md").read_text(encoding="utf-8")
         table = session_smoke.parse_actions(text)
         self.assertEqual(
@@ -238,6 +238,14 @@ class SpendClassificationTest(unittest.TestCase):
                 "drift again": True,
                 "monitor on": True,
                 "monitor off": False,
+                # A goal check asks the agent for more work, which spends the person's own tokens.
+                "auto-steer on": True,
+                "auto-steer ask": True,
+                "auto-steer finish": True,
+                "auto-steer keep": True,
+                "auto-steer now": True,
+                "auto-steer cancel": False,
+                "auto-steer off": False,
                 "pause": False,
             },
         )

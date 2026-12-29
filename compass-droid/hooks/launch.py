@@ -53,12 +53,14 @@ FLOOR = (3, 12)
 SEAM = "COMPASS_LAUNCH_ASSUME_PYTHON"
 UV_TIMEOUT_SECONDS = 2
 PLAN_SUMMARY_HOOK = "plan_summary_hook.py"
+AUTO_STEER_HOOK = "auto_steer_hook.py"
 HOOK_SCRIPTS = (
     "event_hook.py",
     "agy_hook.py",
     "notify_hook.py",
     "statusline_hook.py",
     PLAN_SUMMARY_HOOK,
+    AUTO_STEER_HOOK,
 )
 SESSION_START = "SessionStart"
 AGY_HOOK = "agy_hook.py"
@@ -319,8 +321,9 @@ def main(argv: "list[str]") -> int:
         return 2
     target, args = argv[1], argv[2:]
     version, version_text = running_version()
-    if os.path.basename(target) == PLAN_SUMMARY_HOOK:
-        # A SessionStart summary must stay read-only and cannot run the uv fallback.
+    if os.path.basename(target) in (PLAN_SUMMARY_HOOK, AUTO_STEER_HOOK):
+        # A SessionStart summary must stay read-only and cannot run the uv fallback, and the
+        # Stop hook runs at the end of every turn, where a two-second lookup would be felt.
         if version < FLOOR:
             return abstain(target)
         sys.dont_write_bytecode = True

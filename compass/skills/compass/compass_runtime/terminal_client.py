@@ -1095,6 +1095,7 @@ def unresolved_caller(reason: str, action: str | None) -> Unresolved:
         return Unresolved(sentence("no_session_in_session" if reason == "no_session" else reason))
     outcomes = {
         "monitor": "no Live monitor was started or stopped",
+        "auto-steer": "goal checks were not changed",
         "project": "no project brief was read",
         "goal": "no goal was read or changed",
         "group": "no group was changed",

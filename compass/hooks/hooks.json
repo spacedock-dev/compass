@@ -23,6 +23,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/compass/launch.py\" \"${CLAUDE_PLUGIN_ROOT}/skills/compass/event_hook.py\" claude"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/compass/launch.py\" \"${CLAUDE_PLUGIN_ROOT}/skills/compass/auto_steer_hook.py\"",
+            "timeout": 2
           }
         ]
       }
@@ -45,6 +50,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/compass/launch.py\" \"${CLAUDE_PLUGIN_ROOT}/skills/compass/event_hook.py\" claude"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/compass/launch.py\" \"${CLAUDE_PLUGIN_ROOT}/skills/compass/auto_steer_hook.py\"",
+            "timeout": 6
           }
         ]
       }

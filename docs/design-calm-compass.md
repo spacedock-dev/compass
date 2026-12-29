@@ -362,6 +362,10 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Nothing working right now | Running count at zero | Measured Working count of zero | No published board | Header only after the board is read |
 | What Compass can't see | Also at risk, off the session count | Board-level coverage limits | A session count | Stays visible on the first layer |
 | Is it on track? | Drift | Reading evidence and scope | Whether work is complete | Session progress card |
+| Goal check | New label | `auto-steer` and its setting, limits and record | Check progress, which is Compass's own reading and never reaches the agent | Session page card. The skill action and flag keep `auto-steer` |
+| Check the goal now | New label | A press that waits for the next pause | Check progress | Goal check card. Reads Ask again after 12 hours without a pause |
+| N of M reported done | New label | The agent's own list for one check | A departure or a level, which Compass reads for itself | Always above "This is what the agent said. Compass did not check it." |
+| Still open | New label | A line the agent did not report as done | Departs from your goal | Beside Done, You changed this and The agent didn't say |
 | Right now | Active now | Published current work and coming-next signals | Count of sessions in the Working state | On Sessions the earlier group names its time window |
 | What's happened so far | Session activity and summary areas | Session history and sources | A goal verdict | Session page section |
 | At a glance | Session facts spread across the page | Published session facts | What the session intends to do | Section title on the Session page |
@@ -750,6 +754,7 @@ rulings govern where they change an earlier decision.
 | [DRC-5506](https://linear.app/recce/issue/DRC-5506) | Remove the 26 real-data captures from main. | [Owner ruling, 2026-11-22](#drc-5506-owner-ruling-2026-11-22) |
 | [DRC-5531](https://linear.app/recce/issue/DRC-5531) | Ship four whole slices and keep fix releases moving. | [Owner ruling, 2026-11-22](#drc-5531-owner-ruling-2026-11-22) |
 | #2012 | A listed session says why on its page, in a card. | [Owner ruling, 2026-12-28](#2012-owner-ruling-2026-12-28) |
+| Agent sidecar arc | The goal check card. | [Owner ruling, 2026-12-29](#goal-check-owner-ruling-2026-12-29) |
 
 ### DRC-5473 Owner ruling, 2026-11-22
 
@@ -1072,6 +1077,60 @@ A session that "Needs you" lists says why on its own page. The owner chose betwe
 The row and the card read one list from one selector, so they share their words and leave together.
 A waiting question adds no card, because the page leads with it, and neither does a session under
 Ready to wrap up.
+
+### Goal check owner ruling, 2026-12-29
+
+> I approve the goal check card
+
+The approval covers every state in the [stories](../frontend/stories/GoalCheck.stories.tsx),
+the waiting state included.
+
+* **The person's exact words are on the card.** Turning it on approves them. If they change, the
+  card says so and offers one button, and nothing is sent until it is pressed. A higher setting
+  chosen meanwhile waits for that button, because a radio is not an approval.
+* **One thing to do at a time.** The card shows one state: waiting, paused, stopped or ready. What
+  stops the most comes first.
+* **A stopped agent gets a message to copy.** Compass cannot reach an agent that has stopped, so the
+  message takes the button's place. It is a main way in, and the answer stays in the session.
+* **The answers are the agent's.** The count says "1 of 3 reported done", and the line under it says
+  Compass did not check it. The card shows no level and no colour for it.
+* **Place.** Under Is it on track?, in the same column and the same narrow order.
+
+> I approve adding these three messages and the "This session has ended." view to the goal check card
+
+* **A press that fails says so, under the control that was pressed.** "Compass couldn't save that. Try
+  again." covers a refusal and a board that can't be reached. "You asked less than a minute ago. Try
+  again shortly." and "That check may already have gone in." are for a second press and a late cancel.
+  No line is added when the card's own state already says why.
+* **A switch or setting that did not save goes back to its saved position.** When no answer comes, the
+  card reads the board again first, so it never shows checks as off while they are on.
+* **An ended session keeps the record.** The title, the goal, "This session has ended." and the checks
+  sent stay, with no switch or buttons. A check still opens to show its words. No card is drawn when no
+  check was ever sent.
+
+> I also approved the 2 wording changes to the goal check card
+
+* **Turning it on while all AI use is paused** says "All AI use is paused. Resume it to turn this on.",
+  because trying again would not help.
+* **A check never seen before the session ended** says "Sent. Compass did not see it in the session." A
+  live session keeps "Sent. Compass has not seen it in the session yet."
+
+> the goal check card's title, corners, and padding should match the cards around it
+
+* **It looks like its neighbours.** It uses the same shared card and heading as Is it on track?. The
+  words, buttons and order are as first approved.
+
+Added after review on 2026-12-30, and **waiting for the owner's approval of the words**:
+
+* **A check that can't arrive is never called waiting.** The card says it did not go in and gives the
+  message to copy. A session whose hook was never heard from, and a board started with `--no-events`, each
+  get a line saying why.
+* **One quiet line for the last pause.** Under When Compass checks, and only for a reason the reader can
+  use. Never a list of pauses.
+* **"Sent" is the hook's word.** Without it, the check says "Compass could not tell whether this went in."
+
+[DEC-16](design-reading-a-session.md#dec-16-compass-does-not-write-into-a-session) holds the ruling
+that lets Compass write into a session at all, and its limits.
 
 ## Screenshot evidence policy
 

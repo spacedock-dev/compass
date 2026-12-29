@@ -1110,6 +1110,46 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Is it on track?',
       'label',
     ),
+    goalCheck: ruled(
+      [
+        'Goal check',
+        'New label',
+        '`auto-steer` and its setting, limits and record',
+        "Check progress, which is Compass's own reading and never reaches the agent",
+        'Session page card. The skill action and flag keep `auto-steer`',
+      ],
+      null,
+    ),
+    checkTheGoalNow: ruled(
+      [
+        'Check the goal now',
+        'New label',
+        'A press that waits for the next pause',
+        'Check progress',
+        'Goal check card. Reads Ask again after 12 hours without a pause',
+      ],
+      null,
+    ),
+    reportedDone: ruled(
+      [
+        'N of M reported done',
+        'New label',
+        "The agent's own list for one check",
+        'A departure or a level, which Compass reads for itself',
+        'Always above "This is what the agent said. Compass did not check it."',
+      ],
+      null,
+    ),
+    stillOpenLine: ruled(
+      [
+        'Still open',
+        'New label',
+        'A line the agent did not report as done',
+        'Departs from your goal',
+        "Beside Done, You changed this and The agent didn't say",
+      ],
+      null,
+    ),
     rightNow: ruled(
       [
         'Right now',

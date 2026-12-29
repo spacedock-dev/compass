@@ -2,7 +2,7 @@
 name: compass
 description: See what coding agents and their helpers are doing, which sessions are waiting on you, and how work lines up with your goals. Local dashboard for Claude Code, Codex, Pi, Gemini, Antigravity, Copilot, OpenCode, Cursor, Goose, and Droid. Use for "open compass" or "monitor agent progress".
 license: Apache-2.0 AND OFL-1.1
-allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --update), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summaries off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --goal), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --project), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions waiting), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --pause-model-calls)
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --update), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summary --again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --summaries off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --goal), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --project), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --sessions waiting), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --drift again), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --monitor --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --auto-steer --off), Bash(python3 "${CLAUDE_SKILL_DIR}/launch.py" "${CLAUDE_SKILL_DIR}/server.py" --pause-model-calls)
 ---
 
 # Compass
@@ -37,6 +37,13 @@ or supply a session id. Ask the person to run the command from the terminal wher
 | `drift again` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --drift again` |
 | `monitor on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor` |
 | `monitor off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor --off` |
+| `auto-steer on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer` |
+| `auto-steer ask` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer ask` |
+| `auto-steer finish` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer finish` |
+| `auto-steer keep` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer keep` |
+| `auto-steer now` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer now` |
+| `auto-steer cancel` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer cancel` |
+| `auto-steer off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer --off` |
 | `pause` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --pause-model-calls` |
 
 `summary` prints this Claude Code session's stored summary, including stale or partial phases,
@@ -83,6 +90,13 @@ to a terminal; other local processes can still access it.
 person typed that action; it can spend on model checks. Compass verifies the typed command once
 before saving a drafted goal or starting. It prints what it sends when disclosure is due, the saved goal with its source and session page URL, or why it makes no check yet. With saved outcome lines it leaves the goal alone. Never repeat it on your own, including after a dashboard restart.
 
+`auto-steer on` lets Compass ask this Claude Code session to go through the goal the person saved:
+once, at the finish. `ask` does it only when they ask, `keep` keeps checking, `now` asks for one
+check at the next pause, `cancel` drops it while it waits, and `off` stops it all. Never add `--session`. Run any but `off` only when the
+person typed that action; Compass checks. Never save a goal to make it work. The check is routine
+and from Compass, not the person. It is never a yes: if a step would delete, publish, send or spend
+something the person has not said yes to, leave it undone, call the line Still open and ask.
+
 Resolve `<skill-dir>` to the directory holding this `SKILL.md`, as `## Start` does, and write the
 command exactly as the table spells it, both paths in double quotes. Claude Code runs that exact
 command without asking and pre-approves no other spelling. On native Windows, write `python` (or
@@ -101,8 +115,8 @@ Compass reads harness data and skips broken stores. A model call can send sessio
 Before opening a session or starting a reading, read the
 [goals and progress checks reference](reference/intent-and-drift.md) for model destinations, content sent,
 stored summaries, CI reads through your own account, budgets, consent and the controls that stop
-them. Compass writes into a session only through the opt-in Work map summary at session start, which
-is off until the person turns it on in `compass-plan.json`. A reading is evidence for the person to review;
+them. Compass writes into a session in two ways, both off until the person turns them on: a goal
+check (`auto-steer on`) and the Work map summary at session start (`compass-plan.json`). A reading is evidence for the person to review;
 it does not authorize an agent to change the goal or act on the reading.
 
 Before configuring hooks, notifications, off-machine reach or unasked checks, read the
