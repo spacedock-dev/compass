@@ -1,5 +1,6 @@
-import { useId, type Ref } from 'react';
+import { useId, type ComponentProps, type Ref } from 'react';
 import { GLOSSARY } from '../language/glossary';
+import { cn } from '../lib/utils';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -54,7 +55,18 @@ export interface Failure {
   readonly text: string;
 }
 
+/** The presses still being saved, each on the control that made it. */
+export interface Saving {
+  /** Where the switch was just put. */
+  readonly on?: boolean | undefined;
+  readonly setting?: Setting | undefined;
+  readonly now?: 'check' | 'cancel' | 'approve' | undefined;
+  /** The checks whose Not useful mark is on its way. */
+  readonly marks?: readonly string[];
+}
+
 export interface GoalCheckProps {
+  readonly saving?: Saving | undefined;
   readonly failure?: Failure | null;
   /** The session is over: the words and the checks sent stay, and there is nothing to press. */
   readonly ended?: boolean;
@@ -117,6 +129,7 @@ const QUIET: Record<Quiet, string> = {
 };
 
 const MUTED = 'm-0 text-body text-muted-foreground';
+const SAVING = { busyLabel: 'Saving…', reserve: 'Saving…' };
 
 function NotSaved({ text }: { readonly text: string | null | undefined }) {
   return text ? (
@@ -152,11 +165,13 @@ function Answers({ answers }: { readonly answers: NonNullable<SentCheck['answers
 function Check({
   check,
   ended,
+  saving,
   failed,
   onNotUseful,
   onOpen,
 }: {
   readonly ended: boolean;
+  readonly saving: boolean;
   readonly failed: string | null;
   readonly check: SentCheck;
   readonly onOpen: GoalCheckProps['onOpen'];
@@ -194,28 +209,61 @@ function Check({
       </Collapsible>
       {check.answers ? <Answers answers={check.answers} /> : null}
       {ended ? null : (
-        <Button
-          type="button"
+        <SavingButton
+          busy={saving}
           emphasis="quiet"
-          className="self-start px-0"
+          className="justify-items-start self-start px-0"
           aria-pressed={check.notUseful === true}
           aria-label={`Not useful: check ${check.id}`}
           onClick={() => onNotUseful(check.id, !check.notUseful)}
         >
           {check.notUseful ? 'Marked not useful' : 'Not useful'}
-        </Button>
+        </SavingButton>
       )}
       <NotSaved text={failed} />
     </li>
   );
 }
 
+/** A button that says it is saving, and keeps its width and the focus while it does. */
+function SavingButton({
+  busy,
+  className,
+  ...props
+}: ComponentProps<typeof Button> & { busy: boolean }) {
+  return (
+    <Button
+      type="button"
+      {...props}
+      // Placed by the whole button: the shared grid cell leaves the padding out and sets it off centre.
+      className={cn('[&>[data-slot=button-busy]]:[grid-area:auto]', className)}
+      aria-busy={busy || undefined}
+      {...SAVING}
+    />
+  );
+}
+
+/** The same word for a control that has already moved to where it was put. */
+function SavingLine({ busy }: { readonly busy: boolean }) {
+  return (
+    <span role="status" className={MUTED}>
+      {busy ? SAVING.busyLabel : null}
+    </span>
+  );
+}
+
 function Now(props: GoalCheckProps) {
   const { situation, setting, onCheckNow, onCopy, onSwitch } = props;
+  const saving = props.saving?.now;
   const again = (label: string) => (
-    <Button type="button" emphasis="primary" className="self-start" onClick={onCheckNow}>
+    <SavingButton
+      busy={saving === 'check'}
+      emphasis="primary"
+      className="self-start"
+      onClick={onCheckNow}
+    >
       {label}
-    </Button>
+    </SavingButton>
   );
   switch (situation?.kind) {
     case 'asked':
@@ -225,14 +273,14 @@ function Now(props: GoalCheckProps) {
             <span className="block font-semibold">Waiting since {situation.since}</span>
             Compass will ask when the agent next pauses, even after a long run.
           </p>
-          <Button
-            type="button"
+          <SavingButton
+            busy={saving === 'cancel'}
             emphasis="secondary"
             className="self-start"
             onClick={props.onCancel}
           >
             Cancel
-          </Button>
+          </SavingButton>
         </>
       );
     case 'lapsed':
@@ -274,14 +322,14 @@ function Now(props: GoalCheckProps) {
             The saved goal changed after you approved it. Compass sends nothing until you approve
             the words above.
           </p>
-          <Button
-            type="button"
+          <SavingButton
+            busy={saving === 'approve'}
             emphasis="primary"
             className="self-start"
             onClick={() => onSwitch(true)}
           >
             Approve these words
-          </Button>
+          </SavingButton>
         </>
       );
     case 'session-limit':
@@ -292,12 +340,16 @@ function Now(props: GoalCheckProps) {
             approves the words above and allows {situation.limit} more.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" emphasis="primary" onClick={() => props.onSetting(setting)}>
+            <SavingButton
+              busy={saving === 'approve'}
+              emphasis="primary"
+              onClick={() => props.onSetting(setting)}
+            >
               Continue
-            </Button>
-            <Button type="button" emphasis="secondary" onClick={onCheckNow}>
+            </SavingButton>
+            <SavingButton busy={saving === 'check'} emphasis="secondary" onClick={onCheckNow}>
               {GLOSSARY.checkTheGoalNow.plain}
-            </Button>
+            </SavingButton>
           </div>
         </>
       );
@@ -334,7 +386,10 @@ export function GoalCheckCard({
   const { on, setting, checks, goal, lines, draft, steppedFrom, failure, ended = false } = props;
   const id = useId();
   const ready = Boolean(goal) || lines.length > 0;
-  const acting = on && ready && !ended;
+  const saving = props.saving ?? {};
+  const switching = saving.on !== undefined;
+  // Turned off, the controls go at once. Turned on, they wait until the words are approved.
+  const acting = on && saving.on !== false && ready && !ended;
   const failedAt = (at: 'switch' | 'now' | 'setting') => {
     if (!failure || ended || typeof failure.at !== 'string') return null;
     // Checks turned off somewhere else take their controls away, and the line moves up to the switch.
@@ -361,13 +416,23 @@ export function GoalCheckCard({
           )}
         </div>
         {ended ? null : (
-          <Switch
-            aria-labelledby={`${id}-title`}
-            aria-describedby={`${id}-about`}
-            checked={on}
-            disabled={!ready && !on}
-            onCheckedChange={props.onSwitch}
-          />
+          <div className="relative shrink-0">
+            {/* Out of the flow, so the text beside the switch does not wrap again when it comes and goes. */}
+            <div className="absolute end-0 top-full pt-1">
+              <SavingLine busy={switching} />
+            </div>
+            <Switch
+              aria-labelledby={`${id}-title`}
+              aria-describedby={`${id}-about`}
+              aria-busy={switching || undefined}
+              // Off can always be chosen, even while on is being saved. Nothing is taken after off.
+              aria-disabled={saving.on === false || undefined}
+              readOnly={saving.on === false}
+              checked={saving.on ?? on}
+              disabled={!ready && !on}
+              onCheckedChange={props.onSwitch}
+            />
+          </div>
         )}
       </div>
       <NotSaved text={failedAt('switch')} />
@@ -419,9 +484,12 @@ export function GoalCheckCard({
             <NotSaved text={failedAt('now')} />
           </div>
           <div className="flex flex-col gap-2 border-0 border-t border-solid border-[var(--rule)] pt-4">
-            <h3 id={`${id}-when`} className="m-0 text-body font-semibold">
-              When Compass checks
-            </h3>
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 id={`${id}-when`} className="m-0 text-body font-semibold">
+                When Compass checks
+              </h3>
+              <SavingLine busy={saving.setting !== undefined} />
+            </div>
             {steppedFrom ? (
               <Alert variant="notice">
                 <div className="flex flex-col items-start gap-2">
@@ -429,19 +497,20 @@ export function GoalCheckCard({
                     You marked two checks in a row not useful, so Compass changed this to{' '}
                     {SETTINGS[setting].name}.
                   </span>
-                  <Button
-                    type="button"
+                  <SavingButton
+                    busy={saving.setting === steppedFrom}
                     emphasis="secondary"
                     onClick={() => props.onSetting(steppedFrom)}
                   >
                     Go back to {SETTINGS[steppedFrom].name}
-                  </Button>
+                  </SavingButton>
                 </div>
               </Alert>
             ) : null}
             <RadioGroup
               aria-labelledby={`${id}-when`}
-              value={setting}
+              aria-busy={saving.setting !== undefined || undefined}
+              value={saving.setting ?? setting}
               onValueChange={(value) => props.onSetting(value as Setting)}
             >
               {(Object.keys(SETTINGS) as Setting[]).map((value) => (
@@ -476,6 +545,7 @@ export function GoalCheckCard({
                 key={check.id}
                 check={check}
                 ended={ended}
+                saving={saving.marks?.includes(check.id) ?? false}
                 failed={
                   typeof failure?.at === 'object' && failure.at.check === check.id && !ended
                     ? failure.text
