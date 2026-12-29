@@ -2,6 +2,7 @@ import { nextFiniteNumber } from '../api/bootstrap';
 import type { ObservedSession } from '../observed';
 import {
   durationSince,
+  helperState,
   isRecord,
   sessionKey,
   withoutTitleMarks,
@@ -91,8 +92,14 @@ export function completedTasks(sessions: readonly { readonly tasks?: unknown }[]
 /** At most this many subagent pills on a running card. */
 export const SUBAGENT_LIMIT = 6;
 
-/** Only an explicit `active: false` withholds the live mark: none means the collector does not measure it. */
+/** A helper in a long call writes nothing, so a published state answers before `active` does. Without one,
+    only an explicit `active: false` withholds the live mark: none means the collector does not measure it. */
 export function subagentIsLive(subagent: unknown): boolean {
+  const state = helperState(subagent);
+  return state === null ? wroteLately(subagent) : state === 'working' || state === 'tool';
+}
+
+function wroteLately(subagent: unknown): boolean {
   return !subagent || (subagent as { active?: unknown }).active !== false;
 }
 
@@ -105,7 +112,8 @@ export interface SubagentPill {
 
 /* The crew that is moving reads first: a lead with a finished teammate and six live lenses would otherwise
    spend the six-pill budget on work that has stopped. Order within each group is the order the collector
-   published, which is mtime order only for the lead's own agents. */
+   published, which is mtime order only for the lead's own agents. The order and the six shown still follow
+   `active`; the owner approved only the dimming and the count changing with the state. */
 export function activitySubagents(
   session: Pick<ObservedSession, 'subagents'>,
   generated: number | null,
@@ -113,8 +121,8 @@ export function activitySubagents(
   const subagents = Array.isArray(session.subagents) ? session.subagents : [];
   if (!subagents.length) return null;
   const ordered = [
-    ...subagents.filter((subagent) => subagentIsLive(subagent)),
-    ...subagents.filter((subagent) => !subagentIsLive(subagent)),
+    ...subagents.filter((subagent) => wroteLately(subagent)),
+    ...subagents.filter((subagent) => !wroteLately(subagent)),
   ];
   const pills = ordered.slice(0, SUBAGENT_LIMIT).map((subagent, index) => ({
     index,

@@ -265,6 +265,45 @@ export const TechnicalDetails: Story = {
   },
 };
 
+/* A helper minutes into a command writes nothing, so `active` alone dimmed it and left it out of the count, and
+   it counted one that had just finished. The last two publish no state, as every harness but Claude Code. */
+export const HelpersInLongCommands: Story = {
+  args: {
+    sessions: [
+      session('Review the build', 'working', {
+        active: true,
+        subagents: [
+          { name: 'Run the test suite', state: 'tool', active: false },
+          { name: 'Write the guide', state: 'working', active: true },
+          { name: 'Review results', state: 'finished', active: true },
+          { name: 'Read documentation', active: true },
+          { name: 'Check types', active: false },
+        ],
+      }),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const running = within(await canvas.findByRole('region', { name: 'Running now' }));
+    await expect(running.getByText('3 helpers reported', { exact: true })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: /Show technical details/ }));
+    const pills = within(await canvas.findByRole('list', { name: 'Subagents' }));
+    const drawn = pills
+      .getAllByRole('listitem')
+      .map((pill) => [
+        pill.textContent,
+        pill.classList.contains('next-activity-subagent--idle') ? 'dimmed' : 'lit',
+      ]);
+    await expect(drawn).toEqual([
+      ['Write the guide', 'lit'],
+      ['Review results', 'dimmed'],
+      ['Read documentation', 'lit'],
+      ['Run the test suite', 'lit'],
+      ['Check types', 'dimmed'],
+    ]);
+  },
+};
+
 function stateStory(row: ReturnType<typeof session>, state: string): Story {
   return {
     args: { sessions: [row] },

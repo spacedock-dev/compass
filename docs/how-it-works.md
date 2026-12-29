@@ -92,8 +92,8 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
   or outcome line the model could not settle may also show which way it leaned, marked low
   confidence.
 - Right now shows the latest published activity and helpers. Each helper has a small tile:
-  Working while it runs, and State not known once it stops, because no agent records when a
-  helper finished in that live status. Work can show a return time from the session record.
+  Working while it runs, and State not known once it stops. A Claude Code helper also says when
+  it finished, how long it has been busy on one step, or that there is no finish recorded.
   The next step and any block disappear when the session reports its end. At a glance shows
   published figures and labels an incomplete entry count "At least".
 - Project links to the project and counts its other sessions that were active today, as in
