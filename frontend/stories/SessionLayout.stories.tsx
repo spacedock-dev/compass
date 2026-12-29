@@ -1909,18 +1909,62 @@ export const HelperActivity: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const helpers = canvas.getByRole('list', { name: 'Helpers (3)' });
-    /* Each helper has a named tile. No harness records a helper's finish, so one that is not running is State
-       not known with its words kept beside it (owner, 2026-11-24). */
+    /* These helpers publish only `active`, as every harness but Claude Code does. Not running is not a finish,
+       so it is State not known with its words kept beside it (owner, 2026-11-24). */
     for (const [name, tile, word] of [
-      ['Review results', 'Working', ''],
+      ['Review results', 'Working', '1m'],
       ['Read documentation', 'State not known', 'Not running'],
       ['Check types', 'State not known', 'Activity not published'],
     ] as const) {
       const helper = canvas.getByText(name).closest('[data-next-session-subagent]') as HTMLElement;
       await expect(within(helper).getByRole('img', { name: tile })).toBeVisible();
-      if (word) await expect(helper).toHaveTextContent(word);
+      await expect(helper).toHaveTextContent(word);
     }
     await expect(within(helpers).queryByRole('img', { name: 'Ended' })).toBeNull();
+  },
+};
+
+/* A Claude Code helper's own log says which of these it is. The two that a 90-second freshness reading drew
+   alike are the second and third: one is minutes into a command, the other has finished. */
+export const HelperStates: Story = {
+  render: () => {
+    const helper = (name: string, state: string, seconds: number, active = false) => ({
+      name,
+      state,
+      active,
+      state_at: G - seconds,
+      started_at: G - 1800,
+    });
+    const helpers = sessionSubagents(
+      [
+        { ...helper('Write the guide', 'working', 1800, true), started_at: G - 7200 },
+        helper('Run the test suite', 'tool', 170),
+        helper('Review results', 'finished', 240),
+        helper('Read documentation', 'quiet', 480),
+        { ...helper('Check types', 'turn_ended', 300), parent: 'Release lead' },
+        helper('Compare versions', 'not_started', 1320),
+      ],
+      0,
+      G,
+    );
+    if (!helpers) throw new Error('Expected the synthetic helpers');
+    return <SubagentsView subagents={helpers} />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('list', { name: 'Helpers (6)' })).toBeVisible();
+    for (const [name, tile, words] of [
+      ['Write the guide', 'Working', 'Working for 30 minutes'],
+      ['Run the test suite', 'Working', 'Busy on one step for 2 minutes, no result yet'],
+      ['Review results', 'Ended', 'Finished 4 minutes ago'],
+      ['Read documentation', 'State not known', 'No activity for 8 minutes, no finish recorded'],
+      ['Check types · Release lead', 'Quiet', 'Finished its turn 5 minutes ago'],
+      ['Compare versions', 'State not known', 'Not started, added 22 minutes ago'],
+    ] as const) {
+      const row = canvas.getByText(name).closest('[data-next-session-subagent]') as HTMLElement;
+      await expect(within(row).getByRole('img', { name: tile })).toBeVisible();
+      await expect(within(row).getByText(words, { exact: true })).toBeVisible();
+    }
   },
 };
 

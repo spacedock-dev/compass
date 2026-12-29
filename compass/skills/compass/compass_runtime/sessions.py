@@ -556,13 +556,14 @@ def cap_subagents_roster(
 ) -> tuple[list[dict[str, Any]], int]:
     """Order and cap a subagents roster, retaining live workers first.
 
-    Live entries (active is True) outrank finished entries. Finished entries
-    are ordered newest-first by started_at. When the roster exceeds the cap,
+    Live entries (active is True, or in a tool call that has written nothing
+    lately) outrank finished entries. Finished entries are ordered newest-first
+    by started_at. When the roster exceeds the cap,
     the excess is sliced from the oldest finished workers and reported as the
     omitted count.
     """
-    live = [r for r in roster if r.get("active") is True]
-    finished = [r for r in roster if r.get("active") is not True]
+    live = [r for r in roster if r.get("active") is True or r.get("state") == "tool"]
+    finished = [r for r in roster if not (r.get("active") is True or r.get("state") == "tool")]
     finished.sort(key=lambda r: float(r.get("started_at") or 0), reverse=True)
     ordered = live + finished
     if len(ordered) > cap:
@@ -1058,6 +1059,11 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # None as live, so a harness nobody has taught to measure this renders
         # exactly as it did before. Only `False` withholds the pulse and the
         # running count.
+        #
+        # Claude's elements also carry `state` and `state_at`: what the helper's own log says it
+        # is doing and since when, by `helper_states`. `active` cannot say it, because a helper
+        # minutes into a command and one that finished both read False. No other collector reads
+        # that, so their elements have neither key.
         #
         # Model is a key rather than a parallel list of only the children whose
         # model differs, because absence from such a map would mean either
