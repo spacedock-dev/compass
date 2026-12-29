@@ -48,9 +48,9 @@ export interface GoalCheckProps {
   readonly lines: readonly string[];
   /** The opening prompt, offered as a goal and never used until the person saves it. */
   readonly draft?: string;
-  readonly situation?: Situation;
+  readonly situation?: Situation | undefined;
   /** The setting it was at before two "Not useful" marks turned it down. */
-  readonly steppedFrom?: Setting;
+  readonly steppedFrom?: Setting | undefined;
   readonly onSwitch: (on: boolean) => void;
   readonly onSetting: (setting: Setting) => void;
   readonly onCheckNow: () => void;
@@ -136,7 +136,7 @@ function Check({
       <Button
         type="button"
         emphasis="quiet"
-        className="self-start"
+        className="self-start px-0"
         aria-pressed={check.notUseful === true}
         aria-label={`Not useful: check ${check.id}`}
         onClick={() => onNotUseful(check.id, !check.notUseful)}
