@@ -39,6 +39,11 @@ if TYPE_CHECKING:
 # never reported as a subagent of itself.
 TEAM_LEAD_NAME = "team-lead"
 
+# How much earlier than its `joinedAt` a member's log may begin. On four named helpers the first
+# record came within 10 ms of the launch and up to 0.4 s before the launch returned, so the list may
+# be written just after it. The rest is room for a busy machine.
+MEMBER_JOIN_SLACK_SEC = 10
+
 
 def load_team_members(config: RuntimeConfig) -> dict[str, list[dict[str, Any]]]:
     """parent prefix -> the non-lead members registered in the teams registry.
@@ -334,21 +339,52 @@ def child_model(analysis: dict[str, Any] | None) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def agent_label(transcript: str) -> str | None:
-    """The display name beside a subagent transcript, from its meta sibling."""
+def agent_meta(transcript: str) -> dict[str, Any]:
+    """The meta file beside a subagent transcript, or an empty mapping."""
     try:
         with runtime_io.open_harness_text(transcript[: -len(".jsonl")] + ".meta.json") as f:
             meta = json.load(f)
-    except (OSError, ValueError):  # ValueError covers UnicodeDecodeError
-        return None
+    except (OSError, ValueError, RecursionError):  # ValueError covers UnicodeDecodeError
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def meta_label(meta: dict[str, Any]) -> str | None:
+    """The display name a subagent's meta file gives it."""
     # Meta values are untyped JSON: a non-string name must not TypeError the
     # whole Claude collector.
-    if not isinstance(meta, dict):
-        return None
     for key in ("name", "description", "agentType"):
         value = meta.get(key)
         if isinstance(value, str) and value:
             return value
+    return None
+
+
+def agent_label(transcript: str) -> str | None:
+    """The display name beside a subagent transcript, from its meta sibling."""
+    return meta_label(agent_meta(transcript))
+
+
+def own_member(
+    meta: dict[str, Any], started_at: float | None, members: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The registered member whose log this is, or None.
+
+    Claude Code 2.1.358 runs a named helper inside the lead's own process. Its log then carries no
+    ``agentName`` and its filename no registry id, so only the meta file's name and team can join
+    it to the roster. A log that began before the member joined is an older helper's of the same
+    name, and a log with no start cannot be told from one: neither says this member has started,
+    because hiding a helper that is waiting is worse than listing one twice.
+    """
+    name, team = meta.get("name"), meta.get("teamName")
+    if not isinstance(name, str) or not isinstance(team, str) or started_at is None:
+        return None
+    for member in members:
+        if (
+            member["agent_id"] == f"{name}@{team}"
+            and started_at >= member["joined"] - MEMBER_JOIN_SLACK_SEC
+        ):
+            return member
     return None
 
 
@@ -392,6 +428,7 @@ def load_subagents(
     models: dict[str, str | None] | None = None,
     window_sec: float | None = None,
     state: RuntimeState | None = None,
+    members: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Claude subagents beneath the session directory, each carrying its own
     ``active``; fresh mtime = running. Covers both layouts in ``SUBAGENT_GLOBS``.
@@ -416,6 +453,10 @@ def load_subagents(
     matter once ``window_sec`` retains a quiet agent: unmemoised, a retained
     roster re-reads a head per agent per collection, the cost
     ``agent_start_cache`` exists for.
+
+    ``members`` is this session's team registry. An agent that is one of them
+    carries its ``member`` id, and the registry's inactive flag stops it as it
+    stops a teammate with a transcript of its own.
     """
     agents: list[dict[str, Any]] = []
     for fp, mtime in agent_transcripts(transcript) if found is None else found:
@@ -424,15 +465,18 @@ def load_subagents(
             window_sec is not None and runtime_sessions.is_fresh(config, now, mtime, window_sec)
         ):
             continue
-        label = agent_label(fp)
+        meta = agent_meta(fp)
+        started_at = claude_data.transcript_started_at(config, fp, state=state)
+        member = own_member(meta, started_at, members or [])
         agents.append(
             {
+                "member": member["agent_id"] if member else None,
                 # Bounded by `published_agent`, which redacts first.
-                "label": label or "subagent",
+                "label": meta_label(meta) or "subagent",
                 "mtime": mtime,
                 "model": (models or {}).get(fp),
-                "started_at": claude_data.transcript_started_at(config, fp, state=state),
-                "active": live,
+                "started_at": started_at,
+                "active": live and not (member and member["active"] is False),
             }
         )
     agents.sort(key=lambda a: -a["mtime"])
@@ -1057,6 +1101,7 @@ def collect(
             models=models,
             window_sec=window_hours * 3600,
             state=state,
+            members=team_members.get(prefix),
         )
         subagents = [
             *(a for a in own_agents if a["active"]),
@@ -1100,6 +1145,7 @@ def collect(
         # registry's own mtime cannot do either job -- one stamp covers all
         # members and moves only on a join or a leave.
         started_ids = started_agent_ids(prefix, children, [p for p, _ in agent_files])
+        started_ids.update(a["member"] for a in own_agents if a["member"])
         pending_members = [
             m
             for m in team_members.get(prefix, [])
