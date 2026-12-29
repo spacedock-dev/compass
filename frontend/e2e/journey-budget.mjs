@@ -246,7 +246,10 @@ try {
       await howto.click();
       const popup = page.getByRole('dialog', { name: 'How Intent and drift works', exact: true });
       await popup.waitFor();
-      assert.match(await popup.innerText(), /Compass never writes into sessions/);
+      assert.match(
+        await popup.innerText(),
+        /Compass sends your goal to the agent only if the goal check is on/,
+      );
       await page.keyboard.press('Escape');
       await popup.waitFor({ state: 'hidden' });
       await page.evaluate(() => {

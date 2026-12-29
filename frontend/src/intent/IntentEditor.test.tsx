@@ -388,7 +388,7 @@ describe('where the goal hint and the goal source line sit', () => {
     const hint = document.querySelector('[data-next-goal-hint]');
     const count = document.querySelector('[data-next-cockpit-held-count="goal"]');
     expect(GOAL_HINT).toBe(
-      "Write what should be true when this session is done. Compass checks the session's work against it and never writes into the session.",
+      "Write what should be true when this session is done. Compass checks the session's work against it, and sends it to the agent only if you turn on the goal check.",
     );
     expect(hint?.textContent).toBe(GOAL_HINT);
     expect(source?.compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
