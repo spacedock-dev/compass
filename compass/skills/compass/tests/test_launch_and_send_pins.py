@@ -860,6 +860,12 @@ class ThePostRoutesAreTheListedOnesTest(unittest.TestCase):
             "/api/answer",
             "/api/ask",
             "/api/ask/withdraw",
+            # Sets one session's goal checks. A note goes in only through that session's Stop hook,
+            # which takes it from the other three with the board's hook token.
+            "/api/auto-steer",
+            "/api/auto-steer/claim",
+            "/api/auto-steer/confirm",
+            "/api/auto-steer/offer",
             "/api/correction",
             "/api/correction/copied",
             "/api/direction",

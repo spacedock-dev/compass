@@ -16,17 +16,13 @@ sections below are the policy and take precedence over this summary.
 
 **Contents**
 
-Sections about one feature each live on their own pages under `docs/security/`, and their entries
-below go straight there. Each left its heading in this file with a link to its page, so an older
-link still finds it. The pages are [integrations](docs/security/integrations.md),
-[local state and published text](docs/security/local-state.md),
-[model calls](docs/security/model-calls.md),
-[quota reads and update checks](docs/security/outbound-lookups.md),
-[reaching a session and the operator](docs/security/reaching-sessions.md),
-[readings, progress checks and corrections](docs/security/readings.md),
-[repository CI and releases](docs/security/repository-ci.md),
-[repository reads](docs/security/repository-reads.md) and
-[Work map reads](docs/security/work-map.md).
+Sections about one feature live on their own pages, linked below. Each left a linked heading.
+The pages are
+[integrations](docs/security/integrations.md), [local state](docs/security/local-state.md),
+[model calls](docs/security/model-calls.md), [quota and updates](docs/security/outbound-lookups.md),
+[reaching sessions](docs/security/reaching-sessions.md), [readings](docs/security/readings.md),
+[goal checks](docs/security/goal-checks.md), [CI and releases](docs/security/repository-ci.md),
+[repository reads](docs/security/repository-reads.md) and [Work map](docs/security/work-map.md).
 
 - [Scope](#scope)
 - [Launcher parent declarations and group labels](docs/security/integrations.md#launcher-parent-declarations-and-group-labels)
@@ -49,6 +45,7 @@ link still finds it. The pages are [integrations](docs/security/integrations.md)
 - [Local history (the session history store)](docs/security/local-state.md#local-history-the-session-history-store)
 - [Irreversible actions (hook-side destructive-shape matching)](docs/security/local-state.md#irreversible-actions-hook-side-destructive-shape-matching)
 - [The ask lane (`ask_operator`)](docs/security/reaching-sessions.md#the-ask-lane-ask_operator)
+- [Goal checks](docs/security/goal-checks.md#security-goal-checks)
 - [Hand-off requests (one verb into a session)](docs/security/reaching-sessions.md#hand-off-requests-one-verb-into-a-session)
 - [Operator-cockpit prototype](docs/security/integrations.md#operator-cockpit-prototype)
 - [The Compass plugin for Paseo](docs/security/integrations.md#the-compass-plugin-for-paseo)
@@ -542,21 +539,18 @@ Moved to [docs/security/outbound-lookups.md](docs/security/outbound-lookups.md#d
 
 ## What launches and what sends
 
-[Scope](#scope) names the kinds of outbound request. This section is the other direction of the
-same ledger: each way Compass reaches off the machine or starts a program, the switch that stops
-it, and the test that fails if it runs anyway. A path with no such test says "none" and why,
-rather than leaving the cell blank.
+[Scope](#scope) names the kinds of outbound request. This section lists each way Compass reaches off the machine or starts a program, the switch that stops
+it, and the test that fails if it runs anyway. A path with no such test says "none" and why.
 
 The switches are separate, and a run that wants a path closed has to name it. `--no-harness-usage`
 is an alias of `--no-observer-model` and stops model calls only. It does not stop the vendor quota
 poll, which stops under `--no-usage`, or the reach nudge, which stops under `--no-reach`. A run with
 all three still serves its loopback port and still starts the local programs in the second table.
-Anything written as "no outbound connection under `--no-harness-usage`" is wrong, and the rows below
-are why.
+Anything written as "no outbound connection under `--no-harness-usage`" is wrong.
 
 Tests are named `module.Class.method`, under `compass/skills/compass/tests/`.
 `test_launch_and_send_pins.TheLaunchAndSendTableNamesRealTestsTest` fails when a name here no
-longer resolves, so a renamed pin cannot leave this table citing nothing.
+longer resolves.
 
 ### Outbound requests and program launches
 
@@ -610,7 +604,8 @@ binds this compatibility behavior. Pause all AI use and `--no-observer-model` st
 
 | Path | What it does | Stopped by | Fails if it leaks |
 |---|---|---|---|
-| A write into a session, its transcript store or its working directory | Nothing does, apart from the opt-in Work map summary in the next row, which a harness adds to a new session's context only after you turn it on. A correction is composed for you to copy, and the copy is your own action in the browser. Compass keeps a digest of what you copied and none of its words. | No switch: there is no code path to turn off | `test_launch_and_send_pins.TheJourneyWritesNothingIntoAHarnessStoreTest`: over one journey of ten routes (board, session list, focused context, observation, goal, press, correction, copy, dismissal, Goal history) it compares the transcript store, the Claude and Codex configuration directories of the fixture's home and the working directory before and after, watches `open`, `os.open` and the `os` and `shutil` calls that change a path, and checks that no Unix-domain socket is connected to. A SQLite write or a child process outside those directories is not covered. |
+| A write into a session, its transcript store or its working directory | Nothing does, apart from the opt-in goal check and Work map summary in the next two rows. A correction is composed for you to copy, and the copy is your own action in the browser. Compass keeps a digest of what you copied and none of its words. | No switch: there is no code path to turn off | `test_launch_and_send_pins.TheJourneyWritesNothingIntoAHarnessStoreTest`: over one journey of ten routes (board, session list, focused context, observation, goal, press, correction, copy, dismissal, Goal history) it compares the transcript store, the Claude and Codex configuration directories of the fixture's home and the working directory before and after, watches `open`, `os.open` and the `os` and `shutil` calls that change a path, and checks that no Unix-domain socket is connected to. A SQLite write or a child process outside those directories is not covered. |
+| A goal check: the session page's card, or `auto-steer on`, `auto-steer ask`, `auto-steer finish`, `auto-steer keep`, `auto-steer now`, `auto-steer cancel` and `auto-steer off` | Off until you approve the exact saved goal words for one Claude Code session. A Stop hook then gives the agent a fixed note quoting them. It enters the session's context, transcript and provider, and the agent may do and spend more. Asking you before it deletes, publishes, sends or spends is an instruction, not a control. [Goal checks](docs/security/goal-checks.md) owns the limits, the force-quit gap and who can set one off. | `--auto-steer --off`, Pause all AI use, or changed goal words | `test_auto_steer` |
 | The opt-in Work map summary at SessionStart | Claude Code and Codex add the summary to the session's model context and send it to their model provider. It can cross vendors and accounts. The harness also saves it in its own session files. Claude Code records it twice, as hook stdout and as a context attachment. Codex saves it as a hook context message in the rollout. The summary uses the local file evidence for the session's one lane: its goal and done-when text, up to three of that lane's open asks with a count of the rest, its lane state and its progress. Lane state is a word from a fixed table: Planned, In progress, Waiting, Blocked, Done, Dropped, Status not recognised, or not measured. Progress counts the done lanes among the lanes serving the lane's goal that are planned, in progress, waiting, blocked or done, leaving out dropped and unmeasured ones; it reads "0 of 2 lanes are done", or "not measured" when nothing was counted, never "0 of 0". Both come from the [lane states the board saved](docs/security/work-map.md#saved-lane-states-for-the-session-summary), and read "not measured" when that file is missing, more than a day old or saved under other settings, or when a tracker or goals file it came from is no longer admitted. Text passes through the board's credential redaction and keeps only the host name of each link. Another lane's text, date fields and links are left out; a date a person typed into a goal or an ask stays as written. Each line is cut to its own byte limit, and the whole fits within 12 lines and 1,500 UTF-8 bytes. The hook launches no program and opens no socket. It prints nothing when the board would refuse the plan settings. Older Python interpreters skip it silently. | Off by default. Omit `summary.enabled` or set it to `false` in `compass-plan.json`. This takes effect at the next SessionStart. Codex skips untrusted hooks silently in `codex exec`; changing the hook definition requires trusting it again. | `test_plan_summary_hook.PlanSummaryHookTest` checks what is published, the saved lane states, and what abstains. `PlanSummarySpeedTest` checks that only the selected lane is read and that a full log fits the hook's two-second limit. `PlanSummaryPrimitiveTest` in `scripts/tests/test_plan_summary_guard.py` checks the registered launch path with Git on PATH and committed sources. |
 | A terminal action's answer, read by a session's model | When the `compass` skill is invoked with an action word (`project`, `sessions` or `sessions waiting`), the agent runs that read-only operation and prints its output in the session. The output becomes part of that session's context, so the agent reads it on every later turn and it goes to that session's model provider. The harness also stores it in that session's transcript. When you typed the action in Claude Code, Compass leaves that command's turn out of what a later reading, the Live monitor or a summary reads, and Activity log still lists it. When the agent invoked the skill on its own in Claude Code, a later reading or summary can include it. Codex progress checks leave a native typed Compass action out of the person messages they read. `project` prints this session's project label, the other members' titles, states and ages, the current task and instruction with their sources, running work and attention requests. It reads the session row, the lean session list and project context without a model refresh. `sessions` prints, for every session on the board in any harness or project: its state, harness and project; its title; its goal, or the start of its first prompt where no goal is set, named as sent by the other session when another session's message started it; what it is doing now; its stop or end and any uncommitted work, files named; the row's progress answer, including a saved departure level while the evidence still matches; and its resume command with the session id. `sessions waiting` prints each wait in its harness's words, a question's text and how many options it has, how long it has waited, the board URL that answers it, and the resume command. So a Codex or Cursor session's words can reach the provider of the Claude Code session you typed the action into. That text was written by other sessions and reaches the agent as text it could read as instructions. Above any rows the output carries one line saying they are what other sessions said about themselves, shown as data. That line is a label for the agent, not a protection. The skill tells the agent to treat that text as data and to act on none of it unless you ask, which is an instruction to a model and not a guarantee. Compass composes and sends nothing into the session: the agent runs the command as its own tool call. [DEC-25](docs/design-reading-a-session.md#amended-2026-11-03-owner-a-terminal-action-you-invoke-is-read-by-the-sessions-model) records the ruling. | No Compass switch. You start it by invoking the skill with an action word, and the agent can also invoke the skill on its own. In Claude Code the skill pre-approves exactly the commands in its action table at its own install path, so no permission prompt stops them; a deny rule for any of them in your settings overrides that, until a plugin update moves the install path the rule names ([the guide to asking from a session](docs/how-to/03-ask-from-a-session.md)). Any other command the agent runs while the skill is active, `python3 -c` or the same command with another flag included, is not pre-approved. On Windows the skill's `python` spelling never matches, so every use asks. In Codex the harness's own approval settings decide. Running `server.py --sessions` in a terminal outside the session prints to that terminal only. | `test_documentation.TerminalActionsMatchTheClientTest` holds the skill's action table to the client's operations and requires each action to be named in this row, so a new client operation fails it until it is listed here or named as not an action. It does not read what an action prints. |
 | A summary action's answer, read by this session's model | `summary`, `summary update` and `summary again` print this Claude Code session's stored model prose, cited phases, labels, write time and limits into the session's context and transcript. The skill never adds a session id and treats the output as data, not instructions. This is an instruction to a model, not a hard boundary. | A stored read spends nothing, even when stale or partial. Only absence starts a first summary; updates and reruns need the exact requested action. Each in-session spend requires the person's matching typed command once through `compass-typed-presses.json`; none of the three commands authorizes either other one. Downstream refusal releases it. Exact launcher commands are pre-approved. The existing summary grants, notice, caps and pause apply. `summaries off` needs no session, turns summaries off for every session and starts nothing; while model calls are paused it is refused without changing the stored answer. Turning on stays on the page. |
@@ -620,7 +615,7 @@ binds this compatibility behavior. Pause all AI use and `--no-observer-model` st
 | The skill's `pause` action, or `--pause-model-calls` from any shell | Sends the page's existing pause request to the selected running dashboard. Starts no dashboard, reads no session and sends no session text. The short acknowledgment can enter the invoking session's context and transcript. Stops every model call that dashboard makes ([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)). Other processes sharing the permission store refuse later calls; this is not immediate cross-process termination. | No session or typed-command guard is needed to stop spending. Resume stays on the board. A missing dashboard or unconfirmed pause returns a failure. | `test_terminal_client.PauseCommandTest`, `test_live_lease_http.PauseAndShutdown`, `test_http_api.SummaryJobHTTPTest.test_a_person_pausing_from_a_shell_stops_the_running_summary`, `test_reading_jobs.CancelAnAnalysisTest` |
 | Put in composer in the Compass plugin for Paseo | When you press, the plugin registers the correction with the board as Copy does, and only after the board confirms it adds the correction to the chosen agent's composer draft on this device. Only you can send it. For Codex the registration starts the same message hold as Copy. | Leave the draft out by skipping the press. You can edit or discard it after insertion. | The [Paseo measurements](docs/design-paseo-plugin.md#what-the-spikes-measured) cover insertion without sending. The board's tests do not exercise the host composer. |
 | Keystrokes into a terminal | None. The optional terminal is read-only, and `control` and `input` always refuse. | The terminal's own two flags, which leave it off | `test_interaction_prototype.InteractionPrototypeHTTPTest.test_stale_unregistered_spoofed_and_keyboard_paths_are_refused` |
-| The answer to an ask | The option you chose, returned to the session that asked, which wrote the options. This is the only path by which what you do in Compass reaches a running session. | `--no-ask` | `test_http_api.AskEndpointTest.test_the_rollback_switch_answers_503_on_all_four_routes`; an answer outside the asker's options is refused: `test_asks.AskRegistryTest.test_answer_refuses_an_out_of_range_index` |
+| The answer to an ask | The option you chose, returned to the session that asked, which wrote the options. This and a goal check are the only paths by which what you do in Compass reaches a running session. | `--no-ask` | `test_http_api.AskEndpointTest.test_the_rollback_switch_answers_503_on_all_four_routes`; an answer outside the asker's options is refused: `test_asks.AskRegistryTest.test_answer_refuses_an_out_of_range_index` |
 | The hand-off request | Not built. [Hand-off requests](docs/security/reaching-sessions.md#hand-off-requests-one-verb-into-a-session) states the one shape it may take. | Not applicable | None for the verb itself, because no code sends it. `test_launch_and_send_pins.ThePostRoutesAreTheListedOnesTest` pins the exact set of POST routes, so adding one fails a test and sends its author here. The journey test above adds a check for a Unix-domain socket connection, the path a hand-off would take, on the routes it calls only. |
 
 The same output disclosure applies when an agent runs `--project --session codex:SESSION_ID`
@@ -642,22 +637,17 @@ Moved to [docs/security/readings.md](docs/security/readings.md#the-sample-sessio
 ### What the tests do not see, and what a live capture would add
 
 Every pin above runs against Compass's own code, with the call that would leave patched or watched.
-That is the right tool for "this path is gated", and it cannot see what happens past the gate. It
-does not see the Claude Code or Codex CLI once Compass has started one, which opens its own
-connections. It does not see a connection made by a dependency below the patched call, and it
-attributes nothing to a process.
+That cannot see past the gate: not the connections the Claude Code or Codex CLI opens once started,
+nor one made by a dependency below the patched call. It attributes nothing to a process.
 
-A live capture would add that: a process and socket trace of one real journey on a running build,
-once each for the default run, monitor only, no model, a declined press and a launch-granted run,
-with the clipboard read back and the session transcript diffed before and after. It would show
-whether the connections a run opens match the tables above. One-second sampling missed all twenty
-short connections in a control run, and the machine refused packet capture and DTrace. The recorder
-now exists: [the owned-process observer](docs/design-owned-process-observer.md) runs inside the
-dashboard's own process tree and needs no privilege. In its control run it recorded every launch and
-every connection that independently happened, and none was lost. It sees no further than the
-JavaScript layer of a Node or Bun program, and it records only the launch of a native program such as
-Codex. The capture itself has not run yet. It still needs a funded allowance for real Claude Code
-turns. It will run by hand and not in CI, and its result replaces this paragraph.
+A live capture would add a process and socket trace of one real journey on a running build, once each
+for the default run, monitor only, no model, a declined press and a launch-granted run, with the
+clipboard read back and the transcript diffed before and after.
+[The owned-process observer](docs/design-owned-process-observer.md) now runs inside the dashboard's own
+process tree and needs no privilege. Its control run recorded every launch and every connection that
+independently happened. It sees no further than the JavaScript layer of a Node or Bun program, and
+records only the launch of a native program such as Codex. The capture has not run yet. It needs a
+funded allowance for real Claude Code turns and will run by hand, not in CI.
 
 ## Project reads (Spacedock stage strips)
 
@@ -945,6 +935,10 @@ Moved to [docs/security/local-state.md](docs/security/local-state.md#whether-a-s
 
 Moved to [docs/security/reaching-sessions.md](docs/security/reaching-sessions.md#the-ask-lane-ask_operator).
 
+## Goal checks
+
+Moved to [docs/security/goal-checks.md](docs/security/goal-checks.md#security-goal-checks).
+
 ## Hand-off requests (one verb into a session)
 
 Moved to [docs/security/reaching-sessions.md](docs/security/reaching-sessions.md#hand-off-requests-one-verb-into-a-session).
@@ -1006,22 +1000,21 @@ and cancel checks. Pair only apps you trust with those words and actions. The pl
 beside the daemon and calls Compass over loopback. Compass sees that local process and cannot
 tell which paired app pressed. This works without opening the board's port to the network.
 
-`--host` hands that same access to a network. `--host 0.0.0.0` is the operator
-saying the machine's network may read the board, and there is no second gate behind it: everything
+`--host` hands that same access to a network, with no second gate behind it: everything
 the paragraph below grants another account on the machine, a non-default bind grants anything that
 can reach the port. Reading `/api/data` is the whole board: every session's titles, prompts and
-project paths. Writing is the twenty-five POST routes enabled without terminal registration, `/api/shutdown` and `/api/answer` among them, so a
+project paths. Writing is the twenty-nine POST routes enabled without terminal registration, `/api/shutdown` and `/api/answer` among them, so a
 reachable dashboard can be killed, and a question a session is waiting on can be answered by
-somebody other than you. Two of the twenty-five store nothing durable of their own: `POST /api/direction` returns the whole text
+somebody other than you. Two of the twenty-nine store nothing durable of their own: `POST /api/direction` returns the whole text
 of a direction a session's user gave, which `/api/project-context` names by its first sentence, and
 `POST /api/correction` returns the goal and outcome lines a reader saved, composed as Steer back's
 correction, and, for a claim of the agent's the record contradicts or does not show, that one agent
 message's published title of at most 112 characters. Both answer only a loopback peer, or a
 reader signed in under `--login-proxy` (below), so a non-default bind alone does not widen them. See the bounds for both under
 [Check progress, Cancel and copied corrections](docs/security/readings.md#check-progress-cancel-and-copied-corrections). `POST /api/usage/claude`
-also answers only a loopback peer. There is nothing to authenticate with on twenty-three of them, for the reason the
+also answers only a loopback peer. There is nothing to authenticate with on twenty-four of them, for the reason the
 ask-lane paragraph below gives: the page is served as fixed bytes with no per-run secret in them.
-Two carry a capability and they are not worth the same. `POST /api/events/<harness>` takes a per-run
+Five carry a capability and they are not worth the same. `POST /api/events/<harness>`, like `/api/auto-steer/offer`, `/claim` and `/confirm`, takes a per-run
 token published only in the state file at mode `0600` and never served to the page, so a client
 holding only the board cannot post events at all; that boundary survives a non-default bind intact,
 and Event ingress below is where it is stated. `POST /api/focus`'s capability buys less: the token is
@@ -1039,10 +1032,9 @@ resolves a hostname or trusts forwarded headers. The gate cannot tell one remote
 another. Use `--host` on a network you would hand the transcripts to, reach the dashboard over
 `ssh -L`, or put a login proxy in front and block direct access to the Compass port.
 
-The exposure was measured before this narrowing, against a `0.0.0.0` bind: a page on
-`http://evil.example:4553` got `/api/data` and every POST route when its DNS pointed at this
-machine. Rebinding needs a name to rebind. Refusing untrusted names closes that path while
-leaving literal-address access available to an operator opening a remote board.
+Measured before this narrowing, against a `0.0.0.0` bind: a page on `http://evil.example:4553` got
+`/api/data` and every POST route when its DNS pointed at this machine. Rebinding needs a name, so
+refusing untrusted names closes that path and leaves literal-address access to a remote board's operator.
 
 `--allow-host` is intended for that last setting: an authenticated HTTPS proxy whose public
 hostname is the only way to reach a VM. When the proxy runs on the same machine and connects over

@@ -42,13 +42,21 @@ from compass_runtime import (
     terminal_dispatch,
     terminal_drift,
     terminal_monitor,
+    transcript_lookup,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import terminal_client as client
 from compass_runtime.redaction import rows
 
+from . import (
+    fixtures,
+    support,
+    test_history,
+    test_http_api,
+    test_session_summary,
+    test_summary_jobs,
+)
 from . import redaction_fixtures as fixture
-from . import support, test_history, test_http_api, test_session_summary, test_summary_jobs
 from . import test_http_admission_matrix as matrix
 from . import test_interaction_prototype as interaction
 
@@ -59,6 +67,7 @@ NEEDLE = fixture.BODY[:8].lower()
 
 class RedactionCanaryTest(unittest.TestCase):
     ask_id = ""
+    note_id = ""
     direction = ""
     status: dict[tuple[str, str], int]
 
@@ -167,6 +176,8 @@ class RedactionCanaryTest(unittest.TestCase):
             "Sec-Fetch-Site": "same-origin",
             "Content-Type": "application/json",
         }
+        if path.startswith("/api/auto-steer/"):
+            headers["X-Compass-Capability"] = self.coordinator.capability("claude")
         if path.startswith("/api/events/"):
             headers["X-Compass-Capability"] = self.coordinator.capability(
                 path.rsplit("/", maxsplit=1)[-1]
@@ -228,6 +239,7 @@ class RedactionCanaryTest(unittest.TestCase):
                 "/api/summary",
                 "/api/observe",
                 "/api/live-monitor",
+                "/api/auto-steer",
                 "/api/paseo/session",
                 "/api/reading-long-plan",
                 "/api/reading-long-history",
@@ -260,8 +272,66 @@ class RedactionCanaryTest(unittest.TestCase):
             self.assertTrue(len(selected) == 1 and selected[0] is row, label)
             if key == "claude":
                 self.direction = answer["prompt_choices"][0]["fact_id"]
+        if path == "/api/auto-steer":
+            (check,) = answer["state"]["notes"]
+            for words in (answer["state"]["goal"]["text"], check["text"], check["reply"]):
+                self.assertTrue("REDACTED" in words, label)
+            self.assertEqual(["done"], [line["says"] for line in check["agent_says"]], label)
         if path in {"/api/data", "/api/sessions"}:
             self.assertEqual(len(self.rows), len(answer["sessions"]), label)
+
+    def goal_check(self, row: dict[str, Any]) -> None:
+        """One goal check asked for, handed over and answered, with a secret in the answer too."""
+        identity = {"harness": "claude", "sid": row["sid"]}
+        label = "POST /api/auto-steer"
+        state = self.request("GET", "/api/auto-steer", identity, "GET /api/auto-steer")["state"]
+        on = {"on": True, "setting": "keep", "words": state["goal"]["words"]}
+        for change in (on, {"check": True}):
+            answer = self.request("POST", "/api/auto-steer", {**identity, **change}, label)
+            self.assertEqual((True, ""), (answer["ok"], answer["reason"]))
+
+    def goal_check_step(self, path: str, row: dict[str, Any], answer: dict[str, Any]) -> None:
+        if path == "/api/auto-steer/offer":
+            self.assertTrue(answer["id"], answer["reason"])
+            self.note_id = answer["id"]
+        if path == "/api/auto-steer/claim":
+            self.assertTrue("REDACTED" in answer["note"], answer["reason"])
+            self.answered(row, answer["note"])
+        if path == "/api/auto-steer/confirm":
+            self.assertTrue(answer["ok"])
+
+    def answered(self, row: dict[str, Any], text: str) -> None:
+        """The check in the session's transcript, as the Stop hook leaves it, and the reply."""
+        path = transcript_lookup.resolve_transcript(
+            self.server.application.config, self.server.application.state, "claude", row["sid"]
+        )
+        assert path is not None
+        base = {"sessionId": row["resume_id"], "timestamp": fixtures._iso(time.time())}
+        attachment = {
+            "type": "hook_additional_context",
+            "hookName": "Stop",
+            "hookEvent": "Stop",
+            "content": [text],
+        }
+        number = int(self.note_id, 16) % 1_000_000
+        said = f"Goal check {number:06d}\n1. Done - set {fixture.MARKER}"
+        with Path(path).open("a", encoding="utf-8") as stream:
+            stream.writelines(
+                json.dumps(entry) + "\n"
+                for entry in (
+                    {**base, "type": "attachment", "uuid": "note", "attachment": attachment},
+                    {
+                        **base,
+                        "type": "assistant",
+                        "uuid": "answer",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": said}],
+                        },
+                    },
+                    {**base, "type": "system", "subtype": "stop_hook_summary", "uuid": "stop"},
+                )
+            )
 
     def targets(self, path: str) -> list[str]:
         if path in {
@@ -327,6 +397,10 @@ class RedactionCanaryTest(unittest.TestCase):
             },
             "/api/focus": identity,
             "/api/dismiss": identity,
+            "/api/auto-steer": {**identity, "check": True},
+            "/api/auto-steer/offer": {"session_id": row["resume_id"], "agent": "busy"},
+            "/api/auto-steer/claim": {"session_id": row["resume_id"], "id": self.note_id},
+            "/api/auto-steer/confirm": {"session_id": row["resume_id"], "id": self.note_id},
             "/api/interaction/register": {
                 "registration_token": "",
                 "compass_session_id": "session",
@@ -356,6 +430,7 @@ class RedactionCanaryTest(unittest.TestCase):
             self.assertTrue(
                 fixture.MARKER in params[path]["cwd"] and answer.get("outcome") == "accepted", path
             )
+        self.goal_check_step(path, row, answer)
         if path == "/api/direction":
             self.assertTrue(answer["ok"] and "REDACTED" in answer["text"])
         if path == "/api/annotate":
@@ -402,6 +477,13 @@ class RedactionCanaryTest(unittest.TestCase):
             ["--drift", "again"],
             ["--set-group", "team"],
             ["--summaries", "off"],
+            ["--auto-steer"],
+            ["--auto-steer", "ask"],
+            ["--auto-steer", "finish"],
+            ["--auto-steer", "keep"],
+            ["--auto-steer", "now"],
+            ["--auto-steer", "cancel"],
+            ["--auto-steer", "--off"],
             ["--pause-model-calls"],
         ]
         self.assertEqual(
@@ -443,19 +525,37 @@ class RedactionCanaryTest(unittest.TestCase):
                         "--drift",
                         "--set-group",
                         "--footer",
+                        "--auto-steer",
                     }:
                         args.extend(["--session", session])
                     self.assertTrue(terminal_dispatch.handles(args))
                     out, err = io.StringIO(), io.StringIO()
+                    typed = io.StringIO("y\n" if args[0] == "--auto-steer" else status)
+                    # Goal checks take a person's yes, so both ends must be a terminal, and a
+                    # second check waits a minute after the one above.
+                    app = self.server.application
+                    if args[0] == "--auto-steer":
+                        stack = [
+                            mock.patch.object(out, "isatty", return_value=True),
+                            mock.patch.object(typed, "isatty", return_value=True),
+                            mock.patch.object(app, "clock", return_value=time.time() + 120),
+                        ]
+                    else:
+                        stack = []
                     with (
                         contextlib.redirect_stdout(out),
                         contextlib.redirect_stderr(err),
-                        mock.patch.object(sys, "stdin", io.StringIO(status)),
+                        mock.patch.object(sys, "stdin", typed),
+                        contextlib.ExitStack() as person,
                     ):
+                        for patch in stack:
+                            person.enter_context(patch)
                         code = terminal_dispatch.run(args)
                     self.scan(label + " stdout", out.getvalue())
                     self.scan(label + " stderr", err.getvalue())
                     self.assertEqual(0, code, label)
+                    if label in {"--auto-steer", "--auto-steer keep"}:
+                        self.assertTrue("REDACTED" in out.getvalue())
                     if label == "--sessions":
                         self.assertTrue("REDACTED" in out.getvalue())
 
@@ -475,6 +575,11 @@ class RedactionCanaryTest(unittest.TestCase):
             ("POST", "/api/ask"): -4,
             ("POST", "/api/answer"): -3,
             ("POST", "/api/annotate"): -2,
+            # The page reads the checks once one is asked for, handed over and answered.
+            ("POST", "/api/auto-steer"): -1.9,
+            ("POST", "/api/auto-steer/offer"): -1.8,
+            ("POST", "/api/auto-steer/claim"): -1.7,
+            ("POST", "/api/auto-steer/confirm"): -1.6,
             ("GET", "/api/data"): -1,
             ("POST", "/api/summary/delete"): 1,
             ("POST", "/api/dismiss"): 2,
@@ -488,6 +593,8 @@ class RedactionCanaryTest(unittest.TestCase):
                 self.files()
                 ran_terminal = True
             with self.subTest(route=path, method=method):
+                if (method, path) == ("POST", "/api/auto-steer"):
+                    self.goal_check(self.rows["claude"])
                 if method == "GET":
                     self.reads(path)
                 else:

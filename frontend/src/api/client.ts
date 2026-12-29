@@ -17,6 +17,8 @@ import type {
   FocusOutcome,
   FocusReceipt,
   InteractionOrigin,
+  GoalCheckReceipt,
+  GoalCheckRequest,
   LiveMonitorReceipt,
   LiveMonitorRequest,
   NotifyReceipt,
@@ -289,6 +291,17 @@ export function createApiClient(deps: {
     /* The Live monitor's lease: start, a beat about every 20 seconds, the answer to its question, and stop. */
     postLiveMonitor: (body: LiveMonitorRequest, signal?: AbortSignal) =>
       post<LiveMonitorReceipt>('/api/live-monitor', body, signal),
+    getGoalCheck: (session: SessionIdentity, signal?: AbortSignal) =>
+      get<GoalCheckReceipt>(
+        `/api/auto-steer?${new URLSearchParams({ harness: session.harness, sid: session.sid }).toString()}`,
+        signal,
+      ),
+    postGoalCheck: (session: SessionIdentity, asked: GoalCheckRequest) =>
+      post<GoalCheckReceipt>('/api/auto-steer', {
+        harness: session.harness,
+        sid: session.sid,
+        ...asked,
+      }),
     postCorrection: (
       body: SessionIdentity & { readonly utc_offset_minutes?: number; readonly time_zone?: string },
       signal?: AbortSignal,

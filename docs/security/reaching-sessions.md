@@ -462,9 +462,8 @@ how hard, to anyone who can read the notification stream. That is stated here ra
 ## The ask lane (`ask_operator`)
 
 Compass ships one MCP tool. A session that wants a human decision calls `ask_operator`, and the
-question appears in the dashboard for the reader to answer. This is the only path by which anything
-a reader does in Compass reaches a running session, and it exists because the session asked. One
-other direction is written down and unbuilt: Hand-off requests (one verb into a session) below is
+question appears in the dashboard for the reader to answer. This, which the session asked for, and a [goal check](goal-checks.md)
+are the only ways a reader's action reaches a running session. One other direction is written down and unbuilt: Hand-off requests (one verb into a session) below is
 Compass starting the exchange rather than a reader, it carries one fixed verb and nothing a reader
 typed, and no shipped feature uses it.
 
@@ -474,8 +473,8 @@ and stdout, and it holds the agent's tool call open while the question is outsta
 the question with the dashboard over loopback and polls for the answer. It reuses the runtime's
 bounded loopback transport; the standalone forwarders mirror that transport's deadline socket.
 
-The direction is the invariant for everything shipped. Compass reaches into no session today, and
-the one written-down exception is the hand-off request below, which DEC-2 allowed as a single verb
+The direction is the invariant for everything shipped. Beyond that check Compass reaches into no session, and
+the one written exception is the hand-off request below, which DEC-2 allowed as a single verb
 into a session that consents and which nothing ships. It weakens no other sentence in this section.
 A session can only ever be
 waiting because it asked to be, and a session that never calls the tool is untouched by all of this.
@@ -549,7 +548,7 @@ writing it from memory before the cutoff. This is the boundary the hand-off requ
 to respect, and it is written before the code exists for the same reason the quota, git-probe,
 history and light-harness boundaries were.
 
-This section grants nothing on its own. No shipped feature sends anything into a session, and the
+This section grants nothing on its own. No shipped feature sends such a request, and the
 ask lane's direction claim is amended for this section and for nothing else.
 
 ### One verb, and what makes it one

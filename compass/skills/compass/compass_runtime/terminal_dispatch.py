@@ -10,7 +10,7 @@ import os
 import sys
 from typing import NamedTuple
 
-from compass_runtime import terminal_client, terminal_footer
+from compass_runtime import terminal_auto_steer, terminal_client, terminal_footer
 
 
 class Operation(NamedTuple):
@@ -43,6 +43,14 @@ OPERATIONS = (
     Operation(
         "--monitor",
         "hold the Live monitor for this Claude Code session; --off stops this terminal holder",
+    ),
+    Operation(
+        "--auto-steer",
+        "let Compass ask this Claude Code session to go through its saved goal: "
+        "ask (only when you ask), finish (at the finish, the default) or keep (keep checking); "
+        "now asks for one check, and cancel drops it while it waits; "
+        "--off stops them",
+        terminal_auto_steer.CHOICES,
     ),
     Operation(
         "--project",
@@ -80,7 +88,7 @@ OPTIONS = (
         "--session",
         "HARNESS:SESSION_ID",
         "the session --footer, --goal, --project, --summary or --drift reports for, "
-        "or --monitor holds; "
+        "--monitor holds or --auto-steer checks; "
         "such as claude:SESSION_ID; "
         "default: the status line's session_id (--footer only), then CLAUDE_CODE_SESSION_ID",
     ),
@@ -90,7 +98,11 @@ OPTIONS = (
 SWITCHES = (
     Operation("--update", "update an appendable summary, only with --summary"),
     Operation("--again", "summarize from the start, only with --summary"),
-    Operation("--off", "stop this terminal holder, only with --monitor"),
+    Operation(
+        "--off",
+        "stop this terminal holder or this session's goal checks, "
+        "only with --monitor or --auto-steer",
+    ),
     Operation("--clear", "save an empty goal, only with --goal"),
     Operation("--adopt", "adopt the harness goal or drafted prompt, only with --goal"),
 )
@@ -120,6 +132,7 @@ def handles(argv: list[str]) -> bool:
         or terminal_client.parse_summary_args(startup) is not None
         or terminal_client.parse_goal_args(startup) is not None
         or terminal_client.parse_monitor_args(startup)[0]
+        or terminal_auto_steer.parse(startup)[0]
         or terminal_footer.parse_footer_args(argv)[0]
         or terminal_client.parse_drift_args(startup)[0]
         or terminal_client.parse_project_args(argv)[0]
@@ -144,6 +157,11 @@ def run(argv: list[str]) -> int:  # noqa: C901, PLR0911 - one dispatch per short
     monitor, off, named = terminal_client.parse_monitor_args(argv)
     if monitor:
         return terminal_client.run_monitor(off=off, session=named, no_update_check=no_update_check)
+    steer, off, named, choice = terminal_auto_steer.parse(argv)
+    if steer:
+        return terminal_auto_steer.run(
+            off=off, session=named, choice=choice, no_update_check=no_update_check
+        )
     if terminal_footer.parse_footer_args(argv)[0]:
         return terminal_footer.run_footer(argv, os.environ, sys.stdin, sys.stdout)
     if argv == ["--forward-usage"]:

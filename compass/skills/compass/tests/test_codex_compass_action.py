@@ -61,7 +61,9 @@ def actions() -> list[str]:
     table = (
         (REPO / "compass/skills/compass/SKILL.md").read_text().split("## Terminal actions", 1)[1]
     )
-    return re.findall(r"^\| `([^`]+)` \|", table.split("`summary` prints", 1)[0], re.MULTILINE)
+    found = re.findall(r"^\| `([^`]+)` \|", table.split("`summary` prints", 1)[0], re.MULTILINE)
+    # Codex refuses goal checks, and adding them would change the Codex parser fingerprint.
+    return [action for action in found if not action.startswith("auto-steer")]
 
 
 def captured_image_messages(text: str = "$compass sessions waiting") -> list[dict[str, Any]]:
