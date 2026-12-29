@@ -24,7 +24,7 @@ export interface SentNote {
   }[];
 }
 
-export type TurnedOffBy = 'goal-used' | 'too-soon' | 'session-limit' | 'machine-limit';
+export type TurnedOffBy = 'session-limit' | 'machine-limit';
 
 export interface CompassNotesProps {
   readonly on: boolean;
@@ -36,7 +36,7 @@ export interface CompassNotesProps {
   /** The opening prompt, offered as a goal and never used until the person saves it. */
   readonly draft?: string;
   /** Why Compass would stay quiet although notes are on. */
-  readonly waiting?: 'paused' | 'words-changed';
+  readonly waiting?: 'paused' | 'words-changed' | 'goal-used';
   /** The latest check that ended in silence: when, and whether Compass could tell. */
   readonly quiet?: { readonly at: string; readonly couldTell: boolean };
   /** The limit that turned notes off. */
@@ -46,8 +46,6 @@ export interface CompassNotesProps {
 }
 
 const OFF: Record<TurnedOffBy, string> = {
-  'goal-used': 'Off. Compass has already asked about this goal, and it asks once for each goal.',
-  'too-soon': 'Off. The agent stopped again within 10 minutes of the last note.',
   'session-limit': 'Off. Compass has sent all 3 notes this session can get.',
   'machine-limit': 'Off. Compass has sent 6 notes on this computer in the last hour.',
 };
@@ -66,6 +64,8 @@ function status({ on, lines, waiting, turnedOffBy }: CompassNotesProps): string 
   if (waiting === 'paused') return 'On, but all AI use is paused, so Compass stays quiet.';
   if (waiting === 'words-changed')
     return 'Waiting for you. The saved goal changed after you approved it, so Compass stays quiet.';
+  if (waiting === 'goal-used')
+    return 'On. Compass has already asked about this goal, so it stays quiet until you approve a new one.';
   return 'On. Compass speaks only if it sees a need when the agent looks about to finish.';
 }
 

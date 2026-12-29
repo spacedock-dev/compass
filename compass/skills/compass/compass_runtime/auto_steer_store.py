@@ -105,6 +105,21 @@ def kept_going(home: str, session_id: str, *, after: float, stop: float) -> bool
     )
 
 
+def released(home: str, *, now: float, window: float) -> list[float] | None:
+    """When this machine's notes inside the window were released; None when it can't be read."""
+    path = Path(home) / FOLDER / RELEASED
+    if not os.path.lexists(path):
+        return []
+    try:
+        with os.fdopen(runtime_io.open_regular(path, root=home), "rb") as stream:
+            times = json.loads(stream.read(RECORD_CAP_BYTES))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(times, list) or any(type(at) not in (int, float) for at in times):
+        return None
+    return [at for at in times if at > now - window]
+
+
 def count_release(home: str, *, now: float, limit: int, window: float) -> bool | None:
     """Count one note against the whole machine before it is released. False when over the limit.
 
@@ -116,17 +131,13 @@ def count_release(home: str, *, now: float, limit: int, window: float) -> bool |
         with runtime_io.held_file_lock(f"{path}.lock", wait=LOCK_WAIT_SEC, root=home) as lock:
             if lock != runtime_io.LOCK_HELD:
                 return None
-            times: Any = []
-            if os.path.lexists(path):
-                with os.fdopen(runtime_io.open_regular(path, root=home), "rb") as stream:
-                    times = json.loads(stream.read(RECORD_CAP_BYTES))
-            if not isinstance(times, list) or any(type(at) not in (int, float) for at in times):
+            recent = released(home, now=now, window=window)
+            if recent is None:
                 return None
-            recent = [at for at in times if at > now - window]
             if len(recent) >= limit:
                 return False
             runtime_io.atomic_write_owner_only(str(path), json.dumps([*recent, now]), root=home)
-    except (OSError, ValueError, RecursionError):
+    except OSError:
         return None
     return True
 

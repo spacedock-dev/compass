@@ -23,7 +23,6 @@ REFUSALS = {
     "paused": "AI use is paused, so notes stay off. Resume AI use on the board first.",
     "not-saved": "Compass could not save this. Notes are not on.",
     "words-changed": "The saved goal changed just now. Run this again to see and approve it.",
-    "goal-used": "Compass has already asked about this goal in this session, so notes stay off.",
     "session-limit": "Compass has sent this session all the notes it may, so notes stay off.",
     "headless": (
         "Compass takes this only from a command you type in an open session, not from claude -p. "
@@ -81,6 +80,9 @@ def _report(answer: Mapping[str, Any]) -> int:
             "If these words change, by anyone's edit, notes pause until you approve the new ones."
         )
         print("If you tell the agent something later that changes the plan, your later words win.")
+        if state["goal_used"]:
+            print("Compass has already asked about this goal, so it stays quiet until you approve")
+            print("a new one.")
         if not state["need_check_built"]:
             print("This version cannot tell yet when a note is needed, so it sends none.")
         print(

@@ -213,14 +213,25 @@ class PermissionAndCount(AutoSteerCase):
         self.assertEqual((False, reason), (answer["state"]["on"], answer["state"]["off_reason"]))
         self.assertEqual(("", "off"), self.speak())
 
+    def quiet_but_on(self, port: int, reason: str) -> None:
+        """An ordinary stop inside a limit gets nothing, twice, and the notes stay on."""
+        sent = len(self.record()["notes"])
+        for _ in range(2):
+            self.assertEqual(("", reason), self.speak())
+        _, answer = self.call(port, "GET", f"/api/auto-steer?harness=claude&sid={SHORT}")
+        self.assertEqual((True, None), (answer["state"]["on"], answer["state"]["off_reason"]))
+        self.assertEqual(reason == "goal-used", answer["state"]["goal_used"])
+        self.assertEqual(sent, len(answer["state"]["notes"]))
+
     def test_one_goal_earns_one_note_even_after_a_trivial_edit(self) -> None:
         with self.board() as port:
             self.switch(port)
             self.assertTrue(self.speak()[0])
             self.later()
-            self.refused_over(port, "goal-used")
+            self.quiet_but_on(port, "goal-used")
             self.save_goal(f"  {GOAL.upper()}!! ")
-            self.assertEqual("goal-used", self.switch(port)["reason"])
+            self.assertTrue(self.switch(port)["ok"])
+            self.quiet_but_on(port, "goal-used")
 
     def test_two_notes_in_a_session_are_ten_minutes_apart(self) -> None:
         with self.board() as port:
@@ -229,9 +240,8 @@ class PermissionAndCount(AutoSteerCase):
             self.save_goal("A second goal")
             self.switch(port)
             self.later(auto_steer_rule.GAP_SEC - 1)
-            self.refused_over(port, "too-soon")
+            self.quiet_but_on(port, "too-soon")
             self.later(1)
-            self.switch(port)
             self.assertTrue(self.speak()[0])
 
     def test_a_session_gets_three_notes_however_often_the_goal_changes(self) -> None:
@@ -241,6 +251,7 @@ class PermissionAndCount(AutoSteerCase):
                 self.switch(port)
                 self.assertIn(f"Goal number {n}", self.speak()[0])
                 self.later()
+            self.refused_over(port, "session-limit")
             self.save_goal("One more goal")
             self.assertEqual("session-limit", self.switch(port)["reason"])
             self.assertEqual(auto_steer_rule.MAX_NOTES, len(self.record()["notes"]))
@@ -260,6 +271,34 @@ class PermissionAndCount(AutoSteerCase):
             self.later(window)
             self.switch(port)
             self.assertTrue(self.speak()[0])
+
+    def test_no_need_check_is_paid_for_when_a_limit_already_says_no(self) -> None:
+        folder = Path(self.config.state_home) / auto_steer_store.FOLDER
+        for limit, value, reason in (
+            ("MAX_NOTES", 0, "session-limit"),
+            ("MACHINE_NOTES", 0, "machine-limit"),
+        ):
+            with (
+                self.subTest(reason=reason),
+                self.board() as port,
+                mock.patch.object(auto_steer_need, "check") as check,
+            ):
+                self.switch(port)
+                with mock.patch.object(auto_steer_rule, limit, value):
+                    self.refused_over(port, reason)
+                check.assert_not_called()
+        with self.board() as port:
+            self.switch(port)
+            self.assertTrue(self.speak()[0])
+            with mock.patch.object(auto_steer_need, "check") as check:
+                self.quiet_but_on(port, "goal-used")
+                self.save_goal("A second goal")
+                self.switch(port)
+                self.quiet_but_on(port, "too-soon")
+                self.later()
+                (folder / auto_steer_store.RELEASED).write_text("{", encoding="utf-8")
+                self.assertEqual(("", "not-saved"), self.speak())
+                check.assert_not_called()
 
     def test_a_count_that_cannot_be_read_releases_nothing(self) -> None:
         with self.board() as port:
@@ -309,8 +348,7 @@ class PermissionAndCount(AutoSteerCase):
                     self.session.write(f"{self.session.cwd}/t{turn}/f{n}.md")
                 self.session.save(self.path)
                 self.later()
-                self.assertEqual(("", "off" if turn else "goal-used"), self.speak())
-                self.assertEqual("goal-used", self.switch(port)["reason"])
+                self.quiet_but_on(port, "goal-used")
             self.assertEqual(1, len(self.record()["notes"]))
 
     def test_a_good_moment_without_a_need_gets_silence_and_one_line(self) -> None:

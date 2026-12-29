@@ -216,16 +216,17 @@ export const SomeoneChangedTheGoal: Story = {
 };
 
 export const TurnedOffByALimit: Story = {
-  args: { turnedOffBy: 'too-soon', notes: NOTES.slice(0, 1) },
+  args: { turnedOffBy: 'machine-limit', notes: NOTES.slice(0, 1) },
   play: async ({ canvasElement }) => {
     await expect(toggle(canvasElement)).not.toBeChecked();
-    await expect(toggle(canvasElement)).toHaveAccessibleDescription(/within 10 minutes/);
+    await expect(toggle(canvasElement)).toHaveAccessibleDescription(/6 notes on this computer/);
   },
 };
 
 export const AlreadyAskedAboutThisGoal: Story = {
-  args: { turnedOffBy: 'goal-used', notes: NOTES },
+  args: { on: true, waiting: 'goal-used', notes: NOTES },
   play: async ({ canvasElement }) => {
+    await expect(toggle(canvasElement)).toBeChecked();
     await expect(toggle(canvasElement)).toHaveAccessibleDescription(
       /already asked about this goal/,
     );

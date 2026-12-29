@@ -31,7 +31,7 @@ from compass_runtime import (
     transcript_lookup,
     typed_press,
 )
-from compass_runtime.auto_steer_store import SESSION, Store, count_release
+from compass_runtime.auto_steer_store import SESSION, Store, count_release, released
 from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
@@ -110,6 +110,11 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
         "words_changed": on and _approved(record) != words,
         "approved_at": approved.get("at"),
         "approved_from": approved.get("from"),
+        "goal_used": revision > 0
+        and any(
+            sent.get("key") == auto_steer_rule.goal_key(goal, lines)
+            for sent in record.get("notes", [])
+        ),
         "paused": _paused(application),
         "goal": {"text": goal, "lines": lines, "words": words} if revision else None,
         "draft": draft["text"] if draft and not revision else None,
@@ -164,7 +169,7 @@ def switch(  # noqa: PLR0911 - one exit per refusal
     if not hmac.compare_digest(auto_steer_rule.words_digest(goal, lines), words):
         return "words-changed"
     spent = over_limit(store.read(), auto_steer_rule.goal_key(goal, lines), now)
-    if spent in ("session-limit", "goal-used"):
+    if spent == "session-limit":
         return spent
     approved = {"words": words, "at": now, "from": origin}
     return "" if store.switch(on=True, port=port, now=now, approved=approved) else "not-saved"
@@ -183,10 +188,34 @@ def over_limit(record: Mapping[str, Any], key: str, now: float) -> str:
     return ""
 
 
-def _stop(store: Store, record: Mapping[str, Any], reason: str, now: float) -> tuple[str, str]:
-    """Refuse a request over a limit and turn the notes off, saying which limit."""
-    store.write({**record, "on": False, "off_reason": reason, "changed_at": now, "offer": None})
+def _refuse(store: Store, record: Mapping[str, Any], reason: str, now: float) -> tuple[str, str]:
+    """Hand out nothing over a limit. Only the session's and the machine's turn the notes off.
+
+    A goal already asked about, or a stop soon after a note, is ordinary work and not a sign of
+    misuse, so those two only stay quiet.
+    """
+    changed: dict[str, Any] = {"offer": None}
+    if reason in ("session-limit", "machine-limit"):
+        changed.update(on=False, off_reason=reason, changed_at=now)
+    store.write({**record, **changed})
     return "", reason
+
+
+def _held_back(store: Store, key: str, now: float) -> str:
+    """The limit a note would pass now, or "". Asked before the need check, which may cost."""
+    try:
+        with store.held() as record:
+            if record.get("on") is not True:
+                return "off"
+            reason = over_limit(record, key, now)
+            if not reason:
+                sent = released(store.home, now=now, window=auto_steer_rule.MACHINE_WINDOW_SEC)
+                if sent is None:
+                    return "not-saved"
+                reason = "machine-limit" if len(sent) >= auto_steer_rule.MACHINE_NOTES else ""
+            return _refuse(store, record, reason, now)[1] if reason else ""
+    except OSError:
+        return "not-saved"
 
 
 def _since_person(transcript: str) -> list[dict[str, Any]] | None:
@@ -211,7 +240,7 @@ def _since_person(transcript: str) -> list[dict[str, Any]] | None:
     return found
 
 
-def offer(  # noqa: PLR0911 - one exit per reason to stay quiet
+def offer(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     application: Any, session_id: str
 ) -> tuple[str, str]:
     """`(id, "")` when a note may be claimed now, else `("", why not)`. Releases no words."""
@@ -239,6 +268,9 @@ def offer(  # noqa: PLR0911 - one exit per reason to stay quiet
     since = _since_person(transcript)
     if since is None or not auto_steer_rule.worked(since):
         return "", "little-work"
+    key = auto_steer_rule.goal_key(goal, lines)
+    if held_back := _held_back(store, key, application.clock()):
+        return "", held_back
     application.state.snapshot.clear()
     row = focused_context._published_row_of(application, HARNESS, sid)  # noqa: SLF001
     if row is None or row.get("ended_at"):
@@ -247,7 +279,7 @@ def offer(  # noqa: PLR0911 - one exit per reason to stay quiet
     if need != auto_steer_need.NEEDED:
         _kept_quiet(store, need, application.clock())
         return "", need if need == auto_steer_need.NOT_NEEDED else auto_steer_need.CANT_TELL
-    return _issue(application, store, words, auto_steer_rule.goal_key(goal, lines))
+    return _issue(application, store, words, key)
 
 
 def _kept_quiet(store: Store, need: str, now: float) -> None:
@@ -264,7 +296,7 @@ def _issue(application: Any, store: Store, words: str, key: str) -> tuple[str, s
             if record.get("on") is not True or _approved(record) != words:
                 return "", "off"
             if reason := over_limit(record, key, now):
-                return _stop(store, record, reason, now)
+                return _refuse(store, record, reason, now)
             note_id = secrets.token_hex(16)
             made = {"id": note_id, "words": words, "until": now + OFFER_SEC}
             store.write({**record, "offer": made})
@@ -309,7 +341,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
                 store.write(record)
                 return "", "words-changed"
             if reason := over_limit(record, key, now):
-                return _stop(store, record, reason, now)
+                return _refuse(store, record, reason, now)
             # Spent before the machine's count, so no failure below can leave the ID usable.
             store.write(record)
             counted = count_release(
@@ -321,7 +353,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
             if counted is None:
                 return "", "not-saved"
             if not counted:
-                return _stop(store, record, "machine-limit", now)
+                return _refuse(store, record, "machine-limit", now)
             text = auto_steer_rule.note(goal, lines, note_id)
             asked = auto_steer_rule.outcomes(goal, lines)
             sent = {"id": note_id, "at": now, "key": key, "text": text, "asked": asked}
