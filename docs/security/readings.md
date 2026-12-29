@@ -90,7 +90,7 @@ local process can request the correction directly, and a PTY wrapper with an exp
 satisfy the terminal presentation guard and capture its output. Both are accepted local-process
 exposures. Resisting them needs its own transport design; this change adds no such enforcement.
 Compass still types nothing into a terminal, and it writes nothing into a session or its transcript
-apart from an opt-in goal check or Work map summary ([What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session)).
+apart from an opt-in goal check, or Work map summary at session start ([What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session)).
 
 Correction formatting admits at most `max(cap * 4, 4096)` raw characters per quoted value or
 explanation, where `cap` is that field's displayed limit. Longer values are withheld before

@@ -462,8 +462,8 @@ how hard, to anyone who can read the notification stream. That is stated here ra
 ## The ask lane (`ask_operator`)
 
 Compass ships one MCP tool. A session that wants a human decision calls `ask_operator`, and the
-question appears in the dashboard for the reader to answer. This and a [goal check](goal-checks.md) are
-the only paths by which what a reader does in Compass reaches a running session. One other direction is written down and unbuilt: Hand-off requests (one verb into a session) below is
+question appears in the dashboard for the reader to answer. This, which the session asked for, and a [goal check](goal-checks.md)
+are the only ways a reader's action reaches a running session. One other direction is written down and unbuilt: Hand-off requests (one verb into a session) below is
 Compass starting the exchange rather than a reader, it carries one fixed verb and nothing a reader
 typed, and no shipped feature uses it.
 

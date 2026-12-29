@@ -16,8 +16,8 @@ sections below are the policy and take precedence over this summary.
 
 **Contents**
 
-Sections about one feature live on their own pages, linked below. Each left its heading here with a
-link. The pages are
+Sections about one feature live on their own pages, linked below. Each left a linked heading.
+The pages are
 [integrations](docs/security/integrations.md), [local state](docs/security/local-state.md),
 [model calls](docs/security/model-calls.md), [quota and updates](docs/security/outbound-lookups.md),
 [reaching sessions](docs/security/reaching-sessions.md), [readings](docs/security/readings.md),
@@ -1031,9 +1031,9 @@ resolves a hostname or trusts forwarded headers. The gate cannot tell one remote
 another. Use `--host` on a network you would hand the transcripts to, reach the dashboard over
 `ssh -L`, or put a login proxy in front and block direct access to the Compass port.
 
-Before this narrowing, against a `0.0.0.0` bind, a page on `http://evil.example:4553` was measured
-getting `/api/data` and every POST route when its DNS pointed at this machine. Refusing untrusted
-names closes that path and leaves literal-address access to an operator opening a remote board.
+Measured before this narrowing, against a `0.0.0.0` bind: a page on `http://evil.example:4553` got
+`/api/data` and every POST route when its DNS pointed at this machine. Rebinding needs a name, so
+refusing untrusted names closes that path and leaves literal-address access to a remote board's operator.
 
 `--allow-host` is intended for that last setting: an authenticated HTTPS proxy whose public
 hostname is the only way to reach a VM. When the proxy runs on the same machine and connects over

@@ -728,7 +728,7 @@ The operator-cockpit prototype also reads dispatch evidence:
   [Codex output limits](readings.md#tool-output-in-a-codex-reading).
 
 These run no command. In total, twenty expressions in `compass_runtime`
-reach an input payload. `test_documentation` checks both.
+reach an input payload. `test_documentation` checks counts and modules.
 The eighth reads [Claude Code checks](readings.md#tool-output-in-a-claude-code-reading).
 The ninth reads Codex commands, counting command item fields including every output field
 separately from `input` and `arguments`. The tenth
@@ -745,7 +745,7 @@ rechecks an already collected command against the same directory binding. Work a
 checks the effective command summary, so a hook-substituted command cannot inherit the original
 launcher's exemption. Other commands and child calls remain work.
 
-[Goal checks](goal-checks.md#what-is-read-and-kept) make two in `auto_steer_rule`.
+[Goal checks](goal-checks.md) make two in `auto_steer_rule`.
 Two read a Claude Code command collected in `session_source`. One checks whether a hook changed a pending command. The other,
 `session_source._outline_input`, hashes the effective command separately from the rest of
 the call so a growing outline can compare a later rewrite. The outline checkpoint keeps
@@ -753,7 +753,7 @@ the digest and line locations without keeping the command text.
 
 The prototype has no additional switch that disables just these dispatch reads.
 
-It also counts unrelated keys with the same spelling, so new reads cannot hide. Long coordinator, worker, reconciliation and diagnostic `input` fields are closed call
+It also counts unrelated keys spelled the same, so new reads cannot hide behind them. Long coordinator, worker, reconciliation and diagnostic `input` fields are closed call
 measurements, not tool payloads. `analyze_capacity.observe` checks model invocation on that same
 closed progress check measurement. `reading_final_call` reads the saved revision's legacy `output`
 line. `reading_ci_acquire` handles stdout/stderr streams of Compass's supervised CI commands;
