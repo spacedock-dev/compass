@@ -1955,7 +1955,7 @@ export const HelperStates: Story = {
     await expect(canvas.getByRole('list', { name: 'Helpers (6)' })).toBeVisible();
     for (const [name, tile, words] of [
       ['Write the guide', 'Working', '30m'],
-      ['Run the test suite', 'Working', 'In a tool call for 2 minutes'],
+      ['Run the test suite', 'Working', 'In a tool call for 2 minutes, no result recorded'],
       ['Review results', 'Ended', 'Finished 4 minutes ago'],
       ['Read documentation', 'State not known', 'No activity for 8 minutes, no finish recorded'],
       ['Check types · Release lead', 'Quiet', 'Finished its turn 5 minutes ago'],

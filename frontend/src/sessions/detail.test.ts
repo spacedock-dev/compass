@@ -150,7 +150,12 @@ describe('a Claude Code helper whose log says what it is doing', () => {
   it.each([
     ['finished', 'Ended', 'Finished 2 minutes ago', 'Finished'],
     ['turn_ended', 'Quiet', 'Finished its turn 2 minutes ago', 'Finished its turn'],
-    ['tool', 'Working', 'In a tool call for 2 minutes', 'In a tool call'],
+    [
+      'tool',
+      'Working',
+      'In a tool call for 2 minutes, no result recorded',
+      'In a tool call, no result recorded',
+    ],
     [
       'quiet',
       'State not known',

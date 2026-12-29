@@ -584,8 +584,9 @@ Five more changes came from the same comparison.
   2026-12-29 a finished helper gets Ended, as the canvas draws it, with when. A 90-second
   freshness reading had drawn a helper three minutes into a command and a finished one alike. A
   teammate's final message gets Quiet and Finished its turn, because it may be sent more work. A
-  helper with no finish says No activity for 8 minutes, no finish recorded. It does not say quiet,
-  because Quiet means a finished turn in the glossary. No helper is called stuck or dead: the log
+  helper in a tool call adds no result recorded, because one killed during the call leaves the same
+  log and keeps the Working tile for up to 15 minutes. A helper with no finish says No activity
+  for 8 minutes, no finish recorded. It does not say quiet, because Quiet means a finished turn in the glossary. No helper is called stuck or dead: the log
   cannot show that. The [dashboard reference](../compass/skills/compass/reference/dashboard.md)
   lists the words.
 - **At a glance numbers lead.** The values use the 24 px step at 800. The canvas draws 24 px at

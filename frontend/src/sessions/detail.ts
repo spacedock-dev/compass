@@ -354,7 +354,10 @@ export function helperWords({
     case 'turn_ended':
       return since ? `Finished its turn ${since} ago` : 'Finished its turn';
     case 'tool':
-      return since ? `In a tool call for ${since}` : 'In a tool call';
+      /* The log's last word, not proof of life: a helper killed mid-call leaves the same record. */
+      return since
+        ? `In a tool call for ${since}, no result recorded`
+        : 'In a tool call, no result recorded';
     case 'quiet':
       return since
         ? `No activity for ${since}, no finish recorded`
