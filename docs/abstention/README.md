@@ -80,7 +80,7 @@ every earlier failure in place. So the second is `claude-continuation-2.json`, w
   the model or the effort moves the digest, so a result cannot be carried over to a producer that
   no longer runs that way.
   The owner's 2026-10-05 [Sonnet baseline policy](../security/readings.md#amended-2026-10-05-claude-reading-model-baseline)
-  defaults new Claude runs to `claude-sonnet-5-5`; `--claude-reading-model <id>` selects another
+  defaults new Claude runs to `claude-sonnet-5-6`; `--claude-reading-model <id>` selects another
   admitted model. `model` records that selection, while the served snapshot remains unknown.
   Changing the selection requires its own qualification; no earlier result is promoted by name.
 - `destination`, `binary` and `cli_version`: where `reading_route.destination` says the call goes,

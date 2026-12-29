@@ -466,4 +466,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "6d4fd5aa9b35c86cb39f4d132556690abb220836f685aaf4f1dde071f66d3b63": (
         "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
     ),
+    # the default Claude reading model is Sonnet 5.6; no Codex derivation path reads that default
+    "0cddaed3fec1856d879a89dc2b1b19ecffe8a6d28a463400f90a015bc3a85189": (
+        "a28c60b606dc23f5357052c467e640780709f1cc731f6f03cff4df5f56d49d2b"
+    ),
+    "5cd01fd7823d2090c82c326961f543d1ad0d2f245ba4a9b2707dd7761c6c169d": (
+        "3ddfeb1504e0db6913e1620277c3cec166391d069ceaad90df34afb9b70fa0e9"
+    ),
+    "34dd824029f78ea3ef31d3dee5dd95104c7a56455e56b97c4720f3b764e5ba3f": (
+        "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
+    ),
 }

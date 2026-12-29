@@ -56,7 +56,7 @@ class TheMonitorValidatorAdmitsOnlyAnExplicitHaikuId(unittest.TestCase):
                 config.validate_claude_monitor_model(value)
 
     def test_the_reading_floor_is_unchanged(self) -> None:
-        self.assertEqual("claude-sonnet-5-5", make_config().claude_reading_model)
+        self.assertEqual("claude-sonnet-5-6", make_config().claude_reading_model)
         self.assertEqual("claude-sonnet-5", config.validate_claude_reading_model("claude-sonnet-5"))
 
     def test_the_default_is_the_newest_released_explicit_haiku_id(self) -> None:
@@ -135,7 +135,7 @@ class TheMonitorsChildIsTheSameSupervisedEnvelopeOnItsOwnModel(unittest.TestCase
             with model_runners.prepare_claude_exec(
                 cfg, binary_resolver=lambda _name: "/synthetic/bin/claude"
             ) as prepared:
-                self.assertEqual("claude-sonnet-5-5", prepared.model)
+                self.assertEqual("claude-sonnet-5-6", prepared.model)
             with (
                 self.assertRaises(model_runners.ClaudePreparationError),
                 model_runners.prepare_claude_exec(

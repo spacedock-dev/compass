@@ -181,7 +181,7 @@ records that remaining boundary; no immutable policy or model-fit receipt is cla
 #### Amended 2026-10-05: Claude reading model baseline
 
 The owner replaced the single Sonnet 5 pin with a Sonnet 5 admission floor. The default request
-is `claude-sonnet-5-5`; `--claude-reading-model` selects another explicit ID. A refused model
+is `claude-sonnet-5-6`; `--claude-reading-model` selects another explicit ID. A refused model
 never falls back to another model or provider. Selecting `claude-sonnet-5` explicitly requests the
 baseline when the account does not admit the default; that selection may also be refused.
 

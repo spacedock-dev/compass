@@ -29,7 +29,7 @@ Each flag belongs to the dashboard process, so changing one means restarting.
 ## Select the Claude reading model
 
 Start the dashboard with `--claude-reading-model claude-sonnet-5` to select the Sonnet 5 baseline.
-The default requests `claude-sonnet-5-5`. Use an explicit Sonnet or Opus generation 5 or later ID;
+The default requests `claude-sonnet-5-6`. Use an explicit Sonnet or Opus generation 5 or later ID;
 floating aliases such as `sonnet` are refused. An account that cannot use the chosen model gets a
 failed reading, without a retry on another model. A daemon respawn keeps your selection.
 **What is sent** in **Is it on track?** names the selected Claude model.
