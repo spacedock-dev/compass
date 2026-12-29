@@ -15,6 +15,7 @@ from unittest import mock
 
 from compass_runtime import (
     entry,
+    loopback_transport,
     terminal_client,
     terminal_dispatch,
     terminal_project,
@@ -848,6 +849,71 @@ class ProjectCommandTest(unittest.TestCase):
         self.assertEqual((0, ""), (code, err))
         self.assertEqual(1, out.count("[this session]"))
 
+    READS = (
+        ("/api/session?harness=claude&sid=a1b2c3d4-1111-2222-3333-444455556666", "this session"),
+        ("/api/sessions", "the session list"),
+        ("/api/project-context?project=key-terminal-project", "this project's details"),
+    )
+
+    def test_a_person_reads_their_project_when_any_one_read_waits_for_the_board(self) -> None:
+        # Each route collects the board before it answers, so each can wait as long as the list.
+        for path, _named in self.READS:
+            with (
+                self.subTest(path=path),
+                mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
+                mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
+                ClockedDashboard(answers=self.answers(), delays={path: 0.4}) as fake,
+            ):
+                code, out, err = self.run_project(fake)
+                self.assertEqual((0, ""), (code, err))
+                self.assertEqual(1, out.count("[this session]"))
+
+    def test_a_person_is_told_which_read_ran_out_of_time(self) -> None:
+        for path, named in self.READS:
+            with (
+                self.subTest(path=path),
+                mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
+                mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
+                ClockedDashboard(answers=self.answers(), delays={path: 0.51}) as fake,
+            ):
+                self.assertEqual(
+                    (
+                        1,
+                        "",
+                        terminal_client.sentence("project_late", what=named) + "\n",
+                    ),
+                    self.run_project(fake),
+                )
+
+    def test_a_person_is_told_when_the_dashboard_goes_away_during_a_read(self) -> None:
+        for path, named in self.READS:
+            with (
+                self.subTest(path=path),
+                ClockedDashboard(answers=self.answers(), delays={}) as fake,
+            ):
+                serve = fake.exchange
+
+                def drop(*args: Any, gone: str = path, serve: Any = serve, **kwargs: Any) -> Any:
+                    if args[2] == gone:
+                        raise ConnectionResetError
+                    return serve(*args, **kwargs)
+
+                with mock.patch.object(loopback_transport, "exchange", drop):
+                    result = self.run_project(fake)
+                self.assertEqual(
+                    (1, "", terminal_client.sentence("project_lost", what=named) + "\n"), result
+                )
+
+    def test_a_person_is_told_which_answer_could_not_be_read(self) -> None:
+        for path, named in self.READS:
+            answers = self.answers()
+            answers[path] = (500, {}, b"{}")
+            with self.subTest(path=path), FakeDashboard(answers=answers) as fake:
+                self.assertEqual(
+                    (1, "", f"Compass answered, but {named} could not be read.\n"),
+                    self.run_project(fake),
+                )
+
     def test_a_person_gets_no_partial_brief_when_the_project_list_exceeds_its_allowance(
         self,
     ) -> None:
@@ -858,9 +924,8 @@ class ProjectCommandTest(unittest.TestCase):
         ):
             result = self.run_project(fake)
 
-        self.assertEqual(
-            (1, "", "Compass answered, but its session list could not be read.\n"), result
-        )
+        self.assertEqual((1, ""), result[:2])
+        self.assertIn("did not return the session list in time", result[2])
         self.assertIn(("GET", "/api/sessions"), fake.requests)
         self.assertFalse(any(path.startswith("/api/project-context") for _, path in fake.requests))
         self.assertNotIn(("GET", "/api/data"), fake.requests)
@@ -882,7 +947,7 @@ class ProjectCommandTest(unittest.TestCase):
             )
             with self.subTest(reply=reply), FakeDashboard(answers=answers) as fake:
                 self.assertEqual(
-                    (1, "", "Compass answered, but its session list could not be read.\n"),
+                    (1, "", "Compass answered, but the session list could not be read.\n"),
                     self.run_project(fake),
                 )
                 self.assertNotIn(("GET", "/api/data"), fake.requests)

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from compass_runtime import semantic_history
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import rows
 from compass_runtime.state import build_runtime_state
 
 
@@ -839,6 +840,38 @@ class HistoryLineageTest(unittest.TestCase):
             self.update(f"newer-{k}", at=200 + k, now=300)
         self.assertNotIn("mark", self.update("p", at=1, now=300))
         self.assertIsNone(semantic_history.mark_for(self.config, self.state, "p"))
+
+    def test_text_this_run_already_found_clean_is_not_masked_again(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            for _ in range(3):
+                semantic_history.read(self.config, self.state, "p")
+            self.update(at=101)
+        # Project labels are masked each time; no event text is.
+        self.assertEqual({"p"}, {call.args[0] for call in mask.call_args_list} - {"u101"})
+
+    def test_a_credential_added_to_a_history_already_read_is_masked(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        secret = "cfg_ghp_" + "D" * 36
+        for _ in range(2):
+            stored = json.loads(self.path.read_text())
+            stored["projects"]["p"]["events"][0]["summary"] = secret
+            self.path.write_text(json.dumps(stored))
+            shown = semantic_history.read(self.config, self.state, "p")
+            self.assertNotIn("D" * 36, json.dumps(shown))
+            self.assertNotIn("D" * 36, self.path.read_text())
+            # Only text the mask leaves alone is remembered, never a credential.
+            self.assertFalse(any("D" * 36 in text for text in self.state.semantic_history_clean))
+
+    def test_the_clean_text_kept_in_memory_is_what_the_file_holds(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        self.assertTrue(self.state.semantic_history_clean)
+        self.path.write_text('{"v":1,"projects":{}}')
+        semantic_history.read(self.config, self.state, "p")
+        self.assertEqual(set(), self.state.semantic_history_clean)
 
     @unittest.skipUnless(os.name == "posix", "requires stat change time")
     def test_the_mark_read_back_parses_the_file_only_after_it_changes(self) -> None:

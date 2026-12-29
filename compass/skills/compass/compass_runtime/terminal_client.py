@@ -147,6 +147,12 @@ SENTENCES: Final[dict[str, str]] = {
         "The session must look like claude:SESSION_ID or codex:SESSION_ID, with no spaces."
     ),
     "unreadable_reply": "Compass answered, but its session list could not be read.",
+    "project_unreadable": "Compass answered, but {what} could not be read.",
+    "project_late": (
+        "Compass is running, but it did not return {what} in time. It may be busy or still "
+        "reading your sessions; try again in a moment."
+    ),
+    "project_lost": "The connection to Compass ended before it returned {what}; try again.",
     "caller_unknown": (
         "Compass could not tell which session is asking, so this list may include it."
     ),
@@ -1139,6 +1145,14 @@ def read_sessions(port: int, *, timeout: float = LIST_REQUEST_TIMEOUT_SEC) -> di
     return payload
 
 
+def _project_failure(error: BaseException) -> str:
+    """Which sentence a failed project read earns: no answer in time, a lost one, or a bad one."""
+    lost = error.__cause__ if isinstance(error, UnreadableSessionsError) else error
+    if not isinstance(lost, DashboardUnreachable):
+        return "project_unreadable"
+    return "project_late" if isinstance(lost.__cause__, TimeoutError) else "project_lost"
+
+
 @report_blocked_connection
 def run_project(
     *,
@@ -1165,15 +1179,17 @@ def run_project(
     if isinstance(found, Refusal):
         print(found.message, file=sys.stderr)
         return found.code
-    # Keep the cold collection's longer allowance without lengthening the focused reads.
+    # Every read here waits for the board's own collection, so each gets the list's allowance: on
+    # 2026-12-29 the first session read of a new board took 40 s, and 0.6 s once it was warm.
     deadline = time.monotonic() + LIST_REQUEST_TIMEOUT_SEC + 2 * REQUEST_TIMEOUT_SEC
 
-    def remaining(ceiling: float = REQUEST_TIMEOUT_SEC) -> float:
+    def remaining() -> float:
         seconds = deadline - time.monotonic()
         if seconds <= 0:
-            raise DashboardUnreachable
-        return min(ceiling, seconds)
+            raise DashboardUnreachable from TimeoutError()
+        return min(LIST_REQUEST_TIMEOUT_SEC, seconds)
 
+    what = "this session"
     try:
         reply = get(
             found.port,
@@ -1194,7 +1210,8 @@ def run_project(
         if not label.strip():
             print("This session has no project label; no project sessions are listed.")
             return 0
-        payload = read_sessions(found.port, timeout=remaining(LIST_REQUEST_TIMEOUT_SEC))
+        what = "the session list"
+        payload = read_sessions(found.port, timeout=remaining())
         caller = (own["harness"], own["sid"])
         matching = [
             row
@@ -1207,6 +1224,7 @@ def run_project(
                 file=sys.stderr,
             )
             return 1
+        what = "this project's details"
         project = terminal_project.project_key(payload, label)
         reply = get(
             found.port,
@@ -1231,8 +1249,8 @@ def run_project(
         TypeError,
         KeyError,
         OverflowError,
-    ):
-        print(sentence("unreadable_reply"), file=sys.stderr)
+    ) as error:
+        print(sentence(_project_failure(error), what=what), file=sys.stderr)
         return 1
     _emit(lines, sys.stdout)
     return 0
