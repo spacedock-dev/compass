@@ -86,7 +86,7 @@ export function GoalExplanation() {
         <p>3. To steer back, copy a correction.</p>
         <p
           data-next-intent-howto-limit
-        >{`Compass can read recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))} sessions. ${availability} Compass never writes into sessions.`}</p>
+        >{`Compass can read recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))} sessions. ${availability} On its own, Compass sends the agent your goal only with Goal check on.`}</p>
         <p data-next-intent-howto-no-line>
           With no outcome line, Compass reads your goal's end state. A goal too vague to read is
           refused.

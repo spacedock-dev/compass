@@ -2,8 +2,7 @@
 
 Compass ships one MCP tool, `ask_operator`. A session that hits a decision it cannot make calls it,
 the question appears as a card on your dashboard, the tool call blocks until you click an option, and
-the option you clicked is what the session gets back. Nothing else Compass does reaches into a
-running session, and this only happens because the session asked.
+the option you clicked is what the session gets back. This only happens because the session asked.
 
 Two harnesses can reach it: Claude Code, where the plugin registers the server for you, and Codex,
 where you register it yourself. Antigravity and Gemini CLI cannot, for reasons below.
