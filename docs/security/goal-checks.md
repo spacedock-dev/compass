@@ -89,6 +89,6 @@ ended with no hook heard from.
 session's ID: the setting, a digest of the approved words, a waiting check, and the checks sent. Up to 20 of
 the newest keep their full text, which quotes your goal, and up to 4,000 characters of the agent's reply
 after credential redaction. While checks are on, a `.pause.json` beside it holds when the agent last paused
-and one word why no check went in. `released.json` holds the times of the last hour's checks. Turning
+and why no check went in. `released.json` holds the times of the last hour's checks. Turning
 checks off keeps the limits as they were. Nothing deletes these files for you, `--forget` included. Deleting
 the folder clears them and turns every check off.
