@@ -1,22 +1,25 @@
-import { useId } from 'react';
-import { Alert } from '../src/ui/alert';
-import { Button } from '../src/ui/button';
-import { Card } from '../src/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../src/ui/collapsible';
-import { Label } from '../src/ui/label';
-import { RadioGroup, RadioGroupItem } from '../src/ui/radio-group';
-import { Switch } from '../src/ui/switch';
+import { useId, type Ref } from 'react';
+import { GLOSSARY } from '../language/glossary';
+import { Alert } from '../ui/alert';
+import { Button } from '../ui/button';
+import { Card } from '../ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
+import { Label } from '../ui/label';
+import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
+import { Switch } from '../ui/switch';
 
-/* A prototype for the owner to approve. It lives beside its story, and nothing on the page imports it,
-   until the wording and the shape are settled. */
+/* The goal check on a session's page, as the owner approved it on 2026-12-29
+   ([ruling](../../../docs/design-calm-compass.md#goal-check-owner-ruling-2026-12-29)). It draws what it is
+   given; SessionGoalCheck owns the requests. */
 
 export type Setting = 'ask' | 'finish' | 'keep';
 
 export interface SentCheck {
+  /** Whether its words are showing, which outlives a board refresh. */
+  readonly open?: boolean;
   /** The number the check itself also carries, so the two can be matched by eye. */
   readonly id: string;
   readonly sentAt: string;
-  readonly goal: string;
   readonly text: string;
   readonly pressed: boolean;
   /** "received" only once Compass finds the check in the session's own record. */
@@ -44,7 +47,7 @@ export interface GoalCheckProps {
   readonly on: boolean;
   readonly setting: Setting;
   readonly checks: readonly SentCheck[];
-  /** The saved goal and its lines, exactly as approved; no lines when nothing is saved. */
+  /** The saved goal and its lines, exactly as approved; both empty when nothing is saved. */
   readonly goal: string;
   readonly lines: readonly string[];
   /** The opening prompt, offered as a goal and never used until the person saves it. */
@@ -59,6 +62,7 @@ export interface GoalCheckProps {
   readonly onCopy: () => void;
   readonly onSaveGoal: () => void;
   readonly onNotUseful: (id: string, notUseful: boolean) => void;
+  readonly onOpen?: (id: string, open: boolean) => void;
 }
 
 const SETTINGS: Record<Setting, { readonly name: string; readonly about: string }> = {
@@ -75,7 +79,7 @@ const SETTINGS: Record<Setting, { readonly name: string; readonly about: string 
 
 const SAYS = {
   done: 'Done',
-  open: 'Still open',
+  open: GLOSSARY.stillOpenLine.plain,
   changed: 'You changed this',
   unsaid: "The agent didn't say",
 };
@@ -83,12 +87,13 @@ const SAYS = {
 const MUTED = 'm-0 text-body text-muted-foreground';
 
 function Answers({ answers }: { readonly answers: NonNullable<SentCheck['answers']> }) {
-  const open = answers.filter(({ says }) => says === 'open' || says === 'unsaid').length;
+  const open = answers.some(({ says }) => says === 'open' || says === 'unsaid');
+  const done = answers.filter(({ says }) => says === 'done').length;
   return (
     <div className="flex flex-col gap-2 rounded-card bg-muted p-4 text-body">
       <p className="m-0 font-semibold">
         {open
-          ? `${String(open)} of ${String(answers.length)} not reported done`
+          ? `${String(done)} of ${String(answers.length)} reported done`
           : 'Nothing reported open'}
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -107,8 +112,10 @@ function Answers({ answers }: { readonly answers: NonNullable<SentCheck['answers
 function Check({
   check,
   onNotUseful,
+  onOpen,
 }: {
   readonly check: SentCheck;
+  readonly onOpen: GoalCheckProps['onOpen'];
   readonly onNotUseful: GoalCheckProps['onNotUseful'];
 }) {
   const received =
@@ -119,7 +126,10 @@ function Check({
       : 'Sent. Compass has not seen it in the session yet.';
   return (
     <li className="flex flex-col gap-2">
-      <Collapsible>
+      <Collapsible
+        {...(check.open === undefined ? {} : { open: check.open })}
+        onOpenChange={(next) => onOpen?.(check.id, next)}
+      >
         <CollapsibleTrigger className="flex min-h-[44px] w-full items-center justify-between gap-2 border-0 bg-transparent p-0 text-start text-body text-foreground font-[family-name:var(--sans)]">
           <span className="min-w-0">
             {check.sentAt} · {check.pressed ? 'You asked' : 'Automatic'}
@@ -228,7 +238,7 @@ function Now(props: GoalCheckProps) {
               Continue
             </Button>
             <Button type="button" emphasis="secondary" onClick={onCheckNow}>
-              Check the goal now
+              {GLOSSARY.checkTheGoalNow.plain}
             </Button>
           </div>
         </>
@@ -249,23 +259,29 @@ function Now(props: GoalCheckProps) {
     default:
       return (
         <>
-          {again('Check the goal now')}
+          {again(GLOSSARY.checkTheGoalNow.plain)}
           <p className={MUTED}>Compass will ask when the agent next pauses.</p>
         </>
       );
   }
 }
 
-export function GoalCheck(props: GoalCheckProps) {
+export function GoalCheckCard({
+  nowRef,
+  ...props
+}: GoalCheckProps & {
+  /** The place of the one main action, for focus when a press replaces its button. */
+  readonly nowRef?: Ref<HTMLDivElement>;
+}) {
   const { on, setting, checks, goal, lines, draft, steppedFrom } = props;
   const id = useId();
-  const ready = lines.length > 0;
+  const ready = Boolean(goal) || lines.length > 0;
   return (
     <Card as="section" aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id={`${id}-title`} className="m-0 text-value font-semibold">
-            Goal check
+            {GLOSSARY.goalCheck.plain}
           </h2>
           <p id={`${id}-about`} className={MUTED}>
             {ready
@@ -284,12 +300,14 @@ export function GoalCheck(props: GoalCheckProps) {
 
       {ready ? (
         <div className="flex flex-col gap-2">
-          <p className="m-0 text-body font-semibold">{goal}</p>
-          <ol className="m-0 flex flex-col gap-1 pl-6 text-body">
-            {lines.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ol>
+          {goal ? <p className="m-0 text-body font-semibold">{goal}</p> : null}
+          {lines.length ? (
+            <ol className="m-0 flex flex-col gap-1 pl-6 text-body">
+              {lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+          ) : null}
           <p className={MUTED}>
             {on
               ? props.situation?.kind === 'words-changed'
@@ -318,7 +336,7 @@ export function GoalCheck(props: GoalCheckProps) {
 
       {on && ready ? (
         <>
-          <div className="flex flex-col gap-3">
+          <div ref={nowRef} tabIndex={-1} className="flex flex-col gap-3">
             <Now {...props} />
           </div>
           <div className="flex flex-col gap-2 border-0 border-t border-solid border-[var(--rule)] pt-4">
@@ -371,7 +389,12 @@ export function GoalCheck(props: GoalCheckProps) {
           <h3 className="m-0 text-body font-semibold">Checks sent</h3>
           <ul className="m-0 flex list-none flex-col gap-4 p-0">
             {checks.map((check) => (
-              <Check key={check.id} check={check} onNotUseful={props.onNotUseful} />
+              <Check
+                key={check.id}
+                check={check}
+                onNotUseful={props.onNotUseful}
+                onOpen={props.onOpen}
+              />
             ))}
           </ul>
         </div>

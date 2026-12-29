@@ -30,6 +30,7 @@ import {
 } from '../drift';
 import { SessionProgressLevel } from '../drift/DriftLevelView';
 import { DriftSlot } from './DriftSlot';
+import { SessionGoalCheck } from './SessionGoalCheck';
 import { SessionTechnicalDetails } from './SessionTechnicalDetails';
 import { ReasonCard } from './ReasonCard';
 import { WhatItDid } from './WhatItDid';
@@ -397,6 +398,7 @@ export function SessionDetail({ route, data, session }: SessionDetailProps): Rea
               actions={<DriftHeadControls />}
               drift={<DriftBody primary={!(observed.isNeeds || observed.askKnown)} />}
             />
+            <SessionGoalCheck session={session} payload={payload} project={route.project} />
             {wide ? null : rightNow}
             <WhatItDid
               running={observed.isWorking || observed.isNeeds}

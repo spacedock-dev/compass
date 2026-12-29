@@ -1074,6 +1074,7 @@ GUIDE_WORK_MAP = "docs/how-to/17-work-map.md"
 # The per-feature security pages split out of SECURITY.md. Every check that read
 # SECURITY.md as one page reads these too, so text that moved keeps its checks.
 SECURITY_PAGES = (
+    "docs/security/goal-checks.md",
     "docs/security/integrations.md",
     "docs/security/local-state.md",
     "docs/security/model-calls.md",
@@ -3397,6 +3398,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "analyze_capacity.py": 1,
                 # The third reads the stored measurement a press after a context limit is sized from.
                 "analyze_diagnostics.py": 3,
+                # A call's command, and who a `SendMessage` went to, for goal checks.
+                "auto_steer_rule.py": 2,
                 # Each Claude Code call's `input`, for the scans `claude_tool_reports` runs.
                 "check_results.py": 1,
                 # A helper's launch: its TaskOutput id, name and SendMessage target.
@@ -3419,7 +3422,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             },
             self.counted(self.INPUT_READS),
         )
-        self.assertIn("eighteen expressions in `compass_runtime` reach an input payload", self.FLAT)
+        self.assertIn("twenty expressions in `compass_runtime` reach an input payload", self.FLAT)
         self.assertIn(
             "Long coordinator, worker, reconciliation and diagnostic `input` fields are closed "
             "call measurements, not tool payloads.",
@@ -3460,6 +3463,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # rechecks the collected command. SECURITY.md names both reads and their narrow purpose.
         self.assertEqual(
             {
+                # Whether a goal check's session committed, pushed or merged.
+                "auto_steer_rule.py": 1,
                 # A PreToolUse hook's `stdout` and the command it rewrote.
                 "check_results.py": 2,
                 "codex_checks.py": 3,
@@ -3538,6 +3543,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # pushed branch name, and SECURITY.md's Pull request CI reads section says so.
         self.assertEqual(
             {
+                # The name of a helper that was started, for goal checks.
+                "auto_steer_rule.py": 1,
                 "check_results.py": 1,
                 "ci_read.py": 3,
                 "claude_checks.py": 3,
@@ -3780,7 +3787,7 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
             "The direction is the invariant. Compass never reaches into", EVERY_SECURITY_FLAT
         )
         self.assertIn("The direction is the invariant for everything shipped", self.FLAT)
-        self.assertIn("Compass reaches into no session today", self.FLAT)
+        self.assertIn("Beyond that check Compass reaches into no session", self.FLAT)
         self.assertIn("One other direction is written down and unbuilt", self.FLAT)
         # The one clause DEC-2 confirmed rather than lifted stays exactly as it was.
         self.assertIn("the tool cannot answer a native permission prompt", self.FLAT)
@@ -4108,13 +4115,14 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
                 "".join(handler_sources().values()) + focused,
             )
         )
-        self.assertEqual(25, routes)
-        self.assertEqual(2, gated)
-        self.assertIn("Writing is the twenty-five POST routes", self.KEPT_FLAT)
+        self.assertEqual(29, routes)
+        # The three goal check hook routes share one gate.
+        self.assertEqual(3, gated)
+        self.assertIn("Writing is the twenty-nine POST routes", self.KEPT_FLAT)
         self.assertIn(
-            "There is nothing to authenticate with on twenty-three of them", self.KEPT_FLAT
+            "There is nothing to authenticate with on twenty-four of them", self.KEPT_FLAT
         )
-        self.assertIn("Two carry a capability and they are not worth the same.", self.KEPT_FLAT)
+        self.assertIn("Five carry a capability and they are not worth the same.", self.KEPT_FLAT)
 
     def test_the_copied_correction_route_is_named_counted_and_its_residual_stated(self) -> None:
         # DRC-4678: the thirteenth mutating endpoint and the sixth disk writer, the

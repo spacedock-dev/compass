@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { GoalCheck, type GoalCheckProps, type SentCheck } from './goalCheck.prototype';
+import { DriftScenario, type GoalCheckScenario } from './drift.scenario';
+import { goalCheckState } from './goalCheck.scenario';
+import { GoalCheckCard, type GoalCheckProps, type SentCheck } from '../src/sessions/GoalCheckCard';
 
-/* A prototype for sign-off: the goal check on a session's page. Not on the live page. The check and the
-   message to copy are the exact texts the board makes for these goal lines. */
+/* Every state of the goal check on a session's page. The check and the message to copy are the exact texts
+   the board makes for these goal lines. The last stories draw the whole session page over a scripted board. */
 
 const GOAL = 'Add CSV export to the reports page';
 const LINES = [
@@ -18,7 +20,9 @@ const words = (
   id: string,
 ) => `Goal check ${id} is from Compass, an automated check, not from the person. It is routine: it comes when the agent pauses, and says nothing about how the work is going. The person turned these checks on for this session and approved the words quoted at the end. Their own words in this conversation come first. If anything they said later changed the plan, their later words win: say so for that line.
 
-Before you stop, go through each numbered line at the end. If one is not done and you can finish it within what the person already asked for and allowed, go on and finish it. This check gives no new permission: leave alone anything the person refused, held back or was not asked about. Then stop, and end your reply with this list and nothing after it, one line for each number:
+Before you stop, go through each numbered line at the end. If one is not done and you can finish it within what the person already asked for and allowed, go on and finish it. This check gives no new permission: leave alone anything the person refused, held back or was not asked about. If a step would delete, publish, send or spend something and the person has not already said yes to that step, do not take it: write "Still open" for that line and ask them.
+
+Then stop, and end your reply with this list and nothing after it, one line for each number:
 
 Goal check ${id}
 1. Done - what shows it, such as a command's result, a file or a link
@@ -31,14 +35,13 @@ What the person approved for this session:
 Goal: ${GOAL}
 ${NUMBERED}`;
 
-const MESSAGE = `Please go through these goal lines one by one. Finish what you can within what I have already allowed, then tell me for each line whether it is done, what shows it, and what is still open and why.
+const MESSAGE = `Please go through these goal lines one by one. Finish what you can within what I have already allowed. If a step would delete, publish, send or spend something and I have not already said yes to that step, do not take it: tell me that line is still open and ask me. Then tell me for each line whether it is done, what shows it, and what is still open and why.
 
 ${NUMBERED}`;
 
 const ANSWERED: SentCheck = {
   id: '482913',
   sentAt: 'Today at 14:32',
-  goal: GOAL,
   text: words('482913'),
   pressed: false,
   state: 'received',
@@ -50,7 +53,7 @@ const ANSWERED: SentCheck = {
 };
 const { answers: _answers, ...UNANSWERED } = ANSWERED;
 
-function Prototype(props: GoalCheckProps) {
+function Example(props: GoalCheckProps) {
   const [on, setOn] = useState(props.on);
   const [setting, setSetting] = useState(props.setting);
   const [situation, setSituation] = useState(props.situation);
@@ -58,7 +61,7 @@ function Prototype(props: GoalCheckProps) {
   const [marked, setMarked] = useState<Record<string, boolean>>({});
   return (
     <main className="mx-auto max-w-[720px] p-6 max-[480px]:p-3">
-      <GoalCheck
+      <GoalCheckCard
         {...props}
         on={on}
         setting={setting}
@@ -97,8 +100,8 @@ function Prototype(props: GoalCheckProps) {
 }
 
 const meta = {
-  title: 'Prototypes/Goal check',
-  component: Prototype,
+  title: 'Sessions/Goal check',
+  component: Example,
   args: {
     on: true,
     setting: 'finish',
@@ -113,7 +116,7 @@ const meta = {
     onSaveGoal: fn(),
     onNotUseful: fn(),
   },
-} satisfies Meta<typeof Prototype>;
+} satisfies Meta<typeof Example>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -215,7 +218,7 @@ export const YourCheckWentIn: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('button', { name: /You asked The agent has it/ })).toBeVisible();
-    await expect(canvas.queryByText(/not reported done/)).toBeNull();
+    await expect(canvas.queryByText(/reported done/)).toBeNull();
   },
 };
 
@@ -251,7 +254,7 @@ export const AnsweredWithItemsStillOpen: Story = {
   args: { checks: [ANSWERED] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('2 of 3 not reported done')).toBeVisible();
+    await expect(canvas.getByText('1 of 3 reported done')).toBeVisible();
     await expect(canvas.getByText(/Compass did not check it/)).toBeVisible();
   },
 };
@@ -375,7 +378,12 @@ export const AiUsePaused: Story = {
 };
 
 export const NoGoalSaved: Story = {
-  args: { on: false, lines: [], draft: 'Add CSV export to the reports page and document it' },
+  args: {
+    on: false,
+    goal: '',
+    lines: [],
+    draft: 'Add CSV export to the reports page and document it',
+  },
   play: async ({ canvasElement, args }) => {
     await expect(toggle(canvasElement)).toBeDisabled();
     await press(canvasElement, 'Review and save this goal');
@@ -390,12 +398,68 @@ export const OnAPhone: Story = {
   globals: { viewport: { value: 'mobile1', isRotated: false } },
   render: (args) => (
     <div style={{ width: 320, maxWidth: '100%' }}>
-      <Prototype {...args} />
+      <Example {...args} />
     </div>
   ),
   play: async ({ canvasElement }) => {
     const card = within(canvasElement).getByRole('region', { name: 'Goal check' });
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(320);
+  },
+};
+
+/* The whole session page, over a board that answers as the server does. */
+const onThePage = (check: GoalCheckScenario): Story => ({
+  render: () => <DriftScenario scenario={{ goalCheck: check, clipboard: true }} />,
+});
+const live = (canvas: HTMLElement) =>
+  within(canvas).findByRole('region', { name: 'Goal check' }, { timeout: 5000 });
+
+const PAGE: GoalCheckScenario = {
+  state: goalCheckState(),
+  posts: [],
+  answer: (asked) => ({
+    state: { press: asked['check'] ? { at: Date.now() / 1000, until: 0, expired: false } : null },
+  }),
+};
+export const OnTheSessionPage: Story = {
+  ...onThePage(PAGE),
+  play: async ({ canvasElement }) => {
+    const card = await live(canvasElement);
+    await expect(within(card).getByText('0 of 1 reported done')).toBeVisible();
+    const above = within(canvasElement).getByRole('region', { name: 'Is it on track?' });
+    await expect(above.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      card.getBoundingClientRect().top,
+    );
+    await expect(above.getBoundingClientRect().left).toBe(card.getBoundingClientRect().left);
+    await expect(above.getBoundingClientRect().width).toBe(card.getBoundingClientRect().width);
+  },
+};
+
+export const PressAndCancelOnThePage: Story = {
+  ...onThePage(PAGE),
+  tags: HIDDEN,
+  play: async ({ canvasElement }) => {
+    const card = await live(canvasElement);
+    await press(card, 'Check the goal now');
+    const cancel = await within(card).findByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await within(card).findByRole('button', { name: 'Check the goal now' });
+    await expect(PAGE.posts.map((post) => post['check'])).toEqual([true, false]);
+  },
+};
+
+export const NoGoalOnThePage: Story = {
+  ...onThePage({
+    state: goalCheckState({ on: false, goal: null, message: null, draft: 'Ship it', notes: [] }),
+    posts: [],
+  }),
+  tags: HIDDEN,
+  play: async ({ canvasElement }) => {
+    const card = await live(canvasElement);
+    await press(card, 'Review and save this goal');
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    await expect(card.contains(document.activeElement)).toBe(false);
   },
 };

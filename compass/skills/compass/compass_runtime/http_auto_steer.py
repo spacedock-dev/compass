@@ -73,7 +73,6 @@ class AutoSteerRoutes(http_server.RouteBase):
 
     def _auto_steer_row(self, harness: str, sid: str) -> dict[str, Any] | None:
         """The session's own row. A full id must be the row's, since eight characters can repeat."""
-        self.server.application.state.snapshot.clear()
         row = focused_context._published_row_of(  # noqa: SLF001
             self.server.application, harness, sid[:8]
         )
@@ -117,6 +116,9 @@ class AutoSteerRoutes(http_server.RouteBase):
         if harness != auto_steer.HARNESS:
             self._auto_steer_answer(200, {"ok": False, "reason": "claude-only"})
             return
+        # A press must see a session that stopped a moment ago. The page's own read follows every
+        # board refresh, so it takes the rows that refresh just collected.
+        self.server.application.state.snapshot.clear()
         row = self._auto_steer_row(harness, sid)
         if row is None:
             self._auto_steer_answer(200, {"ok": False, "reason": "unavailable"})

@@ -415,6 +415,22 @@ class PermissionAndCount(AutoSteerCase):
         for word in ("drift", "off track", "wrong", "mistake", "judg", "failed", "problem"):
             self.assertNotIn(word, text)
 
+    def test_a_check_is_never_a_yes_to_deleting_publishing_sending_or_spending(self) -> None:
+        note = auto_steer_rule.note(GOAL, [LINE], "a" * 32)
+        pasted = auto_steer_rule.message(GOAL, [LINE])
+        for text in (note, pasted):
+            self.assertIn("would delete, publish, send or spend something", text)
+        self.assertIn(
+            "the person has not already said yes to that step, do not take it: "
+            'write "Still open" for that line and ask them.',
+            note,
+        )
+        self.assertIn(
+            "I have not already said yes to that step, do not take it: "
+            "tell me that line is still open and ask me.",
+            pasted,
+        )
+
     def test_a_long_session_never_outgrows_its_record(self) -> None:
         with (
             self.board() as port,

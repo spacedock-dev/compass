@@ -135,7 +135,24 @@ export const leaseScenario = (state: Record<string, unknown> = leaseState()): Le
   posts: [],
 });
 
+/* The goal check as the board holds it: what `GET /api/auto-steer` publishes. `answer` is the server's reply to
+   one press, and the state it returns is what every later read finds. */
+export interface GoalCheckScenario {
+  state: Record<string, unknown>;
+  readonly posts: Record<string, unknown>[];
+  gets?: number;
+  readonly answer?: (
+    asked: Record<string, unknown>,
+    state: Record<string, unknown>,
+  ) => {
+    readonly reason?: string;
+    readonly state?: Record<string, unknown>;
+    readonly status?: number;
+  };
+}
+
 export interface Scenario {
+  readonly goalCheck?: GoalCheckScenario;
   readonly longHistory?: {
     readonly value: unknown;
     gets: number;
@@ -277,6 +294,7 @@ const POLICY = {
    mutating a prop during render. */
 function resetRecorders(scenario: Scenario): void {
   scenario.ciPosts?.splice(0);
+  scenario.goalCheck?.posts.splice(0);
   if (scenario.reading) scenario.reading.posts.length = 0;
   if (scenario.longPlan) scenario.longPlan.gets = 0;
   if (scenario.goalAdoption) scenario.goalAdoption.posts.length = 0;
@@ -442,6 +460,18 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
           return new Response(JSON.stringify({ ok: true, job, ...(notice ? { notice } : {}) }), {
             status: 202,
           });
+        }
+        if (scenario.goalCheck && url.startsWith('/api/auto-steer')) {
+          const check = scenario.goalCheck;
+          if (!init?.body) {
+            check.gets = (check.gets ?? 0) + 1;
+            return json({ state: check.state });
+          }
+          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+          check.posts.push(body);
+          const { reason = '', state, status = 200 } = check.answer?.(body, check.state) ?? {};
+          check.state = { ...check.state, ...state };
+          return json({ ok: !reason, reason, state: check.state }, status);
         }
         /* A story that is not about the lease still turns the switch on, so the server it talks to holds the
            lease it is asked for. */

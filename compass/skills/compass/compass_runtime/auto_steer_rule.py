@@ -163,6 +163,14 @@ LATER_WORDS: Final = (
 )
 
 
+# The owner's ruling of 2026-12-29: a check may prompt ordinary work on an approved line, and never
+# stands in for a yes to these four. It is an instruction the agent reads; nothing here enforces it.
+ASK_FIRST: Final = (
+    "If a step would delete, publish, send or spend something and the person has not already said "
+    'yes to that step, do not take it: write "Still open" for that line and ask them.'
+)
+
+
 def words_digest(goal: str, lines: Sequence[str]) -> str:
     """The exact words a person approved. Any difference at all is a different digest."""
     return hashlib.sha256(json.dumps([goal, list(lines)]).encode()).hexdigest()
@@ -198,7 +206,7 @@ def note(goal: str, lines: Sequence[str], note_id: str) -> str:
         "Before you stop, go through each numbered line at the end. If one is not done and you "
         "can finish it within what the person already asked for and allowed, go on and finish it. "
         "This check gives no new permission: leave alone anything the person refused, held back "
-        "or was not asked about. "
+        f"or was not asked about. {ASK_FIRST}\n\n"
         "Then stop, and end your reply with this list and nothing after it, one line for each "
         "number:\n\n"
         f"Goal check {short}\n"
@@ -299,6 +307,8 @@ def message(goal: str, lines: Sequence[str]) -> str:
     asked = "\n".join(f"{n}. {text}" for n, text in enumerate(outcomes(goal, lines), 1))
     return (
         "Please go through these goal lines one by one. Finish what you can within what I have "
-        "already allowed, then tell me for each line whether it is done, what shows it, and what "
-        f"is still open and why.\n\n{asked}"
+        "already allowed. If a step would delete, publish, send or spend something and I have not "
+        "already said yes to that step, do not take it: tell me that line is still open and ask "
+        "me. Then tell me for each line whether it is done, what shows it, and what is still open "
+        f"and why.\n\n{asked}"
     )

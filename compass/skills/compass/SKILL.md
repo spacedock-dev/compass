@@ -94,7 +94,8 @@ before saving a drafted goal or starting. It prints what it sends when disclosur
 once, at the finish. `ask` does it only when they ask, `keep` keeps checking, `now` asks for one
 check at the next pause, `cancel` drops it while it waits, and `off` stops it all. Never add `--session`. Run any but `off` only when the
 person typed that action; Compass checks. Never save a goal to make it work. The check is routine
-and from Compass, not the person.
+and from Compass, not the person. It is never a yes: if a step would delete, publish, send or spend
+something the person has not said yes to, leave it undone, call the line Still open and ask.
 
 Resolve `<skill-dir>` to the directory holding this `SKILL.md`, as `## Start` does, and write the
 command exactly as the table spells it, both paths in double quotes. Claude Code runs that exact
@@ -114,8 +115,8 @@ Compass reads harness data and skips broken stores. A model call can send sessio
 Before opening a session or starting a reading, read the
 [goals and progress checks reference](reference/intent-and-drift.md) for model destinations, content sent,
 stored summaries, CI reads through your own account, budgets, consent and the controls that stop
-them. Compass writes into a session only through the opt-in Work map summary at session start, which
-is off until the person turns it on in `compass-plan.json`. A reading is evidence for the person to review;
+them. Compass writes into a session in two ways, both off until the person turns them on: a goal
+check (`auto-steer on`) and the Work map summary at session start (`compass-plan.json`). A reading is evidence for the person to review;
 it does not authorize an agent to change the goal or act on the reading.
 
 Before configuring hooks, notifications, off-machine reach or unasked checks, read the
