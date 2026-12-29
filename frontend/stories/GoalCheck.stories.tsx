@@ -254,7 +254,7 @@ export const ThisSessionCannotReceiveChecks: Story = {
   args: { situation: { kind: 'unreachable', why: 'no-hook', message: MESSAGE } },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(/with the Compass plugin installed/)).toBeVisible();
+    await expect(canvas.getByText(/with an up-to-date Compass plugin/)).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
     await press(canvasElement, 'Copy message');
     await expect(args.onCopy).toHaveBeenCalledOnce();
@@ -279,6 +279,14 @@ const quietLine = (quiet: NonNullable<GoalCheckProps['quiet']>, text: string): S
 export const QuietWhileSomethingRan = quietLine('running', 'something was still running.');
 export const QuietAfterAQuestion = quietLine('question', 'the agent asked you something.');
 export const QuietWhileAHelperRan = quietLine('helpers', 'a helper was still running.');
+export const QuietAfterNoFileChange = quietLine(
+  'no-change',
+  'Compass saw no file change it recognised.',
+);
+export const QuietWhenCompassDidNotAnswer = quietLine(
+  'no-answer',
+  "Compass didn't answer in time.",
+);
 export const QuietAfterLittleWork = quietLine('little-work', 'Compass saw too little new work.');
 
 export const AskAgain: Story = {

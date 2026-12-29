@@ -12,7 +12,7 @@ const SAYS = ['done', 'open', 'changed', 'unsaid'] as const;
 type Says = (typeof SAYS)[number];
 const STATES = ['sent', 'received', 'unsure'] as const;
 const UNREACHABLE = ['no-hook', 'no-events'] as const;
-const QUIET = ['running', 'question', 'helpers', 'little-work'] as const;
+const QUIET = ['running', 'question', 'helpers', 'no-change', 'little-work', 'no-answer'] as const;
 
 export interface GoalCheckState {
   readonly on: boolean;

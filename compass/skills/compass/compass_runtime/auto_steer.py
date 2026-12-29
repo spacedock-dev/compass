@@ -30,7 +30,7 @@ from compass_runtime import (
     transcript_lookup,
     typed_press,
 )
-from compass_runtime.auto_steer_store import SESSION, WORDS, Store, count_release, released
+from compass_runtime.auto_steer_store import ASKING, SESSION, WORDS, Store, count_release, released
 from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ HOOK_SEC: Final = 10.0
 NO_HOOK: Final = "no-hook"
 NO_EVENTS: Final = "no-events"
 # The quiet pauses a person can do something with. Any other says nothing on the card.
-QUIET: Final = ("running", "question", "helpers", "little-work")
+QUIET: Final = ("running", "question", "helpers", "no-change", "little-work", "no-answer")
 APPROVERS: Final = ("typed", "terminal", "page")
 # Notes kept word for word. Older ones keep only what the limits count, so that a long session
 # cannot outgrow the record and lock itself out.
@@ -138,6 +138,8 @@ def _last_pause(
     """
     store = Store(application.config.state_home, session_id)
     pause = store.last_pause()
+    if pause and pause["why"] == ASKING and application.clock() - pause["at"] >= HOOK_SEC:
+        return {**pause, "why": "no-answer"}
     if pause or record.get("on") is not True or record.get("notes"):
         return pause
     path = transcript_lookup.resolve_transcript(
@@ -161,6 +163,10 @@ def _unreachable(pause: Mapping[str, Any] | None, *, events: bool) -> str:
     return NO_HOOK if pause and pause["why"] == NO_HOOK else ""
 
 
+def _missed(application: Any, session_id: str, press: Mapping[str, Any]) -> bool:
+    return Store(application.config.state_home, session_id).miss(press["at"])
+
+
 def _press_shown(
     press: Mapping[str, Any], pause: Mapping[str, Any] | None, now: float
 ) -> dict[str, Any]:
@@ -169,7 +175,7 @@ def _press_shown(
         "until": press["until"],
         "expired": not press["at"] <= now <= press["until"],
         # The agent has paused since, so "it did not pause" would be false.
-        "passed": bool(pause and pause["at"] >= press["at"]),
+        "passed": bool(pause and pause["at"] >= press["at"] and pause["why"] != ASKING),
     }
 
 
@@ -209,6 +215,14 @@ def published(
         and not shown_press["passed"]
         and 0 <= now - (row.get("turn_end_at") or 0.0) < HOOK_SEC
     )
+    unreachable = _unreachable(pause, events=events) if on else ""
+    out_of_time = stopped(row) and not deciding
+    if press and shown_press:
+        if not (out_of_time or unreachable):
+            shown_press = None if press.get("missed") else shown_press
+        # The card is about to give the message to copy instead, so the press must not arrive too.
+        elif not press.get("missed") and not _missed(application, session_id, press):
+            out_of_time = False
     return {
         "page_url": terminal_sessions.session_url(
             port, str(row.get("project") or ""), HARNESS, sid
@@ -228,8 +242,8 @@ def published(
         "goal_limit": auto_steer_rule.GOAL_CHECKS[setting],
         "stepped_from": record.get("stepped_from"),
         "press": shown_press,
-        "stopped": stopped(row) and not deciding,
-        "unreachable": _unreachable(pause, events=events) if on else "",
+        "stopped": out_of_time,
+        "unreachable": unreachable,
         "quiet": _quiet(record, pause) if on else "",
         "goal": {"text": goal, "lines": lines, "words": words} if revision else None,
         "message": auto_steer_rule.message(goal, lines) if revision else None,
@@ -242,7 +256,8 @@ def _quiet(record: Mapping[str, Any], pause: Mapping[str, Any] | None) -> str:
     """Why the last pause got no automatic check, when that is something a person can use."""
     if pause is None or _setting(record) == auto_steer_rule.ASK:
         return ""
-    return pause["why"] if pause["why"] in QUIET else ""
+    why = "no-answer" if pause["why"] == "no-board" else pause["why"]
+    return why if why in QUIET else ""
 
 
 def _shown(sent: Mapping[str, Any]) -> dict[str, Any]:
@@ -432,6 +447,7 @@ def _waiting(application: Any, sid: str, record: Mapping[str, Any], now: float) 
     asked = record.get("press")
     return (
         isinstance(asked, dict)
+        and not asked.get("missed")
         and asked["at"] <= now <= asked["until"]
         and _same_words(application, sid, asked)
     )
@@ -527,7 +543,7 @@ def _moment(record: Mapping[str, Any], key: str, transcript: str, now: float) ->
     """Why this pause is not one for an automatic check, or ""."""
     read = _records(transcript)
     if read is None:
-        return "little-work"
+        return "unavailable"
     found, start = read
     if auto_steer_rule.waiting_on_helpers(found, now - auto_steer_rule.HELPER_SEC):
         return "helpers"
@@ -537,7 +553,9 @@ def _moment(record: Mapping[str, Any], key: str, transcript: str, now: float) ->
     again = any(sent.get("key") == key for sent in notes)
     work = auto_steer_rule.since(found if again else found[start:], last)
     least = auto_steer_rule.MORE_CALLS if again else auto_steer_rule.MIN_CALLS
-    return "" if auto_steer_rule.worked(work, least) else "little-work"
+    if auto_steer_rule.worked(work, least):
+        return ""
+    return "little-work" if auto_steer_rule.work(work)[1] else "no-change"
 
 
 def _right_clock(store: Store, record: dict[str, Any], now: float) -> dict[str, Any]:

@@ -55,6 +55,7 @@ _NOT_SAID = re.compile(
     r"|\?(?=[\w.-]+=)",
     re.ASCII | re.DOTALL | re.MULTILINE,
 )
+_INTERRUPTED: Final = "[Request interrupted by user"
 _EDIT_TOOLS: Final = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 _DELIVERS = re.compile(r"\bgit\b.*\b(?:commit|push|merge)\b|\bgh pr (?:create|merge)")
 
@@ -151,6 +152,12 @@ def _epoch(stamp: Any) -> float:
 
 def worked(records: Iterable[Mapping[str, Any]], least: int = MIN_CALLS) -> bool:
     """Whether these transcript records hold a stretch of work that changed something."""
+    calls, changed = work(records)
+    return changed and calls >= least
+
+
+def work(records: Iterable[Mapping[str, Any]]) -> tuple[int, bool]:
+    """How many tool calls these records hold, and whether one is a change Compass recognises."""
     calls: set[str] = set()
     changed = False
     for record in records:
@@ -169,7 +176,7 @@ def worked(records: Iterable[Mapping[str, Any]], least: int = MIN_CALLS) -> bool
                 or block.get("name") in _EDIT_TOOLS
                 or (isinstance(command, str) and _DELIVERS.search(command) is not None)
             )
-    return changed and len(calls) >= least
+    return len(calls), changed
 
 
 # The whole answer to a message the person sent after saving the goal: the note still goes out, and
@@ -338,13 +345,22 @@ def answered(
 
 
 def finished_after(lines: Iterable[bytes], after: float) -> float | None:
-    """When the main agent last finished a turn after `after`, hook or no hook, else None."""
-    last = None
+    """When the main agent last finished a turn after `after`, hook or no hook, else None.
+
+    Esc pressed at the agent's last words stops the Stop hooks too, so that is no finish.
+    """
+    last = before = None
     for raw, record in _main_thread(lines, b'"end_turn"'):
-        message = record.get("message") if b'"end_turn"' in raw else None
-        if isinstance(message, dict) and message.get("stop_reason") == "end_turn":
+        message = record.get("message")
+        if not isinstance(message, dict):
+            continue
+        if b'"end_turn"' in raw and message.get("stop_reason") == "end_turn":
             at = _epoch(record.get("timestamp"))
-            last = at if at > after else last
+            before, last = last, at if at > after else last
+        elif record.get("type") == "user":
+            words = "".join(str(block.get("text", "")) for block in _blocks(record))
+            last = before if words.startswith(_INTERRUPTED) else last
+            before = last
     return last
 
 

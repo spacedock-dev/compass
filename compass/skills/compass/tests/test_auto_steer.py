@@ -7,6 +7,7 @@ import functools
 import io
 import json
 import os
+import socket
 import stat
 import threading
 import unittest
@@ -1564,6 +1565,9 @@ class TheStopHook(AutoSteerCase):
                 self.session.prompt("Go on")
                 self.session.save(self.path)
                 self.run_hook()
+                self.assertEqual("no-change", self.state_of(port)["quiet"])
+                self.work(1)
+                self.run_hook()
                 self.assertEqual("little-work", self.state_of(port)["quiet"])
                 self.work()
                 self.assertIn(LINE, self.run_hook())
@@ -1587,11 +1591,111 @@ class TheStopHook(AutoSteerCase):
             state = self.state_of(port)
             self.assertEqual((True, True), (state["stopped"], state["press"]["passed"]))
             self.assertEqual("", state["unreachable"])
-        self.later(auto_steer_rule.PRESS_SEC)
+            # The card gives the message to copy now, so the press must not arrive as well.
+            self.assertEqual("ask-only", self.speak()[1])
         self.state.snapshot.clear()
         with self.board() as port:
-            press = self.state_of(port)["press"]
-            self.assertEqual((True, True), (press["expired"], press["passed"]))
+            self.assertIsNone(self.state_of(port)["press"])
+            self.assertTrue(self.press(port)["ok"])
+            self.assertIn(LINE, self.speak()[0])
+
+    def test_a_missed_press_nobody_was_told_of_still_goes_in_and_says_so_if_it_lapses(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+            self.later(5)
+            self.store().mark_pause(self.now, "no-answer")
+            self.assertEqual((False, True), self.waits(port))
+            self.later(auto_steer_rule.PRESS_SEC)
+            self.assertEqual((True, True), self.waits(port))
+
+    def waits(self, port: int) -> tuple[bool, bool]:
+        press = self.state_of(port)["press"]
+        return press["expired"], press["passed"]
+
+    def store(self) -> Any:
+        return auto_steer_store.Store(self.config.state_home, SID)
+
+    def test_a_press_that_cannot_be_ended_is_still_called_waiting(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+        self.later(auto_steer.HOOK_SEC)
+        self.state.snapshot.clear()
+        with (
+            self.board(turn_end_at=self.now - auto_steer.HOOK_SEC) as port,
+            mock.patch.object(auto_steer_store.Store, "write", side_effect=OSError),
+        ):
+            state = self.state_of(port)
+            self.assertEqual((False, False), (state["stopped"], state["press"]["passed"]))
+
+    def test_a_press_is_ended_when_the_session_is_said_to_be_out_of_reach(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+            self.later(5)
+            self.finish_a_turn()
+            self.later(auto_steer.HOOK_SEC)
+            self.assertEqual("no-hook", self.state_of(port)["unreachable"])
+            self.assertEqual("ask-only", self.speak()[1])
+
+    def test_a_board_that_hangs_is_named_as_the_reason(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+        with (
+            socket.create_server(("127.0.0.1", 0)) as hung,
+            mock.patch("auto_steer_hook.time.time", lambda: self.now),
+            mock.patch.object(auto_steer_hook, "OFFER_SEC", 0.2),
+        ):
+            with self.store().held() as record:
+                self.store().write({**record, "port": hung.getsockname()[1]})
+            self.assertEqual("", self.run_hook())
+        with self.board() as port:
+            self.assertEqual("no-answer", self.state_of(port)["quiet"])
+            self.assertEqual("no-answer", self.pause()["why"])
+            self.store().mark_pause(self.now, "no-board")
+            self.assertEqual("no-answer", self.state_of(port)["quiet"])
+
+    def test_a_hook_cut_short_has_already_left_its_mark(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            self.press(port)
+            self.later(1)
+
+            def killed(*_: Any) -> str:
+                self.assertEqual("asking", self.pause()["why"])
+                self.assertEqual((False, False), self.waits(port))
+                self.assertEqual("", self.state_of(port)["quiet"])
+                raise SystemExit
+
+            with (
+                mock.patch("auto_steer_hook.time.time", lambda: self.now),
+                mock.patch.object(auto_steer_hook, "_check", killed),
+                self.assertRaises(SystemExit),
+            ):
+                self.run_hook()
+            self.store().mark_pause(self.now, "asking")
+            self.later(auto_steer.HOOK_SEC)
+            self.assertEqual((False, True), self.waits(port))
+            self.assertEqual("no-answer", self.state_of(port)["quiet"])
+
+    def test_esc_at_the_last_words_is_not_a_hook_that_never_came(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            self.later(5)
+            self.finish_a_turn()
+            stopped = [{"type": "text", "text": "[Request interrupted by user]"}]
+            self.session._entry("user", stopped)
+            self.session.save(self.path)
+            self.later(auto_steer.HOOK_SEC)
+            self.assertEqual("", self.state_of(port)["unreachable"])
+            # An Esc in the next turn says nothing about the finish before it.
+            self.finish_a_turn()
+            self.session.prompt("Go on")
+            self.session._entry("user", stopped)
+            self.session.save(self.path)
+            self.later(auto_steer.HOOK_SEC)
+            self.assertEqual("no-hook", self.state_of(port)["unreachable"])
 
     def test_a_stop_the_hook_is_still_deciding_on_leaves_the_press_waiting(self) -> None:
         with self.board() as port:

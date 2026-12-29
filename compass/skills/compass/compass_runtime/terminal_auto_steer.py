@@ -24,8 +24,8 @@ REFUSALS = {
     "unavailable": "Compass could not find this live Claude Code session. Nothing was changed.",
     "ended": "This session has ended. Nothing was changed.",
     "no-hook": (
-        "This session can't receive checks yet. Start a new Claude Code session with the Compass "
-        "plugin installed."
+        "This session can't receive checks yet. Start a new Claude Code session with an up-to-date "
+        "Compass plugin."
     ),
     "no-events": (
         "Compass was started with --no-events, so no check can go in. Start Compass again "

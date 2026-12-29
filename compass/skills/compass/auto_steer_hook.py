@@ -107,6 +107,8 @@ def main() -> int:  # noqa: PLR0911 - one exit per check, cheapest first
         if record.get("on") is not True or not main_agent:
             return 0
         why = "no-answer"
+        # Before the board is asked: a hook that is killed or cut short still leaves its mark.
+        store.mark_pause(at, auto_steer_store.ASKING)
         try:
             why = _check(event, record, session_id)
         finally:

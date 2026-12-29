@@ -28,7 +28,7 @@ and spend more.
   work. The session limit starts again only when you approve again.
 - **The computer.** At most 12 checks in an hour across every session, yours included.
 - **Your own press.** One waits for the agent's next pause, for up to 12 hours. It ends when you
-  cancel it, the words change, you turn checks off or the session ends.
+  cancel it, the words change, checks go off, the session ends or the card calls it missed.
 - **Off.** `--auto-steer --off` and `--auto-steer cancel` change the record on disk and need no
   dashboard. Pause all AI use and `--no-observer-model` stop every check. With no dashboard running,
   no check is sent.
@@ -41,8 +41,8 @@ must leave it undone, report that line as Still open and ask you. The message yo
 agent says the same.
 
 **These are words the agent reads. Nothing in Compass enforces them.** An agent can misread or ignore
-them. What it can do is set by Claude Code's own permissions for that session, so set those for
-what you would accept while you are away. A check may prompt ordinary work on a line you approved, even
+them. What it can do is set by Claude Code's own permissions for that session, so set those to
+what you accept while you are away. A check may prompt ordinary work on a line you approved, even
 where the agent had stopped to ask you about it.
 
 **The answers are the agent's own claims.** Compass reads the list at the end of the reply and shows it
@@ -82,13 +82,13 @@ To decide whether there was new work, and whether a helper is still busy, `auto_
 `auto_steer_rule.waiting_on_helpers` read the last 16 MB of the session's transcript. The first reads each
 tool call's `input` for a command, only to see whether it is a commit, push, merge or pull request. The
 second reads a `SendMessage` call's `input` for who it was sent to, and one result field for the name of a
-helper that was started. None of that is kept. Other reads find the note, the reply to it, and a turn that
-ended with no hook heard from.
+helper that was started. None of that is kept. Other reads find the note, its reply, and a
+turn that ended with no hook heard from.
 
 `~/.compass/auto-steer/` holds an owner-only file and a lock for each session you turned checks on for, named by the
 session's ID: the setting, a digest of the approved words, a waiting check, and the checks sent. Up to 20 of
 the newest keep their full text, which quotes your goal, and up to 4,000 characters of the agent's reply
 after credential redaction. While checks are on, a `.pause.json` beside it holds when the agent last paused
 and why no check went in. `released.json` holds the times of the last hour's checks. Turning
-checks off keeps the limits as they were. Nothing deletes these files for you, `--forget` included. Deleting
+checks off keeps the limits as they were. Nothing deletes these files, `--forget` included. Deleting
 the folder clears them and turns every check off.

@@ -147,7 +147,7 @@ describe('a check that did not go in', () => {
   });
 
   it.each([
-    ['no-hook', /can't receive checks yet.*Compass plugin installed/],
+    ['no-hook', /can't receive checks yet.*up-to-date Compass plugin/],
     ['no-events', /started with --no-events/],
   ])('says why none can go in at all: %s', async (unreachable, words) => {
     const { region } = await open(script({ unreachable, press: missed }));

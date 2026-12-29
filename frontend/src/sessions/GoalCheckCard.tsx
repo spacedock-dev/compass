@@ -34,7 +34,7 @@ export interface SentCheck {
 }
 
 export type Unreachable = 'no-hook' | 'no-events';
-export type Quiet = 'running' | 'question' | 'helpers' | 'little-work';
+export type Quiet = 'running' | 'question' | 'helpers' | 'no-change' | 'little-work' | 'no-answer';
 
 /** What the card is waiting on, if anything. One at a time, so there is one main action. */
 export type Situation =
@@ -102,7 +102,7 @@ const SAYS = {
 
 const UNREACHABLE: Record<Unreachable, string> = {
   'no-hook':
-    "This session can't receive checks yet. Start a new Claude Code session with the Compass plugin installed.",
+    "This session can't receive checks yet. Start a new Claude Code session with an up-to-date Compass plugin.",
   'no-events':
     'Compass was started with --no-events, so no check can go in. Start Compass again without it.',
 };
@@ -111,6 +111,8 @@ const QUIET: Record<Quiet, string> = {
   running: 'Not checked at the last pause: something was still running.',
   question: 'Not checked at the last pause: the agent asked you something.',
   helpers: 'Not checked at the last pause: a helper was still running.',
+  'no-change': 'Not checked at the last pause: Compass saw no file change it recognised.',
+  'no-answer': "Not checked at the last pause: Compass didn't answer in time.",
   'little-work': 'Not checked at the last pause: Compass saw too little new work.',
 };
 

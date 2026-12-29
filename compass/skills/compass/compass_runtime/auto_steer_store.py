@@ -25,6 +25,8 @@ RECORD_CAP_BYTES: Final = 512 * 1024
 LOCK_WAIT_SEC: Final = 0.5
 PAUSE_CAP_BYTES: Final = 1024
 RELEASED: Final = "released.json"
+# The pause of a hook still at work. One that stays so was cut short, and got no answer.
+ASKING: Final = "asking"
 # The words of a note, which an old one gives up when the record grows. The limits need the rest.
 WORDS: Final = ("text", "asked", "reply", "says")
 SESSION: Final = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -184,6 +186,22 @@ class Store:
                 if not still(record):
                     return False
                 self.write({**record, **fresh, **changed, "on": on, "changed_at": now})
+        except OSError:
+            return False
+        return True
+
+    def miss(self, asked_at: float) -> bool:
+        """End the press asked for at `asked_at`, which the card is about to call missed.
+
+        It keeps its place so the card can say so. False when that press is gone or was not saved.
+        """
+        try:
+            with self.held() as record:
+                press = record.get("press")
+                if not press or press["at"] != asked_at:
+                    return False
+                missed = {**press, "missed": True}
+                self.write({**record, "press": missed, "pressed_at": None})
         except OSError:
             return False
         return True
