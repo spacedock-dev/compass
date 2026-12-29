@@ -85,7 +85,7 @@ second reads a `SendMessage` call's `input` for who it was sent to, and one resu
 helper that was started. None of that is kept. Other reads find the note, the reply to it, and a turn that
 ended with no hook heard from.
 
-`~/.compass/auto-steer/` holds one owner-only file for each session you turned checks on for, named by the
+`~/.compass/auto-steer/` holds an owner-only file and a lock for each session you turned checks on for, named by the
 session's ID: the setting, a digest of the approved words, a waiting check, and the checks sent. Up to 20 of
 the newest keep their full text, which quotes your goal, and up to 4,000 characters of the agent's reply
 after credential redaction. While checks are on, a `.pause.json` beside it holds when the agent last paused

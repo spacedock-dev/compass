@@ -31,6 +31,7 @@ from compass_runtime import (
     transcript_lookup,
     typed_press,
 )
+from compass_runtime import io as runtime_io
 
 from . import support
 from .support import SERVER_PATH
@@ -647,6 +648,26 @@ class PermissionAndCount(AutoSteerCase):
                 auto_steer_store.Store(self.config.state_home, SID).path.read_bytes()
             )
             self.assertEqual({}, other.read())
+
+    def test_a_count_another_board_is_saving_releases_nothing(self) -> None:
+        home = str(self.config.state_home)
+        self.fill_the_machine()
+        path = Path(home) / auto_steer_store.FOLDER / auto_steer_store.RELEASED
+        before = path.read_bytes()
+        with (
+            runtime_io.held_file_lock(f"{path}.lock", wait=0, root=home),
+            mock.patch.object(auto_steer_store, "LOCK_WAIT_SEC", 0),
+        ):
+            counted = auto_steer_store.count_release(home, now=self.now, limit=99, window=60)
+        self.assertEqual((None, before), (counted, path.read_bytes()))
+
+    def test_a_request_too_big_to_be_a_press_changes_nothing(self) -> None:
+        with self.board() as port:
+            cap = self.config.ask_body_cap_bytes
+            body = {"harness": "claude", "sid": SID, "on": True, "words": "x" * cap}
+            raw = json.dumps(body).encode()
+            status, _ = self.call(port, "POST", "/api/auto-steer", raw)
+            self.assertEqual((413, {}), (status, self.record()))
 
     def test_a_record_too_big_to_be_one_of_compass_s_allows_nothing(self) -> None:
         with self.board() as port:
@@ -1599,6 +1620,15 @@ class TheStopHook(AutoSteerCase):
             self.run_hook()
             self.assertEqual("", self.state_of(port)["unreachable"])
 
+    def test_a_board_that_cannot_save_the_pause_still_says_so(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            self.later(5)
+            self.finish_a_turn()
+            self.later(auto_steer.HOOK_SEC)
+            auto_steer_store.Store(self.config.state_home, SID).pause_path.mkdir()
+            self.assertEqual("no-hook", self.state_of(port)["unreachable"])
+
     def test_a_helper_that_finished_is_not_the_session_finishing(self) -> None:
         with self.board() as port:
             self.switch(port)
@@ -1679,6 +1709,8 @@ class TheTerminal(AutoSteerCase):
             self.assertEqual((1, True), (code, "needs your own terminal" in err))
             self.assertEqual(("", "off"), self.speak())
 
+    typing = True
+
     def terminal(
         self,
         env: dict[str, str] | None = None,
@@ -1688,7 +1720,7 @@ class TheTerminal(AutoSteerCase):
         choice: str | None = None,
     ) -> Any:
         out, err, typed = io.StringIO(), io.StringIO(), io.StringIO(self.typed)
-        typed.isatty = lambda: True  # type: ignore[method-assign]
+        typed.isatty = lambda: self.typing  # type: ignore[method-assign]
         found = terminal_client.Dashboard(self.port, 1, 0.0, None)
         with (
             mock.patch.object(terminal_client, "ensure_dashboard", return_value=found),
@@ -1741,6 +1773,13 @@ class TheTerminal(AutoSteerCase):
                 code, out, _ = self.terminal(session=f"claude:{SID}")
                 self.assertEqual((1, True), (code, LINE in out))
                 self.assertEqual(("", "off"), self.speak())
+
+    def test_a_yes_piped_in_approves_nothing(self) -> None:
+        self.typing = False
+        with self.board() as self.port:
+            self.typed = "y\n"
+            self.assertEqual(1, self.terminal(session=f"claude:{SID}")[0])
+            self.assertEqual(("", "off"), self.speak())
 
     def test_a_person_sets_and_asks_from_a_terminal_and_is_asked_only_to_turn_it_up(self) -> None:
         with self.board() as self.port:
