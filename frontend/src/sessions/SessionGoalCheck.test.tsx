@@ -446,6 +446,11 @@ describe('which one thing it is waiting on', () => {
     ]);
   });
 
+  it('drops a reason it has no words for', () => {
+    const state = parseGoalCheck(goalCheckState({ quiet: 'too-soon', unreachable: 'asleep' }));
+    expect([state?.quiet, state?.unreachable]).toEqual([null, null]);
+  });
+
   it('never reads an unknown answer as done', () => {
     const [note] = goalCheckState()['notes'] as Record<string, unknown>[];
     const state = parseGoalCheck(
