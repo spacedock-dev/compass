@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
@@ -41,6 +41,9 @@ from .support import (
     state_of,
     store_patch,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class ClaudeDataBoundTest(unittest.TestCase):
@@ -4318,6 +4321,189 @@ class DispatchedTeammateTest(RuntimeTestCase):
         self.assertEqual(["ensign-pending"], [a["name"] for a in session["subagents"]])
         self.assertIs(False, session["subagents"][0]["active"])
         self.assertIsNone(session["subagents"][0]["parent"])
+
+    def named_agent(self, proj: Path, who: str, *, age: float, now: float, **meta: Any) -> Path:
+        """A named background helper as Claude Code 2.1.358 writes it: only the meta file says who.
+
+        ``age`` is how long ago it started and last wrote.
+        """
+        agents = proj / self.PARENT / "subagents"
+        agents.mkdir(parents=True, exist_ok=True)
+        log = agents / f"agent-a{who}-0123456789abcdef.jsonl"
+        record = {
+            "type": "user",
+            "isSidechain": True,
+            "timestamp": self.stamp(now - age),
+            "message": {"role": "user", "content": "do the work"},
+        }
+        log.write_text(json.dumps(record) + "\n")
+        os.utime(log, (now - age, now - age))
+        identity = {
+            "agentType": "general-purpose",
+            "taskKind": "in_process_teammate",
+            "name": who,
+            "teamName": f"session-{self.PARENT[:8]}",
+            **meta,
+        }
+        log.with_name(log.stem + ".meta.json").write_text(json.dumps(identity))
+        return log
+
+    def beside_a_member(
+        self,
+        build: Callable[[Path, float], object],
+        *,
+        joined: float = 300,
+        is_active: bool | None = None,
+    ) -> tuple[dict[str, Any], list[tuple[str, bool]]]:
+        """The session whose team lists `map-reader`, and each helper it publishes."""
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self.project(tmp, now=now)
+            build(proj, now)
+            listed = self.member("map-reader", (now - joined) * 1000, is_active=is_active)
+            session = self.collect_one(tmp, self.registry(tmp, [listed]), now)
+        return session, sorted((a["name"], a["active"]) for a in session["subagents"])
+
+    def assert_waits(self, session: dict[str, Any], *, waits: bool) -> None:
+        self.assertEqual(waits, session["state"] == "needs_input")
+        self.assertEqual(waits, "not started" in str(session["state_detail"]))
+
+    def test_a_named_background_helper_is_listed_once_and_has_started(self) -> None:
+        for age, active in ((300, False), (5, True)):
+            with self.subTest(age=age):
+                session, rows = self.beside_a_member(
+                    lambda proj, now, age=age: self.named_agent(  # type: ignore[misc]
+                        proj, "map-reader", age=age, now=now
+                    ),
+                    joined=age,
+                )
+                self.assertEqual([("map-reader", active)], rows)
+                self.assert_waits(session, waits=False)
+
+    def test_a_named_helper_with_no_log_still_waits(self) -> None:
+        def only_meta(proj: Path, now: float) -> None:
+            self.named_agent(proj, "map-reader", age=300, now=now).unlink()
+
+        for label, build in (("no files", lambda _proj, _now: None), ("only a meta", only_meta)):
+            with self.subTest(label):
+                session, rows = self.beside_a_member(build)
+                self.assertEqual([("map-reader", False)], rows)
+                self.assert_waits(session, waits=True)
+
+    def test_a_named_helper_matches_only_its_own_name_and_team(self) -> None:
+        for label, meta, waits in (
+            ("its own", {}, False),
+            ("another team", {"teamName": "session-ffff9999"}, True),
+            ("another name", {"name": "someone-else"}, True),
+        ):
+            with self.subTest(label):
+
+                def one(proj: Path, now: float, meta: dict[str, Any] = meta) -> None:
+                    self.named_agent(proj, "map-reader", age=300, now=now, **meta)
+
+                session, rows = self.beside_a_member(one)
+                self.assertEqual(2 if waits else 1, len(rows))
+                self.assert_waits(session, waits=waits)
+
+    def test_the_same_name_in_another_session_starts_nobody_here(self) -> None:
+        def elsewhere(proj: Path, now: float) -> None:
+            log = self.named_agent(proj, "map-reader", age=300, now=now)
+            other = proj / "dddd4444-0000-0000-0000-000000000000" / "subagents"
+            other.mkdir(parents=True)
+            for file in (log, log.with_name(log.stem + ".meta.json")):
+                file.rename(other / file.name)
+
+        session, rows = self.beside_a_member(elsewhere)
+        self.assertEqual([("map-reader", False)], rows)
+        self.assert_waits(session, waits=True)
+
+    def test_an_older_helpers_log_does_not_start_a_newer_one_of_the_same_name(self) -> None:
+        # The name and team are the same. Only the log's start against `joinedAt` tells them apart.
+        for started, waits in ((600, True), (311, True), (309, False), (300, False), (200, False)):
+            with self.subTest(started=started):
+
+                def one(proj: Path, now: float, started: float = started) -> None:
+                    self.named_agent(proj, "map-reader", age=started, now=now)
+
+                session, rows = self.beside_a_member(one)
+                self.assertEqual(2 if waits else 1, len(rows))
+                self.assert_waits(session, waits=waits)
+
+    def test_a_named_helper_whose_log_has_no_time_starts_nobody(self) -> None:
+        def undated(proj: Path, now: float) -> None:
+            self.named_agent(proj, "map-reader", age=300, now=now).write_text("{}\n")
+
+        self.assert_waits(self.beside_a_member(undated)[0], waits=True)
+
+    def test_an_odd_meta_file_starts_nobody_and_breaks_nothing(self) -> None:
+        team = f"session-{self.PARENT[:8]}"
+        for text in (
+            None,
+            "",
+            "{",
+            "[]",
+            "7",
+            "null",
+            "[" * 200_000,
+            json.dumps({"name": ["map-reader"], "teamName": team}),
+            json.dumps({"name": 7, "teamName": team}),
+            json.dumps({"name": "map-reader", "teamName": {"id": team}}),
+            json.dumps({"name": "map-reader"}),
+        ):
+            with self.subTest(str(text)[:40]):
+
+                def odd(proj: Path, now: float, text: str | None = text) -> None:
+                    log = self.named_agent(proj, "map-reader", age=300, now=now)
+                    meta = log.with_name(log.stem + ".meta.json")
+                    meta.unlink()
+                    if text is not None:
+                        meta.write_text(text)
+
+                session, rows = self.beside_a_member(odd)
+                self.assertEqual(2, len(rows))
+                self.assert_waits(session, waits=True)
+
+    def test_a_name_or_team_that_is_not_text_is_no_member(self) -> None:
+        # Each member id is what the odd value would read as once written into text.
+        for agent_id, meta in (
+            ("7@session-a", {"name": 7, "teamName": "session-a"}),
+            ("map-reader@None", {"name": "map-reader", "teamName": None}),
+        ):
+            members = [{"agent_id": agent_id, "joined": 100.0, "active": None}]
+            self.assertIsNone(claude_collector.own_member(meta, 100.0, members))
+
+    def test_a_named_helper_its_team_marks_inactive_is_not_running(self) -> None:
+        for flag, active in ((False, False), (True, True), (None, True)):
+            with self.subTest(flag=flag):
+                session, rows = self.beside_a_member(
+                    lambda proj, now: self.named_agent(proj, "map-reader", age=5, now=now),
+                    joined=5,
+                    is_active=flag,
+                )
+                self.assertEqual([("map-reader", active)], rows)
+                self.assertEqual(active, session["state_detail"] == "running 1 subagent")
+        # A helper of another team is not the member the flag is about.
+        _, rows = self.beside_a_member(
+            lambda proj, now: self.named_agent(
+                proj, "map-reader", age=5, now=now, teamName="session-ffff9999"
+            ),
+            is_active=False,
+        )
+        self.assertIn(("map-reader", True), rows)
+
+    def test_a_named_helper_costs_one_read_of_its_meta_file(self) -> None:
+        opened: list[str] = []
+        real = runtime_io.open_harness_text
+
+        def counting(path: Any, *args: Any, **kwargs: Any) -> Any:
+            opened.append(str(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(runtime_io, "open_harness_text", counting):
+            self.beside_a_member(
+                lambda proj, now: self.named_agent(proj, "map-reader", age=300, now=now)
+            )
+        self.assertEqual(1, len([path for path in opened if path.endswith(".meta.json")]))
 
     def test_a_teammate_blocked_on_live_workers_reads_as_running_and_keeps_lead_working(
         self,
