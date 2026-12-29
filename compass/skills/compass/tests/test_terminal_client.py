@@ -2130,6 +2130,7 @@ class WordingTest(unittest.TestCase):
                     start="T",
                     action="monitor",
                     outcome="no Live monitor was started or stopped",
+                    what="this session",
                 )
 
                 self.assertNotIn("\n", text)

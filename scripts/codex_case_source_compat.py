@@ -455,4 +455,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "7a0dc14d707805da166da4c9188e95b81ade39580cda0de1a71d5462b816080e": (
         "838cdab57ba6afa6aa5eb3bfa7a99d05829068a81bdb8e4ea5aae10e1dda743e"
     ),
+    # the project history reads remember which texts masking left unchanged; Codex cases call only
+    # _redact_history, _merge and _event_from_fact, which are unchanged
+    "f53f36864d08be12b0228e23b47387dab399a66e98f66ba25f5af42b62a0f37f": (
+        "a28c60b606dc23f5357052c467e640780709f1cc731f6f03cff4df5f56d49d2b"
+    ),
+    "d063ee5166d184df53b4abbb1d7b5d0fc5d2dfd852e9c591112d363b7b227748": (
+        "3ddfeb1504e0db6913e1620277c3cec166391d069ceaad90df34afb9b70fa0e9"
+    ),
+    "6d4fd5aa9b35c86cb39f4d132556690abb220836f685aaf4f1dde071f66d3b63": (
+        "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
+    ),
 }
