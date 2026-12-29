@@ -167,8 +167,7 @@ those reads. The dashboard can refresh those sources even while you view another
 `--host 0.0.0.0` exposes it on every network interface with no password; read
 [SECURITY.md](../SECURITY.md#scope) first, and prefer an SSH tunnel.
 
-The quota reading and daily release lookup are on by default. Other traffic depends on what you
-configure or use.
+Two are on by default. The rest depends on what you configure or use.
 
 | Traffic | When | What is sent, and to whom | How to stop it |
 |---|---|---|---|
@@ -179,7 +178,10 @@ configure or use.
 | Release lookup | On by default; after server start and at most once per UTC day per Compass home | Only a `compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers to spacedock.md, with no query string. The route counts the lookup itself from its headers. The site counts checks in PostHog without an IP and in Plausible with the caller's IP and user agent; CI-marked checks are not counted. Plausible stores neither and derives approximate location from the address. No identifier or session content. | Switch off Look for new versions once a day in Settings, or run with `--no-update-check` |
 | Reach nudges | Only after you set an endpoint URL | Counts only, such as how many sessions are waiting on you, to the endpoint you set | Leave the URL unset, or `--no-reach` |
 
-[SECURITY.md](../SECURITY.md#scope) describes the full set of reads and calls, and its
+A [goal check](security/goal-checks.md), off until you turn it on, puts your goal in a session, which
+sends it to its own provider.
+
+[SECURITY.md](../SECURITY.md#scope) describes them all, and its
 [model-call policy](../SECURITY.md#observer-model-calls) says exactly what each model call sends and
 how much.
 

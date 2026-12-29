@@ -90,7 +90,7 @@ local process can request the correction directly, and a PTY wrapper with an exp
 satisfy the terminal presentation guard and capture its output. Both are accepted local-process
 exposures. Resisting them needs its own transport design; this change adds no such enforcement.
 Compass still types nothing into a terminal, and it writes nothing into a session or its transcript
-apart from the opt-in Work map summary at session start ([What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session)).
+apart from an opt-in goal check, or Work map summary at session start ([What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session)).
 
 Correction formatting admits at most `max(cap * 4, 4096)` raw characters per quoted value or
 explanation, where `cap` is that field's displayed limit. Longer values are withheld before
@@ -181,7 +181,7 @@ records that remaining boundary; no immutable policy or model-fit receipt is cla
 #### Amended 2026-10-05: Claude reading model baseline
 
 The owner replaced the single Sonnet 5 pin with a Sonnet 5 admission floor. The default request
-is `claude-sonnet-5-5`; `--claude-reading-model` selects another explicit ID. A refused model
+is `claude-sonnet-5-6`; `--claude-reading-model` selects another explicit ID. A refused model
 never falls back to another model or provider. Selecting `claude-sonnet-5` explicitly requests the
 baseline when the account does not admit the default; that selection may also be refused.
 

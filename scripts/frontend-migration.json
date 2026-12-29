@@ -872,6 +872,16 @@
       "disposition": "store-held"
     },
     {
+      "name": "The goal check card",
+      "owner": "DRC-4825",
+      "oracles": [
+        "frontend/src/sessions/SessionGoalCheck.test.tsx",
+        "frontend/stories/GoalCheck.stories.tsx"
+      ],
+      "contract": "The server holds the choice, the approved words, the waiting check and the checks sent. An open check survives refreshes. A higher setting is held until changed words are approved.",
+      "disposition": "store-held"
+    },
+    {
       "name": "An open run of checks",
       "owner": "DRC-4825",
       "oracles": [

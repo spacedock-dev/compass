@@ -15,6 +15,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    auto_steer_store,
     claude_data,
     events,
     harness_prompts,
@@ -5302,6 +5303,15 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
             store_patch(TASKS_DIR=str(Path(self.tmp.name) / "no-tasks")),
         ):
             return collect_claude(now, 24, False)[0]
+
+    def test_a_stop_compass_answered_with_a_note_does_not_end_the_turn(self) -> None:
+        stop = self.STOP
+        with mock.patch.object(auto_steer_store, "kept_going", return_value=True) as asked:
+            row = self.row_at(stop + 2, _turn_records(stop))
+        self.assertEqual(("working", None), (row["state"], row["turn_end_at"]))
+        self.assertEqual(TURN_SID, asked.call_args.args[1])
+        self.assertEqual(stop, asked.call_args.kwargs["stop"])
+        self.assertAlmostEqual(stop - 0.2, asked.call_args.kwargs["after"], places=3)
 
     def press(self, row: dict[str, Any], now: float) -> Any:
         from compass_runtime import reading_ledger  # noqa: PLC0415 - the press reads the row

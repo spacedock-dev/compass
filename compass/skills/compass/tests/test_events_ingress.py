@@ -884,6 +884,8 @@ class CodexAdapterTest(unittest.TestCase):
             expected = [f'{launch} "{skill}/event_hook.py" {harness}']
             if event == "SessionStart":
                 expected.append(f'{launch} "{skill}/plan_summary_hook.py"')
+            if harness == "claude" and event in ("Stop", "SessionEnd"):
+                expected.append(f'{launch} "{skill}/auto_steer_hook.py"')
             with self.subTest(event=event):
                 self.assertEqual(expected, commands)
 

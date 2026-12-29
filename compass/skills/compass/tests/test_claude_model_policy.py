@@ -18,7 +18,7 @@ from .support import make_config
 
 class ClaudeModelsHaveAnExplicitBaseline(unittest.TestCase):
     def test_the_default_request_is_sonnet_five_point_five(self) -> None:
-        self.assertEqual("claude-sonnet-5-5", make_config().claude_reading_model)
+        self.assertEqual("claude-sonnet-5-6", make_config().claude_reading_model)
 
     def test_explicit_baseline_and_higher_families_are_admitted(self) -> None:
         for value in (
@@ -181,7 +181,7 @@ class ConfigurationAndDisclosureSelectTheSameModel(unittest.TestCase):
 
     def test_default_and_fallback_claude_disclosures_name_the_selected_model(self) -> None:
         default = reading_route.resolve("claude", binary_resolver=lambda name: f"/synthetic/{name}")
-        self.assertIn("using claude-sonnet-5-5, spending your capacity", default["disclosure"])
+        self.assertIn("using claude-sonnet-5-6, spending your capacity", default["disclosure"])
         cfg = dataclasses.replace(make_config(), claude_reading_model="claude-opus-5")
         fallback = reading_route.resolve(
             "codex",

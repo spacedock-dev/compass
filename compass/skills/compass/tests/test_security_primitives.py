@@ -993,6 +993,7 @@ class SecurityPrimitivesTest(unittest.TestCase):
             "notify_hook.py",
             "event_hook.py",
             "plan_summary_hook.py",
+            "auto_steer_hook.py",
             "mcp_server.py",
             "statusline_hook.py",
             "agy_hook.py",

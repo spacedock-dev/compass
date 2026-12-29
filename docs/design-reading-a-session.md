@@ -511,6 +511,33 @@ evidence and the board's saved file-based states. This lets it work with the boa
 [SECURITY.md](../SECURITY.md#what-can-reach-into-a-session) lists the fields, their destinations
 and the off switch.
 
+### Amended 2026-12-29 (owner): a goal check, with permission
+
+The owner ruled that Compass may write into a session the reader gave it permission for. The first
+use is the goal check, and it is narrow:
+
+- **Permission is for one session and exact words.** Turning it on approves the saved goal as shown.
+  Any later difference sends nothing until the reader approves again.
+- **Only those words.** The note is fixed text around the approved goal and its lines, signed by
+  Compass. No model writes any of it, and nothing from another session goes in.
+- **A routine check, never a judgement.** It comes when the agent pauses and does not say how the work
+  is going. No level, departure or correction is sent. Compass was wrong about too many real stops for
+  an automatic note to say something is off.
+- **A check may prompt ordinary work on an approved line.** In a trial the agent had stopped to ask for
+  the word, and the check stood in for it; the owner accepted that. It never stands in for a yes to
+  deleting, publishing, sending or spending: the note tells the agent to leave that step undone, report
+  the line as Still open and ask. That is an instruction the agent reads. Compass cannot enforce it.
+- **The message to copy is a main path.** Compass cannot reach an agent that has already stopped, so
+  the reader sends the same request in their own words, and the answer stays in the session.
+- **The answers are the agent's claims.** They are shown as what the agent said, and no reading, level
+  or evidence uses them.
+
+This meets the reopening conditions in [DEC-25](#dec-25-a-correction-stays-yours-to-copy) for this use
+alone: Claude Code's Stop hook is a measured transport bound to one session, and the session was shown
+receiving the note and acting on it. Limits, records and gaps are in
+[Goal checks](security/goal-checks.md). The page's part is in
+[the card ruling](design-calm-compass.md#goal-check-owner-ruling-2026-12-29).
+
 ### Owner amendment on 2026-12-12 for a draft in a host app
 
 A reader can press Put in composer to insert a correction into a host app's composer.
@@ -2749,7 +2776,7 @@ and the fact that they are CLI restrictions rather than an OS sandbox, are in
 ### Amended 2026-10-05: selected Claude model keeps the Sonnet baseline
 
 The owner replaced the single Sonnet 5 pin with a baseline policy. The selected explicit model
-must meet the Sonnet 5 floor; the default request is Sonnet 5.5. Configuration, the published
+must meet the Sonnet 5 floor; the default request was Sonnet 5.5 until 2026-12-29, when the owner raised it to Sonnet 5.6. Configuration, the published
 route, the command and the reading stamp name that same selection. An unavailable selection
 fails without retrying another model. [docs/security/readings.md](security/readings.md#amended-2026-10-05-claude-reading-model-baseline)
 owns admission, provenance and the limit of the text-only model receipt. This opens no measured
@@ -7466,6 +7493,12 @@ nothing is typed into a terminal, and `send-keys` contradicts that.
 stand unchanged: a measured, session-bound transport; acceptance by the receiving session shown
 working; and evidence that pasting by hand is not enough.
 
+### Amended 2026-12-29 (owner): a goal check is not a correction
+
+Compass may now send the reader's own approved goal words into a session, as a
+[goal check](#amended-2026-12-29-owner-a-goal-check-with-permission). A correction still says what
+Compass thinks went wrong, so it stays the reader's to copy.
+
 ### Amended 2026-11-08 (owner): the correction guard is a presentation guard
 
 On 2026-11-08, the owner accepted the recommendation to keep the documented local-process trust
@@ -11155,7 +11188,7 @@ preference to today's route would silently change the next reading on another ro
 
 The policy measures the assembled UTF-8 prompt and explicit system prompt. Its extended path
 recognizes only direct Claude routes with the exact IDs `claude-sonnet-5`, `claude-sonnet-5-5`,
-`claude-opus-5` and `claude-opus-5-5`. It starts with a 1,000,000-token window and a 2 MiB byte
+`claude-sonnet-5-6`, `claude-opus-5` and `claude-opus-5-5`. It starts with a 1,000,000-token window and a 2 MiB byte
 ceiling. The [model overview](https://platform.claude.com/docs/en/models/overview) and
 [Claude Code context documentation](https://code.claude.com/docs/en/model-config#extended-context)
 are the external basis, not evidence of account access. Unknown IDs, remapped models, gateways,

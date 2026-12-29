@@ -43,6 +43,7 @@ from compass_runtime import (
     observation,
     reading_policy,
     summary_store,
+    terminal_auto_steer,
     terminal_client,
     terminal_dispatch,
     unasked,
@@ -318,8 +319,10 @@ def refuse_footer_with_other_options(
 
     It reaches no dashboard, so it cannot also serve, stop or report one.
     """
-    if args.monitor or args.off:
-        parser.error("--monitor stands alone or with --off, --session and --no-update-check")
+    if args.monitor or args.auto_steer or args.off:
+        parser.error(
+            "--monitor and --auto-steer stand alone or with --off, --session and --no-update-check"
+        )
     if args.update or args.again or args.summaries or args.summary:
         parser.error("--update and --again need --summary; --summaries accepts off only")
     if args.clear or args.adopt:
@@ -443,7 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
                 # Not a string: argparse checks a string `const` against `choices` and refuses it.
                 const=True,
                 choices=operation.choices,
-                metavar=operation.choices[0],
+                metavar="|".join(operation.choices),
                 help=operation.help,
             )
         else:
@@ -490,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=claude_reading_model_arg,
         default=runtime_config.CLAUDE_READING_DEFAULT_MODEL,
         help=(
-            "explicit Claude reading model; Sonnet/Opus generation 5 or later (default Sonnet 5.5)"
+            "explicit Claude reading model; Sonnet/Opus generation 5 or later (default Sonnet 5.6)"
         ),
     )
     parser.add_argument(
@@ -1298,7 +1301,7 @@ def _plan_slice(
     return 0
 
 
-def run_client_operation(args: argparse.Namespace, argv: Sequence[str]) -> int | None:  # noqa: PLR0912 - one dispatch per operation
+def run_client_operation(args: argparse.Namespace, argv: Sequence[str]) -> int | None:  # noqa: PLR0912, PLR0915 - one dispatch per operation
     """The operations the terminal client owns, when `args` named one; None to carry on.
 
     These reads beside other options honor only `--port` (and `--project` and `--drift` their
@@ -1324,6 +1327,18 @@ def run_client_operation(args: argparse.Namespace, argv: Sequence[str]) -> int |
             build_parser().error("--monitor accepts --off, --session and server startup options")
         return terminal_client.run_monitor(
             off=off, session=session, no_update_check=args.no_update_check, **startup
+        )
+    if args.auto_steer:
+        claimed, off, session, choice = terminal_auto_steer.parse(
+            [arg for arg in argv if arg != "--no-update-check"]
+        )
+        if not claimed:
+            build_parser().error(
+                "--auto-steer accepts ask, finish, keep, now or cancel, --off, --session "
+                "and server startup options"
+            )
+        return terminal_auto_steer.run(
+            off=off, session=session, choice=choice, no_update_check=args.no_update_check, **startup
         )
     if args.summary or args.summaries:
         remaining = [arg for arg in argv if arg != "--no-update-check"]

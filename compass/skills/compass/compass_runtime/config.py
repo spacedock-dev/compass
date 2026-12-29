@@ -113,7 +113,7 @@ def remove_state_file(path: str) -> bool:
     return True
 
 
-CLAUDE_READING_DEFAULT_MODEL: Final = "claude-sonnet-5-5"
+CLAUDE_READING_DEFAULT_MODEL: Final = "claude-sonnet-5-6"
 CLAUDE_READING_MODEL_POLICY: Final = "sonnet-5-floor-v1"
 _CLAUDE_READING_ID = re.compile(
     r"claude-(sonnet|opus)-([1-9][0-9]?)(?:-([1-9][0-9]?))?(?:-([0-9]{8}))?"

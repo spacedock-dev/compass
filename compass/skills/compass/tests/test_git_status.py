@@ -83,6 +83,7 @@ _SHIPPED_SIBLINGS: tuple[str, ...] = (
     "statusline_hook.py",
     "mcp_server.py",
     "plan_summary_hook.py",
+    "auto_steer_hook.py",
 )
 
 # Anything shipped here that can put a program on the CPU, plus `runner`: the

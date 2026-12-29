@@ -13,6 +13,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import (
+    auto_steer_store,
     claude_data,
     harness_prompts,
     helper_states,
@@ -1400,6 +1401,13 @@ def collect(
             blocked=session_state == "needs_input"
             or bool(pending_members or subagents or work_in_flight_until),
         )
+        if turn_end_at is not None and auto_steer_store.kept_going(
+            config.state_home,
+            os.path.basename(transcript or "").removesuffix(".jsonl"),
+            after=(info or {}).get("last_conversation_ts") or 0,
+            stop=turn_end_at,
+        ):
+            turn_end_at = None
         if turn_end_at is not None:
             # Settled as a hook Stop settles through the idle overlay: the turn
             # finished, so the stop record's own write does not keep the row

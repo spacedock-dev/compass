@@ -43,6 +43,11 @@ ACCEPTS: Final[dict[str, tuple[str, ...]]] = {
     "summary update": ("summary update",),
     "summary again": ("summary again",),
     "monitor on": ("monitor on",),
+    "auto-steer on": ("auto-steer on",),
+    "auto-steer ask": ("auto-steer ask",),
+    "auto-steer finish": ("auto-steer finish",),
+    "auto-steer keep": ("auto-steer keep",),
+    "auto-steer now": ("auto-steer now",),
     "drift": ("drift", "drift again"),
     "drift again": ("drift again",),
 }

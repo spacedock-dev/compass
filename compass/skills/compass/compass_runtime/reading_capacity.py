@@ -22,7 +22,13 @@ DOCUMENTED_WINDOW: Final = 1_000_000
 # https://platform.claude.com/docs/en/models/overview
 # https://code.claude.com/docs/en/model-config#extended-context
 _KNOWN_MODELS: Final = frozenset(
-    ("claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5", "claude-opus-5-5")
+    (
+        "claude-sonnet-5",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5",
+        "claude-opus-5-5",
+    )
 )
 
 

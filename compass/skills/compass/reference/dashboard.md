@@ -322,6 +322,40 @@ Sessions, under the same focus and modifier rules. Inside a tripwire draft it ca
 MCP tools appear under the service being called rather than their wire name, for example
 `GitHub · list issues`. The full recorded string remains available in the row tooltip.
 
+### Goal check
+
+A live Claude Code session's page has a **Goal check** card, under Is it on track?. Compass asks the
+agent to go through your saved goal, finish what it can and tell you what is still open. It is off until
+you turn it on, which approves the exact words shown. If they change, nothing is sent until you press
+**Approve these words**.
+
+The session needs the Compass plugin, because its hook is what hands the agent a check. A session started
+before the plugin was installed or brought up to date can't receive one, and the card says so once the agent has paused. The
+same goes for a Compass started with `--no-events`. You can still copy the message and send it yourself.
+
+- **Check the goal now** waits for the agent's next pause, for up to 12 hours. **Cancel** drops it.
+- If the agent has already stopped, the card gives you a message to send it, and says so if a check you
+  asked for did not go in. That check has ended, so it will not arrive later as well. The answer is then in the session, not on the card.
+- **When Compass checks** has three choices: Only when I ask, At the finish and Keep checking. One line
+  under them can say why the last pause got no check: something or a helper was still running, the agent
+  asked you something, Compass didn't answer in time, it saw no file change it recognised, or there was
+  too little new work. Work done only through shell commands or connected
+  services does not count as new work, unless it commits, pushes, merges or opens a pull request.
+- **Checks sent** shows each check, its exact words and what the agent said for each line. That is the
+  agent's own claim. Compass did not check it. The answer appears once the agent gives its list, or once you
+  write to it again. Two checks in a row marked **Not useful** turn the choice
+  down one step.
+
+If a press isn't saved, a line under it says so, and the switch or choice goes back to what is saved.
+After the session ends, the card keeps the goal and the checks sent. With no checks sent, there is no
+card.
+
+A check is not a yes from you. It tells the agent that if a step would delete, publish, send or spend
+something, and you have not already said yes to that step, it must leave it undone, report the line as
+Still open and ask. That is an instruction to the agent, and it can be missed: Claude Code's own
+permissions decide what the agent can do. If Claude Code is force-quit while a check waits, resuming that
+session within 12 hours can still deliver it, so press Cancel first.
+
 ### Settings
 
 In Settings, AI use has Pause all AI use and Resume AI use. The session's AI use and privacy tab

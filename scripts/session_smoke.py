@@ -48,6 +48,8 @@ FREE_ARGUMENTS = frozenset(
         ("--sessions",),
         ("--sessions", "waiting"),
         ("--monitor", "--off"),
+        ("--auto-steer", "--off"),
+        ("--auto-steer", "cancel"),
         ("--pause-model-calls",),
         ("--summaries", "off"),
     }

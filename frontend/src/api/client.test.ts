@@ -172,6 +172,20 @@ describe('GET /api/project-context', () => {
 });
 
 describe('POST adapters', () => {
+  it('sends one goal check press with the exact session and nothing it was not asked for', async () => {
+    const { fetch, calls } = recorder(() => json({ ok: true }));
+    const client = createApiClient({ fetch });
+    await client.getGoalCheck({ harness: 'claude', sid: 'a&b' });
+    await client.postGoalCheck({ harness: 'claude', sid: 's' }, { note: '1', not_useful: true });
+    expect(calls[0]?.url).toBe('/api/auto-steer?harness=claude&sid=a%26b');
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
+      harness: 'claude',
+      sid: 's',
+      note: '1',
+      not_useful: true,
+    });
+  });
+
   it('sends JSON once and never retries a failed action', async () => {
     const failing = recorder(() => {
       throw new TypeError('network down');
@@ -221,6 +235,7 @@ describe('POST adapters', () => {
     await client.postSummaryCancel(identity);
     await client.postSummaryDelete(identity);
     await client.postLiveMonitor({ ...identity, action: 'start', tab_id: 't', observer_model: 1 });
+    await client.postGoalCheck(identity, { check: true });
     expect(calls.map((call) => call.url)).toEqual([
       '/api/direction',
       '/api/reading',
@@ -235,6 +250,7 @@ describe('POST adapters', () => {
       '/api/summary/cancel',
       '/api/summary/delete',
       '/api/live-monitor',
+      '/api/auto-steer',
     ]);
     expect(calls.every((call) => call.init?.method === 'POST')).toBe(true);
   });
@@ -425,6 +441,7 @@ describe('no adapter ever retries an action', () => {
       postSummaryDelete: (c) => c.postSummaryDelete(identity),
       postLiveMonitor: (c) =>
         c.postLiveMonitor({ ...identity, action: 'beat', tab_id: 't', visible: true }),
+      postGoalCheck: (c) => c.postGoalCheck(identity, { check: true }),
       postSettings: (c) => c.postSettings({ values: { analyze_listed_checks: null } }),
       focus: (c) => c.focus({ identity, capability: 'cap' }),
     };

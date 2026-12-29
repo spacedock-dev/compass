@@ -661,8 +661,8 @@ The ask lane states:
 - `claude_data._written_files` reads one field of the four Claude write tools in
   `claude_data.WRITE_TOOLS` (`Write`, `Edit`, `MultiEdit` and `NotebookEdit`): the `file_path` or
   `notebook_path` the call names, kept only when it is an absolute path. Nothing else of the input
-  is read, including what was written. The join also reads the `is_error` flag of the call's
-  result, so a refused or failed edit is dropped. Each path becomes
+  is read, including what was written. The join's only other read is the `is_error` flag of the
+  call's result, so a refused or failed edit is dropped. Each path becomes
   its folder, at most four per session, held in memory for the Work map's [session join](work-map.md#plan-session-join) and never published,
   logged or sent.
 - `codex_transcripts._valid_codex_shell_body` reads Codex call `input` and `arguments` to validate
@@ -731,8 +731,8 @@ The operator-cockpit prototype also reads dispatch evidence:
   It matches spawn and follow-up messages locally.
   [Codex output limits](readings.md#tool-output-in-a-codex-reading).
 
-These reads run no command. In total, nineteen expressions in `compass_runtime`
-reach an input payload. `test_documentation` checks the counts and modules.
+These run no command. In total, twenty-one expressions in `compass_runtime`
+reach an input payload. `test_documentation` checks counts and modules.
 The eighth reads [Claude Code checks](readings.md#tool-output-in-a-claude-code-reading).
 The ninth reads Codex commands, counting command item fields including every output field
 separately from `input` and `arguments`. The tenth
@@ -748,22 +748,22 @@ against the same directory binding. Work accounting
 checks the effective command summary, so a hook-substituted command cannot inherit the original
 launcher's exemption. Other commands and child calls remain work.
 
-It counts two reads of the Claude Code command collected in `session_source`. One checks whether a
-hook changed a pending command. The other, `session_source._outline_input`, hashes the effective
-command apart from the rest of the call, to compare a later rewrite. The outline checkpoint keeps
-the digest and line locations, not the command text.
+[Goal checks](goal-checks.md) make two in `auto_steer_rule`. Two read a Claude Code command collected
+in `session_source`. One checks whether a hook changed a pending command. The other,
+`session_source._outline_input`, hashes the effective command apart from the rest of the call, to
+compare a later rewrite. The outline checkpoint keeps the digest and line locations, not the
+command.
 
-The prototype has no additional switch that disables just these dispatch reads.
+The prototype has no switch for just these dispatch reads.
 
-The inventory also counts unrelated keys with the same spelling so new reads cannot hide behind
-them. Long coordinator, worker, reconciliation and diagnostic `input` fields are closed call
-measurements, not tool payloads. `analyze_capacity.observe` checks model invocation on that same
+It counts unrelated keys spelled the same, so new reads cannot hide. Long coordinator, worker,
+reconciliation and diagnostic `input` fields are closed call measurements, not tool payloads. `analyze_capacity.observe` checks model invocation on that same
 closed progress check measurement. `reading_final_call` reads the saved revision's legacy `output`
 line. `reading_ci_acquire` handles stdout/stderr streams of Compass's supervised CI commands;
 the existing `ci_read` owner parses those responses. None is an additional native tool-input
 or tool-output interpretation.
 
-A shape match is a different kind of read. The hook makes it inside the operator's own harness
+A shape match differs. The hook makes it inside the operator's own harness
 process, on a payload that process already has, and keeps a verdict, not a summary. It changes
 nothing the server or the collectors read from a transcript, and adds no disk store, path or
 subprocess.
@@ -795,7 +795,7 @@ output, copied substring, path, file content or free-text explanation enters thi
 Fixed labels can share characters with an input; nothing is copied from it.
 
 Matching has a nominal 5 ms wait in a daemon thread, bounded input and no worker I/O. Late
-results are discarded. Startup, scheduling and transport take separate time,
+results are discarded. This is best effort: startup, scheduling and transport take separate time,
 so neither 5 ms nor the tests' 250 ms process containment is a universal real-time guarantee.
 Tests run forced sleep and pure-Python spin through the actual hook process. A GIL-held regex
 fails that containment, so none is used.
