@@ -466,4 +466,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "6d4fd5aa9b35c86cb39f4d132556690abb220836f685aaf4f1dde071f66d3b63": (
         "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
     ),
+    # the helper roster keeps a helper in an open tool call among the live ones; only the Claude
+    # Code collector calls cap_subagents_roster, and no Codex case derivation does
+    "8d4dbc7bc149da95faf42b0e69947412eddd29bd7c3c884b014085a9ea52d91e": (
+        "a28c60b606dc23f5357052c467e640780709f1cc731f6f03cff4df5f56d49d2b"
+    ),
+    "7cea78a048ac90d32585ac4aa9c8b969b2553662ea08169a4526c664c5ce0d2f": (
+        "3ddfeb1504e0db6913e1620277c3cec166391d069ceaad90df34afb9b70fa0e9"
+    ),
+    "b541a8d76084a2ff3077d991acad5b77b3745101315dad468e62c76a1610865a": (
+        "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
+    ),
 }

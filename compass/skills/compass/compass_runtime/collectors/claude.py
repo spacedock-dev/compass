@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from compass_runtime import (
     claude_data,
     harness_prompts,
+    helper_states,
     notifications,
     press_checks,
     session_goals,
@@ -358,10 +359,14 @@ def published_agent(
     started_at: float | None,
     active: bool | None,
     parent: str | None,
+    doing: tuple[str | None, float | None] = (None, None),
 ) -> dict[str, Any]:
     """One element of the published ``subagents[]`` list.
 
-    Both new keys are declared for every element rather than added where they
+    ``doing`` is `helper_states.helper_state`'s answer and the time it dates from, published as
+    ``state`` and ``state_at``. ``active`` stays the freshness reading its present readers use.
+
+    Every key is declared for every element rather than added where they
     happen to be known, which is DRC-4223's rule for widening this element:
     always present, null meaning not measured.
     """
@@ -379,6 +384,8 @@ def published_agent(
         "started_at": started_at,
         "active": active,
         "parent": redaction_rows.redact_clip(parent, 70) if parent else None,
+        "state": doing[0],
+        "state_at": doing[1],
     }
 
 
@@ -432,6 +439,11 @@ def load_subagents(
                 "model": (models or {}).get(fp),
                 "started_at": claude_data.transcript_started_at(config, fp, state=state),
                 "active": live,
+                "doing": (None, None)
+                if state is None
+                else helper_states.helper_state(
+                    config, helper_states.read_log(config, state, fp), now, active=live
+                ),
             }
         )
     agents.sort(key=lambda a: -a["mtime"])
@@ -1128,6 +1140,7 @@ def collect(
                 started_at=a["started_at"],
                 active=a["active"],
                 parent=None,
+                doing=a["doing"],
             )
             for a in own_agents
         ]
@@ -1140,6 +1153,14 @@ def collect(
                     started_at=child_started[c.transcript.path],
                     active=child_is_live[c.transcript.path],
                     parent=c.parent,
+                    doing=helper_states.helper_state(
+                        config,
+                        helper_states.read_log(config, state, c.transcript.path),
+                        now,
+                        active=child_is_live[c.transcript.path],
+                        teammate=True,
+                        left=member_flags.get(name) is False,
+                    ),
                 )
             )
             # A teammate's own subagents, flattened onto the roster rather than
@@ -1152,6 +1173,7 @@ def collect(
             for gp, gm in c.transcript.workers:
                 if not runtime_sessions.is_fresh(config, now, gm, window_hours * 3600):
                     continue
+                live = runtime_sessions.is_fresh(config, now, gm, config.working_threshold_sec)
                 roster.append(
                     published_agent(
                         agent_label(gp),
@@ -1159,15 +1181,21 @@ def collect(
                         # grandchild, so None here means not read.
                         model=None,
                         started_at=claude_data.transcript_started_at(config, gp, state=state),
-                        active=runtime_sessions.is_fresh(
-                            config, now, gm, config.working_threshold_sec
-                        ),
+                        active=live,
                         parent=name or None,
+                        doing=helper_states.helper_state(
+                            config, helper_states.read_log(config, state, gp), now, active=live
+                        ),
                     )
                 )
         roster += [
             published_agent(
-                m["label"], model=None, started_at=m["joined"], active=False, parent=None
+                m["label"],
+                model=None,
+                started_at=m["joined"],
+                active=False,
+                parent=None,
+                doing=(helper_states.NOT_STARTED, m["joined"]),
             )
             for m in pending_members
         ]

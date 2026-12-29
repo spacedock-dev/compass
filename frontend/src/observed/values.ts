@@ -181,3 +181,20 @@ export function workingOrder(rows: readonly Row[]): Row[] {
     return byRank !== 0 ? byRank : bySid(left, right);
   });
 }
+
+/* What a helper's own log says it is doing, published for Claude Code alone. A helper without one of these
+   words keeps what `active` can say. */
+const HELPER_STATES = [
+  'working',
+  'tool',
+  'quiet',
+  'finished',
+  'turn_ended',
+  'not_started',
+] as const;
+export type HelperState = (typeof HELPER_STATES)[number];
+
+export function helperState(subagent: unknown): HelperState | null {
+  const state = isRecord(subagent) ? subagent['state'] : undefined;
+  return HELPER_STATES.find((known) => known === state) ?? null;
+}

@@ -674,11 +674,10 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
   JSON-object arguments with a nonblank string `cmd` or `command`, or an integer `session_id`
   excluding Boolean for `write_stdin`. It never executes input or infers commands from JavaScript.
 - `codex_transcripts.codex_plan` reads Codex's `update_plan` payload, in both shapes Codex writes: the
-  `arguments` of a `function_call` and the `input` of a `custom_tool_call`. What is kept is the plan
+  `arguments` of a `function_call` and the `input` of a `custom_tool_call`. It keeps the plan
   steps and their statuses, bounded at `codex_transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
   step's text through `rows.safe_text` and bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
-  160 characters. Codex caps its own plan well below both; the record is untrusted input, so the
-  bound is against a malformed one, not ordinary use.
+  160 characters. Codex's own cap is well below both; these bound a malformed record.
 
 The operator-cockpit prototype also reads dispatch evidence:
 
@@ -701,6 +700,9 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
+- `helper_states.HelperLog` reads a Claude Code helper's log: each call's id, name and time, the
+  task id a `TaskStop` or `KillShell` input names, a result's error flag, opening line and
+  `toolUseResult` task ids, and task notices' ids and status. It publishes a state and its time.
 - `claude_checks.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
   plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
   `MultiEdit` and `NotebookEdit`. For helpers, `claude_checks._HelperStream` reads the
@@ -727,29 +729,28 @@ The operator-cockpit prototype also reads dispatch evidence:
   It matches spawn and follow-up messages locally.
   [Codex output limits](readings.md#tool-output-in-a-codex-reading).
 
-These reads run no command. In total, eighteen expressions in `compass_runtime`
+These reads run no command. In total, nineteen expressions in `compass_runtime`
 reach an input payload. `test_documentation` checks the counts and modules.
 The eighth reads [Claude Code checks](readings.md#tool-output-in-a-claude-code-reading).
 The ninth reads Codex commands, counting command item fields including every output field
 separately from `input` and `arguments`. The tenth
-is that read's one look at a `write_stdin` call's `arguments`, parsed only to ask whether its
-`chars` is empty; nothing of them is kept. The eleventh is its look at an `exec` script's `input`,
-read only to ask whether a `write_stdin` call in it sends anything but an empty `chars`; nothing of
-the script is kept. Every read of a call's `output` is counted the same way.
+parses a `write_stdin` call's `arguments` only to ask whether its `chars` is empty. The eleventh
+reads an `exec` script's `input` only to ask whether a `write_stdin` call in it sends anything but
+an empty `chars`. Neither is kept. Every read of a call's `output` is counted the same way.
 Two expressions in `compass_turns._launcher_ids` inspect a parent Claude `Bash` call's `input`:
-one checks its shape, and one reads its command. They identify only the closed launcher action
+one checks its shape, one reads its command. They identify only the closed launcher action
 whose paths match the isMeta skill companion's `<skill-dir>` tag. The cache keeps call IDs and
-published directories, without retaining tool inputs or reading result text. It executes nothing.
-The same inventory counts both that command read and `compass_turns.launcher_calls`, which
-rechecks an already collected command against the same directory binding. Work accounting also
+published directories, not tool inputs, and reads no result text. It executes nothing.
+The inventory also counts `compass_turns.launcher_calls`, which rechecks a collected command
+against the same directory binding. Work accounting
 checks the effective command summary, so a hook-substituted command cannot inherit the original
 launcher's exemption. Other commands and child calls remain work.
 
-The inventory counts two reads of the Claude Code command already collected in
+The inventory counts two reads of the Claude Code command collected in
 `session_source`. One checks whether a hook changed a pending command. The other,
 `session_source._outline_input`, hashes the effective command separately from the rest of
 the call so a growing outline can compare a later rewrite. The outline checkpoint keeps
-the digest and line locations without keeping the command text.
+the digest and line locations, not the command text.
 
 The prototype has no additional switch that disables just these dispatch reads.
 
@@ -761,10 +762,10 @@ line. `reading_ci_acquire` handles stdout/stderr streams of Compass's supervised
 the existing `ci_read` owner parses those responses. None is an additional native tool-input
 or tool-output interpretation.
 
-A shape match is a different kind of read from those. It happens in the hook, inside
-the operator's own harness process, against a payload that process already has, and what it keeps is
-a verdict rather than a summary. It changes nothing about what the server or the collectors read from
-a transcript, and it adds no disk store, no path and no subprocess.
+A shape match is a different kind of read. The hook makes it inside the operator's own harness
+process, on a payload that process already has, and keeps a verdict, not a summary. It changes
+nothing the server or the collectors read from a transcript, and adds no disk store, path or
+subprocess.
 
 ### The bounds a shape match has to hold to
 

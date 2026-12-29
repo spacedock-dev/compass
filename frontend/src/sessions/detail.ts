@@ -1,5 +1,6 @@
 import { nextNumber } from '../api/bootstrap';
 import {
+  ageSeconds,
   clock,
   durationSince,
   endedAt,
@@ -14,8 +15,9 @@ import {
   type ObservedSession,
   type Row,
 } from '../observed';
-import { standingLoop } from '../observed/values';
+import { helperState, standingLoop, type HelperState } from '../observed/values';
 import { humanTool } from '../observed/toolName';
+import { expandDurationUnits, formatDurationWords } from '../shell/format';
 import { revisionSuperseded } from './rows';
 
 export { humanTool };
@@ -307,24 +309,59 @@ function subagentActivity(subagent: unknown): boolean | null {
   return typeof active === 'boolean' ? active : null;
 }
 
-/* The tile beside a helper in Right now. A helper publishes only `active`: true while its transcript is fresh,
-   false once it has gone quiet past the working threshold, null where the harness reports nothing. No harness
-   records a helper's finish, so false is "not running", never Ended, and gets State not known with its words
-   kept beside it. */
-export function helperTile(live: boolean | null): 'Working' | 'State not known' {
-  return live === true ? 'Working' : 'State not known';
+type HelperReading = Pick<SubagentRow, 'live' | 'state'>;
+
+/* The tile beside a helper in Right now. Ended needs a finish the helper's log recorded. A teammate that ended
+   its turn is Quiet, the word for a turn end, because it may be sent more work. `active` false is only a file
+   that was not written to lately, so on its own it stays State not known. */
+export function helperTile({
+  live,
+  state,
+}: HelperReading): 'Working' | 'Quiet' | 'Ended' | 'State not known' {
+  if (state === 'finished') return 'Ended';
+  if (state === 'turn_ended') return 'Quiet';
+  if (state === 'quiet' || state === 'not_started') return 'State not known';
+  return state !== null || live === true ? 'Working' : 'State not known';
 }
 
-/* The words beside the tile: what the tile cannot say. Working says itself, so only the elapsed time stays. */
-export function helperWords(row: Pick<SubagentRow, 'live' | 'elapsed'>): string {
-  const word =
-    row.live === true ? '' : row.live === false ? 'Not running' : 'Activity not published';
-  return [word, row.elapsed ?? ''].filter(Boolean).join(' · ');
+/* The words beside the tile, as the owner approved them on 2026-12-29. */
+export function helperWords({
+  live,
+  state,
+  since,
+  elapsed,
+}: Pick<SubagentRow, 'live' | 'state' | 'since' | 'elapsed'>): string {
+  switch (state) {
+    case 'finished':
+      return since ? `Finished ${since} ago` : 'Finished';
+    case 'turn_ended':
+      return since ? `Finished its turn ${since} ago` : 'Finished its turn';
+    case 'tool':
+      /* The log's last word, not proof of life: a helper killed mid-call leaves the same record. */
+      return since
+        ? `Busy on one step for ${since}, no result yet`
+        : 'Busy on one step, no result yet';
+    case 'quiet':
+      return since
+        ? `No activity for ${since}, no finish recorded`
+        : 'No recent activity, no finish recorded';
+    case 'not_started':
+      return since ? `Not started, added ${since} ago` : 'Not started';
+    default: {
+      if (state === 'working' || live === true)
+        return elapsed ? `Working for ${expandDurationUnits(elapsed)}` : '';
+      const word = live === false ? 'Not running' : 'Activity not published';
+      return [word, elapsed ?? ''].filter(Boolean).join(' · ');
+    }
+  }
 }
 
 export interface SubagentRow {
   readonly index: number;
   readonly live: boolean | null;
+  readonly state: HelperState | null;
+  /** How long ago `state` began, where the log dated it. */
+  readonly since: string | null;
   readonly name: string;
   readonly parent: string;
   readonly elapsed: string | null;
@@ -350,6 +387,8 @@ export function sessionSubagents(
     rows: subagents.map((subagent, index) => ({
       index,
       live: subagentActivity(subagent),
+      state: helperState(subagent),
+      since: formatDurationWords(ageSeconds(generated, field(subagent, 'state_at'))),
       name: String(field(subagent, 'name') || '').trim(),
       parent: parentOf(subagent),
       elapsed: durationSince(generated, field(subagent, 'started_at')),

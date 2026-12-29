@@ -112,6 +112,19 @@ def location_note(rows: list[Row]) -> str:
     return ". ".join(notes)
 
 
+# observed/values.ts: HELPER_STATES. Named here: this module may not import the collectors' side.
+_BUSY_STATES = frozenset({"working", "tool"})
+_IDLE_STATES = frozenset({"quiet", "finished", "turn_ended", "not_started"})
+
+
+def helper_is_live(agent: Row) -> bool:
+    # project/activity.ts: subagentIsLive
+    state = agent.get("state")
+    if state in _BUSY_STATES:
+        return True
+    return state not in _IDLE_STATES and agent.get("active") is not False
+
+
 def children_of(rows: list[Row], context: Row, generated: float | None) -> list[dict[str, Any]]:
     # project/lanes.ts: delegationLanes; project/recovery.ts: recoveryChildren
     active: list[dict[str, Any]] = []
@@ -122,7 +135,7 @@ def children_of(rows: list[Row], context: Row, generated: float | None) -> list[
             agents = row.get("subagent_hierarchy")
             agents = records(agents if isinstance(agents, list) else row.get("subagents"))
             for agent in agents:
-                if agent.get("active") is False:
+                if not helper_is_live(agent):
                     continue
                 fallback: Row = next(
                     (
