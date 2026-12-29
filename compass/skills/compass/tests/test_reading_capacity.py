@@ -33,7 +33,13 @@ class ReadingCapacityTest(unittest.TestCase):
         return module.assess(prompt, **arguments)
 
     def test_exact_documented_direct_models_allow_two_mib_at_the_boundary(self) -> None:
-        for model in ("claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5", "claude-opus-5-5"):
+        for model in (
+            "claude-sonnet-5",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
+            "claude-opus-5",
+            "claude-opus-5-5",
+        ):
             with self.subTest(model=model):
                 result = self.assess("x" * 2_097_152, model=model)
                 self.assertTrue(result.allowed)
