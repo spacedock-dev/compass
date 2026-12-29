@@ -616,7 +616,7 @@ export const READING_FINISHED = 'The progress check finished. Its result is in I
 
 export const STEER_BY_HAND = 'Raised to you and nowhere else.';
 export const STEER_BY_HAND_WHY =
-  'Compass does not write into a session, so steering is by hand; the steer box in Console states the same rule about notes you write there.';
+  'Compass never sends a departure to the agent on its own, so steering is by hand; the steer box in Console states the same rule about notes you write there.';
 export const DEPARTURE_DEFINITION =
   'A departure is a place the record does not match the words you chose.';
 export const READING_DEFINITION =
@@ -692,7 +692,7 @@ export const steerFrom = (at: string): string =>
   `Built from your saved goal and the reading at ${at}`;
 /* Under the Steer back heading, in the design's words. */
 export const STEER_PURPOSE =
-  'Compass writes a correction for you to paste into the session. It never types into the session itself.';
+  'Compass writes a correction for you to paste into the session. It never sends the correction itself.';
 /* Beside departures Steer back will not carry, so the button is never simply missing (owner, 2026-10-20). The
    rules are unchanged: a reading marked inaccurate, or one of an earlier version of the intent, sets no
    correction. With a failed check still offering one, the line says the departures are left out of it. */

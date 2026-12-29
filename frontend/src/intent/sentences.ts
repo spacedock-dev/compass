@@ -82,7 +82,7 @@ export const ANALYZE_PROMPT_CAP_CHARS = 1_000;
 export const ANALYZE_READS_PROMPT = `A progress check reads at most the first ${ANALYZE_PROMPT_CAP_CHARS.toLocaleString('en-US')} characters of any prompt.`;
 export const EXCERPT_READ_WHOLE = ` · Shown as an excerpt. A progress check can read up to the first ${ANALYZE_PROMPT_CAP_CHARS.toLocaleString('en-US')} characters of the original prompt`;
 export const GOAL_HINT =
-  "Write what should be true when this session is done. Compass checks the session's work against it and never writes into the session.";
+  "Write what should be true when this session is done. Compass checks the session's work against it, and sends it to the agent only if you turn on the goal check.";
 
 /* The ended-session caveat the goal box already carries, repeated where the save is confirmed: a reader who
    saved late read "Saved." and had no sign that Analyze would still read the drafted goal

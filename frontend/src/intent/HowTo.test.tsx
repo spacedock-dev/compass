@@ -117,7 +117,9 @@ describe('the Intent how-to', () => {
       expect(popup.textContent).toContain(
         steer ? 'Steer back: available here.' : 'Steer back: Claude Code and Codex only.',
       );
-      expect(popup.textContent).toContain('Compass never writes into sessions.');
+      expect(popup.textContent).toContain(
+        'Compass sends your goal to the agent only if the goal check is on.',
+      );
       expect(popup.querySelector('[data-next-intent-howto-no-line]')?.textContent).toBe(
         "With no outcome line, Compass reads your goal's end state. A goal too vague to read is refused.",
       );
