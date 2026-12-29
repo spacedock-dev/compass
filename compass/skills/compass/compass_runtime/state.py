@@ -82,6 +82,10 @@ class RuntimeState:
     # `semantic_history.mark_for`'s parse of the history file, keyed by the file's stat; held
     # under `semantic_history_lock`.
     semantic_history_marks: dict[str, Any] = field(default_factory=dict)
+    # The history file's texts that masking left unchanged, so a request's several reads of the
+    # file mask each one once. A text masking changed is never here, and neither is one the file
+    # does not hold: a failed read empties it. Held under `semantic_history_lock`.
+    semantic_history_clean: set[str] = field(default_factory=set, repr=False)
     # Named for the memo it used to guard, and still doing that memo's real job:
     # held across collection so concurrent readers share one filesystem and
     # SQLite scan. The published bytes moved to `snapshot`, which has its own

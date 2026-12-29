@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from compass_runtime import semantic_history
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import rows
 from compass_runtime.state import build_runtime_state
 
 
@@ -839,6 +840,165 @@ class HistoryLineageTest(unittest.TestCase):
             self.update(f"newer-{k}", at=200 + k, now=300)
         self.assertNotIn("mark", self.update("p", at=1, now=300))
         self.assertIsNone(semantic_history.mark_for(self.config, self.state, "p"))
+
+    def test_text_this_run_already_found_clean_is_not_masked_again(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            for _ in range(3):
+                semantic_history.read(self.config, self.state, "p")
+            self.update(at=101)
+        # Project labels are masked each time; no event text is.
+        self.assertEqual({"p"}, {call.args[0] for call in mask.call_args_list} - {"u101"})
+
+    def test_a_credential_added_to_a_history_already_read_is_masked(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        secret = "cfg_ghp_" + "D" * 36
+        for _ in range(2):
+            stored = json.loads(self.path.read_text())
+            stored["projects"]["p"]["events"][0]["summary"] = secret
+            self.path.write_text(json.dumps(stored))
+            shown = semantic_history.read(self.config, self.state, "p")
+            self.assertNotIn("D" * 36, json.dumps(shown))
+            self.assertNotIn("D" * 36, self.path.read_text())
+            # Only text the mask leaves alone is remembered, never a credential.
+            self.assertFalse(any("D" * 36 in text for text in self.state.semantic_history_clean))
+
+    def test_the_clean_text_kept_in_memory_is_what_the_file_holds(self) -> None:
+        self.update()
+        semantic_history.read(self.config, self.state, "p")
+        self.assertTrue(self.state.semantic_history_clean)
+        self.path.write_text('{"v":1,"projects":{}}')
+        semantic_history.read(self.config, self.state, "p")
+        self.assertEqual(set(), self.state.semantic_history_clean)
+
+    def say(self, at: float, summary: str, *, project: str = "p", **options: Any) -> Any:
+        fact = {"fact_id": f"u{at}", "type": "user_message", "summary": summary, "at": at}
+        return semantic_history.update(
+            self.config, self.state, project, {"facts": [fact]}, [], now=at + 5, **options
+        )
+
+    def stored_text(self) -> set[str]:
+        found: set[str] = set()
+        pending = [json.loads(self.path.read_text())]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, str):
+                found.add(value)
+            elif isinstance(value, dict):
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+        return found
+
+    def test_a_history_that_cannot_be_read_leaves_no_text_in_memory(self) -> None:
+        cap = self.config.semantic_history_read_cap_bytes
+        failures: dict[str, Any] = {
+            "deleted": self.path.unlink,
+            "corrupt": lambda: self.path.write_text("{"),
+            "oversize": lambda: self.path.write_bytes(self.path.read_bytes() + b" " * cap),
+            "not a history": lambda: self.path.write_text("[]"),
+            "no projects": lambda: self.path.write_text('{"projects": []}'),
+        }
+        for reader in (semantic_history.read, semantic_history.mark_for):
+            for name, fail in failures.items():
+                with self.subTest(reader=reader.__name__, history=name):
+                    self.say(100, "plain words")
+                    semantic_history.read(self.config, self.state, "p")
+                    self.assertIn("plain words", self.state.semantic_history_clean)
+                    fail()
+                    reader(self.config, self.state, "p")
+                    self.assertEqual(set(), self.state.semantic_history_clean)
+
+    def test_previews_and_failed_saves_leave_no_text_in_memory(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for content in (None, "{"):
+            for persist in (False, True):
+                with (
+                    self.subTest(content=content, persist=persist),
+                    patch.object(semantic_history, "_write", return_value=False),
+                ):
+                    if content is not None:
+                        self.path.write_text(content)
+                    for index in range(3):
+                        shown = self.say(100 + index, f"unsaved {index}", persist=persist)
+                        self.assertEqual(f"unsaved {index}", shown["events"][0]["summary"])
+                        self.assertEqual(set(), self.state.semantic_history_clean)
+
+    def test_an_unsaved_update_leaves_only_the_saved_text_in_memory(self) -> None:
+        self.say(100, "saved words")
+        with patch.object(semantic_history, "_write", return_value=False):
+            self.say(101, "unsaved words")
+        self.say(102, "previewed words", persist=False)
+        self.assertIn("saved words", self.state.semantic_history_clean)
+        self.assertLessEqual(self.state.semantic_history_clean, self.stored_text())
+
+    def test_text_a_save_drops_from_the_history_leaves_memory_too(self) -> None:
+        def prune() -> None:
+            self.say(100 + 2 * semantic_history.HISTORY_WINDOW_SEC, "newer words")
+
+        def join() -> None:
+            with patch.object(semantic_history, "MAX_EVENTS_PER_PROJECT", 1):
+                semantic_history.reconcile_project(self.config, self.state, "p", ("label",))
+
+        for name, save in (("pruned", prune), ("joined", join)):
+            with self.subTest(save=name):
+                self.path.unlink(missing_ok=True)
+                self.say(100, "older words")
+                self.say(101, "label words", project="label")
+                save()
+                self.assertNotIn("older words", self.stored_text())
+                self.assertTrue(self.state.semantic_history_clean)
+                self.assertLessEqual(self.state.semantic_history_clean, self.stored_text())
+
+    def test_text_repeated_in_a_history_is_masked_once_on_its_first_read(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        event = {"summary": "plain words", "fact": {"summary": "plain words"}}
+        self.path.write_text(json.dumps({"v": 1, "projects": {"p": {"events": [event, event]}}}))
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            shown = semantic_history.read(self.config, self.state, "p")
+        self.assertEqual([event, event], shown["events"])
+        self.assertEqual(1, [call.args[0] for call in mask.call_args_list].count("plain words"))
+
+    def test_a_credential_repeated_in_a_history_is_masked_everywhere(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        secret = "cfg_ghp_" + "D" * 36
+        event = {"summary": secret, "fact": {"summary": secret}}
+        self.path.write_text(json.dumps({"v": 1, "projects": {"p": {"events": [event, event]}}}))
+        shown = semantic_history.read(self.config, self.state, "p")
+        saved = self.say(100, secret)
+        for text in (json.dumps(shown), json.dumps(saved), self.path.read_text()):
+            self.assertNotIn("D" * 36, text)
+        self.assertFalse(any("D" * 36 in text for text in self.state.semantic_history_clean))
+
+    def test_text_an_update_saved_is_not_masked_again_by_the_next_reads(self) -> None:
+        self.say(100, "plain words")
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            semantic_history.read(self.config, self.state, "p")
+        self.assertNotIn("plain words", [call.args[0] for call in mask.call_args_list])
+
+    def test_a_save_leaves_in_memory_only_text_the_masks_have_read(self) -> None:
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            lineage = self.say(100, "plain words")["mark"]["lineage"]
+        self.assertIn(lineage, self.stored_text())
+        self.assertIn("plain words", self.state.semantic_history_clean)
+        self.assertLessEqual(
+            self.state.semantic_history_clean, {call.args[0] for call in mask.call_args_list}
+        )
+
+    def test_the_mark_read_back_masks_no_text_already_found_clean(self) -> None:
+        self.say(100, "plain words")
+        semantic_history.read(self.config, self.state, "p")
+        with patch.object(rows, "redact_secrets", wraps=rows.redact_secrets) as mask:
+            self.assertIsNotNone(semantic_history.mark_for(self.config, self.state, "p"))
+        self.assertNotIn("plain words", [call.args[0] for call in mask.call_args_list])
+
+    def test_a_printed_state_shows_no_history_text(self) -> None:
+        self.say(100, "plain words")
+        semantic_history.read(self.config, self.state, "p")
+        self.assertIn("plain words", self.state.semantic_history_clean)
+        self.assertNotIn("plain words", repr(self.state))
 
     @unittest.skipUnless(os.name == "posix", "requires stat change time")
     def test_the_mark_read_back_parses_the_file_only_after_it_changes(self) -> None:
