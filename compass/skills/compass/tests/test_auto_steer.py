@@ -24,6 +24,7 @@ from compass_runtime import (
     records,
     terminal_auto_steer,
     terminal_client,
+    transcript_lookup,
     typed_press,
 )
 
@@ -211,6 +212,22 @@ class PermissionAndCount(AutoSteerCase):
             self.switch(port)
             self.assertEqual(("", "off"), auto_steer.speak(self.application, other))
 
+    def test_a_transcript_that_is_not_this_session_s_is_not_judged(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            other = str(self.path.with_name(SHORT + SID[8:-1] + "9.jsonl"))
+            with mock.patch.object(transcript_lookup, "resolve_transcript") as found:
+                found.return_value = other
+                self.assertEqual(("", "unavailable"), self.speak())
+
+    def test_a_small_piece_of_work_gets_no_note(self) -> None:
+        with (
+            self.board() as port,
+            mock.patch.object(auto_steer_rule, "MIN_CALLS", self.session.calls + 1),
+        ):
+            self.switch(port)
+            self.assertEqual(("", "little-work"), self.speak())
+
     def test_a_person_on_another_harness_is_told_it_is_claude_code_only(self) -> None:
         with self.board() as port:
             answer = self.call(
@@ -364,9 +381,17 @@ class TheStopHook(AutoSteerCase):
         self.addCleanup(admitted.stop)
 
     def test_a_session_nobody_allowed_never_reaches_the_board_or_the_runtime(self) -> None:
-        with mock.patch.object(terminal_client, "post") as post:
+        with mock.patch.object(auto_steer_store.Store, "read") as read:
             self.assertEqual("", self.run_hook())
-        post.assert_not_called()
+        read.assert_not_called()
+
+    def test_a_permitted_session_does_not_ask_the_board_while_work_is_running(self) -> None:
+        with self.board() as port, mock.patch.object(terminal_client, "post") as post:
+            self.switch(port)
+            self.run_hook(background_tasks=[{"id": "1"}])
+            post.assert_not_called()
+            self.run_hook()
+            post.assert_called_once()
 
     def test_the_agent_stops_as_usual_when_the_board_is_down(self) -> None:
         with self.board() as port:
