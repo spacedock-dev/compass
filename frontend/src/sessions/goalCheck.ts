@@ -143,12 +143,16 @@ const EXPLAINED: Readonly<Record<string, Situation['kind']>> = {
 
 /** What to say under a refused press, or nothing when the card's new state already says why. */
 export function refusalLine(
+  asked: GoalCheckRequest,
   { ok, reason = '' }: GoalCheckReceipt,
   state: GoalCheckState | null,
 ): string | null {
   if (ok) return null;
   if (reason === 'press-too-soon') return TOO_SOON;
   if (reason === 'not-waiting') return 'That check may already have gone in.';
+  // A card that is on says this itself; one that stayed off has nowhere else to.
+  if (reason === 'paused' && 'on' in asked && !state?.on)
+    return 'All AI use is paused. Resume it to turn this on.';
   const kind = state?.on ? situationOf(state)?.kind : undefined;
   return kind && EXPLAINED[reason] === kind ? null : NOT_SAVED;
 }

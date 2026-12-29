@@ -144,7 +144,9 @@ function Check({
       ? check.answers
         ? 'The agent answered.'
         : 'The agent has it.'
-      : 'Sent. Compass has not seen it in the session yet.';
+      : ended
+        ? 'Sent. Compass did not see it in the session.'
+        : 'Sent. Compass has not seen it in the session yet.';
   return (
     <li className="flex flex-col gap-2">
       <Collapsible

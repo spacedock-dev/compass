@@ -97,7 +97,8 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
       refocus.current = true;
       setState(next);
     }
-    const text = answer.kind === 'ok' ? refusalLine(answer.body, next) : lostLine(asked, next);
+    const text =
+      answer.kind === 'ok' ? refusalLine(asked, answer.body, next) : lostLine(asked, next);
     if (text) setFailure({ at, text });
     // Saved or not, the choice goes back to what the board holds.
     if ('on' in asked) setHeld(null);

@@ -1108,6 +1108,13 @@ the waiting state included.
   sent stay, with no switch or buttons. A check still opens to show its words. No card is drawn when no
   check was ever sent.
 
+> I also approved the 2 wording changes to the goal check card
+
+* **Turning it on while all AI use is paused** says "All AI use is paused. Resume it to turn this on.",
+  because trying again would not help.
+* **A check never seen before the session ended** says "Sent. Compass did not see it in the session." A
+  live session keeps "Sent. Compass has not seen it in the session yet."
+
 > the goal check card's title, corners, and padding should match the cards around it
 
 * **It looks like its neighbours.** It uses the same shared card and heading as Is it on track?. The

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from '../../stories/drift.scenario';
 import { goalCheckState } from '../../stories/goalCheck.scenario';
 import type { GoalCheckRequest } from '../api/types';
-import { lostLine, parseGoalCheck, situationOf } from './goalCheck';
+import { lostLine, parseGoalCheck, refusalLine, situationOf } from './goalCheck';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -213,6 +213,21 @@ describe('a press that is not saved', () => {
     expect(line.textContent).toBe(NOT_SAVED);
   });
 
+  it('says AI use is paused only when that is why it stayed off', async () => {
+    const PAUSED = 'All AI use is paused. Resume it to turn this on.';
+    const check = script({ on: false, paused: true }, () => ({ reason: 'paused' }));
+    const { region } = await open(check);
+    await press(region.getByRole('switch'));
+    expect(said(region)).toBe(PAUSED);
+    expect(checked(region.getByRole('switch'))).toBe('false');
+    const off = parseGoalCheck(goalCheckState({ on: false, paused: true }));
+    const on = parseGoalCheck(goalCheckState({ paused: true }));
+    const turnOn = { on: true, words: 'w' } as const;
+    expect(refusalLine(turnOn, { ok: false, reason: 'not-saved' }, off)).toBe(NOT_SAVED);
+    expect(refusalLine({ check: true }, { ok: false, reason: 'paused' }, off)).toBe(NOT_SAVED);
+    expect(refusalLine(turnOn, { ok: false, reason: 'paused' }, on)).toBeNull();
+  });
+
   it('adds no line when the card itself now says why', async () => {
     const check = script({}, () => ({ reason: 'paused', state: { paused: true } }));
     const { region } = await open(check);
@@ -247,6 +262,14 @@ describe('after the session has ended', () => {
     expect(region.getByText('0 of 1 reported done')).toBeVisible();
     expect(region.queryByRole('switch')).toBeNull();
     expect(region.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('no longer says a check may still be seen', async () => {
+    const [note] = goalCheckState()['notes'] as Record<string, unknown>[];
+    const unseen = { notes: [{ ...note, state: 'sent', reply: null, agent_says: null }] };
+    const { region } = await open(script(unseen), ended);
+    expect(region.getByText(/^Sent\. Compass did not see it in the session\. Check/)).toBeVisible();
+    expect(region.queryByText(/yet/)).toBeNull();
   });
 
   it('is gone when no check was ever sent', async () => {

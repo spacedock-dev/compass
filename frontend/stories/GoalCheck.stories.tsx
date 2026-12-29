@@ -280,7 +280,7 @@ export const SentNotSeenYet: Story = {
   args: { checks: [{ ...UNANSWERED, state: 'sent' }] },
   play: async ({ canvasElement }) => {
     await expect(
-      within(canvasElement).getByText(/has not seen it in the session yet/),
+      within(canvasElement).getByText(/Sent\. Compass has not seen it in the session yet\./),
     ).toBeVisible();
   },
 };
@@ -409,6 +409,15 @@ export const ASettingThatWasNotSaved: Story = {
   },
 };
 
+const PAUSED = 'All AI use is paused. Resume it to turn this on.';
+export const TurnedOnWhileAiUseIsPaused: Story = {
+  args: { on: false, failure: { at: 'switch', text: PAUSED } },
+  play: async ({ canvasElement }) => {
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await lineUnder(canvasElement, PAUSED, toggle(canvasElement));
+  },
+};
+
 const TOO_SOON = 'You asked less than a minute ago. Try again shortly.';
 export const YouAskedAMomentAgo: Story = {
   args: { failure: { at: 'now', text: TOO_SOON } },
@@ -445,6 +454,16 @@ export const TheSessionHasEnded: Story = {
     await waitFor(() =>
       expect(canvas.getByText(/an automated check, not from the person/)).toBeVisible(),
     );
+  },
+};
+
+export const EndedBeforeTheCheckWasSeen: Story = {
+  args: { ended: true, checks: [{ ...UNANSWERED, state: 'sent' }] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(/Sent\. Compass did not see it in the session\. Check 482913/),
+    ).toBeVisible();
   },
 };
 
