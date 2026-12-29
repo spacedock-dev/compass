@@ -1912,13 +1912,13 @@ export const HelperActivity: Story = {
     /* These helpers publish only `active`, as every harness but Claude Code does. Not running is not a finish,
        so it is State not known with its words kept beside it (owner, 2026-11-24). */
     for (const [name, tile, word] of [
-      ['Review results', 'Working', ''],
+      ['Review results', 'Working', 'Working for 1 minute'],
       ['Read documentation', 'State not known', 'Not running'],
       ['Check types', 'State not known', 'Activity not published'],
     ] as const) {
       const helper = canvas.getByText(name).closest('[data-next-session-subagent]') as HTMLElement;
       await expect(within(helper).getByRole('img', { name: tile })).toBeVisible();
-      if (word) await expect(helper).toHaveTextContent(word);
+      await expect(helper).toHaveTextContent(word);
     }
     await expect(within(helpers).queryByRole('img', { name: 'Ended' })).toBeNull();
   },
@@ -1954,8 +1954,8 @@ export const HelperStates: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('list', { name: 'Helpers (6)' })).toBeVisible();
     for (const [name, tile, words] of [
-      ['Write the guide', 'Working', '30m'],
-      ['Run the test suite', 'Working', 'In a tool call for 2 minutes, no result recorded'],
+      ['Write the guide', 'Working', 'Working for 30 minutes'],
+      ['Run the test suite', 'Working', 'Busy on one step for 2 minutes, no result yet'],
       ['Review results', 'Ended', 'Finished 4 minutes ago'],
       ['Read documentation', 'State not known', 'No activity for 8 minutes, no finish recorded'],
       ['Check types · Release lead', 'Quiet', 'Finished its turn 5 minutes ago'],

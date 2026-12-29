@@ -15,6 +15,7 @@ from unittest import mock
 
 from compass_runtime import (
     entry,
+    helper_states,
     terminal_client,
     terminal_dispatch,
     terminal_project,
@@ -608,6 +609,36 @@ class ProjectTest(unittest.TestCase):
             ["active", "returned"], [child["lifecycle"] for child in brief["children"]]
         )
         self.assertTrue(brief["children"][-1]["stale"])
+
+    def test_a_person_sees_a_helper_minutes_into_a_command_and_not_a_finished_one(self) -> None:
+        payload = recorded("data-terminal-project")
+        row = next(row for row in payload["sessions"] if row["state"] == "working")
+        row["subagent_hierarchy"] = None
+        busy = {helper_states.WORKING, helper_states.TOOL}
+        idle = {
+            helper_states.QUIET,
+            helper_states.FINISHED,
+            helper_states.TURN_ENDED,
+            helper_states.NOT_STARTED,
+        }
+        row["subagents"] = [
+            {"name": f"{state} {active}", "state": state, "active": active}
+            for state in sorted(busy | idle)
+            for active in (True, False)
+        ] + [
+            # A harness that publishes no state, and a word this build does not know.
+            {"name": "plain", "active": True},
+            {"name": "plain stopped", "active": False},
+            {"name": "unmeasured"},
+            {"name": "newer", "state": "crashed", "active": True},
+            {"name": "newer stopped", "state": "crashed", "active": False},
+        ]
+        children = terminal_project.derive(payload, {}, label="terminal-project")["children"]
+        self.assertEqual(
+            {f"{state} {active}" for state in busy for active in (True, False)}
+            | {"plain", "unmeasured", "newer"},
+            {child["worker"] for child in children if child["lifecycle"] == "active"},
+        )
 
     def test_a_persons_peer_words_are_redacted_by_publication_before_the_terminal_prints(
         self,

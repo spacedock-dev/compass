@@ -1492,7 +1492,7 @@ class DocumentVocabularyTest(unittest.TestCase):
             for phrase in (
                 "pressing either starts one check",
                 "no finish recorded",
-                "a tool call",
+                "on one step",
                 "2 other sessions today · 1 working",
             ):
                 with self.subTest(file=relative, phrase=phrase):

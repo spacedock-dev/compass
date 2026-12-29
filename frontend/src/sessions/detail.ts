@@ -15,9 +15,9 @@ import {
   type ObservedSession,
   type Row,
 } from '../observed';
-import { standingLoop } from '../observed/values';
+import { helperState, standingLoop, type HelperState } from '../observed/values';
 import { humanTool } from '../observed/toolName';
-import { formatDurationWords } from '../shell/format';
+import { expandDurationUnits, formatDurationWords } from '../shell/format';
 import { revisionSuperseded } from './rows';
 
 export { humanTool };
@@ -309,23 +309,6 @@ function subagentActivity(subagent: unknown): boolean | null {
   return typeof active === 'boolean' ? active : null;
 }
 
-/* What a helper's own log says it is doing, published for Claude Code alone. A helper without one of these
-   words keeps what `active` can say. */
-const HELPER_STATES = [
-  'working',
-  'tool',
-  'quiet',
-  'finished',
-  'turn_ended',
-  'not_started',
-] as const;
-type HelperState = (typeof HELPER_STATES)[number];
-
-function helperState(subagent: unknown): HelperState | null {
-  const state = field(subagent, 'state');
-  return HELPER_STATES.find((known) => known === state) ?? null;
-}
-
 type HelperReading = Pick<SubagentRow, 'live' | 'state'>;
 
 /* The tile beside a helper in Right now. Ended needs a finish the helper's log recorded. A teammate that ended
@@ -341,7 +324,7 @@ export function helperTile({
   return state !== null || live === true ? 'Working' : 'State not known';
 }
 
-/* The words beside the tile: what the tile cannot say. Working says itself, so only the elapsed time stays. */
+/* The words beside the tile, as the owner approved them on 2026-12-29. */
 export function helperWords({
   live,
   state,
@@ -356,8 +339,8 @@ export function helperWords({
     case 'tool':
       /* The log's last word, not proof of life: a helper killed mid-call leaves the same record. */
       return since
-        ? `In a tool call for ${since}, no result recorded`
-        : 'In a tool call, no result recorded';
+        ? `Busy on one step for ${since}, no result yet`
+        : 'Busy on one step, no result yet';
     case 'quiet':
       return since
         ? `No activity for ${since}, no finish recorded`
@@ -365,8 +348,9 @@ export function helperWords({
     case 'not_started':
       return since ? `Not started, added ${since} ago` : 'Not started';
     default: {
-      const working = state === 'working' || live === true;
-      const word = working ? '' : live === false ? 'Not running' : 'Activity not published';
+      if (state === 'working' || live === true)
+        return elapsed ? `Working for ${expandDurationUnits(elapsed)}` : '';
+      const word = live === false ? 'Not running' : 'Activity not published';
       return [word, elapsed ?? ''].filter(Boolean).join(' · ');
     }
   }

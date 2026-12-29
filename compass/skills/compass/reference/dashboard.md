@@ -231,13 +231,13 @@ name and says what it is doing. For Claude Code, Compass reads this from the hel
 |---|---|---|
 | Finished 4 minutes ago | Ended | The helper's final message, or the result it handed back. It does not say the work succeeded. |
 | Finished its turn 5 minutes ago | Quiet | A teammate's final message. It may be waiting for another one. A teammate its lead then asked to stop keeps these words. |
-| In a tool call for 2 minutes, no result recorded | Working | The last thing logged is a tool call with no result. This does not prove the helper is still running: one killed during a call reads the same for up to 15 minutes. |
+| Busy on one step for 2 minutes, no result yet | Working | The last thing logged is a tool call with no result. This does not prove the helper is still running: one killed during a call reads the same for up to 15 minutes. |
 | No activity for 8 minutes, no finish recorded | State not known | None of these, and nothing written in the last 90 seconds. The helper may be thinking, stopped, waiting on its own background command, or in a call longer than 15 minutes. |
+| Working for 30 minutes | Working | None of these, and something written in the last 90 seconds. The time is since the helper started. |
 | Not started, added 22 minutes ago | State not known | The helper is on the team's list and has no log. |
 
-A helper that wrote in the last 90 seconds and has none of these shows Working and the time since
-it started. A finished helper that is sent more work goes back to Working. Other agents do not
-publish a helper's finish here: their helpers show Working while they run, then State not known
+A finished helper that is sent more work goes back to Working. Other agents do not
+publish a helper's finish here: their helpers show Working for 30 minutes while they run, then State not known
 with the words Not running, or Activity not published. Work can still show Helper finished and the
 return time when Compass pairs a launch with a successful return in the Claude Code or Codex
 record. The next-step and block rows disappear when the session reports its own end. At a glance

@@ -93,7 +93,7 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
   confidence.
 - Right now shows the latest published activity and helpers. Each helper has a small tile:
   Working while it runs, and State not known once it stops. A Claude Code helper also says when
-  it finished, how long it has been in a tool call, or that there is no finish recorded.
+  it finished, how long it has been busy on one step, or that there is no finish recorded.
   The next step and any block disappear when the session reports its end. At a glance shows
   published figures and labels an incomplete entry count "At least".
 - Project links to the project and counts its other sessions that were active today, as in

@@ -134,7 +134,7 @@ describe("a helper's tile in Right now", () => {
       generated,
     )?.rows;
     const words = rows?.map(helperWords) ?? [];
-    expect(words[0]).toMatch(/^\d/);
+    expect(words[0]).toBe('Working for 6 minutes');
     expect(words[1]).toMatch(/^Not running · \d/);
     expect(rows?.map(helperTile)).not.toContain('Ended');
   });
@@ -153,8 +153,8 @@ describe('a Claude Code helper whose log says what it is doing', () => {
     [
       'tool',
       'Working',
-      'In a tool call for 2 minutes, no result recorded',
-      'In a tool call, no result recorded',
+      'Busy on one step for 2 minutes, no result yet',
+      'Busy on one step, no result yet',
     ],
     [
       'quiet',
@@ -170,15 +170,18 @@ describe('a Claude Code helper whose log says what it is doing', () => {
       expect(drawn({ state, active, state_at: generated - 170 }, null)).toEqual([tile, undated]);
     }
   });
-  it('keeps the elapsed time alone for a working helper', () => {
-    expect(
-      drawn({
-        state: 'working',
-        active: true,
-        state_at: generated - 5,
-        started_at: generated - 360,
-      }),
-    ).toEqual(['Working', '6m']);
+  it.each([
+    [1, 'Working for 1 second'],
+    [45, 'Working for 45 seconds'],
+    [60, 'Working for 1 minute'],
+    [1800, 'Working for 30 minutes'],
+    [3600, 'Working for 1 hour'],
+    [5460, 'Working for 1 hour 31 minutes'],
+    [7260, 'Working for 2 hours 1 minute'],
+  ])('says how long a helper %i seconds in has been working', (seconds, words) => {
+    const helper = { state: 'working', active: true, started_at: generated - seconds };
+    expect(drawn(helper)).toEqual(['Working', words]);
+    expect(drawn({ ...helper, started_at: null })).toEqual(['Working', '']);
   });
   it('falls back to active for a state it does not know', () => {
     expect(drawn({ state: 'crashed', active: false })).toEqual(['State not known', 'Not running']);
