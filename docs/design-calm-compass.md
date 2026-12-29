@@ -1108,6 +1108,11 @@ the waiting state included.
   sent stay, with no switch or buttons. A check still opens to show its words. No card is drawn when no
   check was ever sent.
 
+> the goal check card's title, corners, and padding should match the cards around it
+
+* **It looks like its neighbours.** It uses the same shared card and heading as Is it on track?. The
+  words, buttons and order are as first approved.
+
 [DEC-16](design-reading-a-session.md#dec-16-compass-does-not-write-into-a-session) holds the ruling
 that lets Compass write into a session at all, and its limits.
 

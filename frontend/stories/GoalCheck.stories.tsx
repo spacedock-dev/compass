@@ -504,6 +504,25 @@ export const OnTheSessionPage: Story = {
     );
     await expect(above.getBoundingClientRect().left).toBe(card.getBoundingClientRect().left);
     await expect(above.getBoundingClientRect().width).toBe(card.getBoundingClientRect().width);
+    // The owner's words: its title, corners and padding match the cards around it.
+    const look = (panel: HTMLElement, name: string) => {
+      const title = within(panel).getByRole('heading', { level: 2, name });
+      const { fontSize, fontWeight, color } = getComputedStyle(title);
+      const { borderRadius, borderColor, backgroundColor } = getComputedStyle(panel);
+      const inset = title.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+      const top = title.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      return {
+        fontSize,
+        fontWeight,
+        color,
+        borderRadius,
+        borderColor,
+        backgroundColor,
+        inset,
+        top,
+      };
+    };
+    await expect(look(card, 'Goal check')).toEqual(look(above, 'Is it on track?'));
   },
 };
 

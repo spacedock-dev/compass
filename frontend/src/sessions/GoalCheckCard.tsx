@@ -307,10 +307,15 @@ export function GoalCheckCard({
     return (acting ? failure.at : 'switch') === at ? failure.text : null;
   };
   return (
-    <Card as="section" aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+    <Card
+      variant="drift-panel"
+      as="section"
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-4 px-4 pt-4 pb-4"
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={`${id}-title`} className="m-0 text-value font-semibold">
+          <h2 id={`${id}-title`} className="m-0 text-head font-bold text-foreground">
             {GLOSSARY.goalCheck.plain}
           </h2>
           {ended ? null : (
