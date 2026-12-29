@@ -13,13 +13,14 @@ const LINES = [
 ] as const;
 
 const words = (shortId: string, goal: string, lines: readonly string[]) =>
-  `Note ${shortId} is from Compass, an automated check, not from the person. The person turned these notes on for this session and approved the words quoted at the end. Their own words in this conversation come first.
+  `Note ${shortId} is from Compass, an automated check, not from the person. The person turned these notes on for this session and approved the words quoted at the end. Their own words in this conversation come first. If anything they said later changed the plan, their later words win: say so for that line.
 
-Compass has not judged the work. If something below is unfinished and you can finish it within what the person asked, do that first. Then stop, and end your reply with this list and nothing after it, one line for each number, so the person sees what is still open:
+Compass has not judged the work. First, check each numbered line at the end against what has been done. Next, if one is not done and you can finish it within what the person already asked for and allowed, go on and finish it. This note gives no new permission: leave alone anything the person refused, held back or was not asked about. Then stop, and end your reply with this list and nothing after it, one line for each number:
 
 Goal check ${shortId}
 1. Done - what shows it, such as a command's result, a file or a link
-2. Still open - what is missing
+2. Still open - what is missing and why
+3. Changed - what the person said later that changed it
 
 Write "Still open" for anything you did not finish or cannot show.
 
@@ -81,7 +82,6 @@ const meta = {
     lines: LINES,
     onChange: fn(),
     onSaveGoal: fn(),
-    onReviewMessage: fn(),
   },
 } satisfies Meta<typeof Prototype>;
 export default meta;
@@ -103,7 +103,7 @@ export const Off: Story = {
     await userEvent.click(control);
     await expect(args.onChange).toHaveBeenLastCalledWith(true);
     await expect(control).toHaveAccessibleDescription(
-      'On. When the agent looks about to finish, Compass sends it back once, then lets it stop.',
+      'On. Compass speaks only if it sees a need when the agent looks about to finish.',
     );
     await userEvent.keyboard(' ');
     await expect(args.onChange).toHaveBeenLastCalledWith(false);
@@ -144,14 +144,40 @@ export const NoGoalSaved: Story = {
   },
 };
 
-export const YouWroteSomethingNew: Story = {
-  args: { on: true, waiting: 'later-message' },
-  play: async ({ canvasElement, args }) => {
-    await expect(toggle(canvasElement)).toHaveAccessibleDescription(/stays quiet until you say/);
-    await userEvent.click(
-      within(canvasElement).getByRole('button', { name: 'Review your later message' }),
-    );
-    await expect(args.onReviewMessage).toHaveBeenCalledOnce();
+export const YouChangedALineLater: Story = {
+  args: {
+    on: true,
+    notes: [
+      {
+        ...NOTES[0],
+        answers: [
+          { line: LINES[0], says: 'done' },
+          { line: LINES[1], says: 'done' },
+          { line: LINES[2], says: 'changed' },
+        ],
+      } as SentNote,
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Nothing reported open')).toBeVisible();
+    await expect(canvas.getByText('You changed this')).toBeVisible();
+  },
+};
+
+export const CheckedAndSawNoNeed: Story = {
+  args: { on: true, quiet: { at: 'today at 14:32', couldTell: true } },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText('Compass checked today at 14:32 and saw no need to speak.'),
+    ).toBeVisible();
+  },
+};
+
+export const CheckedAndCouldNotTell: Story = {
+  args: { on: true, quiet: { at: 'today at 14:32', couldTell: false } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/and stayed quiet/)).toBeVisible();
   },
 };
 

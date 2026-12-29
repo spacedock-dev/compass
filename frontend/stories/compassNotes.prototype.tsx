@@ -20,7 +20,7 @@ export interface SentNote {
   /** The agent's own answer for each line, once it stopped; never something Compass checked. */
   readonly answers?: readonly {
     readonly line: string;
-    readonly says: 'done' | 'open' | 'unsaid';
+    readonly says: 'done' | 'open' | 'changed' | 'unsaid';
   }[];
 }
 
@@ -36,12 +36,13 @@ export interface CompassNotesProps {
   /** The opening prompt, offered as a goal and never used until the person saves it. */
   readonly draft?: string;
   /** Why Compass would stay quiet although notes are on. */
-  readonly waiting?: 'later-message' | 'paused' | 'words-changed';
+  readonly waiting?: 'paused' | 'words-changed';
+  /** The latest check that ended in silence: when, and whether Compass could tell. */
+  readonly quiet?: { readonly at: string; readonly couldTell: boolean };
   /** The limit that turned notes off. */
   readonly turnedOffBy?: TurnedOffBy;
   readonly onChange: (next: boolean) => void;
   readonly onSaveGoal: () => void;
-  readonly onReviewMessage: () => void;
 }
 
 const OFF: Record<TurnedOffBy, string> = {
@@ -51,7 +52,12 @@ const OFF: Record<TurnedOffBy, string> = {
   'machine-limit': 'Off. Compass has sent 6 notes on this computer in the last hour.',
 };
 
-const SAYS = { done: 'Done', open: 'Still open', unsaid: "The agent didn't say" };
+const SAYS = {
+  done: 'Done',
+  open: 'Still open',
+  changed: 'You changed this',
+  unsaid: "The agent didn't say",
+};
 
 function status({ on, lines, waiting, turnedOffBy }: CompassNotesProps): string {
   if (!lines.length) return 'Save a goal first. Compass only asks about words you saved.';
@@ -60,19 +66,19 @@ function status({ on, lines, waiting, turnedOffBy }: CompassNotesProps): string 
   if (waiting === 'paused') return 'On, but all AI use is paused, so Compass stays quiet.';
   if (waiting === 'words-changed')
     return 'Waiting for you. The saved goal changed after you approved it, so Compass stays quiet.';
-  if (waiting === 'later-message')
-    return 'On, but you wrote to the agent after approving this goal. Compass stays quiet until you say whether the goal changed.';
-  return 'On. When the agent looks about to finish, Compass sends it back once, then lets it stop.';
+  return 'On. Compass speaks only if it sees a need when the agent looks about to finish.';
 }
 
 function Answers({ answers }: { readonly answers: NonNullable<SentNote['answers']> }) {
-  const open = answers.filter((answer) => answer.says !== 'done').length;
+  const open = answers.filter(
+    (answer) => answer.says === 'open' || answer.says === 'unsaid',
+  ).length;
   return (
     <div className="flex flex-col gap-2 rounded-card bg-muted p-4 text-body">
       <p className="m-0 font-semibold">
         {open
           ? `${String(open)} of ${String(answers.length)} not reported done`
-          : 'All reported done'}
+          : 'Nothing reported open'}
       </p>
       <p className="m-0 text-muted-foreground">
         This is what the agent said. Compass did not check it.
@@ -90,8 +96,7 @@ function Answers({ answers }: { readonly answers: NonNullable<SentNote['answers'
 }
 
 export function CompassNotes(props: CompassNotesProps) {
-  const { on, limit, notes, goal, lines, draft, waiting, onChange, onSaveGoal, onReviewMessage } =
-    props;
+  const { on, limit, notes, goal, lines, draft, waiting, onChange, onSaveGoal, quiet } = props;
   const id = useId();
   const ready = lines.length > 0;
   return (
@@ -113,12 +118,6 @@ export function CompassNotes(props: CompassNotesProps) {
           onCheckedChange={onChange}
         />
       </div>
-
-      {waiting === 'later-message' && on ? (
-        <Button type="button" className="self-start" onClick={onReviewMessage}>
-          Review your later message
-        </Button>
-      ) : null}
 
       {ready ? (
         <div className="flex flex-col gap-2">
@@ -163,6 +162,16 @@ export function CompassNotes(props: CompassNotesProps) {
         <h3 className="m-0 text-body font-semibold">
           Notes sent: {notes.length} of {limit}
         </h3>
+        <p className="m-0 text-body text-muted-foreground">
+          At most one for each goal, 10 minutes apart, and {limit} for this session.
+        </p>
+        {quiet ? (
+          <p className="m-0 text-body text-muted-foreground">
+            {quiet.couldTell
+              ? `Compass checked ${quiet.at} and saw no need to speak.`
+              : `Compass checked ${quiet.at}, couldn't tell if a note was needed, and stayed quiet.`}
+          </p>
+        ) : null}
         {notes.length === 0 ? (
           <p className="m-0 text-body text-muted-foreground">
             None yet. Every note Compass sends will be listed here, word for word.
