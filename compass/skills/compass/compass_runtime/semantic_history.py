@@ -146,21 +146,31 @@ def store_path(config: RuntimeConfig) -> str:
     return os.path.join(config.state_home, STORE_NAME)
 
 
-def _redact_history(
-    value: Any, known: AbstractSet[str] = frozenset(), kept: set[str] | None = None
-) -> Any:
-    """`value` with every text masked. A text in `known` is one masking left unchanged before, and
-    each text it leaves unchanged here joins `kept`."""
+def _redact_history(value: Any) -> Any:
     # Nested facts are republished after restart, including records from older writers.
     if isinstance(value, str):
+        return rows.redact_secrets(value)
+    if isinstance(value, list):
+        return [_redact_history(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_history(item) for key, item in value.items()}
+    return value
+
+
+def _redact_remembering(value: Any, known: AbstractSet[str], kept: set[str]) -> Any:
+    """`_redact_history`, masking no text in `known`: the ones masking left unchanged before. Each
+    text it leaves unchanged here joins `kept`.
+
+    Apart from `_redact_history` because a frozen Codex case is derived through that one."""
+    if isinstance(value, str):
         masked = value if value in known else rows.redact_secrets(value)
-        if kept is not None and masked == value:
+        if masked == value:
             kept.add(value)
         return masked
     if isinstance(value, list):
-        return [_redact_history(item, known, kept) for item in value]
+        return [_redact_remembering(item, known, kept) for item in value]
     if isinstance(value, dict):
-        return {key: _redact_history(item, known, kept) for key, item in value.items()}
+        return {key: _redact_remembering(item, known, kept) for key, item in value.items()}
     return value
 
 
@@ -202,7 +212,8 @@ def _read(config: RuntimeConfig, state: RuntimeState | None = None) -> dict[str,
         return {"v": SCHEMA_VERSION, "projects": {}}
     # Masking is most of a read's cost, and one project request reads this file about six times.
     kept: set[str] = set()
-    redacted = dict(_redact_history(value, state.semantic_history_clean if state else kept, kept))
+    known = state.semantic_history_clean if state is not None else kept
+    redacted = dict(_redact_remembering(value, known, kept))
     if state is not None:
         # Replaced, not added to, so it never outgrows the file.
         state.semantic_history_clean = kept
@@ -964,7 +975,7 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
             existing = reconcile_directions(existing, directions)
         _bind_final_output_events([*(existing if isinstance(existing, list) else []), *incoming])
         clean = state.semantic_history_clean
-        merged = _redact_history(
+        merged = _redact_remembering(
             _merge(existing if isinstance(existing, list) else [], incoming), clean, clean
         )
         if isinstance(now, (int, float)):
