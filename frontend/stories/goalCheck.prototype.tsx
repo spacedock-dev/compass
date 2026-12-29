@@ -33,6 +33,7 @@ export interface SentCheck {
 export type Situation =
   | { readonly kind: 'asked'; readonly until: string }
   | { readonly kind: 'lapsed'; readonly until: string }
+  /** Shown once the person presses and the agent turns out to have stopped, never before. */
   | { readonly kind: 'stopped'; readonly message: string }
   | { readonly kind: 'words-changed' }
   | { readonly kind: 'session-limit'; readonly limit: number }

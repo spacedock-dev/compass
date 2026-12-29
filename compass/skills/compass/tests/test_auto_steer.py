@@ -803,7 +803,8 @@ class AskingForACheck(AutoSteerCase):
             self.assertEqual(("", "press-expired"), self.claim(note_id))
 
     def test_a_stopped_session_gets_a_message_to_copy_and_nothing_is_queued(self) -> None:
-        with self.board(state="idle", turn_end_at=1.0) as port:
+        # "working" as well: the row's state lags the recorded finish by a few seconds.
+        with self.board(state="working", turn_end_at=1.0) as port:
             self.switch(port)
             answer = self.press(port)
             self.assertEqual("stopped", answer["reason"])

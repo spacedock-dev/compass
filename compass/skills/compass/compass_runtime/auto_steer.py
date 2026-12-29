@@ -107,9 +107,11 @@ def _machine(application: Any) -> list[float] | None:
 def stopped(row: Mapping[str, Any]) -> bool:
     """Whether the board saw this session finish its turn, so no hook runs until it is written to.
 
-    An idle row with no recorded finish may be a long command, and is not called stopped.
+    The session's own record of the finish decides, and a new prompt withdraws it. The row's state
+    does not: measured, it still says working for up to four seconds after a stop. A row with no
+    recorded finish may be a long command, and is not called stopped.
     """
-    return row.get("state") == "idle" and row.get("turn_end_at") is not None
+    return row.get("turn_end_at") is not None
 
 
 def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[str, Any]:
