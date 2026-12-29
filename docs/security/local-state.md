@@ -1101,19 +1101,19 @@ The card, the browser notification body and the native popup are pixels, and a s
 each of them risks. Local history (`compass-history.json`) carries this text too and applies the
 current filter on reload. Another copy lives in the observer
 sidecar under `~/.compass/observer/`, one JSON file per session holding the derived goal, which is
-the operator's own words. Since goal provenance landed it holds two such lines rather than one: the published
+the operator's own words. It holds two such lines: the published
 `goal` and the pre-model `deterministic_goal` the model arm would otherwise have overwritten. They
-are the same class of text and carry the same risk, so the count changes and nothing else does.
-Both are redacted on the way in like everything else, and the file is
+are the same class of text and carry the same risk. Both are redacted on the way in like everything else, and the file is
 written owner-only through a temp file and a rename, so a reader mid-write sees the old file or the
 new one and neither is ever briefly world-readable. The mode is advisory and Windows ignores it, the
 same caveat the state file and the dismissal store carry.
 
 The prototype's semantic-history store, `~/.compass/semantic-work-history.json`,
-holds the operator's own directive as well as the assistant's answer, it is redacted on the way in
-and again on every read, and it is written owner-only through a temp file and a rename like the
-sidecar above. The Operator-cockpit prototype section has its fields and its deletion behaviour,
-including that `--forget` does not reach it.
+holds the operator's own directive and the assistant's answer. It is redacted on the way in and
+again on every read, except for texts the same filter left unchanged at the last read or save.
+Those stay in memory until the next one. It is written owner-only through a temp file and a rename
+like the sidecar above. The Operator-cockpit prototype section has its fields and deletion
+behaviour; `--forget` does not reach it.
 
 This reduces the exposure and does not close it, and both directions of error are real. A shape list
 covers the formats it was measured against, so a credential in a format nobody has seen goes through

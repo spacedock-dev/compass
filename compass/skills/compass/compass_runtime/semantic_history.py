@@ -16,7 +16,7 @@ from . import reading_wording, records
 from .redaction import patterns, rows
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
     from collections.abc import Set as AbstractSet
 
     from .config import RuntimeConfig
@@ -125,6 +125,7 @@ def mark_for(config: RuntimeConfig, state: RuntimeState, project: str) -> dict[s
         memo = state.semantic_history_marks
         if stamp is None:
             memo.clear()
+            state.semantic_history_clean = set()
             return None
         if memo.get("stamp") != stamp:
             memo.clear()
@@ -158,12 +159,12 @@ def _redact_history(value: Any) -> Any:
 
 
 def _redact_remembering(value: Any, known: AbstractSet[str], kept: set[str]) -> Any:
-    """`_redact_history`, masking no text in `known`: the ones masking left unchanged before. Each
-    text it leaves unchanged here joins `kept`.
+    """`_redact_history`, masking no text in `known` or `kept`: the ones masking left unchanged
+    before, and so far here. Each text it leaves unchanged joins `kept`.
 
     Apart from `_redact_history` because a frozen Codex case is derived through that one."""
     if isinstance(value, str):
-        masked = value if value in known else rows.redact_secrets(value)
+        masked = value if value in known or value in kept else rows.redact_secrets(value)
         if masked == value:
             kept.add(value)
         return masked
@@ -172,6 +173,19 @@ def _redact_remembering(value: Any, known: AbstractSet[str], kept: set[str]) -> 
     if isinstance(value, dict):
         return {key: _redact_remembering(item, known, kept) for key, item in value.items()}
     return value
+
+
+def _texts(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _texts(item)
+
+
+def _remember_saved(state: RuntimeState, payload: dict[str, Any], clean: AbstractSet[str]) -> None:
+    """After a save, hold the texts of `clean` that the file now holds: a save can drop events."""
+    state.semantic_history_clean = {text for text in _texts(payload) if text in clean}
 
 
 def _digest(label: str) -> str:
@@ -198,6 +212,10 @@ def _verified_bucket(bucket: Any, sources: set[tuple[str, str]]) -> bool:
 
 
 def _read(config: RuntimeConfig, state: RuntimeState | None = None) -> dict[str, Any]:
+    known: set[str] = set()
+    if state is not None:
+        # Emptied first, so a read that fails anywhere below leaves no text behind.
+        known, state.semantic_history_clean = state.semantic_history_clean, set()
     try:
         with os.fdopen(
             runtime_io.open_regular(store_path(config), root=str(config.state_home)), "rb"
@@ -212,7 +230,6 @@ def _read(config: RuntimeConfig, state: RuntimeState | None = None) -> dict[str,
         return {"v": SCHEMA_VERSION, "projects": {}}
     # Masking is most of a read's cost, and one project request reads this file about six times.
     kept: set[str] = set()
-    known = state.semantic_history_clean if state is not None else kept
     redacted = dict(_redact_remembering(value, known, kept))
     if state is not None:
         # Replaced, not added to, so it never outgrows the file.
@@ -300,7 +317,8 @@ def reconcile_project(
                 **_next_lineage(prior),
             }
             _fit(payload, config.semantic_history_read_cap_bytes)
-            _write(config, payload)
+            if _write(config, payload):
+                _remember_saved(state, payload, state.semantic_history_clean)
 
 
 def _fit(payload: dict[str, Any], cap: int) -> None:
@@ -974,9 +992,12 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
         if directions and isinstance(existing, list):
             existing = reconcile_directions(existing, directions)
         _bind_final_output_events([*(existing if isinstance(existing, list) else []), *incoming])
-        clean = state.semantic_history_clean
+        # Apart from the state's set until the save lands: a preview or a failed save keeps nothing.
+        found: set[str] = set()
         merged = _redact_remembering(
-            _merge(existing if isinstance(existing, list) else [], incoming), clean, clean
+            _merge(existing if isinstance(existing, list) else [], incoming),
+            state.semantic_history_clean,
+            found,
         )
         if isinstance(now, (int, float)):
             floor = float(now) - HISTORY_WINDOW_SEC
@@ -1015,6 +1036,8 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
             payload["projects"] = {key: projects[key] for key in ranked}
         _fit(payload, config.semantic_history_read_cap_bytes)
         persisted = persist and _write(config, payload)
+        if persisted:
+            _remember_saved(state, payload, state.semantic_history_clean | found)
         # What is on disk now: none when the write failed or the cap evicted this very bucket.
         mark = mark_of(payload, project) if persisted else None
         kept = payload["projects"].get(project)

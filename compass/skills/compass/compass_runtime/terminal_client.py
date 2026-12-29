@@ -1147,10 +1147,19 @@ def read_sessions(port: int, *, timeout: float = LIST_REQUEST_TIMEOUT_SEC) -> di
 
 def _project_failure(error: BaseException) -> str:
     """Which sentence a failed project read earns: no answer in time, a lost one, or a bad one."""
+    import http.client  # noqa: PLC0415 — see `probe`
+
     lost = error.__cause__ if isinstance(error, UnreadableSessionsError) else error
     if not isinstance(lost, DashboardUnreachable):
         return "project_unreadable"
-    return "project_late" if isinstance(lost.__cause__, TimeoutError) else "project_lost"
+    cause = lost.__cause__
+    if isinstance(cause, TimeoutError):
+        return "project_late"
+    # `http.client` raises one family for a reply it cannot parse and for one that ended early.
+    # A hang-up before the status line is both a bad status line and a reset connection.
+    ended = isinstance(cause, (OSError, http.client.IncompleteRead))
+    garbled = isinstance(cause, http.client.HTTPException) and not ended
+    return "project_unreadable" if garbled else "project_lost"
 
 
 @report_blocked_connection

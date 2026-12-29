@@ -6,11 +6,13 @@ import contextlib
 import importlib
 import io
 import json
+import socket
 import subprocess
 import sys
+import threading
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from unittest import mock
 
 from compass_runtime import (
@@ -34,6 +36,33 @@ def recorded(name: str) -> dict[str, Any]:
         (FIXTURES / "client-contract" / (name + ".json")).read_text()
     )["response"]["body"]
     return body
+
+
+class RawReply:
+    """A loopback listener that sends one request these exact bytes and hangs up."""
+
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port: int = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self._answer, daemon=True)
+
+    def _answer(self) -> None:
+        with contextlib.suppress(OSError):
+            connection, _peer = self.listener.accept()
+            with connection:
+                connection.settimeout(5)
+                connection.recv(65536)
+                connection.sendall(self.raw)
+
+    def __enter__(self) -> Self:
+        self.listener.settimeout(5)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.thread.join()
+        self.listener.close()
 
 
 class ProjectTest(unittest.TestCase):
@@ -913,6 +942,112 @@ class ProjectCommandTest(unittest.TestCase):
                     (1, "", f"Compass answered, but {named} could not be read.\n"),
                     self.run_project(fake),
                 )
+
+    def test_a_person_is_told_a_garbled_reply_apart_from_one_cut_off(self) -> None:
+        cases = (
+            (b"private-reply not a status line\r\n\r\n", "project_unreadable"),
+            (b"", "project_lost"),
+            (
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nprivate-reply",
+                "project_lost",
+            ),
+        )
+        real = loopback_transport.exchange
+        for path, named in self.READS:
+            for raw, reason in cases:
+                with (
+                    self.subTest(path=path, raw=raw),
+                    RawReply(raw) as wire,
+                    ClockedDashboard(answers=self.answers(), delays={}) as fake,
+                ):
+                    serve = fake.exchange
+
+                    def answer(
+                        method: str,
+                        port: int,
+                        asked: str,
+                        *args: Any,
+                        broken: str = path,
+                        wire: RawReply = wire,
+                        serve: Any = serve,
+                        **kwargs: Any,
+                    ) -> Any:
+                        if asked == broken:
+                            return real(method, wire.port, asked, *args, **kwargs)
+                        return serve(method, port, asked, *args, **kwargs)
+
+                    with mock.patch.object(loopback_transport, "exchange", answer):
+                        result = self.run_project(fake)
+                    self.assertEqual(
+                        (1, "", terminal_client.sentence(reason, what=named) + "\n"), result
+                    )
+
+    def test_a_person_waits_no_longer_than_the_shared_total_for_three_slow_reads(self) -> None:
+        session, listed, details = (path for path, _named in self.READS)
+        with (
+            mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
+            mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
+            ClockedDashboard(
+                # Each fits the 0.5 a read may take; together they pass the 0.7 all three share.
+                answers=self.answers(),
+                delays={session: 0.3, listed: 0.3, details: 0.2},
+            ) as fake,
+        ):
+            started = fake.now
+            result = self.run_project(fake)
+        late = terminal_client.sentence("project_late", what="this project's details")
+        self.assertEqual((1, "", late + "\n"), result)
+        self.assertAlmostEqual(0.7, fake.now - started)
+
+    def test_a_person_whose_time_is_spent_between_reads_waits_for_no_other_read(self) -> None:
+        paths = [path for path, _named in self.READS]
+        for index, (path, named) in enumerate(self.READS[1:]):
+            with (
+                self.subTest(next_read=path),
+                mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
+                mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
+                ClockedDashboard(answers=self.answers(), delays={}) as fake,
+            ):
+                serve = fake.exchange
+
+                def slow_to_handle(
+                    *args: Any,
+                    last: str = paths[index],
+                    fake: ClockedDashboard = fake,
+                    serve: Any = serve,
+                    **kwargs: Any,
+                ) -> Any:
+                    reply = serve(*args, **kwargs)
+                    if args[2] == last:
+                        fake.now += 1.0
+                    return reply
+
+                with mock.patch.object(loopback_transport, "exchange", slow_to_handle):
+                    result = self.run_project(fake)
+                self.assertEqual(
+                    (1, "", terminal_client.sentence("project_late", what=named) + "\n"), result
+                )
+                self.assertNotIn(("GET", path), fake.requests)
+
+    def test_a_person_with_an_older_dashboard_waits_no_longer_than_the_shared_total(self) -> None:
+        session, listed, details = (path for path, _named in self.READS)
+        answers = self.answers()
+        answers[listed] = (404, {}, b"{}")
+        answers["/api/data"] = (200, {}, json.dumps(recorded("data-terminal-project")).encode())
+        with (
+            mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
+            mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
+            ClockedDashboard(
+                answers=answers, delays={session: 0.4, listed: 0.2, "/api/data": 0.2}
+            ) as fake,
+        ):
+            started = fake.now
+            result = self.run_project(fake)
+        late = terminal_client.sentence("project_late", what="the session list")
+        self.assertEqual((1, "", late + "\n"), result)
+        self.assertAlmostEqual(0.7, fake.now - started)
+        self.assertIn(("GET", "/api/data"), fake.requests)
+        self.assertNotIn(("GET", details), fake.requests)
 
     def test_a_person_gets_no_partial_brief_when_the_project_list_exceeds_its_allowance(
         self,
