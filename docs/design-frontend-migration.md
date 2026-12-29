@@ -1480,8 +1480,12 @@ recorded-side Drift snapshot; the remaining limits and privacy disclosures are s
 On 2026-12-30 five lines stopped saying that Compass never writes into a session, because the
 [goal check](design-reading-a-session.md#amended-2026-12-29-owner-a-goal-check-with-permission) does so
 with permission. The hint under the Goal box, the how-to's limit line and the sample's goal note now say
-Compass sends the goal to the agent only if the goal check is on. They do not say that is the only
-write: the opt-in Work map summary is another. The line under a departure says Compass never sends a
+that, on its own, Compass sends the goal to the agent only with the goal check on. "On its own" has to
+stay, because the goal has other ways in. An agent that runs the `goal`, `drift`, `monitor on` or
+`sessions` action, asked to or not, can read a goal in what it prints, and `sessions` prints other
+sessions' goals too. A person can also paste a correction or the goal check card's message. Nor do the
+lines say the goal check is the only write: the opt-in Work map summary, which uses the plan's own goal,
+is another. The line under a departure says Compass never sends a
 departure to the agent on its own, and Steer back says it never sends the correction itself. Nothing is
 re-recorded: the page tests ask for the new words, and `journey-budget.mjs` and `popover-continuity.mjs`
 were edited to match but not run.

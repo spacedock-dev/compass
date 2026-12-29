@@ -606,7 +606,7 @@ try {
         assert.equal(await isOpen(), true, 'trigger press did not open the how-to');
         assert.match(
           await panel.innerText(),
-          /Compass sends your goal to the agent only if the goal check is on/,
+          /On its own, Compass sends the agent your goal only with Goal check on/,
         );
         assert.match(await panel.innerText(), /Not enough recorded yet/);
         const box = await panel.boundingBox();

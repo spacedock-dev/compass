@@ -248,7 +248,7 @@ try {
       await popup.waitFor();
       assert.match(
         await popup.innerText(),
-        /Compass sends your goal to the agent only if the goal check is on/,
+        /On its own, Compass sends the agent your goal only with Goal check on/,
       );
       await page.keyboard.press('Escape');
       await popup.waitFor({ state: 'hidden' });
