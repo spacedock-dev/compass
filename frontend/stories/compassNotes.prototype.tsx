@@ -11,37 +11,87 @@ import { Switch } from '../src/ui/switch';
 export interface SentNote {
   readonly id: string;
   readonly sentAt: string;
+  /** The first part of the note's ID, which the note itself also carries. */
+  readonly shortId: string;
   readonly goal: string;
   readonly text: string;
+  /** "received" only once Compass finds the note in the session's own record. */
+  readonly state: 'sent' | 'received';
+  /** The agent's own answer for each line, once it stopped; never something Compass checked. */
+  readonly answers?: readonly {
+    readonly line: string;
+    readonly says: 'done' | 'open' | 'unsaid';
+  }[];
 }
+
+export type TurnedOffBy = 'goal-used' | 'too-soon' | 'session-limit' | 'machine-limit';
 
 export interface CompassNotesProps {
   readonly on: boolean;
   readonly limit: number;
   readonly notes: readonly SentNote[];
-  /** The saved goal's lines; empty when nothing is saved. */
+  /** The saved goal and its lines, exactly as approved; no lines when nothing is saved. */
+  readonly goal: string;
   readonly lines: readonly string[];
   /** The opening prompt, offered as a goal and never used until the person saves it. */
   readonly draft?: string;
   /** Why Compass would stay quiet although notes are on. */
-  readonly waiting?: 'later-message' | 'paused';
+  readonly waiting?: 'later-message' | 'paused' | 'words-changed';
+  /** The limit that turned notes off. */
+  readonly turnedOffBy?: TurnedOffBy;
   readonly onChange: (next: boolean) => void;
   readonly onSaveGoal: () => void;
   readonly onReviewMessage: () => void;
 }
 
-function status({ on, limit, notes, lines, waiting }: CompassNotesProps): string {
+const OFF: Record<TurnedOffBy, string> = {
+  'goal-used': 'Off. Compass has already asked about this goal, and it asks once for each goal.',
+  'too-soon': 'Off. The agent stopped again within 10 minutes of the last note.',
+  'session-limit': 'Off. Compass has sent all 3 notes this session can get.',
+  'machine-limit': 'Off. Compass has sent 6 notes on this computer in the last hour.',
+};
+
+const SAYS = { done: 'Done', open: 'Still open', unsaid: "The agent didn't say" };
+
+function status({ on, lines, waiting, turnedOffBy }: CompassNotesProps): string {
   if (!lines.length) return 'Save a goal first. Compass only asks about words you saved.';
+  if (!on && turnedOffBy) return OFF[turnedOffBy];
   if (!on) return 'Off. Compass does not write into this session.';
   if (waiting === 'paused') return 'On, but all AI use is paused, so Compass stays quiet.';
+  if (waiting === 'words-changed')
+    return 'Waiting for you. The saved goal changed after you approved it, so Compass stays quiet.';
   if (waiting === 'later-message')
-    return 'On, but you wrote to the agent after saving this goal. Compass stays quiet until you say whether the goal changed.';
-  if (notes.length >= limit) return `On, but Compass has sent all ${String(limit)} notes.`;
-  return 'On. Compass asks once for each goal, when the agent looks about to finish.';
+    return 'On, but you wrote to the agent after approving this goal. Compass stays quiet until you say whether the goal changed.';
+  return 'On. When the agent looks about to finish, Compass sends it back once, then lets it stop.';
+}
+
+function Answers({ answers }: { readonly answers: NonNullable<SentNote['answers']> }) {
+  const open = answers.filter((answer) => answer.says !== 'done').length;
+  return (
+    <div className="flex flex-col gap-2 rounded-card bg-muted p-4 text-body">
+      <p className="m-0 font-semibold">
+        {open
+          ? `${String(open)} of ${String(answers.length)} not reported done`
+          : 'All reported done'}
+      </p>
+      <p className="m-0 text-muted-foreground">
+        This is what the agent said. Compass did not check it.
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {answers.map((answer) => (
+          <li key={answer.line} className="flex items-baseline justify-between gap-4">
+            <span className="min-w-0">{answer.line}</span>
+            <span className="shrink-0 font-semibold">{SAYS[answer.says]}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function CompassNotes(props: CompassNotesProps) {
-  const { on, limit, notes, lines, draft, waiting, onChange, onSaveGoal, onReviewMessage } = props;
+  const { on, limit, notes, goal, lines, draft, waiting, onChange, onSaveGoal, onReviewMessage } =
+    props;
   const id = useId();
   const ready = lines.length > 0;
   return (
@@ -73,14 +123,23 @@ export function CompassNotes(props: CompassNotesProps) {
       {ready ? (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-body">
-            Compass sends the agent a short note with these lines from your goal. It asks which are
-            done and what shows it. The note says it comes from Compass, not from you.
+            {on && waiting === 'words-changed'
+              ? 'These are the words saved now. Compass sends nothing until you approve them.'
+              : on
+                ? 'You approved these exact words. If anyone changes them, notes pause until you approve the new ones.'
+                : 'Turning this on approves these exact words. Compass sends them to the agent and asks what is still open. The note says it comes from Compass, not from you.'}
           </p>
+          <p className="m-0 text-body font-semibold">{goal}</p>
           <ol className="m-0 flex flex-col gap-1 pl-6 text-body">
             {lines.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ol>
+          {on && waiting === 'words-changed' ? (
+            <Button type="button" className="self-start" onClick={() => onChange(true)}>
+              Approve these words
+            </Button>
+          ) : null}
         </div>
       ) : (
         <Alert variant="notice">
@@ -109,13 +168,19 @@ export function CompassNotes(props: CompassNotesProps) {
             None yet. Every note Compass sends will be listed here, word for word.
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 flex list-none flex-col gap-4 p-0">
             {notes.map((note) => (
-              <li key={note.id}>
+              <li key={note.id} className="flex flex-col gap-2">
                 <Collapsible>
                   <CollapsibleTrigger className="flex min-h-[44px] w-full items-center justify-between gap-2 border-0 bg-transparent p-0 text-start text-body text-foreground font-[family-name:var(--sans)]">
                     <span className="min-w-0">
                       {note.sentAt} · {note.goal}
+                      <span className="block text-muted-foreground">
+                        {note.state === 'received'
+                          ? 'Received by the session.'
+                          : 'Sent. Compass has not seen it in the session yet.'}{' '}
+                        Note {note.shortId}
+                      </span>
                     </span>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
@@ -124,6 +189,7 @@ export function CompassNotes(props: CompassNotesProps) {
                     </p>
                   </CollapsibleContent>
                 </Collapsible>
+                {note.answers ? <Answers answers={note.answers} /> : null}
               </li>
             ))}
           </ul>
