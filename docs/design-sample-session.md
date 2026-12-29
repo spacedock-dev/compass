@@ -696,7 +696,9 @@ On 2026-12-30 the page grew by 23,748 bytes to 2,723,787 bytes compared with mai
 
 On 2026-12-30 the page grew by 2,040 bytes to 2,725,827 bytes compared with main at 5d950b1eb, so each press on the Goal check card says it is being saved until the board answers.
 
-The packaged page may be at most **2,725,827 bytes**.
+On 2026-12-30 the page grew by 1,168 bytes to 2,726,995 bytes compared with main at d36a829ed, so each helper of a Claude Code session says whether it has finished, is in a tool call, is quiet or has not started.
+
+The packaged page may be at most **2,726,995 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

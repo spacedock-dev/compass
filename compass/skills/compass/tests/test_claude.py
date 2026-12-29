@@ -20,6 +20,7 @@ from compass_runtime import (
     events,
     harness_prompts,
     harness_registry,
+    helper_states,
     notifications,
     prompt_words,
     records,
@@ -1103,6 +1104,8 @@ class ClaudeCollectorTest(RuntimeTestCase):
                     "started_at": records.parse_ts(iso),
                     "active": True,
                     "parent": None,
+                    "state": "working",
+                    "state_at": records.parse_ts(iso),
                 }
             ],
             parent["subagents"],
@@ -1174,6 +1177,8 @@ class ClaudeCollectorTest(RuntimeTestCase):
                     "started_at": records.parse_ts(stale_iso),
                     "active": False,
                     "parent": None,
+                    "state": "quiet",
+                    "state_at": records.parse_ts(stale_iso),
                 }
             ],
             parent["subagents"],
@@ -1335,6 +1340,9 @@ class ClaudeCollectorTest(RuntimeTestCase):
                     ),
                     "active": True,
                     "parent": None,
+                    "state": "working",
+                    # No message in this log says when its work began.
+                    "state_at": None,
                 }
             ],
             session["subagents"],
@@ -1764,6 +1772,8 @@ class ClaudeModelTest(RuntimeTestCase):
                     "started_at": records.parse_ts(iso),
                     "active": True,
                     "parent": None,
+                    "state": "working",
+                    "state_at": records.parse_ts(iso),
                 }
             ],
             parent["subagents"],
@@ -1818,6 +1828,9 @@ class ClaudeModelTest(RuntimeTestCase):
                     "started_at": records.parse_ts(iso),
                     "active": True,
                     "parent": None,
+                    "state": "working",
+                    # No message in this log says when its work began.
+                    "state_at": None,
                 }
             ],
             session["subagents"],
@@ -1862,6 +1875,9 @@ class ClaudeModelTest(RuntimeTestCase):
                     "started_at": records.parse_ts(iso),
                     "active": True,
                     "parent": None,
+                    "state": "working",
+                    # No message in this log says when its work began.
+                    "state_at": None,
                 }
             ],
             session["subagents"],
@@ -4303,7 +4319,7 @@ class DispatchedTeammateTest(RuntimeTestCase):
 
         self.assertEqual(few, many, "steady-state head reads must not grow with the roster's size")
 
-    def test_every_published_element_declares_both_new_keys(self) -> None:
+    def test_every_published_element_declares_every_key(self) -> None:
         # DRC-4223's rule for this element: always present, null meaning not
         # measured. A pending member has demonstrably not started, so its
         # liveness is measured False rather than unknown.
@@ -4314,10 +4330,110 @@ class DispatchedTeammateTest(RuntimeTestCase):
             session = self.collect_one(tmp, teams, now)
 
         for agent in session["subagents"]:
-            self.assertEqual({"name", "model", "started_at", "active", "parent"}, set(agent))
+            self.assertEqual(
+                {"name", "model", "started_at", "active", "parent", "state", "state_at"}, set(agent)
+            )
         self.assertEqual(["ensign-pending"], [a["name"] for a in session["subagents"]])
         self.assertIs(False, session["subagents"][0]["active"])
         self.assertIsNone(session["subagents"][0]["parent"])
+
+    def test_each_kind_of_helper_publishes_the_state_its_log_records(self) -> None:
+        now = time.time()
+
+        def log(path: Path, age: float, record: dict[str, Any]) -> None:
+            with path.open("a", encoding="utf-8") as out:
+                out.write(json.dumps({"timestamp": self.stamp(now - age), **record}) + "\n")
+            os.utime(path, (now - age, now - age))
+
+        call: dict[str, Any] = {
+            "type": "assistant",
+            "message": {"id": "m", "content": [{"type": "tool_use", "id": "a", "name": "Bash"}]},
+        }
+        done: dict[str, Any] = {
+            "type": "assistant",
+            "message": {
+                "id": "n",
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "Done."}],
+            },
+        }
+        mate, other = (f"{n * 8}-0000-0000-0000-000000000000" for n in ("b", "c"))
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self.project(tmp, now=now)
+            log(self.own_agent(proj, label="commanding", age=170, now=now), 170, call)
+            log(self.own_agent(proj, label="finished", age=170, now=now), 170, done)
+            log(self.own_agent(proj, label="silent", age=170, now=now), 170, {"type": "user"})
+            for sid, name in ((mate, "ended"), (other, "departed")):
+                self.teammate(
+                    proj, sid=sid, name=name, stamp=self.stamp(now - 170), age=170, now=now
+                )
+            log(proj / f"{mate}.jsonl", 170, done)
+            log(proj / f"{other}.jsonl", 170, call)
+            lenses = proj / mate / "subagents"
+            lenses.mkdir(parents=True)
+            log(lenses / "agent-lens.jsonl", 170, done)
+            teams = self.registry(
+                tmp,
+                [
+                    self.member("departed", (now - 400) * 1000, is_active=False),
+                    self.member("pending", (now - 300) * 1000),
+                ],
+            )
+            session = self.collect_one(tmp, teams, now)
+
+        # `active` alone says one thing of all of them.
+        self.assertEqual({False}, {agent["active"] for agent in session["subagents"]})
+        states = {agent["name"]: agent["state"] for agent in session["subagents"]}
+        self.assertEqual(
+            {
+                "commanding-lens": "tool",
+                "finished-lens": "finished",
+                "silent-lens": "quiet",
+                "ended": "turn_ended",
+                "departed": "quiet",
+                "subagent": "finished",
+                "pending": "not_started",
+            },
+            states,
+        )
+        for agent in session["subagents"]:
+            waited = 300 if agent["name"] == "pending" else 170
+            self.assertAlmostEqual(now - waited, agent["state_at"], delta=0.01)
+
+    def test_one_reading_ceiling_covers_every_helper_on_the_board(self) -> None:
+        now = time.time()
+        done = {
+            "type": "assistant",
+            "timestamp": self.stamp(now - 100),
+            "message": {
+                "id": "n",
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "x" * 5000}],
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self.project(tmp, now=now)
+            for label in ("one", "two", "three"):
+                with self.own_agent(proj, label=label, age=100, now=now).open("a") as out:
+                    out.write(json.dumps(done) + "\n")
+            # A teammate and its own helper draw on the same ceiling.
+            mate = "b" * 8 + "-0000-0000-0000-000000000000"
+            self.teammate(
+                proj, sid=mate, name="mate", stamp=self.stamp(now - 100), age=100, now=now
+            )
+            lenses = proj / mate / "subagents"
+            lenses.mkdir(parents=True)
+            (lenses / "agent-lens.jsonl").write_text(json.dumps(done) + "\n")
+            with mock.patch.object(helper_states, "COLLECTION_READ_BYTES", 7_000):
+                cut = self.collect_one(tmp, None, now)
+            # The next collection goes on to the ones left behind.
+            whole = self.collect_one(tmp, None, now)
+        self.assertNotIn(None, [agent["state"] for agent in whole["subagents"]])
+        self.assertEqual(5, len(cut["subagents"]))
+        read = [agent["state"] for agent in cut["subagents"] if agent["state"]]
+        # The rest are listed with no state, and no time that would claim one.
+        self.assertEqual(["finished"], read)
+        self.assertEqual(4, [a["state_at"] for a in cut["subagents"]].count(None))
 
     def test_a_teammate_blocked_on_live_workers_reads_as_running_and_keeps_lead_working(
         self,

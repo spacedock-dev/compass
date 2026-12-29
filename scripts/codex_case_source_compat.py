@@ -476,4 +476,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "34dd824029f78ea3ef31d3dee5dd95104c7a56455e56b97c4720f3b764e5ba3f": (
         "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
     ),
+    # Which helpers stay in a cut list changed in sessions.cap_subagents_roster, which only the
+    # Claude collector calls; no Codex derivation path uses it
+    "f1fc3ccf60a08e13b4c32f38d2cff243f5a9faefb1d242c4335751a2cbc75d76": (
+        "a28c60b606dc23f5357052c467e640780709f1cc731f6f03cff4df5f56d49d2b"
+    ),
+    "c3ae4beb3d18a9b9bd0fd111c5797115e3fb2cd036f2bbefcd0e9ee9dfd28c7a": (
+        "3ddfeb1504e0db6913e1620277c3cec166391d069ceaad90df34afb9b70fa0e9"
+    ),
+    "3a1db7143d95f5760d3dc53821a5db1106d5e095ab48d790eecdca471b088d4c": (
+        "a5e43ee755ec4fc34ec75c15f2dffebe00e48e6ff95063f3f751d7f5880ce43f"
+    ),
 }

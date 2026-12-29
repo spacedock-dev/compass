@@ -225,11 +225,24 @@ At 1100 px and wider the header spans two columns. Goal, Is it on track? and Wha
 far sit on the left. Right now, At a glance and Project sit on the right. In a narrower window
 the cards stack, with Right now following Is it on track? before the story. Right now shows the
 published activity, helpers, next step and reported block. Each helper has a small tile beside its
-name: Working while it runs, and State not known once it stops, because no agent records when a
-helper finished in that live status. Work can still show Helper finished and the return time
-when Compass pairs a launch with a successful return in the Claude Code or Codex record.
-The words beside the tile say Not running or Activity not published. The next-step
-and block rows disappear when the session reports its own end. At a glance shows published figures
+name and says what it is doing. For Claude Code, Compass reads this from the helper's own log:
+
+| Words | Tile | What the log shows |
+|---|---|---|
+| Finished 4 minutes ago | Ended | The helper's final message, or the result it handed back, with no call or background work of its own still open. It does not say the work succeeded. |
+| Finished its turn 5 minutes ago | Quiet | A teammate's final message. It may be waiting for another one. A teammate its lead then asked to stop keeps these words. |
+| Busy on one step for 2 minutes, no result yet | Working | The last thing logged is a tool call with no result. This does not prove the helper is still running: one killed during a call reads the same for up to 15 minutes. |
+| No activity for 8 minutes, no finish recorded | State not known | None of these, and nothing written in the last 90 seconds. The helper may be thinking, stopped, waiting on its own background command, or in a call longer than 15 minutes. |
+| Working for 30 minutes | Working | None of these, and something written in the last 90 seconds. The time is since the message that started this stretch of work, not since the helper first started. |
+| Not started, added 22 minutes ago | State not known | The helper is on the team's list and has no log. |
+
+A finished helper that is sent more work goes back to Working. A log too long to read in one
+refresh has none of these words until a later refresh reaches its end. Until then, and always for
+other agents, a helper shows Working and the time since it started, as in 30m, while it runs, then
+State not known with the words Not running, or Activity not published. Work can still show Helper finished and the
+return time when Compass pairs a launch with a successful return in the Claude Code or Codex
+record. The next-step and block rows disappear when the session reports its own end. At a glance
+shows published figures
 and says "At least" when Compass holds an incomplete entry count. Project links to the project's
 page and, when other sessions in the project were active today, counts them, as in "2 other
 sessions today · 1 working". Active today means working, waiting on you or ended today; the line is
