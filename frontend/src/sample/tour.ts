@@ -13,7 +13,7 @@ export const TOUR: readonly TourNote[] = [
   {
     id: 'intent',
     title: GLOSSARY.goal.plain,
-    body: 'The goal for the session, written as what should be true when the work is done. Here the person set it once: “Every issue in the milestone is closed.” For your own session you can type it, choose one of your prompts, press Find goal, or let Compass pick up a goal you set with /goal in Claude Code. Compass checks the session against it and never writes into the session.',
+    body: 'The goal for the session, written as what should be true when the work is done. Here the person set it once: “Every issue in the milestone is closed.” For your own session you can type it, choose one of your prompts, press Find goal, or let Compass pick up a goal you set with /goal in Claude Code. Compass checks the session against it. On its own, Compass sends the goal to the agent only if you turn on the goal check.',
   },
   {
     id: 'departure',

@@ -698,7 +698,9 @@ On 2026-12-30 the page grew by 2,040 bytes to 2,725,827 bytes compared with main
 
 On 2026-12-30 the page grew by 1,168 bytes to 2,726,995 bytes compared with main at 61b400566, so each helper of a Claude Code session says whether it has finished, is in a tool call, is quiet or has not started.
 
-The packaged page may be at most **2,726,995 bytes**.
+On 2026-12-30 the page grew by 204 bytes to 2,727,199 bytes compared with main at a624db6bd, so its lines about your goal say when Compass sends it to the agent on its own.
+
+The packaged page may be at most **2,727,199 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
