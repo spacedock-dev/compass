@@ -1029,8 +1029,9 @@ class PublishedTextSweepTest(unittest.TestCase):
     # `rows.safe_text` and bounded at `MODEL_CAP_CHARS` by every collector, so
     # it does not reach the raw-text table. Excusing it by name rather than by
     # omission is the point: a key that is neither swept nor listed here fails
-    # the check below, which is what `parent` needed and did not get.
-    SAFE_TEXTED_ELEMENT_KEYS: ClassVar[frozenset[str]] = frozenset({"model"})
+    # the check below, which is what `parent` needed and did not get. `state` is one of the
+    # tokens `helper_states` names, never a harness's word.
+    SAFE_TEXTED_ELEMENT_KEYS: ClassVar[frozenset[str]] = frozenset({"model", "state"})
 
     # Every argument shape the collector actually builds this element with: an
     # own agent or a live child, a retained one, a grandchild naming its
@@ -1056,6 +1057,7 @@ class PublishedTextSweepTest(unittest.TestCase):
                 started_at=arguments["started_at"],
                 active=arguments["active"],
                 parent=arguments["parent"],
+                doing=("finished", 1.0),
             )
             strings |= {key for key, value in element.items() if isinstance(value, str)}
         swept = set(dict(board_rows._RAW_NESTED_TEXT)["subagents"])
@@ -1529,6 +1531,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # lives, so the two collectors that had no reason to import it
         # now do. `redaction` is a leaf, so both edges stay inward.
         "compass_runtime.collectors.claude": {
+            "compass_runtime.helper_states",
             "compass_runtime.store_coverage",
             "compass_runtime.transcripts",
             "compass_runtime.claude_data",
@@ -2816,6 +2819,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The held directory walk: a leaf, so `io` and the plan reads share one no-follow walk
         # without either importing the other.
         "compass_runtime.held_directories": set(),
+        # One helper's log, read forward. It writes its cache through `state`.
+        "compass_runtime.helper_states": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.records",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+        },
         # Guarded reads of plan files and Git pointers. `reftable` only names a memo field's type.
         "compass_runtime.plan_files": {
             "compass_runtime.held_directories",
@@ -3390,6 +3401,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # module, which is what lets state own a registry without a cycle.
         "compass_runtime.stream": set(),
         "compass_runtime.state": {
+            # A cached value's type only, as with the memo below.
+            "compass_runtime.helper_states",
             # Memo type only. The state need not import its producer at runtime.
             "compass_runtime.row_progress",
             "compass_runtime.asks",

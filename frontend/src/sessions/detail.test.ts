@@ -112,16 +112,16 @@ describe('At a glance', () => {
   });
 });
 
-/* A helper publishes only `active`. Nothing records a helper's finish, so the tile is Working or State not
-   known, and the words keep what the tile cannot say. */
+/* Every harness but Claude Code publishes only `active`. That records no finish, so the tile is Working or State
+   not known, and the words keep what the tile cannot say. */
 describe("a helper's tile in Right now", () => {
   it.each([
     [true, 'Working', ''],
     [false, 'State not known', 'Not running'],
     [null, 'State not known', 'Activity not published'],
   ] as const)('maps active %s to %s', (live, tile, word) => {
-    expect(helperTile(live)).toBe(tile);
-    expect(helperWords({ live, elapsed: null })).toBe(word);
+    expect(helperTile({ live, state: null })).toBe(tile);
+    expect(helperWords({ live, state: null, since: null, elapsed: null })).toBe(word);
   });
   it('keeps the elapsed time beside every tile, and never draws Ended', () => {
     const generated = 10_000;
@@ -136,7 +136,47 @@ describe("a helper's tile in Right now", () => {
     const words = rows?.map(helperWords) ?? [];
     expect(words[0]).toMatch(/^\d/);
     expect(words[1]).toMatch(/^Not running · \d/);
-    expect(rows?.map((row) => helperTile(row.live))).not.toContain('Ended');
+    expect(rows?.map(helperTile)).not.toContain('Ended');
+  });
+});
+
+describe('a Claude Code helper whose log says what it is doing', () => {
+  const generated = 10_000;
+  const drawn = (helper: object, clock: number | null = generated) => {
+    const row = sessionSubagents([helper], 0, clock)?.rows[0];
+    if (!row) throw new Error('Expected one helper');
+    return [helperTile(row), helperWords(row)];
+  };
+  it.each([
+    ['finished', 'Ended', 'Finished 2 minutes ago', 'Finished'],
+    ['turn_ended', 'Quiet', 'Finished its turn 2 minutes ago', 'Finished its turn'],
+    ['tool', 'Working', 'In a tool call for 2 minutes', 'In a tool call'],
+    [
+      'quiet',
+      'State not known',
+      'No activity for 2 minutes, no finish recorded',
+      'No recent activity, no finish recorded',
+    ],
+    ['not_started', 'State not known', 'Not started, added 2 minutes ago', 'Not started'],
+  ] as const)('draws %s whatever active says', (state, tile, words, undated) => {
+    for (const active of [true, false]) {
+      expect(drawn({ state, active, state_at: generated - 170 })).toEqual([tile, words]);
+      expect(drawn({ state, active, state_at: null })).toEqual([tile, undated]);
+      expect(drawn({ state, active, state_at: generated - 170 }, null)).toEqual([tile, undated]);
+    }
+  });
+  it('keeps the elapsed time alone for a working helper', () => {
+    expect(
+      drawn({
+        state: 'working',
+        active: true,
+        state_at: generated - 5,
+        started_at: generated - 360,
+      }),
+    ).toEqual(['Working', '6m']);
+  });
+  it('falls back to active for a state it does not know', () => {
+    expect(drawn({ state: 'crashed', active: false })).toEqual(['State not known', 'Not running']);
   });
 });
 

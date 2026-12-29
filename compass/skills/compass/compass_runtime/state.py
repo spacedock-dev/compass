@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from array import array
 
     from compass_runtime.config import RuntimeConfig
+    from compass_runtime.helper_states import HelperLog
     from compass_runtime.plan.tracker_refresh import TrackerRefresh
     from compass_runtime.row_progress import Memo
 
@@ -198,6 +199,9 @@ class RuntimeState:
     # parked before its first turn has none, and that null is exactly the answer
     # worth remembering. Path-keying forced the null to be recomputed forever.
     agent_start_cache: dict[str, tuple[tuple[int, int], float | None]] = field(default_factory=dict)
+    # helper transcript -> its log as read so far, extended by the bytes it gained. See
+    # `helper_states.read_log`.
+    helper_log_cache: dict[str, HelperLog] = field(default_factory=dict)
     spacedock_boot_cache: dict[str, tuple[list[dict[str, Any]], int]] = field(default_factory=dict)
     spacedock_workflow_cache: dict[tuple[str, int, int, int, int, int], dict[str, Any] | None] = (
         field(default_factory=dict)

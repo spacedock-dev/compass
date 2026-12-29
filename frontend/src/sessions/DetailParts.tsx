@@ -166,12 +166,7 @@ export function SubagentsView({ subagents }: { readonly subagents: Subagents }) 
               className="flex items-center gap-2.5"
               data-next-session-subagent={row.index}
             >
-              <StatusTile
-                state={helperTile(row.live)}
-                size="small"
-                focusable={false}
-                rowState={null}
-              />
+              <StatusTile state={helperTile(row)} size="small" focusable={false} rowState={null} />
               <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-2 [overflow-wrap:anywhere]">
                 {row.name ? (
                   <span data-authored>{row.parent ? `${row.name} · ${row.parent}` : row.name}</span>
