@@ -694,7 +694,9 @@ On 2026-12-28 the page grew by 8,232 bytes to 2,700,039 bytes, so a session "Nee
 
 On 2026-12-30 the page grew by 23,748 bytes to 2,723,787 bytes compared with main at 376ad29a2, so a live Claude Code session's page has a Goal check card, where you turn checks on, choose when they run, ask for one and read what the agent answered.
 
-The packaged page may be at most **2,723,787 bytes**.
+On 2026-12-30 the page grew by 2,040 bytes to 2,725,827 bytes compared with main at 5d950b1eb, so each press on the Goal check card says it is being saved until the board answers.
+
+The packaged page may be at most **2,725,827 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

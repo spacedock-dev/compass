@@ -15,6 +15,7 @@ import {
   parseGoalCheck,
   queued,
   refusalLine,
+  savingOf,
   situationOf,
   TOO_SOON,
   type GoalCheckState,
@@ -56,6 +57,13 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   // The press being saved, and the ones made meanwhile, which go in turn once it is answered.
   const saving = useRef<GoalCheckRequest | null>(null);
   const waiting = useRef<readonly Press[]>([]);
+  // The same presses, for the card: an answer can take seconds, and a press must show at once.
+  const [unsaved, setUnsaved] = useState<readonly GoalCheckRequest[]>([]);
+  const showUnsaved = () =>
+    setUnsaved([
+      ...(saving.current ? [saving.current] : []),
+      ...waiting.current.map(({ asked }) => asked),
+    ]);
   // The button just pressed is often replaced, by Cancel say, and focus must not fall to the page.
   const now = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -92,13 +100,14 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   const send = async (at: Failure['at'], asked: GoalCheckRequest) => {
     if (saving.current) {
       waiting.current = queued(waiting.current, { at, asked }, saving.current);
+      showUnsaved();
       return;
     }
     let next: Press | undefined = { at, asked };
     while (next) {
       saving.current = next.asked;
+      showUnsaved();
       await save(next);
-      saving.current = null;
       [next, ...waiting.current] = waiting.current;
     }
   };
@@ -112,6 +121,9 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
     const found = answer.kind === 'ok' ? answer : await client.getGoalCheck(session);
     const next = found.kind === 'ok' ? parseGoalCheck(found.body.state) : null;
     presses.current += 1;
+    // With the new state, so the card never shows what it held before the press in between.
+    saving.current = null;
+    showUnsaved();
     if (next) {
       refocus.current = true;
       setState(next);
@@ -133,13 +145,19 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   if (!state || (ended && !state.notes.length)) return null;
   const { goal } = state;
   const words = goal ? { words: goal.words } : {};
+  const shown = savingOf(unsaved, state);
   const choose = (setting: GoalCheckSetting) => {
     // The words go along unless they wait for approval: a press still being saved may have turned it lower.
     if (lowers(state.setting, setting))
       void send('setting', { on: true, setting, ...(state.wordsChanged ? {} : words) });
     else if (state.wordsChanged) setHeld(setting);
     // Continue names the setting already in force; every other choice is made in the list.
-    else void send(setting === state.setting ? 'now' : 'setting', { on: true, setting, ...words });
+    else
+      void send(setting === state.setting && !shown.setting ? 'now' : 'setting', {
+        on: true,
+        setting,
+        ...words,
+      });
   };
   const copy = async () => {
     const said = `goal-check-copy:${sid}#${String(controls.press())}`;
@@ -159,6 +177,7 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
       nowRef={now}
       ended={ended}
       failure={failure}
+      saving={shown}
       on={state.on}
       setting={(state.wordsChanged ? held : null) ?? state.setting}
       checks={checksOf(state).map((check) => ({ ...check, open: opened.has(check.id) }))}
