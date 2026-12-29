@@ -42,11 +42,12 @@ describe('a goal-less session arrives with its first prompt drafted and nothing 
     expect(page.state.requests.filter((r) => r.method !== 'GET').length).toBe(0);
   });
 
-  it('reads nothing it was not asked to: the observed record only, and only as a passive read', async () => {
+  it('reads nothing it was not asked to: the observed record and the goal check card, and only as passive reads', async () => {
     const page = mountSession();
     await settle(page);
     const paths = new Set(page.state.requests.map((r) => `${r.method} ${r.path}`));
     expect([...paths].sort()).toEqual([
+      'GET /api/auto-steer',
       'GET /api/data',
       'GET /api/plan',
       'GET /api/project-context',

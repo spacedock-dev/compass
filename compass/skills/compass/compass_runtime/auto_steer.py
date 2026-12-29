@@ -25,13 +25,12 @@ from compass_runtime import (
     annotation_view,
     auto_steer_rule,
     drift_evidence,
-    focused_context,
     reading_policy,
     terminal_sessions,
     transcript_lookup,
     typed_press,
 )
-from compass_runtime.auto_steer_store import SESSION, Store, count_release, released
+from compass_runtime.auto_steer_store import SESSION, WORDS, Store, count_release, released
 from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
@@ -42,6 +41,12 @@ HARNESS: Final = "claude"
 # long history, and an offer nobody was waiting for is simply not claimed.
 OFFER_SEC: Final = 5.0
 REPLY_CAP_CHARS: Final = 4_000
+# Longer than the hook may run, so a pause it has said nothing about by then got no hook at all.
+HOOK_SEC: Final = 10.0
+NO_HOOK: Final = "no-hook"
+NO_EVENTS: Final = "no-events"
+# The quiet pauses a person can do something with. Any other says nothing on the card.
+QUIET: Final = ("running", "question", "helpers", "little-work")
 APPROVERS: Final = ("typed", "terminal", "page")
 # Notes kept word for word. Older ones keep only what the limits count, so that a long session
 # cannot outgrow the record and lock itself out.
@@ -85,10 +90,16 @@ def _approved(record: Mapping[str, Any]) -> str:
 
 
 def headless_prompt(application: Any, sid: str) -> bool:
-    """Whether the newest prompt came from `claude -p`, which an agent can run on this session."""
+    """Whether a program sent the newest prompt: `claude -p` or the Agent SDK, which an agent can
+    run on this session."""
     path = transcript_lookup.resolve_transcript(application.config, application.state, HARNESS, sid)
     prompt = typed_press.latest_prompt((typed_press.tail_lines(path) if path else None) or [])
-    return prompt is None or prompt.get("entrypoint") == "sdk-cli"
+    # Measured on 2.1.358: the Agent SDK writes sdk-py or sdk-ts, and all three this turnOrigin.
+    return (
+        prompt is None
+        or str(prompt.get("entrypoint")).startswith("sdk")
+        or prompt.get("turnOrigin") == "sdk"
+    )
 
 
 def _next_free(released_at: list[float], now: float) -> float | None:
@@ -117,11 +128,59 @@ def stopped(row: Mapping[str, Any]) -> bool:
     return row.get("turn_end_at") is not None
 
 
-def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[str, Any]:
+def _last_pause(
+    application: Any, session_id: str, record: Mapping[str, Any], row: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The session's last marked pause.
+
+    A session whose hook never marked one is looked at here instead. A turn it finished since the
+    approval, with the hook's time long over, is saved as a pause no hook saw.
+    """
+    store = Store(application.config.state_home, session_id)
+    pause = store.last_pause()
+    if pause or record.get("on") is not True or record.get("notes"):
+        return pause
+    path = transcript_lookup.resolve_transcript(
+        application.config, application.state, HARNESS, session_id[:8]
+    )
+    if not path or Path(path).stem != session_id:
+        return None
+    since = (record.get("approved") or {}).get("at", record.get("changed_at", 0.0))
+    recorded = auto_steer_rule.finished_after(typed_press.tail_lines(path) or [], since)
+    done = max(recorded or 0.0, row.get("turn_end_at") or 0.0)
+    if done <= since or application.clock() - done < HOOK_SEC:
+        return None
+    store.mark_pause(done, NO_HOOK)
+    return {"at": done, "why": NO_HOOK}
+
+
+def _unreachable(pause: Mapping[str, Any] | None, *, events: bool) -> str:
+    """Why no check can reach this session, however long it waits, or ""."""
+    if not events:
+        return NO_EVENTS
+    return NO_HOOK if pause and pause["why"] == NO_HOOK else ""
+
+
+def _press_shown(
+    press: Mapping[str, Any], pause: Mapping[str, Any] | None, now: float
+) -> dict[str, Any]:
+    return {
+        "at": press["at"],
+        "until": press["until"],
+        "expired": not press["at"] <= now <= press["until"],
+        # The agent has paused since, so "it did not pause" would be false.
+        "passed": bool(pause and pause["at"] >= press["at"]),
+    }
+
+
+def published(
+    application: Any, row: Mapping[str, Any], *, port: int, events: bool = True
+) -> dict[str, Any]:
     """What the page and the terminal show for one session."""
     sid, session_id = str(row.get("sid") or ""), str(row.get("resume_id") or "")
     revision, goal, lines = _goal(application, sid)
-    record = _follow_up(application, session_id) if SESSION.fullmatch(session_id) else {}
+    known = SESSION.fullmatch(session_id) is not None
+    record = _follow_up(application, session_id) if known else {}
     draft = drift_evidence.intent_draft(
         {"annotate": True},
         dict(row),
@@ -138,6 +197,18 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
     limit = over_limit(record, auto_steer_rule.goal_key(goal, lines), now) if on else ""
     press = record.get("press")
     notes = record.get("notes", [])
+    pause = _last_pause(application, session_id, record, row) if on else None
+    shown_press = (
+        _press_shown(press, pause, now)
+        if press and not row.get("ended_at") and _same_words(application, sid, press)
+        else None
+    )
+    # A stop this recent may still have the hook at work on the press.
+    deciding = (
+        shown_press
+        and not shown_press["passed"]
+        and 0 <= now - (row.get("turn_end_at") or 0.0) < HOOK_SEC
+    )
     return {
         "page_url": terminal_sessions.session_url(
             port, str(row.get("project") or ""), HARNESS, sid
@@ -156,14 +227,10 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
         "automatic_limit": auto_steer_rule.SESSION_CHECKS[setting],
         "goal_limit": auto_steer_rule.GOAL_CHECKS[setting],
         "stepped_from": record.get("stepped_from"),
-        "press": {
-            "at": press["at"],
-            "until": press["until"],
-            "expired": not press["at"] <= now <= press["until"],
-        }
-        if press and not row.get("ended_at") and _same_words(application, sid, press)
-        else None,
-        "stopped": stopped(row),
+        "press": shown_press,
+        "stopped": stopped(row) and not deciding,
+        "unreachable": _unreachable(pause, events=events) if on else "",
+        "quiet": _quiet(record, pause) if on else "",
         "goal": {"text": goal, "lines": lines, "words": words} if revision else None,
         "message": auto_steer_rule.message(goal, lines) if revision else None,
         "draft": draft["text"] if draft and not revision else None,
@@ -171,8 +238,16 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
     }
 
 
+def _quiet(record: Mapping[str, Any], pause: Mapping[str, Any] | None) -> str:
+    """Why the last pause got no automatic check, when that is something a person can use."""
+    if pause is None or _setting(record) == auto_steer_rule.ASK:
+        return ""
+    return pause["why"] if pause["why"] in QUIET else ""
+
+
 def _shown(sent: Mapping[str, Any]) -> dict[str, Any]:
-    """One note as the page lists it. "received" needs the transcript; the hook's word is "sent"."""
+    """One note as the page lists it. "received" needs the transcript; "sent" is the hook's word,
+    and a note it never said it printed is "unsure"."""
     says = sent.get("says")
     asked = sent["asked"]
     return {
@@ -181,13 +256,17 @@ def _shown(sent: Mapping[str, Any]) -> dict[str, Any]:
         "text": sent["text"],
         "pressed": sent.get("pressed") is True,
         "not_useful": sent.get("not_useful") is True,
-        "state": "received" if sent.get("received") else "sent",
+        "state": "received"
+        if sent.get("received")
+        else "sent"
+        if sent.get("printed") is True
+        else "unsure",
         "reply": sent.get("reply"),
         # The agent's claim, never a finding of Compass's.
         "agent_says": [
             {"text": text, "says": says[n] if says else "unsaid"} for n, text in enumerate(asked)
         ]
-        if sent.get("reply") is not None
+        if sent.get("reply")  # "" is a check the person moved on from before any answer.
         else None,
     }
 
@@ -239,10 +318,18 @@ def switch(  # noqa: PLR0911 - one exit per refusal
         return "unavailable"
     store, now = Store(application.config.state_home, session_id), application.clock()
     if setting is None:
-        return "" if store.switch(on=False, now=now) else "not-saved"
+        return "" if store.switch(on=False, now=now, port=port) else "not-saved"
     saved = store.read()
     if lowers(saved, setting):
-        return "" if store.switch(on=True, now=now, setting=setting) else "not-saved"
+        # Asked again under the lock: turning down must not undo an off that landed meanwhile.
+        lowered = store.switch(
+            on=True,
+            now=now,
+            still=lambda record: lowers(record, setting),
+            setting=setting,
+            port=port,
+        )
+        return "" if lowered else "not-saved"
     if row.get("ended_at"):
         return "ended"
     if _paused(application):
@@ -250,7 +337,7 @@ def switch(  # noqa: PLR0911 - one exit per refusal
     revision, goal, lines = _goal(application, str(row["sid"]))
     if not revision:
         return "goal-needed"
-    if not hmac.compare_digest(auto_steer_rule.words_digest(goal, lines), words):
+    if words != auto_steer_rule.words_digest(goal, lines):
         return "words-changed"
     changed: dict[str, Any] = {
         "setting": setting,
@@ -264,9 +351,12 @@ def switch(  # noqa: PLR0911 - one exit per refusal
 
 
 def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
-    application: Any, row: Mapping[str, Any]
+    application: Any, row: Mapping[str, Any], *, port: int, events: bool = True
 ) -> str:
-    """Queue one check for the agent's next pause because the person asked, or say why not."""
+    """Queue one check for the agent's next pause because the person asked, or say why not.
+
+    The hook calls the port saved here, so the board that took the press is the one it asks.
+    """
     session_id = str(row.get("resume_id") or "")
     if row.get("harness") != HARNESS:
         return "claude-only"
@@ -284,6 +374,10 @@ def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
     words = auto_steer_rule.words_digest(goal, lines)
     if not revision or words != _approved(store.read()):
         return "words-changed"
+    if barred := _unreachable(
+        _last_pause(application, session_id, store.read(), row), events=events
+    ):
+        return barred
     if stopped(row):
         return "stopped"
     machine = _machine(application)
@@ -296,13 +390,14 @@ def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
             if record.get("on") is not True:
                 return "off"
             if _waiting(application, sid, record, now):
+                store.write({**record, "port": port})
                 return ""
             last = record.get("pressed_at")
             if last is not None and abs(now - last) < auto_steer_rule.PRESS_GAP_SEC:
                 return "press-too-soon"
             until = now + auto_steer_rule.PRESS_SEC
             asked = {"at": now, "until": until, "revision": revision, "words": words}
-            store.write({**record, "press": asked, "pressed_at": now})
+            store.write({**record, "press": asked, "pressed_at": now, "port": port})
     except OSError:
         return "not-saved"
     return ""
@@ -445,13 +540,26 @@ def _moment(record: Mapping[str, Any], key: str, transcript: str, now: float) ->
     return "" if auto_steer_rule.worked(work, least) else "little-work"
 
 
-def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
+def _right_clock(store: Store, record: dict[str, Any], now: float) -> dict[str, Any]:
+    """The record with no note dated later than now, saved: a clock that ran ahead wrote those.
+
+    Dated now, they hold the next check back by the usual gap and not until that date.
+    """
+    ahead = {sent["id"]: {"at": now} for sent in record.get("notes") or [] if sent["at"] > now}
+    return store.read() if ahead and _mark(store, ahead) else record
+
+
+def offer(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     application: Any, session_id: str, *, resting: bool
 ) -> tuple[str, str]:
     """`(id, "")` when a check may be claimed now, else `("", why not)`. Releases no words.
 
     `resting` is what the hook saw: nothing running and nothing asked. A check the person pressed
     for goes in at any pause, and the limits come before the transcript because they cost less.
+
+    Nothing here collects the board's rows. On 14,400 session files that took 0.8 s alone and up
+    to 5.9 s on a busy computer, and the hook waits 2.5. The hook is the proof that the session
+    has not ended: SessionEnd drops a press.
     """
     if not SESSION.fullmatch(session_id):
         return "", "unavailable"
@@ -469,6 +577,7 @@ def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
     if auto_steer_rule.words_digest(goal, lines) != words:
         return "", "words-changed"
     pressed = _waiting(application, sid, record, now)
+    record = _right_clock(store, record, now)
     if not pressed:
         if not resting:
             return "", "busy"
@@ -487,10 +596,6 @@ def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
         return "", "unavailable"
     if not pressed and (reason := _moment(record, key, transcript, now)):
         return "", reason
-    application.state.snapshot.clear()
-    row = focused_context._published_row_of(application, HARNESS, sid)  # noqa: SLF001
-    if row is None or row.get("ended_at"):
-        return "", "unavailable"
     return _issue(application, store, words, key, pressed=pressed)
 
 
@@ -542,7 +647,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
             if held.get("on") is not True or _paused(application):
                 return "", "off"
             if not isinstance(made, dict) or not hmac.compare_digest(
-                str(made.get("id")).encode(), note_id.encode()
+                made["id"].encode(), note_id.encode(errors="replace")
             ):
                 return "", "unknown-id"
             record = {**held, "offer": None}
@@ -554,7 +659,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
             if not made["until"] - OFFER_SEC <= now <= made["until"]:
                 store.write(record)
                 return "", "expired"
-            if not words == made["words"] == _approved(record):
+            if not words == made.get("words") == _approved(record):
                 store.write(record)
                 return "", "words-changed"
             pressed = made.get("pressed") is True
@@ -584,9 +689,8 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
 
 
 def _trimmed(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    words = ("text", "asked", "reply", "says")
     old, whole = notes[:-WHOLE_NOTES], notes[-WHOLE_NOTES:]
-    return [{k: v for k, v in sent.items() if k not in words} for sent in old] + whole
+    return [{k: v for k, v in sent.items() if k not in WORDS} for sent in old] + whole
 
 
 def confirm(application: Any, session_id: str, note_id: str) -> bool:
@@ -627,7 +731,12 @@ def _follow_up(application: Any, session_id: str) -> dict[str, Any]:
     lines = typed_press.tail_lines(path, TAIL_BYTES) or []
     changes: dict[str, dict[str, Any]] = {}
     for sent in waiting:
-        received, reply = auto_steer_rule.answered(lines, sent["text"])
+        received, reply = auto_steer_rule.answered(
+            lines,
+            sent["text"],
+            sent["id"],
+            lambda raw: typed_press.latest_prompt([raw]) is not None,
+        )
         if not received:
             continue
         changes[sent["id"]] = {"received": True}
@@ -636,6 +745,8 @@ def _follow_up(application: Any, session_id: str) -> dict[str, Any]:
                 reply=rows.safe_text(reply, REPLY_CAP_CHARS),
                 says=auto_steer_rule.said(reply, sent["id"], len(sent["asked"])),
             )
+        elif sent.get("received"):
+            del changes[sent["id"]]  # Nothing new to save.
     if changes and _mark(store, changes):
         return store.read()
     return record

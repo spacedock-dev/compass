@@ -1,22 +1,22 @@
 # Security: goal checks
 
-This page is part of Compass's [security policy](../../SECURITY.md). It holds what a goal check
-puts into a Claude Code session, who can set one off, what is kept, and what is not protected.
+This page is part of Compass's [security policy](../../SECURITY.md).
 
 ## What a goal check does
 
 A goal check asks the agent in one Claude Code session to go through the goal you saved, finish what
 it can and say what is still open. It is off until you turn it on for that session, and turning it on
-approves the exact saved words. Codex and every other agent are refused.
+approves the exact saved words. Codex and every other agent are refused. The session needs the Compass
+plugin, whose Stop hook is the only way in, and a dashboard started without `--no-events`.
 
 When the agent pauses, Compass's Stop hook asks the dashboard whether a check is due. If one is, the
 hook hands Claude Code a fixed note that quotes your approved words and is signed by Compass. Nothing
 is typed into a terminal and Compass calls no model. The note says it is routine, and never says how
 the work is going.
 
-**What leaves the machine.** The note becomes part of the session: its context, its transcript and
-what Claude Code sends to its model provider. The agent may do more work, use more tools and spend
-more because of it. Its reply is part of the session as well.
+**What leaves the machine.** The note and its reply become part of the session: its context, its
+transcript and what Claude Code sends to its model provider. The agent may do more work, use more tools
+and spend more.
 
 ## What limits it
 
@@ -41,7 +41,7 @@ must leave it undone, report that line as Still open and ask you. The message yo
 agent says the same.
 
 **These are words the agent reads. Nothing in Compass enforces them.** An agent can misread or ignore
-them. What it is able to do is set by Claude Code's own permissions for that session, so set those for
+them. What it can do is set by Claude Code's own permissions for that session, so set those for
 what you would accept while you are away. A check may prompt ordinary work on a line you approved, even
 where the agent had stopped to ask you about it.
 
@@ -67,8 +67,7 @@ from the dashboard's owner-only state file. Each check has an ID that works once
 a late or repeated answer sends nothing.
 
 **A hostile program running as you is not stopped.** It can read the token, forge the records, change
-the saved goal and approve it, or call the routes. The single-use ID prevents mistakes and repeats, and
-does not protect against that.
+the saved goal and approve it, or call the routes. The single-use ID only prevents mistakes and repeats.
 
 ## The force-quit gap
 
@@ -83,11 +82,13 @@ To decide whether there was new work, and whether a helper is still busy, `auto_
 `auto_steer_rule.waiting_on_helpers` read the last 16 MB of the session's transcript. The first reads each
 tool call's `input` for a command, only to see whether it is a commit, push, merge or pull request. The
 second reads a `SendMessage` call's `input` for who it was sent to, and one result field for the name of a
-helper that was started. None of that is kept. A third read looks for the note and the reply that follows it.
+helper that was started. None of that is kept. Other reads find the note, the reply to it, and a turn that
+ended with no hook heard from.
 
 `~/.compass/auto-steer/` holds one owner-only file for each session you turned checks on for, named by the
-session's ID: the setting, a digest of the approved words, a waiting check, and the checks sent. The newest
-20 keep their full text, which quotes your goal, and up to 4,000 characters of the agent's reply after
-credential redaction. `released.json` beside them holds the times of the last hour's checks. Turning checks
-off keeps the file, so the limits are not reset by turning them on again. Nothing deletes these files for
-you, and `--forget` does not touch them. Delete the folder to clear them, which also turns every check off.
+session's ID: the setting, a digest of the approved words, a waiting check, and the checks sent. Up to 20 of
+the newest keep their full text, which quotes your goal, and up to 4,000 characters of the agent's reply
+after credential redaction. While checks are on, a `.pause.json` beside it holds when the agent last paused
+and one word for why no check went in. `released.json` holds the times of the last hour's checks. Turning
+checks off keeps the limits as they were. Nothing deletes these files for you, `--forget` included. Deleting
+the folder clears them and turns every check off.

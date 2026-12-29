@@ -23,6 +23,14 @@ REFUSALS = {
     "claude-only": CLAUDE_ONLY,
     "unavailable": "Compass could not find this live Claude Code session. Nothing was changed.",
     "ended": "This session has ended. Nothing was changed.",
+    "no-hook": (
+        "This session can't receive checks yet. Start a new Claude Code session with the Compass "
+        "plugin installed."
+    ),
+    "no-events": (
+        "Compass was started with --no-events, so no check can go in. Start Compass again "
+        "without it."
+    ),
     "paused": "AI use is paused, so Compass sends nothing. Resume AI use on the board first.",
     "not-saved": "Compass could not save this. Run it again to check.",
     "words-changed": "The saved goal changed. Turn goal checks on again to see and approve it.",
@@ -66,6 +74,18 @@ def _approves(goal: Mapping[str, Any], name: str) -> bool:
     print("\n".join(_goal_lines(goal)))
     print(f'Approve these words and set goal checks to "{name}"? [y/N] ', end="", flush=True)
     return sys.stdin.isatty() and sys.stdin.readline().strip().lower() in ("y", "yes")
+
+
+def _unknown(home: str, sid: str) -> bool:
+    """Say so when the session a person named has no record: a mistyped one must not look done."""
+    if any(os.path.lexists(store.path) for store in auto_steer_store.named(home, sid.lower())):
+        return False
+    print(
+        "Compass has no goal checks saved for that session, so nothing was changed. "
+        "Check the session ID.",
+        file=sys.stderr,
+    )
+    return True
 
 
 def _off(home: str, sid: str) -> int:
@@ -122,6 +142,8 @@ def _report(answer: Mapping[str, Any]) -> int:
         print("These are the words you approved. If anyone changes them, checks wait for you:")
         print("\n".join(_goal_lines(state["goal"] or {"lines": ["No goal is saved now."]})))
         print("Anything you tell the agent later wins over these words.")
+        if state["unreachable"]:
+            print(REFUSALS[state["unreachable"]])
         if state["limit"] == "goal-used":
             print("This goal has had its automatic checks. You can still ask for one.")
         if state["machine_full_until"]:
@@ -156,8 +178,13 @@ def _report_press(answer: Mapping[str, Any]) -> int:
         print("Compass will ask when the agent next pauses, even after a long run.")
         print("Cancel it: --auto-steer cancel")
         return 0
-    if answer.get("reason") == "stopped":
-        print("The agent has stopped. Send it this message to check the goal:")
+    reason = answer.get("reason")
+    if reason in ("stopped", "no-hook", "no-events"):
+        if reason == "stopped":
+            print("The agent has stopped. Send it this message to check the goal:")
+        else:
+            print(REFUSALS[reason])
+            print("Or send the agent this message yourself:")
         print("\n" + "\n".join(printable(line) for line in state["message"].splitlines()))
         return 0
     return _report(answer)
@@ -193,6 +220,8 @@ def run(  # noqa: C901, PLR0911 - one exit per refusal
         print(CLAUDE_ONLY, file=sys.stderr)
         return 1
     home = client.state_home(env)
+    if (off or choice == CANCEL) and session is not None and _unknown(home, named.sid):
+        return 1
     if off:
         return _off(home, named.sid)
     if choice == CANCEL:

@@ -22,8 +22,9 @@ export interface SentCheck {
   readonly sentAt: string;
   readonly text: string;
   readonly pressed: boolean;
-  /** "received" only once Compass finds the check in the session's own record. */
-  readonly state: 'sent' | 'received';
+  /** "received" only once Compass finds the check in the session's own record. "unsure" when the hook never
+   *  said it handed the check over. */
+  readonly state: 'sent' | 'received' | 'unsure';
   readonly notUseful?: boolean;
   /** The agent's own answer for each line, once it stopped; never something Compass checked. */
   readonly answers?: readonly {
@@ -32,12 +33,16 @@ export interface SentCheck {
   }[];
 }
 
+export type Unreachable = 'no-hook' | 'no-events';
+export type Quiet = 'running' | 'question' | 'helpers' | 'little-work';
+
 /** What the card is waiting on, if anything. One at a time, so there is one main action. */
 export type Situation =
   | { readonly kind: 'asked'; readonly since: string }
-  | { readonly kind: 'lapsed'; readonly since: string }
+  | { readonly kind: 'lapsed'; readonly since: string; readonly passed?: boolean }
   /** As common a way in as the button: shown whenever the agent has stopped, in the button's place. */
-  | { readonly kind: 'stopped'; readonly message: string }
+  | { readonly kind: 'stopped'; readonly message: string; readonly missed?: boolean }
+  | { readonly kind: 'unreachable'; readonly why: Unreachable; readonly message: string }
   | { readonly kind: 'words-changed' }
   | { readonly kind: 'session-limit'; readonly limit: number }
   | { readonly kind: 'computer-limit'; readonly until: string }
@@ -62,6 +67,8 @@ export interface GoalCheckProps {
   /** The opening prompt, offered as a goal and never used until the person saves it. */
   readonly draft?: string;
   readonly situation?: Situation | undefined;
+  /** Why the last pause got no automatic check, when the person can use that. */
+  readonly quiet?: Quiet | undefined;
   /** The setting it was at before two "Not useful" marks turned it down. */
   readonly steppedFrom?: Setting | undefined;
   readonly onSwitch: (on: boolean) => void;
@@ -91,6 +98,20 @@ const SAYS = {
   open: GLOSSARY.stillOpenLine.plain,
   changed: 'You changed this',
   unsaid: "The agent didn't say",
+};
+
+const UNREACHABLE: Record<Unreachable, string> = {
+  'no-hook':
+    "This session can't receive checks yet. Start a new Claude Code session with the Compass plugin installed.",
+  'no-events':
+    'Compass was started with --no-events, so no check can go in. Start Compass again without it.',
+};
+
+const QUIET: Record<Quiet, string> = {
+  running: 'Not checked at the last pause: something was still running.',
+  question: 'Not checked at the last pause: the agent asked you something.',
+  helpers: 'Not checked at the last pause: a helper was still running.',
+  'little-work': 'Not checked at the last pause: Compass saw too little new work.',
 };
 
 const MUTED = 'm-0 text-body text-muted-foreground';
@@ -144,9 +165,11 @@ function Check({
       ? check.answers
         ? 'The agent answered.'
         : 'The agent has it.'
-      : ended
-        ? 'Sent. Compass did not see it in the session.'
-        : 'Sent. Compass has not seen it in the session yet.';
+      : check.state === 'unsure'
+        ? 'Compass could not tell whether this went in.'
+        : ended
+          ? 'Sent. Compass did not see it in the session.'
+          : 'Sent. Compass has not seen it in the session yet.';
   return (
     <li className="flex flex-col gap-2">
       <Collapsible
@@ -214,17 +237,24 @@ function Now(props: GoalCheckProps) {
       return (
         <>
           <p role="status" className="m-0 text-body">
-            You asked at {situation.since}. The agent didn&apos;t pause for 12 hours, so Compass
-            stopped waiting.
+            You asked at {situation.since}.{' '}
+            {situation.passed
+              ? 'The check did not go in, and Compass stopped waiting after 12 hours.'
+              : "The agent didn't pause for 12 hours, so Compass stopped waiting."}
           </p>
           {again('Ask again')}
         </>
       );
     case 'stopped':
+    case 'unreachable':
       return (
         <>
           <p role="status" className="m-0 text-body">
-            The agent has stopped. Send it this message to check the goal.
+            {situation.kind === 'unreachable'
+              ? `${UNREACHABLE[situation.why]} Or send the agent this message yourself.`
+              : situation.missed
+                ? 'Your check did not go in, and the agent has stopped. Send it this message to check the goal.'
+                : 'The agent has stopped. Send it this message to check the goal.'}
           </p>
           <p className="m-0 whitespace-pre-wrap rounded-card bg-muted p-4 text-body">
             {situation.message}
@@ -428,6 +458,9 @@ export function GoalCheckCard({
               ))}
             </RadioGroup>
             <NotSaved text={failedAt('setting')} />
+            {props.quiet && setting !== 'ask' ? (
+              <p className={MUTED}>{QUIET[props.quiet]}</p>
+            ) : null}
           </div>
         </>
       ) : null}

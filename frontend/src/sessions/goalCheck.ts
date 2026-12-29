@@ -2,7 +2,7 @@ import type { GoalCheckReceipt, GoalCheckRequest, GoalCheckSetting } from '../ap
 import { isSampleSession } from '../intent/liveMonitor';
 import { isRecord, type Row } from '../observed';
 import { clock, datedClock } from '../observed/values';
-import type { SentCheck, Situation } from './GoalCheckCard';
+import type { Quiet, SentCheck, Situation, Unreachable } from './GoalCheckCard';
 
 /* What `GET /api/auto-steer` publishes, read strictly: a state this cannot read draws no card, because a card
    that guessed could show words nobody approved. */
@@ -10,6 +10,9 @@ import type { SentCheck, Situation } from './GoalCheckCard';
 const ORDER: readonly GoalCheckSetting[] = ['ask', 'finish', 'keep'];
 const SAYS = ['done', 'open', 'changed', 'unsaid'] as const;
 type Says = (typeof SAYS)[number];
+const STATES = ['sent', 'received', 'unsure'] as const;
+const UNREACHABLE = ['no-hook', 'no-events'] as const;
+const QUIET = ['running', 'question', 'helpers', 'little-work'] as const;
 
 export interface GoalCheckState {
   readonly on: boolean;
@@ -19,7 +22,16 @@ export interface GoalCheckState {
   readonly stopped: boolean;
   readonly sessionLimit: number | null;
   readonly computerFullUntil: number | null;
-  readonly press: { readonly at: number; readonly expired: boolean } | null;
+  /** `passed`: the agent has paused since, so "it didn't pause" would be false. */
+  readonly press: {
+    readonly at: number;
+    readonly expired: boolean;
+    readonly passed: boolean;
+  } | null;
+  /** Why no check can reach this session at all. */
+  readonly unreachable: Unreachable | null;
+  /** Why the last pause got no automatic check. */
+  readonly quiet: Quiet | null;
   readonly steppedFrom: GoalCheckSetting | null;
   readonly goal: {
     readonly text: string;
@@ -34,7 +46,7 @@ export interface GoalCheckState {
     readonly text: string;
     readonly pressed: boolean;
     readonly notUseful: boolean;
-    readonly received: boolean;
+    readonly state: SentCheck['state'];
     readonly says: readonly { readonly line: string; readonly says: Says }[] | null;
   }[];
 }
@@ -57,14 +69,17 @@ function parseNote(value: unknown): GoalCheckState['notes'][number] | null {
     text: text(value['text']),
     pressed: value['pressed'] === true,
     notUseful: value['not_useful'] === true,
-    received: value['state'] === 'received',
-    says: Array.isArray(says)
-      ? says.filter(isRecord).map((one) => ({
-          line: text(one['text']),
-          // Anything unknown is "didn't say": this never guesses at done.
-          says: SAYS.find((word) => word === one['says']) ?? 'unsaid',
-        }))
-      : null,
+    // "sent" is the hook's own word; without it Compass can't tell.
+    state: STATES.find((word) => word === value['state']) ?? 'unsure',
+    // With no words from the agent there is no answer, whatever else came.
+    says:
+      Array.isArray(says) && text(value['reply'])
+        ? says.filter(isRecord).map((one) => ({
+            line: text(one['text']),
+            // Anything unknown is "didn't say": this never guesses at done.
+            says: SAYS.find((word) => word === one['says']) ?? 'unsaid',
+          }))
+        : null,
   };
 }
 
@@ -94,8 +109,10 @@ export function parseGoalCheck(value: unknown): GoalCheckState | null {
     computerFullUntil: stamp(value['machine_full_until']),
     press:
       isRecord(press) && pressedAt !== null
-        ? { at: pressedAt, expired: press['expired'] === true }
+        ? { at: pressedAt, expired: press['expired'] === true, passed: press['passed'] === true }
         : null,
+    unreachable: UNREACHABLE.find((word) => word === value['unreachable']) ?? null,
+    quiet: QUIET.find((word) => word === value['quiet']) ?? null,
     steppedFrom: isSetting(value['stepped_from']) ? value['stepped_from'] : null,
     goal:
       isRecord(goal) && words
@@ -120,12 +137,17 @@ export const lowers = (from: GoalCheckSetting, to: GoalCheckSetting): boolean =>
 export function situationOf(state: GoalCheckState): Situation | undefined {
   if (state.paused) return { kind: 'ai-paused' };
   if (state.wordsChanged) return { kind: 'words-changed' };
+  if (state.unreachable)
+    return { kind: 'unreachable', why: state.unreachable, message: state.message };
+  // A stopped agent has already paused past the press, and won't pause again until it is written to.
+  if (state.stopped && state.message)
+    return { kind: 'stopped', message: state.message, missed: state.press !== null };
   if (state.press && !state.press.expired)
     return { kind: 'asked', since: datedClock(state.press.at) };
-  if (state.stopped && state.message) return { kind: 'stopped', message: state.message };
   if (state.computerFullUntil !== null)
     return { kind: 'computer-limit', until: clock(state.computerFullUntil) };
-  if (state.press) return { kind: 'lapsed', since: datedClock(state.press.at) };
+  if (state.press)
+    return { kind: 'lapsed', since: datedClock(state.press.at), passed: state.press.passed };
   if (state.sessionLimit !== null) return { kind: 'session-limit', limit: state.sessionLimit };
   return undefined;
 }
@@ -139,7 +161,30 @@ const EXPLAINED: Readonly<Record<string, Situation['kind']>> = {
   'words-changed': 'words-changed',
   stopped: 'stopped',
   'machine-limit': 'computer-limit',
+  'no-hook': 'unreachable',
+  'no-events': 'unreachable',
 };
+
+/** The presses still to send, once `asked` is made while another is being saved.
+ *
+ * The newest choice replaces the one before it. Off drops every choice and press, and none is taken after it,
+ * because they were made on a card that still showed checks as on. Each mark is about its own check. */
+export function queued<T extends { readonly asked: GoalCheckRequest }>(
+  waiting: readonly T[],
+  next: T,
+  saving: GoalCheckRequest,
+): T[] {
+  const off = ({ asked }: { readonly asked: GoalCheckRequest }) => 'on' in asked && !asked.on;
+  const same = ({ asked }: T) =>
+    'note' in asked
+      ? 'note' in next.asked && asked.note === next.asked.note
+      : 'on' in asked
+        ? 'on' in next.asked
+        : 'check' in next.asked;
+  if (!('note' in next.asked) && [{ asked: saving }, ...waiting].some(off)) return [...waiting];
+  if (off(next)) return [...waiting.filter(({ asked }) => 'note' in asked), next];
+  return [...waiting.filter((one) => !same(one)), next];
+}
 
 /** What to say under a refused press, or nothing when the card's new state already says why. */
 export function refusalLine(
@@ -184,7 +229,7 @@ export function checksOf(state: GoalCheckState): SentCheck[] {
       sentAt: when === clock(note.at) ? `Today at ${when}` : when,
       text: note.text,
       pressed: note.pressed,
-      state: note.received ? 'received' : 'sent',
+      state: note.state,
       notUseful: note.notUseful,
       ...(note.says ? { answers: note.says } : {}),
     };

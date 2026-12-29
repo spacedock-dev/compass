@@ -274,6 +274,14 @@ _CODEX_COMPASS_ACTIONS: Final = frozenset(
         "drift again",
         "monitor on",
         "monitor off",
+        # Refused in Codex, and still said to Compass and not to the agent.
+        "auto-steer on",
+        "auto-steer ask",
+        "auto-steer finish",
+        "auto-steer keep",
+        "auto-steer now",
+        "auto-steer cancel",
+        "auto-steer off",
         "pause",
     }
 )

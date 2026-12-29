@@ -1404,7 +1404,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.auto_steer_rule",
             "compass_runtime.auto_steer_store",
             "compass_runtime.drift_evidence",
-            "compass_runtime.focused_context",
             "compass_runtime.reading_policy",
             "compass_runtime.terminal_sessions",
             "compass_runtime.transcript_lookup",

@@ -230,6 +230,57 @@ export const YourRequestLapsed: Story = {
   },
 };
 
+export const YourRequestLapsedAfterAPause: Story = {
+  args: { situation: { kind: 'lapsed', since: '02:10', passed: true } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/The check did not go in/)).toBeVisible();
+    await expect(canvas.queryByText(/didn't pause/)).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Ask again' })).toBeVisible();
+  },
+};
+
+export const YourCheckDidNotGoIn: Story = {
+  args: { situation: { kind: 'stopped', message: MESSAGE, missed: true } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/Your check did not go in, and the agent has/)).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Copy message' })).toBeVisible();
+    await expect(canvas.queryByText(/Waiting since/)).toBeNull();
+  },
+};
+
+export const ThisSessionCannotReceiveChecks: Story = {
+  args: { situation: { kind: 'unreachable', why: 'no-hook', message: MESSAGE } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/with the Compass plugin installed/)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+    await press(canvasElement, 'Copy message');
+    await expect(args.onCopy).toHaveBeenCalledOnce();
+  },
+};
+
+export const StartedWithoutEvents: Story = {
+  args: { situation: { kind: 'unreachable', why: 'no-events', message: MESSAGE } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/started with --no-events/)).toBeVisible();
+  },
+};
+
+const quietLine = (quiet: NonNullable<GoalCheckProps['quiet']>, text: string): Story => ({
+  args: { quiet, checks: [ANSWERED] },
+  play: async ({ canvasElement }) => {
+    const line = within(canvasElement).getByText(/^Not checked at the last pause/);
+    await expect(line).toHaveTextContent(`Not checked at the last pause: ${text}`);
+    await expect(line).toBeVisible();
+  },
+});
+export const QuietWhileSomethingRan = quietLine('running', 'something was still running.');
+export const QuietAfterAQuestion = quietLine('question', 'the agent asked you something.');
+export const QuietWhileAHelperRan = quietLine('helpers', 'a helper was still running.');
+export const QuietAfterLittleWork = quietLine('little-work', 'Compass saw too little new work.');
+
 export const AskAgain: Story = {
   ...YourRequestLapsed,
   tags: HIDDEN,
@@ -281,6 +332,15 @@ export const SentNotSeenYet: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByText(/Sent\. Compass has not seen it in the session yet\./),
+    ).toBeVisible();
+  },
+};
+
+export const CompassCannotTell: Story = {
+  args: { checks: [{ ...UNANSWERED, state: 'unsure' }] },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(/Compass could not tell whether this went in\./),
     ).toBeVisible();
   },
 };

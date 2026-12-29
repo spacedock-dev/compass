@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from '../../stories/drift.scenario';
 import { goalCheckState } from '../../stories/goalCheck.scenario';
 import type { GoalCheckRequest } from '../api/types';
-import { lostLine, parseGoalCheck, refusalLine, situationOf } from './goalCheck';
+import { lostLine, parseGoalCheck, queued, refusalLine, situationOf } from './goalCheck';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -123,6 +123,103 @@ describe('a read that began before a press', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(checked(region.getByRole('switch'))).toBe('true');
   });
+});
+
+describe('a check that did not go in', () => {
+  const at = Date.now() / 1000 - 600;
+  const missed = { at, until: at + 43_200, expired: false, passed: true };
+
+  it('gives the message to copy in place of the press, and drops the press once copied', async () => {
+    const check = script({ stopped: true, press: missed }, () => ({ state: { press: null } }));
+    const { region } = await open(check, { clipboard: true });
+    expect(region.getByText(/^Your check did not go in/)).toBeVisible();
+    expect(region.queryByText(/^Waiting since/)).toBeNull();
+    await press(region.getByRole('button', { name: 'Copy message' }));
+    await waitFor(() => expect(check.posts.map((post) => post['check'])).toEqual([false]));
+  });
+
+  it('leaves everything alone when copied with no press waiting', async () => {
+    const check = script({ stopped: true });
+    const { region } = await open(check, { clipboard: true });
+    await press(region.getByRole('button', { name: 'Copy message' }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(check.posts).toEqual([]);
+  });
+
+  it.each([
+    ['no-hook', /can't receive checks yet.*Compass plugin installed/],
+    ['no-events', /started with --no-events/],
+  ])('says why none can go in at all: %s', async (unreachable, words) => {
+    const { region } = await open(script({ unreachable, press: missed }));
+    expect(region.getByText(words)).toBeVisible();
+    expect(region.getByRole('button', { name: 'Copy message' })).toBeVisible();
+    expect(region.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  });
+
+  it.each([
+    [false, /didn't pause for 12 hours/],
+    [true, /The check did not go in/],
+  ])('blames the 12 hours on the agent only when it never paused: %s', async (passed, words) => {
+    const { region } = await open(script({ press: { ...missed, expired: true, passed } }));
+    expect(region.getByText(words)).toBeVisible();
+    expect(region.queryAllByText(/didn't pause/)).toHaveLength(passed ? 0 : 1);
+  });
+});
+
+describe('a press made while another is being saved', () => {
+  type Waiting = { readonly asked: GoalCheckRequest };
+  const on = (setting: 'ask' | 'finish' | 'keep'): Waiting => ({ asked: { on: true, setting } });
+  const off: Waiting = { asked: { on: false } };
+  const now: Waiting = { asked: { check: true } };
+  const cancel: Waiting = { asked: { check: false } };
+  const mark = (note: string): Waiting => ({ asked: { note, not_useful: true } });
+  const saving = { on: true, setting: 'keep' } as const;
+
+  it('keeps the newest choice, every mark, and nothing past an off', () => {
+    expect(queued([on('ask')], on('finish'), saving)).toEqual([on('finish')]);
+    expect(queued([on('ask')], now, saving)).toEqual([on('ask'), now]);
+    expect(queued([now], cancel, saving)).toEqual([cancel]);
+    expect(queued([mark('a')], mark('b'), saving)).toEqual([mark('a'), mark('b')]);
+    expect(queued([mark('a')], mark('a'), saving)).toEqual([mark('a')]);
+    expect(queued([on('ask'), now, mark('a')], off, saving)).toEqual([mark('a'), off]);
+    expect(queued([off], on('keep'), saving)).toEqual([off]);
+    expect(queued([], now, off.asked)).toEqual([]);
+    expect(queued([off], mark('a'), saving)).toEqual([off, mark('a')]);
+  });
+
+  it('goes in once the first is answered, and off always does', async () => {
+    const check = script({}, (asked) => ({ state: { on: asked['on'] !== false } }));
+    const { region } = await open(check);
+    await act(async () => {
+      fireEvent.click(region.getByRole('radio', { name: /Keep checking/ }));
+      fireEvent.click(region.getByRole('radio', { name: /Only when I ask/ }));
+      fireEvent.click(region.getByRole('switch'));
+    });
+    await waitFor(() => expect(checked(region.getByRole('switch'))).toBe('false'));
+    expect(check.posts.map((post) => [post['on'], post['setting']])).toEqual([
+      [true, 'keep'],
+      [false, undefined],
+    ]);
+  });
+});
+
+describe('why the last pause got no check', () => {
+  const QUIET = /^Not checked at the last pause/;
+
+  it('is one line, and not said when checks come only when asked for', async () => {
+    const { region } = await open(script({ quiet: 'question' }));
+    expect(region.getAllByText(QUIET).map((line) => line.textContent)).toEqual([
+      'Not checked at the last pause: the agent asked you something.',
+    ]);
+  });
+
+  it.each([{ quiet: '' }, { quiet: 'too-soon' }, { quiet: 'running', setting: 'ask' }])(
+    'says nothing for %j',
+    async (over) => {
+      const { region } = await open(script(over));
+      expect(region.queryByText(QUIET)).toBeNull();
+    },
+  );
 });
 
 describe('a press that is not saved', () => {
@@ -308,7 +405,8 @@ describe('which one thing it is waiting on', () => {
   const everything = {
     paused: true,
     words_changed: true,
-    press: { at, until: at, expired: false },
+    unreachable: 'no-hook',
+    press: { at, until: at, expired: false, passed: false },
     stopped: true,
     machine_full_until: at,
     limit: 'session-limit',
@@ -316,14 +414,36 @@ describe('which one thing it is waiting on', () => {
   it('names what stops the most first', () => {
     expect(kind(everything)).toBe('ai-paused');
     expect(kind({ ...everything, paused: false })).toBe('words-changed');
-    const saved = { ...everything, paused: false, words_changed: false };
-    expect(kind(saved)).toBe('asked');
+    const approved = { ...everything, paused: false, words_changed: false };
+    expect(kind(approved)).toBe('unreachable');
+    const saved = { ...approved, unreachable: '' };
+    expect(kind(saved)).toBe('stopped');
+    expect(kind({ ...saved, stopped: false })).toBe('asked');
     const lapsed = { ...saved, press: { at, until: at, expired: true } };
-    expect(kind(lapsed)).toBe('stopped');
     expect(kind({ ...lapsed, stopped: false })).toBe('computer-limit');
     expect(kind({ ...lapsed, stopped: false, machine_full_until: null })).toBe('lapsed');
     expect(kind({ limit: 'session-limit' })).toBe('session-limit');
     expect(kind({ limit: 'goal-used' })).toBeUndefined();
+  });
+
+  it('never says the agent answered when it said nothing', async () => {
+    const [note] = goalCheckState()['notes'] as Record<string, unknown>[];
+    const silent = { ...note, reply: '', agent_says: [{ text: 'a', says: 'unsaid' }] };
+    const { region } = await open(script({ notes: [silent] }));
+    expect(region.getByRole('button', { name: /The agent has it/ })).toBeVisible();
+    expect(region.queryByText(/answered/)).toBeNull();
+  });
+
+  it('claims a check was sent only on the word of the hook that sent it', () => {
+    const [note] = goalCheckState()['notes'] as Record<string, unknown>[];
+    const state = (word?: string) =>
+      parseGoalCheck(goalCheckState({ notes: [{ ...note, state: word }] }))?.notes[0]?.state;
+    expect([state('sent'), state('unsure'), state('new'), state()]).toEqual([
+      'sent',
+      'unsure',
+      'unsure',
+      'unsure',
+    ]);
   });
 
   it('never reads an unknown answer as done', () => {

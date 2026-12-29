@@ -117,7 +117,8 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.assertIsNone(message_records.parse_message_record(record))
 
     def test_a_person_can_type_each_closed_action_in_any_case_and_whitespace(self) -> None:
-        self.assertEqual(13, len(actions()))
+        # Seven are goal checks, which refuse a Codex session in words: see test_auto_steer.
+        self.assertEqual(20, len(actions()))
         for action in actions():
             text = " \t$CoMpAsS\n" + " \t".join(action.upper().split()) + "\n"
             with self.subTest(action=action):

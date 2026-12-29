@@ -93,8 +93,16 @@ class AutoSteerRoutes(http_server.RouteBase):
         if row is None:
             self.send_error(404)
             return
-        state = auto_steer.published(self.server.application, row, port=self.server.server_port)
-        self._auto_steer_answer(200, {"state": state})
+        self._auto_steer_answer(200, {"state": self._auto_steer_published(row)})
+
+    def _auto_steer_published(self, row: dict[str, Any]) -> dict[str, Any]:
+        return auto_steer.published(
+            self.server.application,
+            row,
+            port=self.server.server_port,
+            # Without lifecycle events no hook gets a token, so no check can be handed over.
+            events=self.server.observation is not None,
+        )
 
     def _auto_steer(self) -> None:
         """Choose a setting, press for a check or mark one, from the page or a terminal."""
@@ -134,7 +142,7 @@ class AutoSteerRoutes(http_server.RouteBase):
             refused = self._auto_steer_change(row, payload)
         if refused is None:
             return
-        state = auto_steer.published(application, row, port=self.server.server_port)
+        state = self._auto_steer_published(row)
         self._auto_steer_answer(200, {"ok": not refused, "reason": refused, "state": state})
 
     def _auto_steer_change(self, row: dict[str, Any], payload: dict[str, Any]) -> str | None:
@@ -158,7 +166,12 @@ class AutoSteerRoutes(http_server.RouteBase):
             if uuid and auto_steer.headless_prompt(application, sid):
                 refused = "headless"
             elif payload.get("check"):
-                refused = auto_steer.press(application, row)
+                refused = auto_steer.press(
+                    application,
+                    row,
+                    port=self.server.server_port,
+                    events=self.server.observation is not None,
+                )
             else:
                 refused = auto_steer.switch(
                     application,

@@ -13,6 +13,7 @@ import {
   lostLine,
   lowers,
   parseGoalCheck,
+  queued,
   refusalLine,
   situationOf,
   TOO_SOON,
@@ -22,6 +23,11 @@ import {
 /* Wires the goal check card to `/api/auto-steer`. The server holds the choice, the approved words, the waiting
    press and the checks sent; this keeps none of it past the page. A card the page cannot read is not drawn.
    docs/design-reader-state.md#the-inventory owns what survives a refresh. */
+
+interface Press {
+  readonly at: Failure['at'];
+  readonly asked: GoalCheckRequest;
+}
 
 export interface SessionGoalCheckProps {
   readonly session: Row;
@@ -47,7 +53,9 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   const [failure, setFailure] = useState<Failure | null>(null);
   // Counts presses, so a read that began before one cannot draw over its answer.
   const presses = useRef(0);
-  const sending = useRef(false);
+  // The press being saved, and the ones made meanwhile, which go in turn once it is answered.
+  const saving = useRef<GoalCheckRequest | null>(null);
+  const waiting = useRef<readonly Press[]>([]);
   // The button just pressed is often replaced, by Cancel say, and focus must not fall to the page.
   const now = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -82,8 +90,20 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   }, [failure]);
 
   const send = async (at: Failure['at'], asked: GoalCheckRequest) => {
-    if (sending.current) return;
-    sending.current = true;
+    if (saving.current) {
+      waiting.current = queued(waiting.current, { at, asked }, saving.current);
+      return;
+    }
+    let next: Press | undefined = { at, asked };
+    while (next) {
+      saving.current = next.asked;
+      await save(next);
+      saving.current = null;
+      [next, ...waiting.current] = waiting.current;
+    }
+  };
+
+  const save = async ({ at, asked }: Press) => {
     presses.current += 1;
     setFailure(null);
     const session = { harness: 'claude', sid };
@@ -91,7 +111,6 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
     // With no answer the press may still have been saved, so the card draws what the board holds now.
     const found = answer.kind === 'ok' ? answer : await client.getGoalCheck(session);
     const next = found.kind === 'ok' ? parseGoalCheck(found.body.state) : null;
-    sending.current = false;
     presses.current += 1;
     if (next) {
       refocus.current = true;
@@ -115,7 +134,9 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   const { goal } = state;
   const words = goal ? { words: goal.words } : {};
   const choose = (setting: GoalCheckSetting) => {
-    if (lowers(state.setting, setting)) void send('setting', { on: true, setting });
+    // The words go along unless they wait for approval: a press still being saved may have turned it lower.
+    if (lowers(state.setting, setting))
+      void send('setting', { on: true, setting, ...(state.wordsChanged ? {} : words) });
     else if (state.wordsChanged) setHeld(setting);
     // Continue names the setting already in force; every other choice is made in the list.
     else void send(setting === state.setting ? 'now' : 'setting', { on: true, setting, ...words });
@@ -127,6 +148,8 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
       if (!clipboard) throw new Error('clipboard unavailable');
       await clipboard.writeText(state.message);
       controls.announce(said, 'Copied the message');
+      // The message takes the place of the check that did not go in, so the agent is not asked twice.
+      if (state.stopped && state.press) void send('now', { check: false });
     } catch {
       controls.announce(said, 'The message could not be copied');
     }
@@ -143,6 +166,7 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
       lines={goal?.lines ?? []}
       draft={state.draft}
       situation={situationOf(state)}
+      quiet={state.quiet ?? undefined}
       steppedFrom={state.steppedFrom ?? undefined}
       onSwitch={(on) =>
         void send(

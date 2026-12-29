@@ -5,6 +5,8 @@ export const goalCheckState = (over: Record<string, unknown> = {}): Record<strin
   words_changed: false,
   paused: false,
   stopped: false,
+  unreachable: '',
+  quiet: '',
   limit: '',
   automatic_limit: 6,
   machine_full_until: null,

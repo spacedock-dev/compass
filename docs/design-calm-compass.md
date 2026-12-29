@@ -1120,6 +1120,15 @@ the waiting state included.
 * **It looks like its neighbours.** It uses the same shared card and heading as Is it on track?. The
   words, buttons and order are as first approved.
 
+Added after review on 2026-12-30, and **waiting for the owner's approval of the words**:
+
+* **A check that can't arrive is never called waiting.** The card says it did not go in and gives the
+  message to copy. A session whose hook was never heard from, and a board started with `--no-events`, each
+  get a line saying why.
+* **One quiet line for the last pause.** Under When Compass checks, and only for a reason the reader can
+  use. Never a list of pauses.
+* **"Sent" is the hook's word.** Without it, the check says "Compass could not tell whether this went in."
+
 [DEC-16](design-reading-a-session.md#dec-16-compass-does-not-write-into-a-session) holds the ruling
 that lets Compass write into a session at all, and its limits.
 
