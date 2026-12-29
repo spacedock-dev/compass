@@ -577,7 +577,8 @@ Five more changes came from the same comparison.
   sessions (owner, 2026-11-24).
 - **Helpers in Right now have tiles.** Each helper has the 28 px tile from the canvas, the shared
   StatusTile at its small size, named for screen readers and not a tab stop. A working helper
-  says Working for 30 minutes (owner, 2026-12-29). A helper that publishes only whether it is running
+  says Working for 30 minutes (owner, 2026-12-29), counted from the message that started this stretch
+  of work. A helper that publishes only whether it is running keeps the bare time, as in 30m, and
   gets State not known once it stops, with Not running or Activity not published beside it, under
   the honesty rules.
 - **A Claude Code helper says what its log records.** Its log does hold a finish, so since

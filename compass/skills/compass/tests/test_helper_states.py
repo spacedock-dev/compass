@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -9,8 +10,10 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from compass_runtime import helper_states
+from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 
 from .support import make_runtime
@@ -55,9 +58,18 @@ def told(age: float, words: str = "Now check the docs", **extra: Any) -> dict[st
     return {"type": "user", "timestamp": stamp(age), "message": {"content": words}, **extra}
 
 
-def notice(task: str, status: str | None = "completed") -> str:
+def notice(task: str, status: str | None = "completed", *, call_id: str = "") -> str:
     ending = f"<status>{status}</status>" if status else ""
-    return f"<task-notification><task-id>{task}</task-id>{ending}</task-notification>"
+    asked = f"<tool-use-id>{call_id}</tool-use-id>" if call_id else ""
+    return f"<task-notification><task-id>{task}</task-id>{asked}{ending}</task-notification>"
+
+
+def delivered(age: float, prompt: str, **extra: Any) -> dict[str, Any]:
+    attachment = {"type": "queued_command", "prompt": prompt, **extra}
+    return {"type": "attachment", "timestamp": stamp(age), "attachment": attachment}
+
+
+NOTICE = {"origin": {"kind": "task-notification"}}
 
 
 class HelperStateTest(unittest.TestCase):
@@ -272,20 +284,333 @@ class HelperStateTest(unittest.TestCase):
         )
         self.assertEqual((helper_states.FINISHED, NOW - 10), self.read())
 
+    # Finished needs nothing outstanding.
+
+    def test_a_handed_back_result_is_no_finish_while_a_call_beside_it_is_open(self) -> None:
+        self.append(said(100, call("a", "StructuredOutput"), call("b"), stop="tool_use"))
+        self.append(result(99, "a"))
+        self.assertEqual((helper_states.TOOL, NOW - 100), self.read())
+        self.append(result(50, "b"))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+
+    def test_a_handed_back_result_is_no_finish_while_its_background_work_runs(self) -> None:
+        self.append(calling(120, "a", "Agent"), result(119, "a", isAsync=True, agentId="nested"))
+        self.append(calling(100, "b", "SubagentHandback"), result(99, "b"))
+        self.assertEqual((helper_states.QUIET, NOW - 99), self.read())
+
+    def test_every_wording_of_a_background_start_holds_the_finish_back(self) -> None:
+        moved = "Command did not complete within its 120s timeout and was moved to the background"
+        starts = {
+            "asked for": ("Bash", "Command running in background with ID: b1. Output is"),
+            "timed out": ("Bash", f"{moved} (ID: b1). Output is"),
+            "timed out, older words": ("Bash", f"{moved} with ID: b1. Output is"),
+            "timed out, no id": ("Bash", moved),
+            "after a while": ("Bash", "Command was moved to the background (ID: b1) after running"),
+            "for a message": ("Bash", "Command was moved to the background (ID: b1) so that a"),
+            "by a person": ("Bash", "Command was manually backgrounded by user with ID: b1. "),
+            "watch": ("Monitor", "Monitor started (task b1, timeout 300000ms). You will be"),
+            "helper": (
+                "Agent",
+                "Async agent launched successfully.\nagentId: b1 (internal ID - do",
+            ),
+        }
+        for name, (tool, words) in starts.items():
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(calling(201, "a", tool), result(200, "a", words), said(190, text()))
+                self.assertEqual((helper_states.QUIET, NOW - 190), self.read())
+                self.append(told(50, notice("b1", call_id="a"), **NOTICE), said(40, text()))
+                self.assertEqual((helper_states.FINISHED, NOW - 40), self.read())
+
+    def test_a_start_that_names_no_task_is_settled_by_its_call_or_its_structured_id(self) -> None:
+        moved = "Command did not complete within its 120s timeout and was moved to the background"
+        self.append(calling(201, "a"), result(200, "a", f"{moved}\nBuild ID: 77"))
+        self.append(told(150, notice("b1", call_id="other"), **NOTICE), said(140, text()))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+        self.append(told(50, notice("b1", call_id="a"), **NOTICE), said(40, text()))
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+        # Two at once are two tasks.
+        self.append(calling(39, "x"), result(38, "x", moved), calling(37, "y"))
+        self.append(result(36, "y", moved), told(35, notice("b9", call_id="y"), **NOTICE))
+        self.append(said(34, text()))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+        self.append(told(33, notice("b8", call_id="x"), **NOTICE), said(32, text()))
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+        self.append(calling(30, "b"), result(29, "b", moved, backgroundTaskId="b2"))
+        self.append(calling(20, "s", "TaskStop", task_id="b2"), result(19, "s"), said(10, text()))
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+
+    def test_a_helper_that_ran_in_the_foreground_leaves_nothing_running(self) -> None:
+        self.append(calling(201, "a", "Agent"), result(200, "a", "Found it", agentId="nested"))
+        self.append(said(190, text()))
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+
+    # Each completion settles its own task.
+
+    def test_a_batch_settles_only_the_tasks_that_ended(self) -> None:
+        batch = notice("task-1") + "\n" + notice("task-2", None)
+        for name, record in (
+            ("queued", delivered(100, batch, commandMode="task-notification")),
+            ("turn", told(100, batch, **NOTICE)),
+        ):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(calling(210, "a"), result(209, "a", backgroundTaskId="task-1"))
+                self.append(calling(208, "b"), result(207, "b", backgroundTaskId="task-2"))
+                self.append(record, said(90, text()))
+                self.assertEqual((helper_states.QUIET, NOW - 90), self.read())
+                self.append(told(80, notice("task-2", "killed"), **NOTICE), said(70, text()))
+                self.assertEqual(helper_states.FINISHED, self.read()[0])
+
+    def test_only_a_status_that_ends_a_task_settles_it(self) -> None:
+        self.append(calling(210, "a"), result(209, "a", backgroundTaskId="task-1"))
+        self.append(told(100, notice("task-1", "running"), **NOTICE), said(90, text()))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+
+    def test_a_long_batch_is_read_past_the_usual_text_bound(self) -> None:
+        self.append(calling(210, "a"), result(209, "a", backgroundTaskId="task-1"))
+        batch = notice("other" + "x" * 60_000) + notice("task-1")
+        self.append(told(100, batch, **NOTICE), said(90, text()))
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+
+    def test_a_notice_someone_quotes_settles_nothing_and_an_older_bare_one_does(self) -> None:
+        for name, record, expected in (
+            ("a person's", told(100, f"It said {notice('task-1')}"), helper_states.QUIET),
+            (
+                "another agent's",
+                told(100, notice("task-1"), origin={"kind": "coordinator"}),
+                helper_states.QUIET,
+            ),
+            ("with words after it", told(100, notice("task-1") + " Why?"), helper_states.QUIET),
+            # Claude Code recorded no origin on these before it had the field.
+            ("bare", told(100, notice("task-1")), helper_states.FINISHED),
+        ):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(calling(210, "a"), result(209, "a", backgroundTaskId="task-1"))
+                self.append(record, said(90, text()))
+                self.assertEqual(expected, self.read()[0])
+
+    # Work after a finish, and the stretch it starts.
+
+    def test_a_message_the_queue_delivered_ends_a_finish_and_a_waiting_one_does_not(self) -> None:
+        def queued(operation: str, **extra: Any) -> dict[str, Any]:
+            return {
+                "type": "queue-operation",
+                "timestamp": stamp(20),
+                "operation": operation,
+                **extra,
+            }
+
+        for name, record, expected in (
+            ("delivered", queued("remove", reason="delivered_to_agent"), helper_states.WORKING),
+            ("absorbed", queued("remove", reason="absorbed_mid_turn"), helper_states.WORKING),
+            ("waiting", queued("enqueue", content="More"), helper_states.FINISHED),
+            ("withdrawn", queued("remove"), helper_states.FINISHED),
+        ):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(told(400), said(300, text()), record)
+                at = NOW - (20 if expected == helper_states.WORKING else 300)
+                self.assertEqual((expected, at), self.read(active=True))
+
+    def test_working_dates_from_the_message_that_started_this_stretch(self) -> None:
+        self.append(told(7200), calling(7100, "a"), result(7090, "a"))
+        self.assertEqual((helper_states.WORKING, NOW - 7200), self.read(active=True))
+        # A message that arrives in the middle of the work does not restart it.
+        self.append(delivered(7050, "Also this"), told(7049, "<system-reminder>", isMeta=True))
+        self.assertEqual((helper_states.WORKING, NOW - 7200), self.read(active=True))
+        self.append(said(7000, text()), told(60), calling(50, "b"), result(40, "b"))
+        self.assertEqual((helper_states.WORKING, NOW - 60), self.read(active=True))
+
+    def test_every_way_a_turn_stops_lets_the_next_message_start_a_stretch(self) -> None:
+        interrupted = [{"type": "text", "text": "[Request interrupted by user for tool use]"}]
+        for name, stopped in (
+            ("an API error", [said(3000, text("API Error"), isApiErrorMessage=True)]),
+            ("cut off", [said(3000, text(), stop="max_tokens")]),
+            (
+                "interrupted",
+                [calling(3001, "a"), told(3000) | {"message": {"content": interrupted}}],
+            ),
+            ("handed back", [calling(3001, "a", "StructuredOutput"), result(3000, "a")]),
+        ):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(told(7200), *stopped, told(60), calling(50, "b"), result(40, "b"))
+                self.assertEqual((helper_states.WORKING, NOW - 60), self.read(active=True))
+
+    def test_a_new_message_abandons_an_open_call(self) -> None:
+        self.append(told(200), calling(100, "a"), told(50, "[Request interrupted by user]"))
+        self.assertEqual((helper_states.QUIET, NOW - 50), self.read())
+
+    def test_a_compaction_leaves_no_open_call_and_no_finish(self) -> None:
+        boundary = {"type": "system", "subtype": "compact_boundary", "timestamp": stamp(6)}
+        self.append(told(300), calling(100, "a"), boundary)
+        self.assertEqual((helper_states.WORKING, NOW - 300), self.read(active=True))
+        self.assertEqual((helper_states.QUIET, NOW - 6), self.read())
+        self.append(said(5, text()), boundary | {"timestamp": stamp(4)})
+        self.assertEqual((helper_states.QUIET, NOW - 4), self.read())
+        # Any other system record is bookkeeping.
+        self.append(calling(3, "b"), {"type": "system", "subtype": "turn_duration"})
+        self.assertEqual(helper_states.TOOL, self.read()[0])
+
+    # Times.
+
+    def test_a_finish_with_no_time_of_its_own_borrows_none(self) -> None:
+        for name, bad in (("missing", {}), ("unreadable", {"timestamp": "yesterday"})):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                undated = {k: v for k, v in said(5, text()).items() if k != "timestamp"} | bad
+                self.append(told(300), undated)
+                self.assertEqual((helper_states.FINISHED, None), self.read())
+                self.assertEqual((helper_states.TURN_ENDED, None), self.read(teammate=True))
+        self.path.unlink()
+        self.append(undated)
+        self.assertEqual((helper_states.FINISHED, None), self.read())
+
+    def test_a_time_still_to_come_is_not_published(self) -> None:
+        self.append(said(-3600, text()))
+        self.assertEqual((helper_states.FINISHED, None), self.read())
+        self.append(told(-3700))
+        self.assertEqual((helper_states.WORKING, None), self.read(active=True))
+        self.append(calling(-3800, "a"))
+        self.assertEqual((helper_states.QUIET, None), self.read())
+
+    def test_an_older_reply_written_late_does_not_answer_newer_work(self) -> None:
+        self.append(told(400), said(190, text()), told(80), said(180, text("Late block")))
+        self.assertEqual((helper_states.QUIET, NOW - 80), self.read())
+        self.append(said(70, text()))
+        self.assertEqual((helper_states.FINISHED, NOW - 70), self.read())
+
+    # Reading.
+
+    def counted(self) -> tuple[int, helper_states.HelperLog | None]:
+        """One read of the log, and the bytes it took from the file."""
+        budget = runtime_io.ReadBudget(helper_states.COLLECTION_READ_BYTES)
+        log = helper_states.read_log(self.config, self.state, str(self.path), budget)
+        return budget.spent, log
+
     def test_a_log_is_read_once_and_then_only_where_it_grew(self) -> None:
-        self.append(told(400), said(300, text()))
-        first = helper_states.read_log(self.config, self.state, str(self.path))
-        self.assertIs(first, helper_states.read_log(self.config, self.state, str(self.path)))
-        # The start is overwritten in place, so only a reader that goes on from the end is right.
-        with self.path.open("r+b") as out:
-            out.write(b"#" * 20)
+        self.append(told(400, "x" * 50_000), said(300, text()))
+        spent, first = self.counted()
+        self.assertGreaterEqual(spent, self.path.stat().st_size)
+        self.assertEqual((0, first), self.counted())
         self.append(calling(50, "a"))
+        spent, log = self.counted()
+        self.assertLess(spent, 5_000)
         self.assertEqual((helper_states.TOOL, NOW - 50), self.read())
         self.assertTrue(first and first.final_message, "a held reading must not change")
-        calling_log = helper_states.read_log(self.config, self.state, str(self.path))
-        self.append(result(40, "a"))
+        self.append(result(40, "a", backgroundTaskId="task-1"))
         self.assertEqual(helper_states.QUIET, self.read()[0])
-        self.assertTrue(calling_log and calling_log.calls, "a held reading must not change")
+        self.assertTrue(log and log.calls, "a held reading must not change")
+        self.assertFalse(log and log.background, "a held reading must not change")
+
+    def test_a_log_rewritten_in_place_is_read_again(self) -> None:
+        old = [told(300), said(150, text())]
+        length = len("".join(json.dumps(line) + "\n" for line in old))
+        for name, size in (("shorter", length - 40), ("same size", length), ("longer", 9_000)):
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                self.append(*old)
+                os.utime(self.path, (NOW - 150, NOW - 150))
+                before = self.path.stat()
+                self.assertEqual(helper_states.FINISHED, self.read()[0])
+                line = json.dumps(told(2)) + "\n"
+                with self.path.open("r+", encoding="utf-8") as out:
+                    out.truncate(0)
+                    out.write(line + "\n" * (size - len(line)))
+                self.assertEqual(
+                    (before.st_ino, size), (self.path.stat().st_ino, self.path.stat().st_size)
+                )
+                self.assertEqual((helper_states.QUIET, NOW - 2), self.read())
+
+    def test_a_change_of_the_same_length_far_from_the_end_is_read(self) -> None:
+        self.append(told(300), said(150, text()), {"type": "snapshot", "data": "x" * 5_000})
+        self.assertEqual(helper_states.FINISHED, self.read()[0])
+        whole = self.path.read_bytes()
+        os.utime(self.path, (NOW - 150, NOW - 150))
+        self.read()
+        with self.path.open("r+b") as out:
+            out.write(whole.replace(b"end_turn", b"pause_it"))
+        self.assertEqual(len(whole), self.path.stat().st_size)
+        self.assertEqual((helper_states.QUIET, NOW - 150), self.read())
+
+    def test_an_unfinished_line_is_not_read_again_until_it_ends(self) -> None:
+        self.append(calling(60, "a"))
+        whole = json.dumps(result(50, "a", "x" * 400_000)).encode() + b"\n"
+        with self.path.open("ab") as out:
+            out.write(whole[:300_000])
+        self.assertGreater(self.counted()[0], 300_000)
+        self.assertEqual(0, self.counted()[0])
+        with self.path.open("ab") as out:
+            out.write(whole[300_000:300_100])
+        self.assertLess(self.counted()[0], 5_000)
+        self.assertEqual(helper_states.TOOL, self.read()[0])
+        with self.path.open("ab") as out:
+            out.write(whole[300_100:])
+        self.assertEqual((helper_states.QUIET, NOW - 50), self.read())
+
+    def test_a_ceiling_leaves_a_helper_unread_and_the_next_collection_goes_on(self) -> None:
+        self.append(told(400), *[calling(300, f"c{n}", note="x" * 900) for n in range(20)])
+        self.append(said(200, text()))
+        states = []
+        with mock.patch.object(helper_states, "COLLECTION_READ_BYTES", 8_000):
+            for _ in range(8):
+                spent, log = self.counted()
+                self.assertLessEqual(spent, 8_000 + 2 * helper_states.CHECKPOINT_BYTES)
+                states.append(helper_states.helper_state(self.config, log, NOW, active=False)[0])
+        self.assertEqual({None, helper_states.FINISHED}, set(states))
+        self.assertEqual(sorted(states, key=bool), states, "once read it stays read")
+
+    def test_a_spent_ceiling_opens_nothing(self) -> None:
+        self.append(said(200, text()))
+        with mock.patch.object(runtime_io, "open_harness") as opened:
+            spent = runtime_io.ReadBudget(10, 10)
+            self.assertIsNone(
+                helper_states.read_log(self.config, self.state, str(self.path), spent)
+            )
+        opened.assert_not_called()
+
+    def test_a_line_too_long_to_read_leaves_no_state_and_is_not_tried_again(self) -> None:
+        self.append(said(200, text("x" * 5_000)), said(100, text()))
+        with mock.patch.object(helper_states, "LINE_MAX_BYTES", 2_000):
+            spent, log = self.counted()
+            self.assertIsNone(log)
+            self.assertLess(spent, 5_000)
+            self.assertEqual((0, None), self.counted())
+            self.append(said(50, text()))
+            self.assertEqual((0, None), self.counted())
+            self.path.write_text(json.dumps(said(40, text())) + "\n")
+            self.assertEqual((helper_states.FINISHED, NOW - 40), self.read())
+
+    def test_an_unfinished_line_that_grows_too_long_leaves_no_state(self) -> None:
+        self.append(said(200, text()))
+        with (
+            mock.patch.object(helper_states, "LINE_MAX_BYTES", 2_000),
+            self.path.open("ab", buffering=0) as out,
+        ):
+            out.write(b"x" * 1_500)
+            self.assertIsNotNone(self.counted()[1])
+            out.write(b"x" * 1_000)
+            self.assertIsNone(self.counted()[1])
+
+    def test_interrupted_stops_do_not_pile_up(self) -> None:
+        for n in range(20):
+            self.append(calling(100, f"s{n}", "TaskStop", task_id=f"t{n}"), told(90))
+        log = helper_states.read_log(self.config, self.state, str(self.path))
+        self.assertEqual({}, log and log.calls)
+        # Its result arrives after all: the stop was let go of, so it settles nothing.
+        self.append(calling(80, "a"), result(79, "a", backgroundTaskId="t1"), result(78, "s1"))
+        self.append(said(70, text()))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+
+    def test_the_cache_keeps_a_bounded_number_of_logs(self) -> None:
+        self.config = dataclasses.replace(self.config, max_cache_entries=3)
+        for n in range(6):
+            self.path = self.path.with_name(f"agent-{n}.jsonl")
+            self.append(said(10, text()))
+            self.read()
+        self.assertEqual(3, len(self.state.helper_log_cache))
 
     def test_a_half_written_line_waits_and_a_replaced_log_starts_again(self) -> None:
         self.append(calling(60, "a"))

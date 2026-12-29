@@ -1912,7 +1912,7 @@ export const HelperActivity: Story = {
     /* These helpers publish only `active`, as every harness but Claude Code does. Not running is not a finish,
        so it is State not known with its words kept beside it (owner, 2026-11-24). */
     for (const [name, tile, word] of [
-      ['Review results', 'Working', 'Working for 1 minute'],
+      ['Review results', 'Working', '1m'],
       ['Read documentation', 'State not known', 'Not running'],
       ['Check types', 'State not known', 'Activity not published'],
     ] as const) {
@@ -1937,7 +1937,7 @@ export const HelperStates: Story = {
     });
     const helpers = sessionSubagents(
       [
-        helper('Write the guide', 'working', 5, true),
+        { ...helper('Write the guide', 'working', 1800, true), started_at: G - 7200 },
         helper('Run the test suite', 'tool', 170),
         helper('Review results', 'finished', 240),
         helper('Read documentation', 'quiet', 480),

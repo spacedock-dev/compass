@@ -1,6 +1,5 @@
 import { nextNumber } from '../api/bootstrap';
 import {
-  ageSeconds,
   clock,
   durationSince,
   endedAt,
@@ -17,7 +16,7 @@ import {
 } from '../observed';
 import { helperState, standingLoop, type HelperState } from '../observed/values';
 import { humanTool } from '../observed/toolName';
-import { expandDurationUnits, formatDurationWords } from '../shell/format';
+import { formatDurationWords, observationAge } from '../shell/format';
 import { revisionSuperseded } from './rows';
 
 export { humanTool };
@@ -341,6 +340,9 @@ export function helperWords({
       return since
         ? `Busy on one step for ${since}, no result yet`
         : 'Busy on one step, no result yet';
+    case 'working':
+      /* Since the message that started this stretch, not since the helper first started. */
+      return since ? `Working for ${since}` : '';
     case 'quiet':
       return since
         ? `No activity for ${since}, no finish recorded`
@@ -348,9 +350,8 @@ export function helperWords({
     case 'not_started':
       return since ? `Not started, added ${since} ago` : 'Not started';
     default: {
-      if (state === 'working' || live === true)
-        return elapsed ? `Working for ${expandDurationUnits(elapsed)}` : '';
-      const word = live === false ? 'Not running' : 'Activity not published';
+      /* A helper with no published state keeps the bare duration, as the other agents' helpers read. */
+      const word = live === true ? '' : live === false ? 'Not running' : 'Activity not published';
       return [word, elapsed ?? ''].filter(Boolean).join(' · ');
     }
   }
@@ -388,7 +389,7 @@ export function sessionSubagents(
       index,
       live: subagentActivity(subagent),
       state: helperState(subagent),
-      since: formatDurationWords(ageSeconds(generated, field(subagent, 'state_at'))),
+      since: formatDurationWords(observationAge(generated, field(subagent, 'state_at'))),
       name: String(field(subagent, 'name') || '').trim(),
       parent: parentOf(subagent),
       elapsed: durationSince(generated, field(subagent, 'started_at')),

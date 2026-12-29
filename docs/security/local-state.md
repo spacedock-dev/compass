@@ -644,17 +644,13 @@ commands can look the same. Unsupported harnesses and disabled runs say so on th
 
 ### What Compass reads of a tool call today, exactly
 
-The rule here is an allowlist rather than a prohibition, for the reason DEC-13 gave the history
-store: a flat "never" the code already breaks is a contract narrower than the system, and a reader
-who finds the counter-example stops believing the rest of the document. So the honest form is a list
-of named reads. Of an observed session's tool calls, the runtime parses the input at exactly the
-places below and nowhere else, and each reduces what it read to a bounded summary at parse time.
+Of an observed session's tool calls, the runtime parses the input at exactly the places below and
+nowhere else, and each reduces what it read to a bounded summary at parse time.
 Long analysis also retains its admitted native records privately in memory while these same
 canonical readers run, under the [long-analysis source and graph limits](model-calls.md#long-analysis); it
-does not store that raw corpus or add a new interpretation of tool payloads. One further read
-exists and is governed elsewhere: the ask lane's
-own `ask_operator` tool parses the arguments of the call a session makes to Compass, which is a
-tool Compass owns rather than one it observed, and The ask lane states its bounds:
+does not store that raw corpus or add a new interpretation of tool payloads. The ask lane's own
+`ask_operator` tool also parses the arguments of a session's call to Compass, within the bounds
+The ask lane states:
 
 - `claude_data.input_summary` reads two fields of two Claude tools. `ExitPlanMode` carries `plan`,
   and what is kept is its first usable line, which is the plan's own title in practice.
@@ -665,8 +661,8 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
 - `claude_data._written_files` reads one field of the four Claude write tools in
   `claude_data.WRITE_TOOLS` (`Write`, `Edit`, `MultiEdit` and `NotebookEdit`): the `file_path` or
   `notebook_path` the call names, kept only when it is an absolute path. Nothing else of the input
-  is read, including what was written. The only other field read for the join is the
-  `is_error` flag of the call's result, so a refused or failed edit is dropped. Each path becomes
+  is read, including what was written. The join also reads the `is_error` flag of the call's
+  result, so a refused or failed edit is dropped. Each path becomes
   its folder, at most four per session, held in memory for the Work map's [session join](work-map.md#plan-session-join) and never published,
   logged or sent.
 - `codex_transcripts._valid_codex_shell_body` reads Codex call `input` and `arguments` to validate
@@ -700,9 +696,15 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
-- `helper_states.HelperLog` reads a Claude Code helper's log: each call's id, name and time, the
-  task id a `TaskStop` or `KillShell` input names, a result's error flag, opening line and
-  `toolUseResult` task ids, and task notices' ids and status. It publishes a state and its time.
+- `helper_states.HelperLog` decodes each record of a Claude Code helper's log and uses its type,
+  subtype, time and origin; a message's id, stop reason, block types and API-error flag; each
+  call's id and name, and the task id a `TaskStop` or `KillShell` input names; a result's call id,
+  error flag, opening words, `isAsync` and task ids; a task notice's ids and status; a queue
+  record's operation and reason; and a message's opening words, to spot notices, interruptions
+  and stop requests. Memory holds, for up to 8,192 logs, the file's identity, size, time
+  and read position, a hash of the 1,024 bytes before that, the message id, open calls' ids, names,
+  times and stop targets, background task and call ids, and the state's flags and times. It keeps
+  no text and publishes a state and its time. A collection reads up to 128 MiB of them.
 - `claude_checks.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
   plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
   `MultiEdit` and `NotebookEdit`. For helpers, `claude_checks._HelperStream` reads the
@@ -736,7 +738,7 @@ The ninth reads Codex commands, counting command item fields including every out
 separately from `input` and `arguments`. The tenth
 parses a `write_stdin` call's `arguments` only to ask whether its `chars` is empty. The eleventh
 reads an `exec` script's `input` only to ask whether a `write_stdin` call in it sends anything but
-an empty `chars`. Neither is kept. Every read of a call's `output` is counted the same way.
+an empty `chars`. Neither is kept. Reads of a call's `output` are counted the same way.
 Two expressions in `compass_turns._launcher_ids` inspect a parent Claude `Bash` call's `input`:
 one checks its shape, one reads its command. They identify only the closed launcher action
 whose paths match the isMeta skill companion's `<skill-dir>` tag. The cache keeps call IDs and
@@ -746,10 +748,9 @@ against the same directory binding. Work accounting
 checks the effective command summary, so a hook-substituted command cannot inherit the original
 launcher's exemption. Other commands and child calls remain work.
 
-The inventory counts two reads of the Claude Code command collected in
-`session_source`. One checks whether a hook changed a pending command. The other,
-`session_source._outline_input`, hashes the effective command separately from the rest of
-the call so a growing outline can compare a later rewrite. The outline checkpoint keeps
+It counts two reads of the Claude Code command collected in `session_source`. One checks whether a
+hook changed a pending command. The other, `session_source._outline_input`, hashes the effective
+command apart from the rest of the call, to compare a later rewrite. The outline checkpoint keeps
 the digest and line locations, not the command text.
 
 The prototype has no additional switch that disables just these dispatch reads.
@@ -794,10 +795,10 @@ output, copied substring, path, file content or free-text explanation enters thi
 Fixed labels can share characters with an input; nothing is copied from it.
 
 Matching has a nominal 5 ms wait in a daemon thread, bounded input and no worker I/O. Late
-results are discarded. This is best effort: startup, scheduling and transport take separate time,
+results are discarded. Startup, scheduling and transport take separate time,
 so neither 5 ms nor the tests' 250 ms process containment is a universal real-time guarantee.
-Forced sleep and pure-Python spin are tested through the actual hook process. A GIL-held regex
-fails that containment and remains a rejected negative control, never a production matcher.
+Tests run forced sleep and pure-Python spin through the actual hook process. A GIL-held regex
+fails that containment, so none is used.
 An executor was rejected because it joins its workers at interpreter exit.
 
 Report after, never before. The matcher is reached only at `PostToolUse`, never a permission

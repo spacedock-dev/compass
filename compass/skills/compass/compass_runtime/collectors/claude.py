@@ -398,6 +398,7 @@ def load_subagents(
     models: dict[str, str | None] | None = None,
     window_sec: float | None = None,
     state: RuntimeState | None = None,
+    budget: runtime_io.ReadBudget | None = None,
 ) -> list[dict[str, Any]]:
     """Claude subagents beneath the session directory, each carrying its own
     ``active``; fresh mtime = running. Covers both layouts in ``SUBAGENT_GLOBS``.
@@ -442,7 +443,7 @@ def load_subagents(
                 "doing": (None, None)
                 if state is None
                 else helper_states.helper_state(
-                    config, helper_states.read_log(config, state, fp), now, active=live
+                    config, helper_states.read_log(config, state, fp, budget), now, active=live
                 ),
             }
         )
@@ -937,6 +938,8 @@ def collect(
     show_all: bool,
 ) -> list[Session]:
     window_sec = window_hours * 3600
+    # One ceiling for every helper log on the board, not one for each.
+    helper_budget = runtime_io.ReadBudget(helper_states.COLLECTION_READ_BYTES)
     paths = store_coverage.glob_stores(config, "claude.projects", "*", "*.jsonl")
     with state.cache_lock:
         for removed in state.claude_subagent_index.keys() - paths:
@@ -1068,6 +1071,7 @@ def collect(
             models=models,
             window_sec=window_hours * 3600,
             state=state,
+            budget=helper_budget,
         )
         subagents = [
             *(a for a in own_agents if a["active"]),
@@ -1155,7 +1159,7 @@ def collect(
                     parent=c.parent,
                     doing=helper_states.helper_state(
                         config,
-                        helper_states.read_log(config, state, c.transcript.path),
+                        helper_states.read_log(config, state, c.transcript.path, helper_budget),
                         now,
                         active=child_is_live[c.transcript.path],
                         teammate=True,
@@ -1184,7 +1188,10 @@ def collect(
                         active=live,
                         parent=name or None,
                         doing=helper_states.helper_state(
-                            config, helper_states.read_log(config, state, gp), now, active=live
+                            config,
+                            helper_states.read_log(config, state, gp, helper_budget),
+                            now,
+                            active=live,
                         ),
                     )
                 )

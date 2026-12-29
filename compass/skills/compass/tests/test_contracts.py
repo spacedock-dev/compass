@@ -2821,6 +2821,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.held_directories": set(),
         # One helper's log, read forward. It writes its cache through `state`.
         "compass_runtime.helper_states": {
+            # One notice's fields, and the wordings of a call moved to the background.
+            "compass_runtime.claude_checks",
+            "compass_runtime.tool_entries",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
