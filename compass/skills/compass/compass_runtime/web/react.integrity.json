@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2726031,
+    "bytes": 2727199,
     "file": "react.html",
-    "sha256": "637567f4ae9eda1bc032fcb3ec04b488e67dee85fd7160b5f16f9e399290166a"
+    "sha256": "d4ac140eb1d12efb724fac6216cfb3f8135d8a0a968993fa2dfd376c6a1b9c4f"
   },
   "format": 1,
   "frontend": "react",
@@ -1043,7 +1043,7 @@
       },
       {
         "file": "frontend/src/observed/values.ts",
-        "sha256": "cb26f40fd7c141665a5001a039dac28c485a2ede5348803fbf270dacf61f0f4b"
+        "sha256": "9dd1f317eacb47584f261597dbdc31316ef906548296606aac5f1e76922ca8c1"
       },
       {
         "file": "frontend/src/plan/PlanNotice.tsx",
@@ -1107,7 +1107,7 @@
       },
       {
         "file": "frontend/src/project/activity.ts",
-        "sha256": "42b188cd0d8b67811b43caa0d1a24d5642732d93c0dd24e058117b9ec171371f"
+        "sha256": "81b76083f4fb14fa2aa5581ece40832ed99467a38fbbf7efbc15e31f29e44c32"
       },
       {
         "file": "frontend/src/project/course.ts",
@@ -1263,7 +1263,7 @@
       },
       {
         "file": "frontend/src/sessions/DetailParts.tsx",
-        "sha256": "15c17fc75d38d332c59a722aa9d54991c7dcf3ec51572c9ed385ecb882901bd7"
+        "sha256": "b1fb5589648cd609c4168656fe24093cece02246e3745c975596e045e5842700"
       },
       {
         "file": "frontend/src/sessions/DriftSlot.tsx",
@@ -1339,7 +1339,7 @@
       },
       {
         "file": "frontend/src/sessions/detail.ts",
-        "sha256": "c1227910b1e2f3a29e2e138785f12df558f240e412cd609589ac81ab1b30cbc8"
+        "sha256": "c5d1afd4e4119c85cf6cc3df54a821cac30e33bc1628c97c3d0ea118c458897d"
       },
       {
         "file": "frontend/src/sessions/filterStore.ts",

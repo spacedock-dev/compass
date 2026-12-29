@@ -580,11 +580,22 @@ Five more changes came from the same comparison.
   the example invite and above the greeting, so a reader sees how much AI use is left before the
   sessions (owner, 2026-11-24).
 - **Helpers in Right now have tiles.** Each helper has the 28 px tile from the canvas, the shared
-  StatusTile at its small size, named for screen readers and not a tab stop. A helper publishes
-  only whether it is running. Running gets Working. The canvas draws Ended for a finished
-  helper, but no harness records a helper's finish, so a helper that stopped gets State not
-  known and keeps the words Not running or Activity not published beside it, under the honesty
-  rules. Working says itself, so its row keeps only the elapsed time.
+  StatusTile at its small size, named for screen readers and not a tab stop. A working helper
+  says Working for 30 minutes (owner, 2026-12-29), counted from the message that started this stretch
+  of work. A helper that publishes only whether it is running keeps the bare time, as in 30m, and
+  gets State not known once it stops, with Not running or Activity not published beside it, under
+  the honesty rules.
+- **A Claude Code helper says what its log records.** Its log does hold a finish, so since
+  2026-12-29 a finished helper gets Ended, as the canvas draws it, with when. A 90-second
+  freshness reading had drawn a helper three minutes into a command and a finished one alike. A
+  teammate's final message gets Quiet and Finished its turn, because it may be sent more work. A
+  helper with an open call says Busy on one step for 2 minutes, no result yet, and keeps the Working
+  tile for up to 15 minutes; the owner approved both on 2026-12-29. A helper killed during the call
+  leaves the same log, so the reference says the words do not prove it is running. A helper with no
+  finish says No activity for 8 minutes, no finish recorded. It does not say quiet, because Quiet
+  means a finished turn in the glossary. No helper is called stuck or dead: the log cannot show
+  that. The project page's helper marks and its running count read the same state. The
+  [dashboard reference](../compass/skills/compass/reference/dashboard.md) lists the words.
 - **At a glance numbers lead.** The values use the 24 px step at 800. The canvas draws 24 px at
   800; the type-step ruling keeps the five steps, so no 26 px step was added.
 - **Project counts the project's other sessions today.** Under the project link a quiet 13 px line
