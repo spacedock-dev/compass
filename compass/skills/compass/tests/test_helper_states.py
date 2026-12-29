@@ -99,6 +99,8 @@ class HelperStateTest(unittest.TestCase):
     def test_a_tool_call_recorded_as_an_end_of_turn_is_not_a_finish(self) -> None:
         self.append(calling(60, "a", stop="end_turn"))
         self.assertEqual(helper_states.TOOL, self.read()[0])
+        self.append(said(50, text("Running it"), call("b")))
+        self.assertEqual((helper_states.TOOL, NOW - 50), self.read())
 
     def test_only_a_real_final_message_is_a_finish(self) -> None:
         for name, record in (
@@ -225,6 +227,27 @@ class HelperStateTest(unittest.TestCase):
         self.append(told(30, "<teammate-message>"))
         self.assertEqual(helper_states.WORKING, self.read(teammate=True, active=True)[0])
 
+    def test_a_teammate_asked_to_stop_after_its_turn_has_still_ended_it(self) -> None:
+        stop = '<teammate-message teammate_id="lead">\n{"type":"shutdown_request","requestId":"1"}'
+        ended = (helper_states.TURN_ENDED, NOW - 300)
+        self.append(told(400), said(300, text()), told(280, stop))
+        self.assertEqual(ended, self.read(teammate=True))
+        # It loads the tool to agree with, and the process exits before its reply is logged.
+        self.append(calling(270, "a", "ToolSearch"), result(269, "a"))
+        self.append(calling(268, "b", "SendMessage"))
+        self.assertEqual(ended, self.read(teammate=True))
+        self.assertEqual(helper_states.TOOL, self.read(teammate=True, active=True)[0])
+        # Declining and going on is work, and so is any other message.
+        self.append(result(267, "b"), calling(200, "c", "Bash"), result(199, "c"))
+        self.assertEqual((helper_states.QUIET, NOW - 199), self.read(teammate=True))
+        self.append(said(150, text()), told(140, stop), told(130, "One more thing"))
+        self.assertEqual((helper_states.QUIET, NOW - 130), self.read(teammate=True))
+
+    def test_a_teammate_asked_to_stop_in_the_middle_of_its_work_did_not_finish(self) -> None:
+        stop = '<teammate-message teammate_id="lead">\n{"type":"shutdown_request","requestId":"1"}'
+        self.append(calling(300, "a"), result(299, "a"), told(280, stop))
+        self.assertEqual((helper_states.QUIET, NOW - 280), self.read(teammate=True))
+
     def test_a_teammate_its_team_marks_inactive_is_in_no_tool_call(self) -> None:
         self.append(calling(100, "a"))
         self.assertEqual(helper_states.TOOL, self.read(teammate=True)[0])
@@ -259,6 +282,10 @@ class HelperStateTest(unittest.TestCase):
         self.append(calling(50, "a"))
         self.assertEqual((helper_states.TOOL, NOW - 50), self.read())
         self.assertTrue(first and first.final_message, "a held reading must not change")
+        calling_log = helper_states.read_log(self.config, self.state, str(self.path))
+        self.append(result(40, "a"))
+        self.assertEqual(helper_states.QUIET, self.read()[0])
+        self.assertTrue(calling_log and calling_log.calls, "a held reading must not change")
 
     def test_a_half_written_line_waits_and_a_replaced_log_starts_again(self) -> None:
         self.append(calling(60, "a"))

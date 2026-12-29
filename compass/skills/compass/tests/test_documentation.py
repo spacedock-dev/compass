@@ -1491,7 +1491,8 @@ class DocumentVocabularyTest(unittest.TestCase):
             flat = " ".join((root / relative).read_text(encoding="utf-8").split())
             for phrase in (
                 "pressing either starts one check",
-                "State not known once it stops, because no agent records when a helper finished",
+                "no finish recorded",
+                "a tool call",
                 "2 other sessions today · 1 working",
             ):
                 with self.subTest(file=relative, phrase=phrase):
@@ -3398,6 +3399,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "codex_checks.py": 3,
                 "codex_transcripts.py": 4,
                 "compass_turns.py": 2,
+                # The background task a helper's own stop call names.
+                "helper_states.py": 1,
                 # `spawn_agent` arguments, joined to a readable dispatch artifact.
                 "project_timeline.py": 1,
                 "reading_long_coordinator.py": 1,
@@ -3409,7 +3412,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             },
             self.counted(self.INPUT_READS),
         )
-        self.assertIn("eighteen expressions in `compass_runtime` reach an input payload", self.FLAT)
+        self.assertIn("nineteen expressions in `compass_runtime` reach an input payload", self.FLAT)
         self.assertIn(
             "Long coordinator, worker, reconciliation and diagnostic `input` fields are closed "
             "call measurements, not tool payloads.",
@@ -3531,6 +3534,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "check_results.py": 1,
                 "ci_read.py": 3,
                 "claude_checks.py": 3,
+                # The ids of the background work a helper started.
+                "helper_states.py": 1,
                 "message_records.py": 1,
                 "tool_tally.py": 3,
             },

@@ -47,6 +47,14 @@ _WATCH_TOOLS: Final = frozenset({"Monitor", "Workflow"})
 # One notice can report many tasks, so its ids are read past the default text bound.
 NOTICE_CAP_CHARS: Final = 100_000
 _STARTED_TEXT: Final = re.compile(r"\ACommand running in background with ID: ([\w-]+)")
+# A lead stops a teammate with this message. The process exits on agreeing and its reply is often
+# never logged, so the request is the last thing said: 9 of 11 teammate logs in 21 days that held
+# no finish ended this way.
+_STOP_REQUEST: Final = re.compile(
+    r"""\A\s*<teammate-message\s[^>]*>\s*\{\s*"type"\s*:\s*"shutdown_request\""""
+)
+# What a teammate calls to answer one, which is not new work.
+_STOP_REPLY_TOOLS: Final = frozenset({"ToolSearch", "SendMessage"})
 _TASK_ID: Final = re.compile(r"<task-id>([^<]+)</task-id>")
 
 
@@ -68,6 +76,8 @@ class HelperLog:
     # work after it finished is working again.
     returned: bool = False
     final_message: bool = False
+    # When a teammate since asked to stop had ended its turn, until it takes up other work.
+    stopped_after: float | None = None
 
     def visit(self, record: dict[str, Any]) -> None:
         kind = record.get("type")
@@ -77,8 +87,9 @@ class HelperLog:
             self._stamp(record)
             self._assistant(record)
         elif kind == "user":
+            ended = self.last_at if self.final_message else self.stopped_after
             self._stamp(record)
-            self._user(record)
+            self._user(record, ended)
 
     def _stamp(self, record: dict[str, Any]) -> None:
         self.returned = self.final_message = False
@@ -105,6 +116,8 @@ class HelperLog:
             call_id, name = block.get("id"), str(block.get("name"))
             if block.get("type") != "tool_use" or not isinstance(call_id, str):
                 continue
+            if name not in _STOP_REPLY_TOOLS:
+                self.stopped_after = None
             self.calls[call_id] = (name, records.parse_ts(record.get("timestamp")))
             asked = records.as_dict(block.get("input"))
             target = asked.get("task_id") or asked.get("shell_id")
@@ -119,7 +132,7 @@ class HelperLog:
             and any(b.get("type") == "text" for b in blocks)
         )
 
-    def _user(self, record: dict[str, Any]) -> None:
+    def _user(self, record: dict[str, Any], ended: float | None) -> None:
         content = records.message_dict(record).get("content")
         results = [
             b
@@ -129,6 +142,8 @@ class HelperLog:
         if not results:
             # New work, a notification or an interruption: no earlier call is still being waited on.
             self.calls.clear()
+            asked_to_stop = isinstance(content, str) and _STOP_REQUEST.match(content)
+            self.stopped_after = ended if asked_to_stop else None
             if records.as_dict(record.get("origin")).get("kind") == "task-notification":
                 self._settle(records.extract_text(content, cap=NOTICE_CAP_CHARS))
             return
@@ -207,6 +222,7 @@ def read_log(config: RuntimeConfig, state: RuntimeState, path: str) -> HelperLog
             held.last_at,
             held.returned,
             held.final_message,
+            held.stopped_after,
         )
     try:
         _advance(path, log)
@@ -232,14 +248,14 @@ def helper_state(
     """
     if log is None or log.last_at is None:
         return None, None
-    if log.returned:
-        return FINISHED, log.last_at
-    if log.final_message and teammate:
-        return TURN_ENDED, log.last_at
     # A subagent waiting on its own background command also ends its turn, and is started again
     # when the command reports: 14 times in 21 days. That is not a finish.
-    if log.final_message and not log.background:
+    if log.returned or (log.final_message and not teammate and not log.background):
         return FINISHED, log.last_at
+    if teammate and log.final_message:
+        return TURN_ENDED, log.last_at
+    if teammate and log.stopped_after is not None and not active:
+        return TURN_ENDED, log.stopped_after
     called = min((at for _, at in log.calls.values() if at is not None), default=None)
     if (
         called is not None
