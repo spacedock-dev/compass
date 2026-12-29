@@ -4,14 +4,18 @@ import type { GoalCheckRequest, GoalCheckSetting } from '../api/types';
 import { disclosureKey, useControls } from '../controls';
 import { goalKey } from '../intent/derive';
 import type { Row } from '../observed';
+import { endedAt } from '../observed/values';
 import { useShell } from '../shell/context';
-import { GoalCheckCard } from './GoalCheckCard';
+import { GoalCheckCard, type Failure } from './GoalCheckCard';
 import {
   checksOf,
   goalCheckShown,
+  lostLine,
   lowers,
   parseGoalCheck,
+  refusalLine,
   situationOf,
+  TOO_SOON,
   type GoalCheckState,
 } from './goalCheck';
 
@@ -39,6 +43,8 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   /* A raised setting chosen while the words wait for approval. Sending it would approve words the reader has
      not approved, so it is held here and goes with Approve these words. */
   const [held, setHeld] = useState<GoalCheckSetting | null>(null);
+  // The line under the press that did not save. The next press clears it.
+  const [failure, setFailure] = useState<Failure | null>(null);
   // Counts presses, so a read that began before one cannot draw over its answer.
   const presses = useRef(0);
   const sending = useRef(false);
@@ -68,20 +74,33 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
     (now.current?.querySelector('button') ?? now.current)?.focus();
   }, [state]);
 
-  const send = async (asked: GoalCheckRequest) => {
+  // A minute on, "less than a minute ago" is no longer true.
+  useEffect(() => {
+    if (failure?.text !== TOO_SOON) return;
+    const timer = setTimeout(() => setFailure(null), 60_000);
+    return () => clearTimeout(timer);
+  }, [failure]);
+
+  const send = async (at: Failure['at'], asked: GoalCheckRequest) => {
     if (sending.current) return;
     sending.current = true;
     presses.current += 1;
-    const answer = await client.postGoalCheck({ harness: 'claude', sid }, asked);
+    setFailure(null);
+    const session = { harness: 'claude', sid };
+    const answer = await client.postGoalCheck(session, asked);
+    // With no answer the press may still have been saved, so the card draws what the board holds now.
+    const found = answer.kind === 'ok' ? answer : await client.getGoalCheck(session);
+    const next = found.kind === 'ok' ? parseGoalCheck(found.body.state) : null;
     sending.current = false;
     presses.current += 1;
-    if (answer.kind !== 'ok') return;
-    const next = parseGoalCheck(answer.body.state);
     if (next) {
       refocus.current = true;
       setState(next);
     }
-    if (answer.body.ok) setHeld(null);
+    const text = answer.kind === 'ok' ? refusalLine(answer.body, next) : lostLine(asked, next);
+    if (text) setFailure({ at, text });
+    // Saved or not, the choice goes back to what the board holds.
+    if ('on' in asked) setHeld(null);
   };
 
   const opened = useOpenChecks(
@@ -89,13 +108,16 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
     compatSessKey(session),
     (state?.notes ?? []).map((note) => note.id),
   );
-  if (!state) return null;
+  const ended = endedAt(session) !== null;
+  // An ended session keeps the record of what was sent, and nothing else is left to do.
+  if (!state || (ended && !state.notes.length)) return null;
   const { goal } = state;
   const words = goal ? { words: goal.words } : {};
   const choose = (setting: GoalCheckSetting) => {
-    if (lowers(state.setting, setting)) void send({ on: true, setting });
+    if (lowers(state.setting, setting)) void send('setting', { on: true, setting });
     else if (state.wordsChanged) setHeld(setting);
-    else void send({ on: true, setting, ...words });
+    // Continue names the setting already in force; every other choice is made in the list.
+    else void send(setting === state.setting ? 'now' : 'setting', { on: true, setting, ...words });
   };
   const copy = async () => {
     const said = `goal-check-copy:${sid}#${String(controls.press())}`;
@@ -111,6 +133,8 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
   return (
     <GoalCheckCard
       nowRef={now}
+      ended={ended}
+      failure={failure}
       on={state.on}
       setting={(state.wordsChanged ? held : null) ?? state.setting}
       checks={checksOf(state).map((check) => ({ ...check, open: opened.has(check.id) }))}
@@ -121,14 +145,16 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
       steppedFrom={state.steppedFrom ?? undefined}
       onSwitch={(on) =>
         void send(
+          // With checks already on, this is Approve these words.
+          on && state.on ? 'now' : 'switch',
           on
             ? { on: true, ...(state.wordsChanged && held ? { setting: held } : {}), ...words }
             : { on: false },
         )
       }
       onSetting={choose}
-      onCheckNow={() => void send({ check: true })}
-      onCancel={() => void send({ check: false })}
+      onCheckNow={() => void send('now', { check: true })}
+      onCancel={() => void send('now', { check: false })}
       onCopy={() => void copy()}
       onSaveGoal={() => {
         // A drafted goal is read before it is kept, so focus lands on the heading above it, as a goal link does.
@@ -136,7 +162,7 @@ function LiveGoalCheck({ session, payload, project }: SessionGoalCheckProps) {
         if (state.draft || !controls.focusLane.focus(goalKey(session)))
           controls.focusLane.focus(heading);
       }}
-      onNotUseful={(note, notUseful) => void send({ note, not_useful: notUseful })}
+      onNotUseful={(note, notUseful) => void send({ check: note }, { note, not_useful: notUseful })}
       onOpen={opened.set}
     />
   );

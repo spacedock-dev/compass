@@ -193,6 +193,15 @@ class PermissionAndCount(AutoSteerCase):
         store = auto_steer_store.Store(self.config.state_home, SID)
         self.assertEqual(0o600, stat.S_IMODE(store.path.stat().st_mode))
 
+    def test_a_person_still_finds_the_checks_sent_after_the_session_has_ended(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            text = self.speak()[0]
+        with self.board(ended_at=self.now) as port:
+            state = self.state_of(port)
+            self.assertEqual([text], [sent["text"] for sent in state["notes"]])
+            self.assertEqual(GOAL, state["goal"]["text"])
+
     def test_changed_words_pause_the_notes_until_the_person_approves_them(self) -> None:
         with self.board() as port:
             self.switch(port)

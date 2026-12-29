@@ -1096,6 +1096,18 @@ the waiting state included.
   Compass did not check it. The card shows no level and no colour for it.
 * **Place.** Under Is it on track?, in the same column and the same narrow order.
 
+> I approve adding these three messages and the "This session has ended." view to the goal check card
+
+* **A press that fails says so, under the control that was pressed.** "Compass couldn't save that. Try
+  again." covers a refusal and a board that can't be reached. "You asked less than a minute ago. Try
+  again shortly." and "That check may already have gone in." are for a second press and a late cancel.
+  No line is added when the card's own state already says why.
+* **A switch or setting that did not save goes back to its saved position.** When no answer comes, the
+  card reads the board again first, so it never shows checks as off while they are on.
+* **An ended session keeps the record.** The title, the goal, "This session has ended." and the checks
+  sent stay, with no switch or buttons. A check still opens to show its words. No card is drawn when no
+  check was ever sent.
+
 [DEC-16](design-reading-a-session.md#dec-16-compass-does-not-write-into-a-session) holds the ruling
 that lets Compass write into a session at all, and its limits.
 

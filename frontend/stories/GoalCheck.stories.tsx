@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { DriftScenario, type GoalCheckScenario } from './drift.scenario';
+import { DriftScenario, type GoalCheckScenario, type Scenario } from './drift.scenario';
 import { goalCheckState } from './goalCheck.scenario';
 import { GoalCheckCard, type GoalCheckProps, type SentCheck } from '../src/sessions/GoalCheckCard';
 
@@ -377,6 +377,77 @@ export const AiUsePaused: Story = {
   },
 };
 
+const NOT_SAVED = "Compass couldn't save that. Try again.";
+const lineUnder = async (canvas: HTMLElement, text: string, control: HTMLElement) => {
+  const line = within(canvas).getByRole('alert');
+  await expect(line).toHaveTextContent(text);
+  await expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    control.getBoundingClientRect().bottom,
+  );
+};
+
+export const APressThatWasNotSaved: Story = {
+  args: { failure: { at: 'now', text: NOT_SAVED } },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
+    await lineUnder(canvasElement, NOT_SAVED, button);
+  },
+};
+
+export const ASwitchThatWasNotSaved: Story = {
+  args: { failure: { at: 'switch', text: NOT_SAVED } },
+  play: async ({ canvasElement }) => {
+    await expect(toggle(canvasElement)).toBeChecked();
+    await lineUnder(canvasElement, NOT_SAVED, toggle(canvasElement));
+  },
+};
+
+export const ASettingThatWasNotSaved: Story = {
+  args: { failure: { at: 'setting', text: NOT_SAVED } },
+  play: async ({ canvasElement }) => {
+    await lineUnder(canvasElement, NOT_SAVED, within(canvasElement).getByRole('radiogroup'));
+  },
+};
+
+const TOO_SOON = 'You asked less than a minute ago. Try again shortly.';
+export const YouAskedAMomentAgo: Story = {
+  args: { failure: { at: 'now', text: TOO_SOON } },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
+    await lineUnder(canvasElement, TOO_SOON, button);
+  },
+};
+
+const GONE_IN = 'That check may already have gone in.';
+export const CancelledTooLate: Story = {
+  args: {
+    failure: { at: 'now', text: GONE_IN },
+    checks: [{ ...UNANSWERED, pressed: true, state: 'sent' }],
+  },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
+    await lineUnder(canvasElement, GONE_IN, button);
+  },
+};
+
+export const TheSessionHasEnded: Story = {
+  args: { ended: true, checks: [ANSWERED] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('This session has ended.')).toBeVisible();
+    await expect(canvas.getByText(LINES[1], { selector: 'ol li' })).toBeVisible();
+    await expect(canvas.getByText('1 of 3 reported done')).toBeVisible();
+    await expect(canvas.queryByRole('switch')).toBeNull();
+    await expect(canvas.queryByRole('radio')).toBeNull();
+    // The one thing left to press opens the words of a check, to read them.
+    await expect(canvas.getAllByRole('button')).toHaveLength(1);
+    await press(canvasElement, /Check 482913/);
+    await waitFor(() =>
+      expect(canvas.getByText(/an automated check, not from the person/)).toBeVisible(),
+    );
+  },
+};
+
 export const NoGoalSaved: Story = {
   args: {
     on: false,
@@ -409,8 +480,8 @@ export const OnAPhone: Story = {
 };
 
 /* The whole session page, over a board that answers as the server does. */
-const onThePage = (check: GoalCheckScenario): Story => ({
-  render: () => <DriftScenario scenario={{ goalCheck: check, clipboard: true }} />,
+const onThePage = (check: GoalCheckScenario, scenario: Scenario = {}): Story => ({
+  render: () => <DriftScenario scenario={{ ...scenario, goalCheck: check, clipboard: true }} />,
 });
 const live = (canvas: HTMLElement) =>
   within(canvas).findByRole('region', { name: 'Goal check' }, { timeout: 5000 });
@@ -461,5 +532,41 @@ export const NoGoalOnThePage: Story = {
     await press(card, 'Review and save this goal');
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     await expect(card.contains(document.activeElement)).toBe(false);
+  },
+};
+
+const DOWN: GoalCheckScenario = {
+  state: goalCheckState(),
+  posts: [],
+  answer: () => ({ status: 503 }),
+};
+export const AFailedSwitchStaysOnThePage: Story = {
+  ...onThePage(DOWN),
+  tags: HIDDEN,
+  play: async ({ canvasElement }) => {
+    const card = await live(canvasElement);
+    await userEvent.click(toggle(card));
+    await within(card).findByText(NOT_SAVED);
+    await expect(toggle(card)).toBeChecked();
+  },
+};
+
+const ENDED: Scenario = { session: { ended_at: 900 } };
+export const EndedOnTheSessionPage: Story = {
+  ...onThePage({ state: goalCheckState(), posts: [] }, ENDED),
+  play: async ({ canvasElement }) => {
+    const card = await live(canvasElement);
+    await expect(within(card).getByText('This session has ended.')).toBeVisible();
+    await expect(within(card).queryByRole('switch')).toBeNull();
+  },
+};
+
+const NONE_SENT: GoalCheckScenario = { state: goalCheckState({ notes: [] }), posts: [] };
+export const EndedWithNoChecksOnThePage: Story = {
+  ...onThePage(NONE_SENT, ENDED),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(NONE_SENT.gets).toBeGreaterThan(0));
+    await expect(within(canvasElement).getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(within(canvasElement).queryByRole('region', { name: 'Goal check' })).toBeNull();
   },
 };

@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from '../../stories/drift.scenario';
 import { goalCheckState } from '../../stories/goalCheck.scenario';
-import { parseGoalCheck, situationOf } from './goalCheck';
+import type { GoalCheckRequest } from '../api/types';
+import { lostLine, parseGoalCheck, situationOf } from './goalCheck';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -124,10 +125,142 @@ describe('a read that began before a press', () => {
   });
 });
 
+describe('a press that is not saved', () => {
+  const NOT_SAVED = "Compass couldn't save that. Try again.";
+  const said = (region: ReturnType<typeof within>) => region.queryByRole('alert')?.textContent;
+
+  it('leaves the switch where the board has it, and clears the line on the next press', async () => {
+    let down = true;
+    const check = script({}, (asked) =>
+      down ? { status: 503 } : { state: { on: asked['on'] === true } },
+    );
+    const { region } = await open(check);
+    await press(region.getByRole('switch'));
+    expect(await region.findByText(NOT_SAVED)).toBeVisible();
+    expect(checked(region.getByRole('switch'))).toBe('true');
+    down = false;
+    await press(region.getByRole('switch'));
+    await waitFor(() => expect(checked(region.getByRole('switch'))).toBe('false'));
+    expect(said(region)).toBeUndefined();
+  });
+
+  it('shows what was saved when only the answer was lost', async () => {
+    const check = script({}, () => ({ status: 503, state: { on: false } }));
+    const { region } = await open(check);
+    await press(region.getByRole('switch'));
+    await waitFor(() => expect(checked(region.getByRole('switch'))).toBe('false'));
+    expect(said(region)).toBeUndefined();
+  });
+
+  it('puts a setting back, a held one included', async () => {
+    const check = script({}, () => ({ reason: 'not-saved' }));
+    const { region, refresh } = await open(check);
+    await press(region.getByRole('radio', { name: /Keep checking/ }));
+    expect(said(region)).toBe(NOT_SAVED);
+    expect(checked(region.getByRole('radio', { name: /At the finish/ }))).toBe('true');
+    check.state = goalCheckState({ words_changed: true });
+    await refresh();
+    await region.findByRole('button', { name: 'Approve these words' });
+    await press(region.getByRole('radio', { name: /Keep checking/ }));
+    expect(checked(region.getByRole('radio', { name: /Keep checking/ }))).toBe('true');
+    await press(region.getByRole('button', { name: 'Approve these words' }));
+    expect(said(region)).toBe(NOT_SAVED);
+    expect(checked(region.getByRole('radio', { name: /At the finish/ }))).toBe('true');
+  });
+
+  it('says why a second press or a late cancel did nothing', async () => {
+    const at = Date.now() / 1000;
+    let reason = 'press-too-soon';
+    const check = script({}, () => ({ reason, state: { press: null } }));
+    const { region, refresh } = await open(check);
+    await press(region.getByRole('button', { name: 'Check the goal now' }));
+    expect(said(region)).toBe('You asked less than a minute ago. Try again shortly.');
+    reason = 'not-waiting';
+    check.state = goalCheckState({ press: { at, until: at + 1, expired: false } });
+    await refresh();
+    await press(await region.findByRole('button', { name: 'Cancel' }));
+    expect(said(region)).toBe('That check may already have gone in.');
+  });
+
+  it('drops the "less than a minute ago" line once a minute has passed', async () => {
+    const { region } = await open(script({}, () => ({ reason: 'press-too-soon' })));
+    vi.useFakeTimers();
+    try {
+      await press(region.getByRole('button', { name: 'Check the goal now' }));
+      await act(async () => vi.advanceTimersByTimeAsync(59_000));
+      expect(said(region)).toBe('You asked less than a minute ago. Try again shortly.');
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(said(region)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still says so when checks were turned off somewhere else', async () => {
+    const check = script({}, () => ({ reason: 'off', state: { on: false } }));
+    const { region } = await open(check);
+    await press(region.getByRole('button', { name: 'Check the goal now' }));
+    expect(checked(region.getByRole('switch'))).toBe('false');
+    expect(said(region)).toBe(NOT_SAVED);
+  });
+
+  it('puts the line on the check it was about', async () => {
+    const check = script({}, () => ({ status: 503 }));
+    const { region } = await open(check);
+    await press(region.getByRole('button', { name: 'Not useful: check 482913' }));
+    const line = await region.findByRole('alert');
+    expect(line.closest('li')?.textContent).toContain('482913');
+    expect(line.textContent).toBe(NOT_SAVED);
+  });
+
+  it('adds no line when the card itself now says why', async () => {
+    const check = script({}, () => ({ reason: 'paused', state: { paused: true } }));
+    const { region } = await open(check);
+    await press(region.getByRole('button', { name: 'Check the goal now' }));
+    expect(region.getByText(/All AI use is paused/)).toBeVisible();
+    expect(said(region)).toBeUndefined();
+  });
+
+  it.each<[string, GoalCheckRequest, Record<string, unknown>, boolean]>([
+    ['off', { on: false }, { on: true }, false],
+    ['approval', { on: true, words: 'w' }, { words_changed: true }, false],
+    ['Continue', { on: true, setting: 'finish', words: 'w' }, { limit: 'session-limit' }, false],
+    ['a setting', { on: true, setting: 'keep', words: 'w' }, {}, false],
+    ['a setting that landed', { on: true, setting: 'finish', words: 'w' }, {}, true],
+    ['a press', { check: true }, {}, false],
+    ['a cancel that landed', { check: false }, {}, true],
+    ['a mark', { note: '482913', not_useful: true }, {}, false],
+  ])('knows whether %s was saved when no answer came', (_, asked, over, saved) => {
+    const state = parseGoalCheck(goalCheckState(over));
+    expect(lostLine(asked, state)).toBe(saved ? null : NOT_SAVED);
+    expect(lostLine(asked, null)).toBe(NOT_SAVED);
+  });
+});
+
+describe('after the session has ended', () => {
+  const ended: Scenario = { session: { ended_at: 900 } };
+
+  it('keeps the goal and the checks sent, with nothing to change', async () => {
+    const { region } = await open(script(), ended);
+    expect(region.getByText('This session has ended.')).toBeVisible();
+    expect(region.getByText('Ship the queue')).toBeVisible();
+    expect(region.getByText('0 of 1 reported done')).toBeVisible();
+    expect(region.queryByRole('switch')).toBeNull();
+    expect(region.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('is gone when no check was ever sent', async () => {
+    const check = script({ notes: [] });
+    render(<DriftScenario scenario={{ ...ended, goalCheck: check }} />);
+    await waitFor(() => expect(check.gets).toBeGreaterThan(0));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole('region', { name: 'Goal check' })).toBeNull();
+  });
+});
+
 describe('where the card is drawn', () => {
   it.each<[string, Scenario]>([
     ['another agent', { harness: 'codex' }],
-    ['a session that has ended', { session: { ended_at: 900 } }],
     ['a board that saves no goals', { payload: { annotate: false } }],
   ])('is not drawn for %s, and nothing is asked', async (_, scenario) => {
     const check = script();

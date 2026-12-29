@@ -1,7 +1,7 @@
-import type { GoalCheckSetting } from '../api/types';
+import type { GoalCheckReceipt, GoalCheckRequest, GoalCheckSetting } from '../api/types';
 import { isSampleSession } from '../intent/liveMonitor';
 import { isRecord, type Row } from '../observed';
-import { clock, datedClock, endedAt } from '../observed/values';
+import { clock, datedClock } from '../observed/values';
 import type { SentCheck, Situation } from './GoalCheckCard';
 
 /* What `GET /api/auto-steer` publishes, read strictly: a state this cannot read draws no card, because a card
@@ -68,13 +68,12 @@ function parseNote(value: unknown): GoalCheckState['notes'][number] | null {
   };
 }
 
-/** Whether a check can ever go into this session: the board refuses every other harness. */
+/** Whether this session can have goal checks at all: the board refuses every other harness. */
 export function goalCheckShown(session: Row, payload: Row): boolean {
   return (
     session['harness'] === 'claude' &&
     Boolean(session['sid']) &&
     payload['annotate'] === true &&
-    endedAt(session) === null &&
     !isSampleSession(session)
   );
 }
@@ -129,6 +128,47 @@ export function situationOf(state: GoalCheckState): Situation | undefined {
   if (state.press) return { kind: 'lapsed', since: datedClock(state.press.at) };
   if (state.sessionLimit !== null) return { kind: 'session-limit', limit: state.sessionLimit };
   return undefined;
+}
+
+const NOT_SAVED = "Compass couldn't save that. Try again.";
+export const TOO_SOON = 'You asked less than a minute ago. Try again shortly.';
+
+/* Refusals the card explains by itself, once it is on and shows the state that came with the refusal. */
+const EXPLAINED: Readonly<Record<string, Situation['kind']>> = {
+  paused: 'ai-paused',
+  'words-changed': 'words-changed',
+  stopped: 'stopped',
+  'machine-limit': 'computer-limit',
+};
+
+/** What to say under a refused press, or nothing when the card's new state already says why. */
+export function refusalLine(
+  { ok, reason = '' }: GoalCheckReceipt,
+  state: GoalCheckState | null,
+): string | null {
+  if (ok) return null;
+  if (reason === 'press-too-soon') return TOO_SOON;
+  if (reason === 'not-waiting') return 'That check may already have gone in.';
+  const kind = state?.on ? situationOf(state)?.kind : undefined;
+  return kind && EXPLAINED[reason] === kind ? null : NOT_SAVED;
+}
+
+/** What to say when no answer came back. The board may have saved it all the same, so its state decides. */
+export function lostLine(asked: GoalCheckRequest, state: GoalCheckState | null): string | null {
+  return state && landed(asked, state) ? null : NOT_SAVED;
+}
+
+function landed(asked: GoalCheckRequest, state: GoalCheckState): boolean {
+  if ('note' in asked)
+    return state.notes.some((one) => one.id === asked.note && one.notUseful === asked.not_useful);
+  if ('check' in asked) return Boolean(state.press && !state.press.expired) === asked.check;
+  if (!asked.on) return !state.on;
+  return (
+    state.on &&
+    (asked.setting ?? state.setting) === state.setting &&
+    // An approval that did not land leaves the card waiting for one.
+    (asked.words === undefined || (!state.wordsChanged && state.sessionLimit === null))
+  );
 }
 
 /** The checks, newest first. */

@@ -324,6 +324,10 @@ you turn it on, which approves the exact words shown. If they change, nothing is
   agent's own claim. Compass did not check it. Two checks in a row marked **Not useful** turn the choice
   down one step.
 
+If a press isn't saved, a line under it says so, and the switch or choice goes back to what is saved.
+After the session ends, the card keeps the goal and the checks sent. With no checks sent, there is no
+card.
+
 A check is not a yes from you. It tells the agent that if a step would delete, publish, send or spend
 something, and you have not already said yes to that step, it must leave it undone, report the line as
 Still open and ask. That is an instruction to the agent, and it can be missed: Claude Code's own

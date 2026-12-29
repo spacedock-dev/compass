@@ -43,7 +43,16 @@ export type Situation =
   | { readonly kind: 'computer-limit'; readonly until: string }
   | { readonly kind: 'ai-paused' };
 
+/** A press that was not saved: which control it was, and the line to show under it. */
+export interface Failure {
+  readonly at: 'switch' | 'now' | 'setting' | { readonly check: string };
+  readonly text: string;
+}
+
 export interface GoalCheckProps {
+  readonly failure?: Failure | null;
+  /** The session is over: the words and the checks sent stay, and there is nothing to press. */
+  readonly ended?: boolean;
   readonly on: boolean;
   readonly setting: Setting;
   readonly checks: readonly SentCheck[];
@@ -86,6 +95,14 @@ const SAYS = {
 
 const MUTED = 'm-0 text-body text-muted-foreground';
 
+function NotSaved({ text }: { readonly text: string | null | undefined }) {
+  return text ? (
+    <p role="alert" className="m-0 text-body">
+      {text}
+    </p>
+  ) : null;
+}
+
 function Answers({ answers }: { readonly answers: NonNullable<SentCheck['answers']> }) {
   const open = answers.some(({ says }) => says === 'open' || says === 'unsaid');
   const done = answers.filter(({ says }) => says === 'done').length;
@@ -111,9 +128,13 @@ function Answers({ answers }: { readonly answers: NonNullable<SentCheck['answers
 
 function Check({
   check,
+  ended,
+  failed,
   onNotUseful,
   onOpen,
 }: {
+  readonly ended: boolean;
+  readonly failed: string | null;
   readonly check: SentCheck;
   readonly onOpen: GoalCheckProps['onOpen'];
   readonly onNotUseful: GoalCheckProps['onNotUseful'];
@@ -145,16 +166,19 @@ function Check({
         </CollapsibleContent>
       </Collapsible>
       {check.answers ? <Answers answers={check.answers} /> : null}
-      <Button
-        type="button"
-        emphasis="quiet"
-        className="self-start px-0"
-        aria-pressed={check.notUseful === true}
-        aria-label={`Not useful: check ${check.id}`}
-        onClick={() => onNotUseful(check.id, !check.notUseful)}
-      >
-        {check.notUseful ? 'Marked not useful' : 'Not useful'}
-      </Button>
+      {ended ? null : (
+        <Button
+          type="button"
+          emphasis="quiet"
+          className="self-start px-0"
+          aria-pressed={check.notUseful === true}
+          aria-label={`Not useful: check ${check.id}`}
+          onClick={() => onNotUseful(check.id, !check.notUseful)}
+        >
+          {check.notUseful ? 'Marked not useful' : 'Not useful'}
+        </Button>
+      )}
+      <NotSaved text={failed} />
     </li>
   );
 }
@@ -273,9 +297,15 @@ export function GoalCheckCard({
   /** The place of the one main action, for focus when a press replaces its button. */
   readonly nowRef?: Ref<HTMLDivElement>;
 }) {
-  const { on, setting, checks, goal, lines, draft, steppedFrom } = props;
+  const { on, setting, checks, goal, lines, draft, steppedFrom, failure, ended = false } = props;
   const id = useId();
   const ready = Boolean(goal) || lines.length > 0;
+  const acting = on && ready && !ended;
+  const failedAt = (at: 'switch' | 'now' | 'setting') => {
+    if (!failure || ended || typeof failure.at !== 'string') return null;
+    // Checks turned off somewhere else take their controls away, and the line moves up to the switch.
+    return (acting ? failure.at : 'switch') === at ? failure.text : null;
+  };
   return (
     <Card as="section" aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
@@ -283,20 +313,25 @@ export function GoalCheckCard({
           <h2 id={`${id}-title`} className="m-0 text-value font-semibold">
             {GLOSSARY.goalCheck.plain}
           </h2>
-          <p id={`${id}-about`} className={MUTED}>
-            {ready
-              ? 'Compass asks the agent to go through your goal, finish what it can and tell you what is still open.'
-              : 'Save a goal first. Compass only asks about words you saved.'}
-          </p>
+          {ended ? null : (
+            <p id={`${id}-about`} className={MUTED}>
+              {ready
+                ? 'Compass asks the agent to go through your goal, finish what it can and tell you what is still open.'
+                : 'Save a goal first. Compass only asks about words you saved.'}
+            </p>
+          )}
         </div>
-        <Switch
-          aria-labelledby={`${id}-title`}
-          aria-describedby={`${id}-about`}
-          checked={on}
-          disabled={!ready && !on}
-          onCheckedChange={props.onSwitch}
-        />
+        {ended ? null : (
+          <Switch
+            aria-labelledby={`${id}-title`}
+            aria-describedby={`${id}-about`}
+            checked={on}
+            disabled={!ready && !on}
+            onCheckedChange={props.onSwitch}
+          />
+        )}
       </div>
+      <NotSaved text={failedAt('switch')} />
 
       {ready ? (
         <div className="flex flex-col gap-2">
@@ -308,15 +343,17 @@ export function GoalCheckCard({
               ))}
             </ol>
           ) : null}
-          <p className={MUTED}>
-            {on
-              ? props.situation?.kind === 'words-changed'
-                ? 'These are the words saved now.'
-                : 'You approved these exact words. If they change, Compass waits for you.'
-              : 'Turning this on approves these exact words. Compass may then send them to the agent, signed by Compass.'}
-          </p>
+          {ended ? null : (
+            <p className={MUTED}>
+              {on
+                ? props.situation?.kind === 'words-changed'
+                  ? 'These are the words saved now.'
+                  : 'You approved these exact words. If they change, Compass waits for you.'
+                : 'Turning this on approves these exact words. Compass may then send them to the agent, signed by Compass.'}
+            </p>
+          )}
         </div>
-      ) : (
+      ) : ended ? null : (
         <Alert variant="notice">
           <div className="flex flex-col items-start gap-3">
             {draft ? (
@@ -334,10 +371,13 @@ export function GoalCheckCard({
         </Alert>
       )}
 
-      {on && ready ? (
+      {ended ? <p className="m-0 text-body">This session has ended.</p> : null}
+
+      {acting ? (
         <>
           <div ref={nowRef} tabIndex={-1} className="flex flex-col gap-3">
             <Now {...props} />
+            <NotSaved text={failedAt('now')} />
           </div>
           <div className="flex flex-col gap-2 border-0 border-t border-solid border-[var(--rule)] pt-4">
             <h3 id={`${id}-when`} className="m-0 text-body font-semibold">
@@ -380,6 +420,7 @@ export function GoalCheckCard({
                 </Label>
               ))}
             </RadioGroup>
+            <NotSaved text={failedAt('setting')} />
           </div>
         </>
       ) : null}
@@ -392,6 +433,12 @@ export function GoalCheckCard({
               <Check
                 key={check.id}
                 check={check}
+                ended={ended}
+                failed={
+                  typeof failure?.at === 'object' && failure.at.check === check.id && !ended
+                    ? failure.text
+                    : null
+                }
                 onNotUseful={props.onNotUseful}
                 onOpen={props.onOpen}
               />
