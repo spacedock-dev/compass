@@ -17,6 +17,7 @@ from .redaction import patterns, rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+    from collections.abc import Set as AbstractSet
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -119,7 +120,7 @@ def mark_for(config: RuntimeConfig, state: RuntimeState, project: str) -> dict[s
     with state.semantic_history_lock:
         if os.name != "posix":
             # Windows stat's ctime is creation time.
-            return mark_of(_read(config), project)
+            return mark_of(_read(config, state), project)
         stamp = _mark_stamp(path)
         memo = state.semantic_history_marks
         if stamp is None:
@@ -127,7 +128,7 @@ def mark_for(config: RuntimeConfig, state: RuntimeState, project: str) -> dict[s
             return None
         if memo.get("stamp") != stamp:
             memo.clear()
-            payload = _read(config)
+            payload = _read(config, state)
             if _mark_stamp(path) != stamp:
                 return None
             memo.update(stamp=stamp, payload=payload)
@@ -156,6 +157,23 @@ def _redact_history(value: Any) -> Any:
     return value
 
 
+def _redact_remembering(value: Any, known: AbstractSet[str], kept: set[str]) -> Any:
+    """`_redact_history`, masking no text in `known`: the ones masking left unchanged before. Each
+    text it leaves unchanged here joins `kept`.
+
+    Apart from `_redact_history` because a frozen Codex case is derived through that one."""
+    if isinstance(value, str):
+        masked = value if value in known else rows.redact_secrets(value)
+        if masked == value:
+            kept.add(value)
+        return masked
+    if isinstance(value, list):
+        return [_redact_remembering(item, known, kept) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_remembering(item, known, kept) for key, item in value.items()}
+    return value
+
+
 def _digest(label: str) -> str:
     return hashlib.blake2b(label.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
 
@@ -179,7 +197,7 @@ def _verified_bucket(bucket: Any, sources: set[tuple[str, str]]) -> bool:
     return True
 
 
-def _read(config: RuntimeConfig) -> dict[str, Any]:
+def _read(config: RuntimeConfig, state: RuntimeState | None = None) -> dict[str, Any]:
     try:
         with os.fdopen(
             runtime_io.open_regular(store_path(config), root=str(config.state_home)), "rb"
@@ -192,7 +210,13 @@ def _read(config: RuntimeConfig) -> dict[str, Any]:
         return {"v": SCHEMA_VERSION, "projects": {}}
     if not isinstance(value, dict) or not isinstance(value.get("projects"), dict):
         return {"v": SCHEMA_VERSION, "projects": {}}
-    redacted = dict(_redact_history(value))
+    # Masking is most of a read's cost, and one project request reads this file about six times.
+    kept: set[str] = set()
+    known = state.semantic_history_clean if state is not None else kept
+    redacted = dict(_redact_remembering(value, known, kept))
+    if state is not None:
+        # Replaced, not added to, so it never outgrows the file.
+        state.semantic_history_clean = kept
     projects = redacted["projects"]
     for label in list(projects):
         key = _storage_key(label)
@@ -212,7 +236,7 @@ def _read(config: RuntimeConfig) -> dict[str, Any]:
 def read(config: RuntimeConfig, state: RuntimeState, project: str) -> dict[str, Any]:
     """Read one project's evidence, repairing legacy credential redaction on disk."""
     with state.semantic_history_lock:
-        payload = _read(config)
+        payload = _read(config, state)
     row = payload.get("projects", {}).get(project)
     if not isinstance(row, dict):
         return {
@@ -245,7 +269,7 @@ def reconcile_project(
     if not aliases:
         return
     with state.semantic_history_lock:
-        payload = _read(config)
+        payload = _read(config, state)
         projects = payload["projects"]
         prior = projects.get(project, {})
         existing = prior.get("events", []) if isinstance(prior, dict) else []
@@ -389,7 +413,7 @@ def backfill_plan(
 ) -> tuple[int, str | None]:
     """The allowance and retained coverage an incremental read must preserve."""
     with state.semantic_history_lock:
-        payload = _read(config)
+        payload = _read(config, state)
     project_row = payload.get("projects", {}).get(project, {})
     scans = project_row.get("source_scans", {}) if isinstance(project_row, dict) else {}
     prior = scans.get(source_identity) if isinstance(scans, dict) else None
@@ -942,7 +966,7 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
     if isinstance(now, (int, float)):
         incoming.extend(_assignment_events(assignments, observed_at=float(now)))
     with state.semantic_history_lock:
-        payload = _read(config)
+        payload = _read(config, state)
         projects = payload["projects"]
         prior = projects.get(project)
         existing = prior.get("events", []) if isinstance(prior, dict) else []
@@ -950,7 +974,10 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
         if directions and isinstance(existing, list):
             existing = reconcile_directions(existing, directions)
         _bind_final_output_events([*(existing if isinstance(existing, list) else []), *incoming])
-        merged = _redact_history(_merge(existing if isinstance(existing, list) else [], incoming))
+        clean = state.semantic_history_clean
+        merged = _redact_remembering(
+            _merge(existing if isinstance(existing, list) else [], incoming), clean, clean
+        )
         if isinstance(now, (int, float)):
             floor = float(now) - HISTORY_WINDOW_SEC
             merged = [event for event in merged if float(event.get("at") or 0) >= floor]
