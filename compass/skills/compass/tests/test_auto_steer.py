@@ -197,7 +197,11 @@ class PermissionAndCount(AutoSteerCase):
         with self.board() as port:
             self.switch(port)
             text = self.speak()[0]
+        # Both boards share one cache of rows, and the clock stands still.
+        self.state.snapshot.clear()
         with self.board(ended_at=self.now) as port:
+            _, page = self.call(port, "GET", "/api/data")
+            self.assertEqual([self.now], [row["ended_at"] for row in page["sessions"]])
             state = self.state_of(port)
             self.assertEqual([text], [sent["text"] for sent in state["notes"]])
             self.assertEqual(GOAL, state["goal"]["text"])
