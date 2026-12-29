@@ -31,7 +31,9 @@ SESSION_CHECKS: Final = {ASK: 0, FINISH: 6, KEEP: 12}
 MORE_CALLS: Final = 20  # New work before a goal is checked again.
 GAP_SEC: Final = 600.0
 PRESS_GAP_SEC: Final = 60.0
-PRESS_SEC: Final = 1_800.0
+# A press waits for the agent's next pause. A short bound would drop it on the longest runs, where
+# a check matters most: 4 of 1,669 measured turns passed 30 minutes. This ends a forgotten one.
+PRESS_SEC: Final = 43_200.0
 MACHINE_CHECKS: Final = 12
 MACHINE_WINDOW_SEC: Final = 3_600.0
 # Of 28 helpers given work in 16 session logs, 26 reported back, 95% of them inside this. The other

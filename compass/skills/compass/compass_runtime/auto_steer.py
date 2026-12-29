@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import math
 import secrets
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -59,8 +58,12 @@ def _goal(application: Any, sid: str) -> tuple[int, str, list[str]]:
     if entry is None or not annotation_view.has_typed_words(entry):
         return 0, "", []
     latest = entry["revisions"][-1]
-    lines = [str(line.get("text") or "") for line in latest.get("lines") or ()]
-    return latest["n"], str(latest.get("goal") or ""), [text for text in lines if text.strip()]
+    return (latest["n"], *_saved_words(latest))
+
+
+def _saved_words(revision: Mapping[str, Any]) -> tuple[str, list[str]]:
+    lines = [str(line.get("text") or "") for line in revision.get("lines") or ()]
+    return str(revision.get("goal") or ""), [text for text in lines if text.strip()]
 
 
 def _paused(application: Any) -> bool:
@@ -153,7 +156,13 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
         "automatic_limit": auto_steer_rule.SESSION_CHECKS[setting],
         "goal_limit": auto_steer_rule.GOAL_CHECKS[setting],
         "stepped_from": record.get("stepped_from"),
-        "press": {**press, "expired": _waiting(record, now) is None} if press else None,
+        "press": {
+            "at": press["at"],
+            "until": press["until"],
+            "expired": not press["at"] <= now <= press["until"],
+        }
+        if press and not row.get("ended_at") and _same_words(application, sid, press)
+        else None,
         "stopped": stopped(row),
         "goal": {"text": goal, "lines": lines, "words": words} if revision else None,
         "message": auto_steer_rule.message(goal, lines) if revision else None,
@@ -233,8 +242,7 @@ def switch(  # noqa: PLR0911 - one exit per refusal
         return "" if store.switch(on=False, now=now) else "not-saved"
     saved = store.read()
     if lowers(saved, setting):
-        kept = {"press": saved.get("press"), "setting": setting}
-        return "" if store.switch(on=True, now=now, **kept) else "not-saved"
+        return "" if store.switch(on=True, now=now, setting=setting) else "not-saved"
     if row.get("ended_at"):
         return "ended"
     if _paused(application):
@@ -271,7 +279,10 @@ def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
     store, now = Store(application.config.state_home, session_id), application.clock()
     if store.read().get("on") is not True:
         return "off"
-    if _words(application, session_id[:8]) != _approved(store.read()):
+    sid = session_id[:8]
+    revision, goal, lines = _goal(application, sid)
+    words = auto_steer_rule.words_digest(goal, lines)
+    if not revision or words != _approved(store.read()):
         return "words-changed"
     if stopped(row):
         return "stopped"
@@ -284,23 +295,51 @@ def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
         with store.held() as record:
             if record.get("on") is not True:
                 return "off"
-            if _waiting(record, now):
+            if _waiting(application, sid, record, now):
                 return ""
-            if abs(now - record.get("pressed_at", -math.inf)) < auto_steer_rule.PRESS_GAP_SEC:
+            last = record.get("pressed_at")
+            if last is not None and abs(now - last) < auto_steer_rule.PRESS_GAP_SEC:
                 return "press-too-soon"
-            asked = {"at": now, "until": now + auto_steer_rule.PRESS_SEC}
+            until = now + auto_steer_rule.PRESS_SEC
+            asked = {"at": now, "until": until, "revision": revision, "words": words}
             store.write({**record, "press": asked, "pressed_at": now})
     except OSError:
         return "not-saved"
     return ""
 
 
-def _waiting(record: Mapping[str, Any], now: float) -> dict[str, Any] | None:
-    """The person's press while it can still be delivered. A clock set back ends it too."""
+def cancel(application: Any, row: Mapping[str, Any]) -> str:
+    """Drop the waiting press. "not-waiting" tells the person it may already have gone in."""
+    session_id = str(row.get("resume_id") or "")
+    if not SESSION.fullmatch(session_id):
+        return "unavailable"
+    dropped = Store(application.config.state_home, session_id).cancel()
+    return "not-saved" if dropped is None else "" if dropped else "not-waiting"
+
+
+def _same_words(application: Any, sid: str, asked: Mapping[str, Any]) -> bool:
+    """Whether every goal saved since the press says the words it was pressed for.
+
+    Changing the words ends a press for good, so changing them back does not revive it.
+    """
+    fresh = annotation_file.fresh(application.config, application.state)
+    entry = annotation_file.find(fresh.entries or (), HARNESS, sid)
+    revisions = entry["revisions"] if entry else []
+    since = [saved for saved in revisions if saved["n"] >= asked["revision"]]
+    return bool(since) and all(
+        auto_steer_rule.words_digest(goal, lines) == asked["words"]
+        for goal, lines in map(_saved_words, since)
+    )
+
+
+def _waiting(application: Any, sid: str, record: Mapping[str, Any], now: float) -> bool:
+    """Whether the person's press can still be delivered. A clock set back ends it too."""
     asked = record.get("press")
-    if not isinstance(asked, dict) or not asked["at"] <= now <= asked["until"]:
-        return None
-    return asked
+    return (
+        isinstance(asked, dict)
+        and asked["at"] <= now <= asked["until"]
+        and _same_words(application, sid, asked)
+    )
 
 
 def not_useful(application: Any, row: Mapping[str, Any], short_id: str, *, marked: bool) -> str:
@@ -429,7 +468,7 @@ def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
     words, key = _approved(record), auto_steer_rule.goal_key(goal, lines)
     if auto_steer_rule.words_digest(goal, lines) != words:
         return "", "words-changed"
-    pressed = _waiting(record, now) is not None
+    pressed = _waiting(application, sid, record, now)
     if not pressed:
         if not resting:
             return "", "busy"
@@ -455,10 +494,12 @@ def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
     return _issue(application, store, words, key, pressed=pressed)
 
 
-def _barred(record: Mapping[str, Any], key: str, now: float, *, pressed: bool) -> str:
+def _barred(
+    application: Any, sid: str, record: Mapping[str, Any], key: str, now: float, *, pressed: bool
+) -> str:
     """What bars this one check now: its press is gone, or an automatic one is over a limit."""
     if pressed:
-        return "" if _waiting(record, now) else "press-expired"
+        return "" if _waiting(application, sid, record, now) else "press-ended"
     return over_limit(record, key, now)
 
 
@@ -470,7 +511,8 @@ def _issue(
         with store.held() as record:
             if record.get("on") is not True or _approved(record) != words:
                 return "", "off"
-            if reason := _barred(record, key, now, pressed=pressed):
+            sid = store.session_id[:8]
+            if reason := _barred(application, sid, record, key, now, pressed=pressed):
                 return "", reason
             note_id = secrets.token_hex(16)
             made = {"id": note_id, "words": words, "until": now + OFFER_SEC, "pressed": pressed}
@@ -516,7 +558,7 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
                 store.write(record)
                 return "", "words-changed"
             pressed = made.get("pressed") is True
-            if reason := _barred(record, key, now, pressed=pressed):
+            if reason := _barred(application, session_id[:8], record, key, now, pressed=pressed):
                 store.write(record)
                 return "", reason
             # Spent before the machine's count, so no failure below can leave the ID usable.

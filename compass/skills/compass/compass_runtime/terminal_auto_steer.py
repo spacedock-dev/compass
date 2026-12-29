@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 FLAG = "--auto-steer"
 CLAUDE_ONLY = "Compass can check the goal only in Claude Code sessions. Nothing was changed."
 NOW = "now"
-CHOICES = (*auto_steer_rule.ORDER, NOW)
+CANCEL = "cancel"
+CHOICES = (*auto_steer_rule.ORDER, NOW, CANCEL)
 REFUSALS = {
     "claude-only": CLAUDE_ONLY,
     "unavailable": "Compass could not find this live Claude Code session. Nothing was changed.",
@@ -73,6 +74,18 @@ def _off(home: str, sid: str) -> int:
             print("Compass could not save this. Goal checks may still be on.", file=sys.stderr)
             return 1
     print("Goal checks are off for this session. Compass will not write into it.")
+    return 0
+
+
+def _cancel(home: str, sid: str) -> int:
+    dropped = [store.cancel() for store in auto_steer_store.named(home, sid.lower())]
+    if None in dropped:
+        print("Compass could not save this. The check may still be waiting.", file=sys.stderr)
+        return 1
+    if any(dropped):
+        print("Cancelled. Compass will not ask for that check. Your setting has not changed.")
+    else:
+        print("No check is waiting. If you asked for one, it may already have gone in.")
     return 0
 
 
@@ -139,14 +152,14 @@ def _machine_full(state: Mapping[str, Any]) -> str:
 def _report_press(answer: Mapping[str, Any]) -> int:
     state = answer.get("state") or {}
     if answer.get("ok") is True:
-        until = _clock(state["press"]["until"])
-        print(f"Compass will ask when the agent next pauses. If it doesn't pause by {until},")
-        print("the request lapses and you can ask again.")
+        print(f"Waiting since {_clock(state['press']['at'])}.")
+        print("Compass will ask when the agent next pauses, even after a long run.")
+        print("Cancel it: --auto-steer cancel")
         return 0
     if answer.get("reason") == "stopped":
-        print("The agent has already stopped, so Compass can't ask it. Send it this yourself:")
+        print("The agent has stopped. Send it this message to check the goal:")
         print("\n" + "\n".join(printable(line) for line in state["message"].splitlines()))
-        return 1
+        return 0
     return _report(answer)
 
 
@@ -160,7 +173,7 @@ def _lowers(state: Mapping[str, Any], setting: str) -> bool:
 
 
 @client.report_blocked_connection
-def run(  # noqa: PLR0911 - one exit per refusal
+def run(  # noqa: C901, PLR0911 - one exit per refusal
     *,
     off: bool,
     session: str | None,
@@ -182,6 +195,8 @@ def run(  # noqa: PLR0911 - one exit per refusal
     home = client.state_home(env)
     if off:
         return _off(home, named.sid)
+    if choice == CANCEL:
+        return _cancel(home, named.sid)
     # Any run from inside Claude Code must follow the person's own typed command, one naming
     # another session included: `--session` would otherwise be the agent's way round the check.
     inside = bool(env.get("CLAUDECODE") or env.get(client.CLAUDE_SESSION_ENV))

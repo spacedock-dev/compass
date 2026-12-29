@@ -75,13 +75,26 @@ class Store:
         """Save the permission; the notes and their count stay. False when it was not saved."""
         if not on and self.read().get("on") is not True:
             return True  # Nothing is allowed already, a damaged record included.
-        fresh = {"offer": None, "press": None, "stepped_from": None}
+        fresh = {"offer": None, "stepped_from": None, **({} if on else {"press": None})}
         try:
             with self.held() as record:
                 self.write({**record, **fresh, **changed, "on": on, "changed_at": now})
         except OSError:
             return False
         return True
+
+    def cancel(self) -> bool | None:
+        """Drop a waiting press: whether there was one, or None when that could not be saved."""
+        if not self.read().get("press"):
+            return False
+        try:
+            with self.held() as record:
+                waiting = bool(record.get("press"))
+                # Nothing was sent, so the next press need not wait out the minute.
+                self.write({**record, "press": None, "pressed_at": None})
+        except OSError:
+            return None
+        return waiting
 
 
 def kept_going(home: str, session_id: str, *, after: float, stop: float) -> bool:

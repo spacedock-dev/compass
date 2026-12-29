@@ -48,7 +48,7 @@ OPERATIONS = (
         "--auto-steer",
         "let Compass ask this Claude Code session to go through its saved goal: "
         "ask (only when you ask), finish (at the finish, the default) or keep (keep checking); "
-        "now asks for one check; "
+        "now asks for one check, and cancel drops it while it waits; "
         "--off stops them",
         terminal_auto_steer.CHOICES,
     ),

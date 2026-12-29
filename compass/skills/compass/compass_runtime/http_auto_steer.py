@@ -28,14 +28,14 @@ MAX_ID_CHARS = 64
 
 
 def _request_ok(payload: dict[str, Any]) -> bool:
-    """Exactly one thing asked for: a switch, a press, or a mark on one check."""
+    """Exactly one thing asked for: a switch, a press or its cancel, or a mark on one check."""
     if "note" in payload:
         return isinstance(payload["note"], str) and isinstance(payload.get("not_useful"), bool)
     wanted = payload.get("setting")
-    if payload.get("check") is True:
-        wanted = "now"
-        if "on" in payload:
+    if "check" in payload:
+        if "on" in payload or not isinstance(payload["check"], bool):
             return False
+        wanted = "now" if payload["check"] else None
     elif not isinstance(payload.get("on"), bool):
         return False
     typed = payload.get("typed_action", "auto-steer on")
@@ -126,6 +126,8 @@ class AutoSteerRoutes(http_server.RouteBase):
             refused: str | None = auto_steer.not_useful(
                 application, row, payload["note"], marked=payload["not_useful"]
             )
+        elif payload.get("check") is False:
+            refused = auto_steer.cancel(application, row)
         else:
             refused = self._auto_steer_change(row, payload)
         if refused is None:

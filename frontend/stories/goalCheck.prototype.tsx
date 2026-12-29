@@ -31,9 +31,9 @@ export interface SentCheck {
 
 /** What the card is waiting on, if anything. One at a time, so there is one main action. */
 export type Situation =
-  | { readonly kind: 'asked'; readonly until: string }
-  | { readonly kind: 'lapsed'; readonly until: string }
-  /** Shown once the person presses and the agent turns out to have stopped, never before. */
+  | { readonly kind: 'asked'; readonly since: string }
+  | { readonly kind: 'lapsed'; readonly since: string }
+  /** As common a way in as the button: shown whenever the agent has stopped, in the button's place. */
   | { readonly kind: 'stopped'; readonly message: string }
   | { readonly kind: 'words-changed' }
   | { readonly kind: 'session-limit'; readonly limit: number }
@@ -55,6 +55,7 @@ export interface GoalCheckProps {
   readonly onSwitch: (on: boolean) => void;
   readonly onSetting: (setting: Setting) => void;
   readonly onCheckNow: () => void;
+  readonly onCancel: () => void;
   readonly onCopy: () => void;
   readonly onSaveGoal: () => void;
   readonly onNotUseful: (id: string, notUseful: boolean) => void;
@@ -158,16 +159,27 @@ function Now(props: GoalCheckProps) {
   switch (situation?.kind) {
     case 'asked':
       return (
-        <p role="status" className="m-0 text-body">
-          Compass will ask when the agent next pauses. If it doesn&apos;t pause by {situation.until}
-          , the request lapses.
-        </p>
+        <>
+          <p role="status" className="m-0 text-body">
+            <span className="block font-semibold">Waiting since {situation.since}</span>
+            Compass will ask when the agent next pauses, even after a long run.
+          </p>
+          <Button
+            type="button"
+            emphasis="secondary"
+            className="self-start"
+            onClick={props.onCancel}
+          >
+            Cancel
+          </Button>
+        </>
       );
     case 'lapsed':
       return (
         <>
           <p role="status" className="m-0 text-body">
-            The agent didn&apos;t pause by {situation.until}, so Compass didn&apos;t ask.
+            You asked at {situation.since}. The agent didn&apos;t pause for 12 hours, so Compass
+            stopped waiting.
           </p>
           {again('Ask again')}
         </>
@@ -176,8 +188,7 @@ function Now(props: GoalCheckProps) {
       return (
         <>
           <p role="status" className="m-0 text-body">
-            The agent has already stopped, so Compass can&apos;t ask it. Send it this message
-            yourself. The answer will be in the session, not here.
+            The agent has stopped. Send it this message to check the goal.
           </p>
           <p className="m-0 whitespace-pre-wrap rounded-card bg-muted p-4 text-body">
             {situation.message}
@@ -185,6 +196,7 @@ function Now(props: GoalCheckProps) {
           <Button type="button" emphasis="primary" className="self-start" onClick={onCopy}>
             Copy message
           </Button>
+          <p className={MUTED}>The answer will be in the session, not here.</p>
         </>
       );
     case 'words-changed':

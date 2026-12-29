@@ -65,8 +65,12 @@ function Prototype(props: GoalCheckProps) {
         situation={situation}
         steppedFrom={steppedFrom}
         onCheckNow={() => {
-          setSituation({ kind: 'asked', until: '15:32' });
+          setSituation({ kind: 'asked', since: '14:40' });
           props.onCheckNow();
+        }}
+        onCancel={() => {
+          setSituation(undefined);
+          props.onCancel();
         }}
         checks={props.checks.map((check) => ({
           ...check,
@@ -104,6 +108,7 @@ const meta = {
     onSwitch: fn(),
     onSetting: fn(),
     onCheckNow: fn(),
+    onCancel: fn(),
     onCopy: fn(),
     onSaveGoal: fn(),
     onNotUseful: fn(),
@@ -155,7 +160,7 @@ export const PressCheckNow: Story = {
   play: async ({ canvasElement, args }) => {
     await press(canvasElement, 'Check the goal now');
     await expect(args.onCheckNow).toHaveBeenCalledOnce();
-    await expect(within(canvasElement).getByText(/the request lapses/)).toBeVisible();
+    await expect(within(canvasElement).getByText('Waiting since 14:40')).toBeVisible();
   },
 };
 
@@ -184,11 +189,24 @@ export const KeepChecking: Story = {
 };
 
 export const YouAskedAndItIsWaiting: Story = {
-  args: { situation: { kind: 'asked', until: '15:02' } },
+  args: { situation: { kind: 'asked', since: '11:05' } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(/will ask when the agent next pauses/)).toBeVisible();
+    await expect(canvas.getByText('Waiting since 11:05')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  },
+};
+
+export const CancelIt: Story = {
+  ...YouAskedAndItIsWaiting,
+  tags: HIDDEN,
+  play: async ({ canvasElement, args }) => {
+    await press(canvasElement, 'Cancel');
+    await expect(args.onCancel).toHaveBeenCalledOnce();
+    await expect(
+      within(canvasElement).getByRole('button', { name: 'Check the goal now' }),
+    ).toBeVisible();
   },
 };
 
@@ -202,9 +220,9 @@ export const YourCheckWentIn: Story = {
 };
 
 export const YourRequestLapsed: Story = {
-  args: { situation: { kind: 'lapsed', until: '15:02' } },
+  args: { situation: { kind: 'lapsed', since: '02:10' } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/didn't pause by 15:02/)).toBeVisible();
+    await expect(within(canvasElement).getByText(/didn't pause for 12 hours/)).toBeVisible();
     await expect(within(canvasElement).getByRole('button', { name: 'Ask again' })).toBeVisible();
   },
 };

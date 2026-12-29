@@ -1334,7 +1334,7 @@ def run_client_operation(args: argparse.Namespace, argv: Sequence[str]) -> int |
         )
         if not claimed:
             build_parser().error(
-                "--auto-steer accepts ask, finish, keep or now, --off, --session "
+                "--auto-steer accepts ask, finish, keep, now or cancel, --off, --session "
                 "and server startup options"
             )
         return terminal_auto_steer.run(

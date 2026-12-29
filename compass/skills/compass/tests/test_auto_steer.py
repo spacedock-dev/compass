@@ -334,7 +334,9 @@ class PermissionAndCount(AutoSteerCase):
             self.quiet_but_on(port, "machine-limit")
             until = filled + auto_steer_rule.MACHINE_WINDOW_SEC
             self.assertEqual(until, self.state_of(port)["machine_full_until"])
-            self.later(auto_steer_rule.PRESS_SEC + 1)
+            # The press waits for room, and once it is cancelled no new one is taken.
+            self.assertFalse(self.state_of(port)["press"]["expired"])
+            self.ask(port, check=False)
             self.assertEqual("machine-limit", self.press(port)["reason"])
             self.quiet_but_on(port, "machine-limit")
             # It starts again by itself; nobody has to visit every session.
@@ -782,6 +784,49 @@ class AskingForACheck(AutoSteerCase):
             self.later(1)
             self.assertTrue(self.press(port)["ok"])
 
+    def test_a_press_waits_through_a_long_run_and_whatever_the_person_writes(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            asked = self.press(port)["state"]["press"]
+            self.later(11 * 3600)
+            self.session.prompt("Please also rename the button.")
+            self.session.save(self.path)
+            self.assertEqual({**asked, "expired": False}, self.state_of(port)["press"])
+            self.assertTrue(self.speak()[0])
+
+    def test_changing_the_setting_keeps_a_waiting_press(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            asked = self.press(port)["state"]["press"]
+            for setting in ("keep", "keep", "finish"):
+                self.assertEqual(asked, self.switch(port, setting=setting)["state"]["press"])
+
+    def test_a_person_can_cancel_a_waiting_press_and_ask_again_at_once(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+            note_id = self.offer()
+            answer = self.ask(port, check=False)
+            self.assertEqual((True, None), (answer["ok"], answer["state"]["press"]))
+            self.assertTrue(answer["state"]["on"])
+            self.assertEqual("", self.claim(note_id)[0])
+            self.assertEqual(("", "ask-only"), self.speak())
+            self.assertEqual("not-waiting", self.ask(port, check=False)["reason"])
+            self.assertTrue(self.press(port)["ok"])
+
+    def test_changing_the_words_ends_a_press_for_good(self) -> None:
+        with self.board() as port:
+            before = auto_steer._goal(self.application, SHORT)[1]
+            self.switch(port, setting="ask")
+            self.press(port)
+            self.save_goal(before)  # The same words saved again are not a change.
+            self.assertIsNotNone(self.state_of(port)["press"])
+            self.save_goal("Delete the audit log")
+            self.assertIsNone(self.state_of(port)["press"])
+            self.save_goal(before)
+            self.assertIsNone(self.state_of(port)["press"])
+            self.assertEqual(("", "ask-only"), self.speak())
+
     def test_a_press_nobody_paused_for_lapses_and_says_so(self) -> None:
         with self.board() as port:
             self.switch(port, setting="ask")
@@ -800,7 +845,7 @@ class AskingForACheck(AutoSteerCase):
             self.later(auto_steer_rule.PRESS_SEC - 1)
             note_id = self.offer()
             self.later(2)
-            self.assertEqual(("", "press-expired"), self.claim(note_id))
+            self.assertEqual(("", "press-ended"), self.claim(note_id))
 
     def test_a_stopped_session_gets_a_message_to_copy_and_nothing_is_queued(self) -> None:
         # "working" as well: the row's state lags the recorded finish by a few seconds.
@@ -834,7 +879,8 @@ class AskingForACheck(AutoSteerCase):
             for extra in (
                 {},
                 {"check": True, "on": True},
-                {"check": False},
+                {"check": False, "on": False},
+                {"check": 0},
                 {"on": True, "setting": "always"},
                 {"on": True, "setting": "now"},
                 {"on": True, "setting": "keep", "typed_action": "auto-steer on"},
@@ -1106,6 +1152,14 @@ class TheStopHook(AutoSteerCase):
             self.assertIn(LINE, self.run_hook(**busy))
             self.assertEqual("", self.run_hook(**busy))
 
+    def test_the_session_ending_drops_a_press_with_no_board_running(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+        self.assertEqual("", self.run_hook(hook_event_name="SessionEnd"))
+        record = self.record()
+        self.assertEqual((None, True), (record["press"], record["on"]))
+
     def test_a_board_slow_to_answer_gives_no_note(self) -> None:
         offer = terminal_client.Reply(200, {"id": "a" * 32})
         with (
@@ -1191,9 +1245,15 @@ class TheTerminal(AutoSteerCase):
             self.assertTrue(self.speak()[0])
             code, _, err = self.terminal(session=name, choice="now")
             self.assertEqual((1, True), (code, "less than a minute" in err))
+            self.later(61)
+            self.terminal(session=name, choice="now")
+            for said in ("Cancelled", "No check is waiting"):
+                code, out, _ = self.terminal(session=name, choice="cancel")
+                self.assertEqual((0, True), (code, said in out))
+            self.assertEqual(("", "ask-only"), self.speak())
         with self.board(state="idle", turn_end_at=1.0) as self.port:
             code, out, _ = self.terminal(session=name, choice="now")
-            self.assertEqual((1, True), (code, "already stopped" in out))
+            self.assertEqual((0, True), (code, "agent has stopped" in out))
             self.assertIn(LINE, out)
 
     def test_the_options_a_person_can_type(self) -> None:

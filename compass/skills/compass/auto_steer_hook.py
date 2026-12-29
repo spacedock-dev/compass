@@ -1,6 +1,8 @@
 # ruff: noqa: INP001 - launched as a script from the plugin root
 """At a Claude Code Stop, hand the agent a goal check when this session's setting allows one.
 
+At SessionEnd it only drops a check the person asked for that never went in.
+
 Every session with the plugin runs this at the end of every turn, so the checks go from cheapest
 to dearest: is there a permission file for this session, is this a pause that could take one, and
 only then the board. Any failure prints nothing, and the agent stops as it would have.
@@ -49,7 +51,12 @@ def main() -> int:  # noqa: C901, PLR0911 - one exit per check, cheapest first
         from compass_runtime import auto_steer_rule, auto_steer_store  # noqa: PLC0415
         from compass_runtime import terminal_client as client  # noqa: PLC0415
 
-        record = auto_steer_store.Store(client.state_home(os.environ), session_id).read()
+        store = auto_steer_store.Store(client.state_home(os.environ), session_id)
+        if event.get("hook_event_name") == "SessionEnd":
+            # Here and not on the board, which may be down: a resumed session starts with no press.
+            store.cancel()
+            return 0
+        record = store.read()
         port = record.get("port")
         if record.get("on") is not True or type(port) is not int:
             return 0

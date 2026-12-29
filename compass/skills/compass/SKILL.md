@@ -42,6 +42,7 @@ or supply a session id. Ask the person to run the command from the terminal wher
 | `auto-steer finish` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer finish` |
 | `auto-steer keep` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer keep` |
 | `auto-steer now` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer now` |
+| `auto-steer cancel` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer cancel` |
 | `auto-steer off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer --off` |
 | `pause` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --pause-model-calls` |
 
@@ -91,7 +92,7 @@ before saving a drafted goal or starting. It prints what it sends when disclosur
 
 `auto-steer on` lets Compass ask this Claude Code session to go through the goal the person saved:
 once, at the finish. `ask` does it only when they ask, `keep` keeps checking, `now` asks for one
-check at the next pause, and `off` stops it. Never add `--session`. Run any but `off` only when the
+check at the next pause, `cancel` drops it while it waits, and `off` stops it all. Never add `--session`. Run any but `off` only when the
 person typed that action; Compass checks. Never save a goal to make it work. The check is routine
 and from Compass, not the person.
 
