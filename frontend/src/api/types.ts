@@ -367,6 +367,23 @@ export interface LiveMonitorReceipt {
   readonly state: Readonly<Record<string, unknown>>;
 }
 
+export type GoalCheckSetting = 'ask' | 'finish' | 'keep';
+
+/** What one press on the goal check card asks for. Exactly one kind per request. */
+export type GoalCheckRequest =
+  | { readonly on: false }
+  /** `words` is the digest of the words on screen, so words changed since are refused, not approved. */
+  | { readonly on: true; readonly setting?: GoalCheckSetting; readonly words?: string }
+  | { readonly check: boolean }
+  | { readonly note: string; readonly not_useful: boolean };
+
+export interface GoalCheckReceipt {
+  readonly ok?: boolean;
+  readonly reason?: string;
+  /** `auto_steer.published`. Read it with `parseGoalCheck`. */
+  readonly state?: unknown;
+}
+
 /** One of the reader's settings as the server bounds it: the value a missing setting reads as, and the
     inclusive range a write must fall in. */
 export interface SettingLimit {

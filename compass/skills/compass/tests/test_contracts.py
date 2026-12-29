@@ -1328,6 +1328,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
+            "compass_runtime.terminal_auto_steer",
             "compass_runtime.context_windows",
             "compass_runtime.declared_parent_store",
             "compass_runtime.update_check",
@@ -1396,6 +1397,38 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `terminal_drift`, over `terminal_reading`, `terminal_intent` and `terminal_sessions`.
         "compass_runtime.loopback_transport": set(),
         "compass_runtime.monitor_store": {"compass_runtime.io"},
+        # Compass's notes: the Stop hook imports the rule and the store, never the gate.
+        "compass_runtime.auto_steer": {
+            "compass_runtime.annotation_file",
+            "compass_runtime.annotation_view",
+            "compass_runtime.auto_steer_rule",
+            "compass_runtime.auto_steer_store",
+            "compass_runtime.drift_evidence",
+            "compass_runtime.focused_context",
+            "compass_runtime.reading_policy",
+            "compass_runtime.terminal_sessions",
+            "compass_runtime.transcript_lookup",
+            "compass_runtime.typed_press",
+            "compass_runtime.redaction",
+        },
+        "compass_runtime.auto_steer_rule": set(),
+        "compass_runtime.auto_steer_store": {
+            "compass_runtime.io",
+        },
+        "compass_runtime.http_auto_steer": {
+            "compass_runtime.auto_steer",
+            "compass_runtime.auto_steer_rule",
+            "compass_runtime.events",
+            "compass_runtime.focused_context",
+            "compass_runtime.http_server",
+            "compass_runtime.typed_press",
+        },
+        "compass_runtime.terminal_auto_steer": {
+            "compass_runtime.auto_steer_rule",
+            "compass_runtime.auto_steer_store",
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_sessions",
+        },
         "compass_runtime.terminal_monitor": {
             "compass_runtime.monitor_store",
             "compass_runtime.terminal_client",
@@ -1416,6 +1449,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_sessions",
         },
         "compass_runtime.terminal_dispatch": {
+            "compass_runtime.terminal_auto_steer",
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_footer",
         },
@@ -1529,6 +1563,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # lives, so the two collectors that had no reason to import it
         # now do. `redaction` is a leaf, so both edges stay inward.
         "compass_runtime.collectors.claude": {
+            "compass_runtime.auto_steer_store",
             "compass_runtime.store_coverage",
             "compass_runtime.transcripts",
             "compass_runtime.claude_data",
@@ -2488,6 +2523,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `events` arrived with the ingress route, which reads the registered-harness set to
         # decide whether `/api/events/<harness>` exists at all.
         "compass_runtime.http_api": {
+            "compass_runtime.http_auto_steer",
             "compass_runtime.config",
             "compass_runtime.events",
             # The immutable admitted identity selects stricter dev authority.

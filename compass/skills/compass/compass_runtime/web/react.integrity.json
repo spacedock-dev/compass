@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2700039,
+    "bytes": 2720995,
     "file": "react.html",
-    "sha256": "e6db3df578680cc6e903aba289358af8801bcb21bd68fde84f610823fdea0f4a"
+    "sha256": "1dcdf8cb7946cca0d3fc581a69e4131588326949e8ae0a004f956460e9f1ca61"
   },
   "format": 1,
   "frontend": "react",
@@ -207,7 +207,7 @@
       },
       {
         "file": "frontend/src/api/client.ts",
-        "sha256": "a958aefab8d7948d6c944006a1dd6a94f57f97fb2f99f4b827847dabeabd6f3a"
+        "sha256": "8d1212100408817062c5de1d01c43f7314a417e85a9ba15ec59b18e3c37ebe11"
       },
       {
         "file": "frontend/src/api/explanations.ts",
@@ -267,7 +267,7 @@
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "427a8bb00765b85ab3420c545d90a3d8f21217eec871b2b0091bf74fdc4af8ce"
+        "sha256": "d1c4e92fcd64c33a8c2ee9d7fe5c427aa9f84f88b0b293ed971ec9342fb3516e"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -959,7 +959,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "f41dd7778e1adb9af24705a946727be045c96d74d197d68a16ee1df16bc356ca"
+        "sha256": "456c2ac7ce7bec79f57cf24552fa4a695246ec7d4bc68771048ed425f2f69a8c"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1270,6 +1270,10 @@
         "sha256": "c2e97b6b672bd4ecb079831593d8572d2d6935897a16f0ffa9eaeebd95c6ac25"
       },
       {
+        "file": "frontend/src/sessions/GoalCheckCard.tsx",
+        "sha256": "1119345d729ba50de5350f6c456c03e81382c3e146da8bc319ed3b97185e9319"
+      },
+      {
         "file": "frontend/src/sessions/ReasonCard.tsx",
         "sha256": "da5fbef6e1a0126fffa16fb406ab0bd443792a0ee6208001fb11bc1bc30840eb"
       },
@@ -1291,7 +1295,11 @@
       },
       {
         "file": "frontend/src/sessions/SessionDetail.tsx",
-        "sha256": "f2611ca36043dd0d3edbc2db15c6e3870d517feb8a34ca9420189981d13e4f00"
+        "sha256": "0abb5e229212f5b43926474654deb48aefee80c9824271d8a7bee4d141a4c9f6"
+      },
+      {
+        "file": "frontend/src/sessions/SessionGoalCheck.tsx",
+        "sha256": "3983ea217127e70b9e1d7d0244616b18d32dd46818197270bfea31ce3417d640"
       },
       {
         "file": "frontend/src/sessions/SessionTechnicalDetails.tsx",
@@ -1344,6 +1352,10 @@
       {
         "file": "frontend/src/sessions/fullActivityKey.ts",
         "sha256": "07e536a7378d365ec3b42c506332bb1f8fbf718a9621f7f1a790c82c09e82fec"
+      },
+      {
+        "file": "frontend/src/sessions/goalCheck.ts",
+        "sha256": "5be68995491c37a8c046c0f2da378929fc126e65d9dc3b6375e05f6e6f05a54f"
       },
       {
         "file": "frontend/src/sessions/heldState.ts",
@@ -1663,7 +1675,7 @@
       },
       {
         "file": "frontend/src/styles/tailwind.css",
-        "sha256": "a9ca7c7f737814872a0added8cacdff4e4e244a438a12c33ccc3af2a68573828"
+        "sha256": "824823085bd163b641f46d550d48c99b04205db7ff4f6baee83b4fd8d555e749"
       },
       {
         "file": "frontend/src/terminal/TerminalSurface.tsx",
