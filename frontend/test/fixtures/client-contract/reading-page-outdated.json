@@ -6,7 +6,7 @@
     "body": {
       "allow": true,
       "harness": "claude",
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-5-6",
       "observer_model": 1,
       "press": true,
       "provider": "claude",
@@ -48,7 +48,7 @@
         "fallback": false,
         "harness": "claude",
         "label": "Claude Code",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "note": "Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.",
         "provider": "",
         "reason": "page-outdated",
