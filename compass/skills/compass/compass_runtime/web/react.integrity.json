@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2723787,
+    "bytes": 2725827,
     "file": "react.html",
-    "sha256": "6d4228535ea66ac01105f1c1b57274958bf35211028c76c304061d47bbf90001"
+    "sha256": "64ae518f685bcbd0fced74e47bd5a5fec4ff7ead83ea4392f89c42188d5754a7"
   },
   "format": 1,
   "frontend": "react",
@@ -1271,7 +1271,7 @@
       },
       {
         "file": "frontend/src/sessions/GoalCheckCard.tsx",
-        "sha256": "99c097d1847023f8253a46ee61a718ca30dd84e9761eb1a5cef1171f7b9e6be8"
+        "sha256": "547de25e3f543e4ef02c218b7013dccfb98b260bcaa52ba044a81d767bcf00f5"
       },
       {
         "file": "frontend/src/sessions/ReasonCard.tsx",
@@ -1299,7 +1299,7 @@
       },
       {
         "file": "frontend/src/sessions/SessionGoalCheck.tsx",
-        "sha256": "756398c9b6c3d1ce71aa8e9f14fb8b9de92a5d2a9663b2b8370f6ad688525bb9"
+        "sha256": "c4a6b407d807ce73cff43158520b61705a258c23ad5a8bfc018198bbc942a4e9"
       },
       {
         "file": "frontend/src/sessions/SessionTechnicalDetails.tsx",
@@ -1355,7 +1355,7 @@
       },
       {
         "file": "frontend/src/sessions/goalCheck.ts",
-        "sha256": "9a70b35e21f6c56ee7264af240b899435ffcb5718e6dc7e5ea8251f6077d1d01"
+        "sha256": "2bcb9d1127b69273c6af740c09c5ee5721a442d2acecb88be5c4d3e6f6180a18"
       },
       {
         "file": "frontend/src/sessions/heldState.ts",

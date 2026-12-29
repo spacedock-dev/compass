@@ -566,6 +566,90 @@ export const OnAPhone: Story = {
   },
 };
 
+const busy = async (canvas: HTMLElement, name = 'Saving…') => {
+  const button = within(canvas).getByRole('button', { name });
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  return button;
+};
+const middle = (element: Element) => {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return [left + width / 2, top + height / 2] as const;
+};
+
+export const SavingACheck: Story = {
+  args: { saving: { now: 'check' } },
+  play: async ({ canvasElement, args }) => {
+    const button = await busy(canvasElement);
+    const [x, y] = middle(button);
+    const [labelX, labelY] = middle(
+      button.querySelector('[data-slot=button-busy]') ?? canvasElement,
+    );
+    await expect(Math.abs(x - labelX)).toBeLessThan(1);
+    await expect(Math.abs(y - labelY)).toBeLessThan(1);
+    await userEvent.click(button);
+    await expect(args.onCheckNow).not.toHaveBeenCalled();
+  },
+};
+
+export const SavingACancel: Story = {
+  args: { saving: { now: 'cancel' }, situation: { kind: 'asked', since: '14:40' } },
+  play: async ({ canvasElement }) => {
+    const button = await busy(canvasElement);
+    await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+  },
+};
+
+export const SavingAnApproval: Story = {
+  args: { saving: { now: 'approve' }, situation: { kind: 'words-changed' } },
+  play: async ({ canvasElement }) => {
+    await busy(canvasElement);
+  },
+};
+
+export const SavingASetting: Story = {
+  args: { saving: { setting: 'keep' } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('radio', { name: /Keep checking/ })).toBeChecked();
+    await expect(canvas.getByRole('radiogroup')).toHaveAttribute('aria-busy', 'true');
+    await expect(canvas.getByText('Saving…', { selector: '[role=status]' })).toBeVisible();
+    // A newer choice is never held up by the one being saved.
+    await userEvent.click(canvas.getByRole('radio', { name: /Only when I ask/ }));
+    await expect(args.onSetting).toHaveBeenLastCalledWith('ask');
+  },
+};
+
+export const TurningOn: Story = {
+  args: { on: false, saving: { on: true } },
+  play: async ({ canvasElement, args }) => {
+    await expect(toggle(canvasElement)).toBeChecked();
+    await expect(toggle(canvasElement)).toHaveAttribute('aria-busy', 'true');
+    await expect(within(canvasElement).getByText('Saving…')).toBeVisible();
+    await expect(within(canvasElement).queryByRole('radio')).toBeNull();
+    await userEvent.click(toggle(canvasElement));
+    await expect(args.onSwitch).toHaveBeenLastCalledWith(false);
+  },
+};
+
+export const TurningOff: Story = {
+  args: { saving: { on: false } },
+  play: async ({ canvasElement, args }) => {
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await expect(toggle(canvasElement)).toHaveAttribute('aria-disabled', 'true');
+    await expect(within(canvasElement).queryByRole('radio')).toBeNull();
+    await userEvent.click(toggle(canvasElement));
+    await expect(args.onSwitch).not.toHaveBeenCalled();
+  },
+};
+
+export const SavingAMark: Story = {
+  args: { checks: [ANSWERED], saving: { marks: ['482913'] } },
+  play: async ({ canvasElement }) => {
+    await busy(canvasElement, 'Not useful: check 482913');
+  },
+};
+
 /* The whole session page, over a board that answers as the server does. */
 const onThePage = (check: GoalCheckScenario, scenario: Scenario = {}): Story => ({
   render: () => <DriftScenario scenario={{ ...scenario, goalCheck: check, clipboard: true }} />,
@@ -624,6 +708,34 @@ export const PressAndCancelOnThePage: Story = {
     await userEvent.keyboard('{Enter}');
     await within(card).findByRole('button', { name: 'Check the goal now' });
     await expect(PAGE.posts.map((post) => post['check'])).toEqual([true, false]);
+  },
+};
+
+const SLOW: GoalCheckScenario = { ...PAGE, posts: [] };
+export const PressesShowBeforeTheBoardAnswers: Story = {
+  ...onThePage(SLOW),
+  tags: HIDDEN,
+  play: async ({ canvasElement }) => {
+    let answer: () => void = () => undefined;
+    const hold = () => {
+      SLOW.slowPost = new Promise((resolve) => {
+        answer = resolve;
+      });
+    };
+    const card = await live(canvasElement);
+    hold();
+    await press(card, 'Check the goal now');
+    await expect(await busy(card)).toHaveFocus();
+    answer();
+    const cancel = await within(card).findByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    hold();
+    await userEvent.click(cancel);
+    await expect(await busy(card)).toHaveFocus();
+    await expect(within(card).getByText(/^Waiting since/)).toBeVisible();
+    answer();
+    await within(card).findByRole('button', { name: 'Check the goal now' });
+    await expect(SLOW.posts.map((post) => post['check'])).toEqual([true, false]);
   },
 };
 
