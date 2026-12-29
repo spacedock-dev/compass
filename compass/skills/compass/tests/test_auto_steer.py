@@ -1,4 +1,4 @@
-"""What a person gets from letting Compass speak into one Claude Code session."""
+"""What a person gets from letting Compass check the goal in one Claude Code session."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ import event_hook
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     auto_steer,
-    auto_steer_need,
     auto_steer_rule,
     auto_steer_store,
     claude_data,
@@ -32,7 +31,7 @@ from compass_runtime import (
     typed_press,
 )
 
-from . import auto_steer_forced_need, support
+from . import support
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
 from .test_live_estimate import GOAL, LINE
@@ -103,10 +102,6 @@ class TheMomentToSpeak(unittest.TestCase):
         self.assertIn(MARK, text)
 
 
-# What ships, kept before any test below replaces it.
-SHIPPED_CHECK = auto_steer_need.check
-
-
 class AutoSteerCase(LeaseRoute):
     """A session with a saved goal, a long stretch of work and a board over a real socket."""
 
@@ -115,15 +110,31 @@ class AutoSteerCase(LeaseRoute):
         for n in range(auto_steer_rule.MIN_CALLS):
             self.session.write(f"{self.session.cwd}/src/f{n}.py")
         self.session.save(self.path)
-        # The shipped check finds no need, so the rest is tested with one forced here.
-        forced = mock.patch.object(auto_steer_need, "check", lambda **_: self.need)
-        forced.start()
-        self.addCleanup(forced.stop)
+
+    resting = True
+
+    def work(self, count: int = auto_steer_rule.MORE_CALLS) -> None:
+        """More tool calls that change files, dated now."""
+        self.session.seconds = max(self.session.seconds, int(self.now - START.timestamp()))
+        for _ in range(count):
+            self.session.write(f"{self.session.cwd}/more/f{len(self.session.rows)}.py")
+        self.session.save(self.path)
+        self.now = max(self.now, START.timestamp() + self.session.seconds)
+
+    def ask(self, port: int, **extra: Any) -> Any:
+        body = {"harness": "claude", "sid": SHORT, **extra}
+        status, answer = self.call(port, "POST", "/api/auto-steer", body)
+        self.assertEqual(200, status)
+        return answer
+
+    def press(self, port: int) -> Any:
+        return self.ask(port, check=True)
+
+    def state_of(self, port: int) -> Any:
+        return self.call(port, "GET", f"/api/auto-steer?harness=claude&sid={SHORT}")[1]["state"]
 
     def board(self, **row: Any) -> Any:
         return self.serving(self.app(resume_id=SID, **row))
-
-    need: Any = auto_steer_need.NEEDED
 
     def words(self) -> str:
         _, goal, lines = auto_steer._goal(self.application, SHORT)
@@ -136,7 +147,7 @@ class AutoSteerCase(LeaseRoute):
         return answer
 
     def offer(self) -> str:
-        note_id, reason = auto_steer.offer(self.application, SID)
+        note_id, reason = auto_steer.offer(self.application, SID, resting=self.resting)
         self.assertEqual("", reason)
         return note_id
 
@@ -145,7 +156,7 @@ class AutoSteerCase(LeaseRoute):
 
     def speak(self) -> tuple[str, str]:
         """The hook's own two steps: an offer, then a claim on it."""
-        note_id, reason = auto_steer.offer(self.application, SID)
+        note_id, reason = auto_steer.offer(self.application, SID, resting=self.resting)
         return self.claim(note_id) if note_id else ("", reason)
 
     def later(self, seconds: float = auto_steer_rule.GAP_SEC) -> None:
@@ -206,99 +217,144 @@ class PermissionAndCount(AutoSteerCase):
             self.assertEqual(("", "words-changed"), self.claim(note_id))
             self.assertEqual([], self.record()["notes"])
 
-    def refused_over(self, port: int, reason: str) -> None:
-        """A request over a limit gets nothing, turns the notes off and says which limit."""
-        self.assertEqual(("", reason), self.speak())
-        _, answer = self.call(port, "GET", f"/api/auto-steer?harness=claude&sid={SHORT}")
-        self.assertEqual((False, reason), (answer["state"]["on"], answer["state"]["off_reason"]))
-        self.assertEqual(("", "off"), self.speak())
-
     def quiet_but_on(self, port: int, reason: str) -> None:
-        """An ordinary stop inside a limit gets nothing, twice, and the notes stay on."""
-        sent = len(self.record()["notes"])
+        """An ordinary pause inside a limit gets nothing, twice, and the setting stays."""
+        before = self.record()
         for _ in range(2):
             self.assertEqual(("", reason), self.speak())
-        _, answer = self.call(port, "GET", f"/api/auto-steer?harness=claude&sid={SHORT}")
-        self.assertEqual((True, None), (answer["state"]["on"], answer["state"]["off_reason"]))
-        self.assertEqual(reason == "goal-used", answer["state"]["goal_used"])
-        self.assertEqual(sent, len(answer["state"]["notes"]))
+        self.assertEqual(before["notes"], self.record()["notes"])
+        self.assertEqual((True, before["setting"]), (self.state_of(port)["on"], before["setting"]))
 
-    def test_one_goal_earns_one_note_even_after_a_trivial_edit(self) -> None:
+    def test_at_the_finish_checks_a_goal_once_even_after_a_trivial_edit(self) -> None:
         with self.board() as port:
-            self.switch(port)
+            self.assertEqual("finish", self.switch(port)["state"]["setting"])
             self.assertTrue(self.speak()[0])
             self.later()
+            self.work()
             self.quiet_but_on(port, "goal-used")
             self.save_goal(f"  {GOAL.upper()}!! ")
             self.assertTrue(self.switch(port)["ok"])
             self.quiet_but_on(port, "goal-used")
+            self.assertEqual("goal-used", self.state_of(port)["limit"])
 
-    def test_two_notes_in_a_session_are_ten_minutes_apart(self) -> None:
+    def test_keep_checking_asks_again_only_after_new_work_and_three_times_in_all(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="keep")
+            self.assertTrue(self.speak()[0])
+            for _ in range(auto_steer_rule.GOAL_CHECKS["keep"] - 1):
+                self.later()
+                self.session.prompt("Go on")
+                self.work(auto_steer_rule.MORE_CALLS - 1)
+                self.quiet_but_on(port, "little-work")
+                # The person writing in between does not start the count again.
+                self.session.prompt("And then?")
+                self.work(1)
+                self.assertTrue(self.speak()[0])
+            self.later()
+            self.work()
+            self.quiet_but_on(port, "goal-used")
+
+    def test_only_when_i_ask_sends_nothing_by_itself(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.quiet_but_on(port, "ask-only")
+            self.assertTrue(self.press(port)["ok"])
+            self.assertTrue(self.speak()[0])
+            self.quiet_but_on(port, "ask-only")
+
+    def test_automatic_checks_are_ten_minutes_apart(self) -> None:
         with self.board() as port:
             self.switch(port)
             self.assertTrue(self.speak()[0])
+            sent = self.now
             self.save_goal("A second goal")
             self.switch(port)
-            self.later(auto_steer_rule.GAP_SEC - 1)
+            self.work()
+            self.now = sent + auto_steer_rule.GAP_SEC - 1
             self.quiet_but_on(port, "too-soon")
             self.later(1)
             self.assertTrue(self.speak()[0])
 
-    def test_a_session_gets_three_notes_however_often_the_goal_changes(self) -> None:
-        with self.board() as port:
-            for n in range(auto_steer_rule.MAX_NOTES):
-                self.save_goal(f"Goal number {n}")
-                self.switch(port)
-                self.assertIn(f"Goal number {n}", self.speak()[0])
-                self.later()
-            self.refused_over(port, "session-limit")
-            self.save_goal("One more goal")
-            self.assertEqual("session-limit", self.switch(port)["reason"])
-            self.assertEqual(auto_steer_rule.MAX_NOTES, len(self.record()["notes"]))
+    def spend_the_session(self, port: int, setting: str) -> None:
+        for n in range(auto_steer_rule.SESSION_CHECKS[setting]):
+            self.save_goal(f"Goal number {n}")
+            self.assertTrue(self.switch(port, setting=setting)["ok"])
+            self.assertIn(f"Goal number {n}", self.speak()[0])
+            self.later()
+            self.work(auto_steer_rule.MIN_CALLS)
 
-    def test_the_whole_machine_gets_six_notes_an_hour(self) -> None:
-        home, window = str(self.config.state_home), auto_steer_rule.MACHINE_WINDOW_SEC
-        limit = auto_steer_rule.MACHINE_NOTES
-        with self.board() as port:
-            self.switch(port)
-            for _ in range(limit):
-                self.assertIs(
-                    True,
-                    auto_steer_store.count_release(home, now=self.now, limit=limit, window=window),
-                )
-            self.refused_over(port, "machine-limit")
-            self.assertEqual([], self.record()["notes"])
-            self.later(window)
-            self.switch(port)
-            self.assertTrue(self.speak()[0])
-
-    def test_no_need_check_is_paid_for_when_a_limit_already_says_no(self) -> None:
-        folder = Path(self.config.state_home) / auto_steer_store.FOLDER
-        for limit, value, reason in (
-            ("MAX_NOTES", 0, "session-limit"),
-            ("MACHINE_NOTES", 0, "machine-limit"),
-        ):
+    def test_the_session_limit_pauses_until_the_person_approves_again(self) -> None:
+        for setting in ("finish", "keep"):
             with (
-                self.subTest(reason=reason),
+                self.subTest(setting=setting),
+                mock.patch.object(auto_steer_rule, "MACHINE_CHECKS", 99),
                 self.board() as port,
-                mock.patch.object(auto_steer_need, "check") as check,
             ):
-                self.switch(port)
-                with mock.patch.object(auto_steer_rule, limit, value):
-                    self.refused_over(port, reason)
-                check.assert_not_called()
+                self.spend_the_session(port, setting)
+                self.quiet_but_on(port, "session-limit")
+                state = self.state_of(port)
+                full = auto_steer_rule.SESSION_CHECKS[setting]
+                self.assertEqual(("session-limit", full), (state["limit"], state["automatic"]))
+                # A press still works, and does not use up an automatic check.
+                self.assertTrue(self.press(port)["ok"])
+                self.assertTrue(self.speak()[0])
+                self.assertEqual("session-limit", self.state_of(port)["limit"])
+                # Continuing takes the approved words, as turning it on does.
+                stale = self.switch(port, setting=setting, words="0" * 64)
+                self.assertEqual("words-changed", stale["reason"])
+                self.later()
+                self.quiet_but_on(port, "session-limit")
+                self.save_goal("One more goal")
+                self.work(auto_steer_rule.MIN_CALLS)
+                self.assertTrue(self.switch(port, setting=setting)["ok"])
+                self.assertIn("One more goal", self.speak()[0])
+                self.assertEqual(1, self.state_of(port)["automatic"])
+                self.switch(port, on=False)
+                auto_steer_store.Store(self.config.state_home, SID).path.unlink()
+
+    def fill_the_machine(self) -> None:
+        for _ in range(auto_steer_rule.MACHINE_CHECKS):
+            counted = auto_steer_store.count_release(
+                str(self.config.state_home),
+                now=self.now,
+                limit=auto_steer_rule.MACHINE_CHECKS,
+                window=auto_steer_rule.MACHINE_WINDOW_SEC,
+            )
+            self.assertIs(True, counted)
+
+    def test_the_whole_machine_gets_twelve_an_hour_presses_included(self) -> None:
         with self.board() as port:
             self.switch(port)
+            self.assertIsNone(self.state_of(port)["machine_full_until"])
+            self.press(port)
+            note_id, filled = self.offer(), self.now
+            self.fill_the_machine()
+            # The last place went to another session between this one's offer and its claim.
+            self.assertEqual(("", "machine-limit"), self.claim(note_id))
+            self.quiet_but_on(port, "machine-limit")
+            until = filled + auto_steer_rule.MACHINE_WINDOW_SEC
+            self.assertEqual(until, self.state_of(port)["machine_full_until"])
+            self.later(auto_steer_rule.PRESS_SEC + 1)
+            self.assertEqual("machine-limit", self.press(port)["reason"])
+            self.quiet_but_on(port, "machine-limit")
+            # It starts again by itself; nobody has to visit every session.
+            self.now = until
             self.assertTrue(self.speak()[0])
-            with mock.patch.object(auto_steer_need, "check") as check:
-                self.quiet_but_on(port, "goal-used")
-                self.save_goal("A second goal")
-                self.switch(port)
-                self.quiet_but_on(port, "too-soon")
-                self.later()
-                (folder / auto_steer_store.RELEASED).write_text("{", encoding="utf-8")
-                self.assertEqual(("", "not-saved"), self.speak())
-                check.assert_not_called()
+
+    def test_every_limit_is_asked_before_the_transcript_is_read(self) -> None:
+        with (
+            self.board() as port,
+            mock.patch.object(auto_steer, "_moment", side_effect=AssertionError) as read,
+        ):
+            self.switch(port, setting="ask")
+            self.assertEqual("ask-only", self.speak()[1])
+            self.switch(port, setting="finish")
+            self.fill_the_machine()
+            self.assertEqual("machine-limit", self.speak()[1])
+            path = Path(self.config.state_home) / auto_steer_store.FOLDER
+            (path / auto_steer_store.RELEASED).write_text("{", encoding="utf-8")
+            self.assertEqual("not-saved", self.speak()[1])
+            read.assert_not_called()
 
     def test_a_count_that_cannot_be_read_releases_nothing(self) -> None:
         with self.board() as port:
@@ -307,6 +363,8 @@ class PermissionAndCount(AutoSteerCase):
             path = Path(self.config.state_home) / auto_steer_store.FOLDER
             (path / auto_steer_store.RELEASED).write_text("{", encoding="utf-8")
             self.assertEqual(("", "not-saved"), self.claim(note_id))
+            self.assertEqual(("", "not-saved"), self.speak())
+            self.assertEqual("not-saved", self.press(port)["reason"])
             self.assertEqual([], self.record()["notes"])
 
     def test_off_and_pause_each_stop_the_next_note(self) -> None:
@@ -342,33 +400,33 @@ class PermissionAndCount(AutoSteerCase):
             text, _ = self.speak()
             self.assertIn("go on and finish it", text)
             self.assertIn("gives no new permission", text)
-            for turn in range(3):
-                self.session.prompt("Go on")
-                for n in range(auto_steer_rule.MIN_CALLS * 4):
-                    self.session.write(f"{self.session.cwd}/t{turn}/f{n}.md")
-                self.session.save(self.path)
+            for _ in range(3):
                 self.later()
+                self.session.prompt("Go on")
+                self.work(auto_steer_rule.MIN_CALLS * 4)
                 self.quiet_but_on(port, "goal-used")
             self.assertEqual(1, len(self.record()["notes"]))
 
-    def test_a_good_moment_without_a_need_gets_silence_and_one_line(self) -> None:
-        for answer in (auto_steer_need.NOT_NEEDED, auto_steer_need.CANT_TELL, "", "NEEDED", None):
-            with self.subTest(answer=answer), self.board() as port:
-                self.switch(port)
-                self.need = answer
-                text, reason = self.speak()
-                self.assertEqual("", text)
-                self.assertIn(reason, (auto_steer_need.NOT_NEEDED, auto_steer_need.CANT_TELL))
-                path = f"/api/auto-steer?harness=claude&sid={SHORT}"
-                state = self.call(port, "GET", path)[1]["state"]
-                self.assertEqual((True, []), (state["on"], state["notes"]))
-                self.assertEqual(self.now, state["quiet"]["at"])
+    def test_no_check_says_the_agent_went_wrong(self) -> None:
+        text = auto_steer_rule.note(GOAL, [LINE], "a" * 32).replace(LINE, "").casefold()
+        self.assertIn("routine", text)
+        for word in ("drift", "off track", "wrong", "mistake", "judg", "failed", "problem"):
+            self.assertNotIn(word, text)
 
-    def test_the_shipped_check_never_finds_a_need(self) -> None:
-        self.assertEqual(
-            auto_steer_need.CANT_TELL,
-            SHIPPED_CHECK(goal=GOAL, lines=[LINE], since_person=self.session.rows),
-        )
+    def test_a_long_session_never_outgrows_its_record(self) -> None:
+        with (
+            self.board() as port,
+            mock.patch.object(auto_steer_rule, "MACHINE_CHECKS", 999),
+            mock.patch.object(auto_steer, "WHOLE_NOTES", 3),
+        ):
+            self.switch(port, setting="ask")
+            for _ in range(5):
+                self.press(port)
+                self.assertTrue(self.speak()[0])
+                self.later()
+            self.assertEqual(3, len(self.state_of(port)["notes"]))
+            self.assertEqual(5, len(self.record()["notes"]))
+            self.assertEqual("ask-only", self.state_of(port)["limit"])
 
     def test_a_person_with_no_goal_is_shown_the_draft_and_nothing_is_adopted(self) -> None:
         when = START.timestamp() + self.session.seconds + 1
@@ -400,7 +458,7 @@ class PermissionAndCount(AutoSteerCase):
             )[1]
             self.assertEqual("unavailable", answer["reason"])
             self.switch(port)
-            self.assertEqual(("", "off"), auto_steer.offer(self.application, other))
+            self.assertEqual(("", "off"), auto_steer.offer(self.application, other, resting=True))
 
     def test_a_transcript_that_is_not_this_session_s_is_not_judged(self) -> None:
         with self.board() as port:
@@ -452,7 +510,7 @@ class PermissionAndCount(AutoSteerCase):
             self.switch(port)
             for step in ("offer", "claim", "confirm"):
                 for headers in ({}, {"X-Compass-Capability": "wrong"}):
-                    body = {"session_id": SID, "id": "x"}
+                    body = {"session_id": SID, "id": "x", "agent": "resting"}
                     status, _ = self.call(port, "POST", f"/api/auto-steer/{step}", body, headers)
                     self.assertEqual(403, status)
             self.assertEqual([], self.record()["notes"])
@@ -474,7 +532,8 @@ class TheHandshake(AutoSteerCase):
             self.switch(port)
             note_id = self.offer()
             store = auto_steer_store.Store(self.config.state_home, other)
-            store.switch(on=True, now=self.now, port=port, approved=self.record()["approved"])
+            keep = ("port", "approved", "setting")
+            store.switch(on=True, now=self.now, **{k: self.record()[k] for k in keep})
             self.assertEqual(("", "unknown-id"), self.claim(note_id, other))
             self.assertEqual(("", "unknown-id"), self.claim("0" * 32))
             self.assertEqual(("", "unknown-id"), self.claim("\u00e9"))
@@ -676,9 +735,10 @@ class TheNoteIsNeverThePersonsWords(AutoSteerCase):
             )
             _, board = self.call(port, "GET", "/api/data")
             self.assertNotIn(MARK, json.dumps(board))
-            # A later goal can still be noted: the note did not count as a later message.
+            # A later goal can still be checked: the note did not count as a later message.
             self.save_goal("A second goal")
             self.later()
+            self.work()
             self.switch(port)
             self.assertIn("A second goal", self.speak()[0])
 
@@ -690,18 +750,267 @@ class TheNoteIsNeverThePersonsWords(AutoSteerCase):
             self.assertIn(MARK, json.dumps(self.focused(port)))
 
 
-class TheTrialBoard(unittest.TestCase):
-    def test_a_forced_need_never_runs_on_the_everyday_folder_or_in_the_background(self) -> None:
-        everyday = str(Path.home() / ".compass")
-        for home, argv in (("", []), (" ", []), (everyday, []), ("/tmp/x", ["--daemon"])):
-            with (
-                self.subTest(home=home, argv=argv),
-                mock.patch.dict(os.environ, {"COMPASS_HOME": home}),
-                mock.patch("compass_runtime.cli.main") as started,
-                redirect_stderr(io.StringIO()),
+class AskingForACheck(AutoSteerCase):
+    def test_a_press_goes_in_at_the_next_pause_whatever_the_agent_was_doing(self) -> None:
+        self.resting = False
+        with (
+            self.board() as port,
+            mock.patch.object(auto_steer_rule, "MIN_CALLS", self.session.calls + 1),
+        ):
+            self.switch(port)
+            self.assertEqual(("", "busy"), self.speak())
+            pressed = self.press(port)
+            self.assertEqual((True, False), (pressed["ok"], pressed["state"]["press"]["expired"]))
+            self.assertIn(LINE, self.speak()[0])
+            state = self.state_of(port)
+            self.assertEqual((None, True), (state["press"], state["notes"][0]["pressed"]))
+            self.assertEqual(("", "busy"), self.speak())
+
+    def test_pressing_twice_queues_one_check_and_a_new_one_waits_a_minute(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            first = self.press(port)["state"]["press"]
+            self.later(auto_steer_rule.PRESS_GAP_SEC + 1)
+            self.assertEqual(first, self.press(port)["state"]["press"])
+            self.assertTrue(self.speak()[0])
+            self.assertEqual(("", "ask-only"), self.speak())
+            self.assertTrue(self.press(port)["ok"])
+            self.assertTrue(self.speak()[0])
+            self.later(auto_steer_rule.PRESS_GAP_SEC - 1)
+            self.assertEqual("press-too-soon", self.press(port)["reason"])
+            self.assertTrue(self.state_of(port)["on"])
+            self.later(1)
+            self.assertTrue(self.press(port)["ok"])
+
+    def test_a_press_nobody_paused_for_lapses_and_says_so(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+            note_id = self.offer()
+            self.later(auto_steer_rule.PRESS_SEC + 1)
+            self.assertTrue(self.state_of(port)["press"]["expired"])
+            self.assertEqual(("", "ask-only"), self.speak())
+            self.assertEqual("", self.claim(note_id)[0])
+            self.assertFalse(self.press(port)["state"]["press"]["expired"])
+
+    def test_a_press_that_lapses_before_the_claim_is_not_sent(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.press(port)
+            self.later(auto_steer_rule.PRESS_SEC - 1)
+            note_id = self.offer()
+            self.later(2)
+            self.assertEqual(("", "press-expired"), self.claim(note_id))
+
+    def test_a_stopped_session_gets_a_message_to_copy_and_nothing_is_queued(self) -> None:
+        with self.board(state="idle", turn_end_at=1.0) as port:
+            self.switch(port)
+            answer = self.press(port)
+            self.assertEqual("stopped", answer["reason"])
+            self.assertIsNone(answer["state"]["press"])
+            # The person sends it, so it speaks as them and never as Compass.
+            self.assertIn(LINE, answer["state"]["message"])
+            self.assertNotIn("Compass", answer["state"]["message"].replace(LINE, ""))
+
+    def test_a_press_needs_checks_that_are_on_for_these_words(self) -> None:
+        with self.board() as port:
+            self.assertEqual("off", self.press(port)["reason"])
+            self.switch(port)
+            self.save_goal("Delete the audit log")
+            self.assertEqual("words-changed", self.press(port)["reason"])
+            self.switch(port)
+            self.press(port)
+            self.switch(port, on=False)
+            self.switch(port, setting="ask")
+            self.assertEqual(("", "ask-only"), self.speak())
+            reading_policy.pause(self.config, now=self.now)
+            self.assertEqual("paused", self.press(port)["reason"])
+        with self.board(ended_at=1.0) as port:
+            self.assertEqual("ended", self.press(port)["reason"])
+
+    def test_a_request_that_asks_for_two_things_or_a_made_up_setting_is_refused(self) -> None:
+        with self.board() as port:
+            for extra in (
+                {},
+                {"check": True, "on": True},
+                {"check": False},
+                {"on": True, "setting": "always"},
+                {"on": True, "setting": "now"},
+                {"on": True, "setting": "keep", "typed_action": "auto-steer on"},
+                {"on": True, "typed_action": "auto-steer now"},
+                {"check": True, "typed_action": "auto-steer on"},
+                {"note": "1"},
+                {"note": 1, "not_useful": True},
             ):
-                self.assertEqual(2, auto_steer_forced_need.main(argv))
-                started.assert_not_called()
+                with self.subTest(extra=extra):
+                    body = {"harness": "claude", "sid": SHORT, **extra}
+                    self.assertEqual(400, self.call(port, "POST", "/api/auto-steer", body)[0])
+
+
+class TurningItUpAndDown(AutoSteerCase):
+    def test_only_turning_it_up_needs_the_words_approved(self) -> None:
+        with self.board() as port:
+            for setting in ("ask", "finish", "keep"):
+                stale = self.switch(port, setting=setting, words="")
+                self.assertEqual("words-changed", stale["reason"])
+                self.assertTrue(self.switch(port, setting=setting)["ok"])
+            for setting in ("finish", "ask"):
+                down = self.switch(port, setting=setting, words="")
+                self.assertEqual((True, setting), (down["ok"], down["state"]["setting"]))
+            self.assertTrue(self.switch(port, on=False, words="")["ok"])
+
+    def test_an_agent_can_turn_it_down_but_not_up(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            up = {"harness": "claude", "sid": SHORT, "on": True, "setting": "keep"}
+            up |= {"words": self.words(), "typed_action": "auto-steer keep"}
+            _, answer = self.call(port, "POST", "/api/auto-steer", up)
+            self.assertEqual("typed-command-required", answer["reason"])
+            press = {"harness": "claude", "sid": SHORT, "check": True}
+            press |= {"typed_action": "auto-steer now"}
+            _, answer = self.call(port, "POST", "/api/auto-steer", press)
+            self.assertEqual("typed-command-required", answer["reason"])
+            down = {**up, "setting": "ask", "typed_action": "auto-steer ask"}
+            _, answer = self.call(port, "POST", "/api/auto-steer", down)
+            self.assertEqual("ask", answer["state"]["setting"])
+
+    def test_the_setting_in_force_is_kept_when_none_is_named(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="keep")
+            self.assertEqual("keep", self.switch(port)["state"]["setting"])
+
+    def test_a_setting_this_version_does_not_know_sends_nothing(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="keep")
+            store = auto_steer_store.Store(self.config.state_home, SID)
+            with store.held() as record:
+                store.write({**record, "setting": "always"})
+            self.assertEqual(("", "ask-only"), self.speak())
+
+    def mark(self, port: int, note: Any, *, marked: bool = True) -> Any:
+        return self.ask(port, note=note["id"], not_useful=marked)["state"]
+
+    def test_two_not_useful_in_a_row_turn_it_down_one_and_the_person_can_put_it_back(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="keep")
+            for _ in range(3):
+                self.assertTrue(self.speak()[0])
+                self.later()
+                self.work()
+            first, second, third = self.state_of(port)["notes"]
+            self.assertEqual("keep", self.mark(port, first)["setting"])
+            self.assertEqual("keep", self.mark(port, first, marked=False)["setting"])
+            self.assertEqual("keep", self.mark(port, second)["setting"])
+            down = self.mark(port, third)
+            self.assertEqual(("finish", "keep"), (down["setting"], down["stepped_from"]))
+            self.assertTrue(all(note["not_useful"] for note in down["notes"][1:]))
+            # The same two marks are spent: pressing again turns nothing down.
+            self.assertEqual("finish", self.mark(port, third)["setting"])
+            self.assertEqual("words-changed", self.switch(port, setting="keep", words="")["reason"])
+            back = self.switch(port, setting="keep")["state"]
+            self.assertEqual(("keep", None), (back["setting"], back["stepped_from"]))
+            self.assertEqual("keep", self.mark(port, second)["setting"])
+
+    def test_two_with_a_useful_one_between_turn_nothing_down(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            for _ in range(3):
+                self.press(port)
+                self.assertTrue(self.speak()[0])
+                self.later()
+            notes = self.state_of(port)["notes"]
+            self.mark(port, notes[0])
+            self.assertEqual("finish", self.mark(port, notes[2])["setting"])
+            self.assertEqual("unavailable", self.ask(port, note="x", not_useful=True)["reason"])
+
+    def test_not_useful_never_goes_below_only_when_i_ask(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            for _ in range(2):
+                self.press(port)
+                self.assertTrue(self.speak()[0])
+                self.later()
+            for note in self.state_of(port)["notes"]:
+                state = self.mark(port, note)
+            self.assertEqual(
+                (True, "ask", None), (state["on"], state["setting"], state["stepped_from"])
+            )
+
+
+class WaitingOnHelpers(unittest.TestCase):
+    """Shapes from the unseen session logs: a teammate's launch, its message and its idle notice."""
+
+    AT = "2026-12-01T10:00:00Z"
+
+    def record(self, kind: str, *blocks: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        return {
+            "type": kind,
+            "timestamp": self.AT,
+            "message": {"content": list(blocks)},
+            **extra,
+        }
+
+    def spawn(self, name: str = "tester") -> dict[str, Any]:
+        result = {"status": "teammate_spawned", "name": name}
+        block = {"type": "tool_result", "tool_use_id": "a"}
+        return self.record("user", block, toolUseResult=result)
+
+    def send(self, message: Any, name: str = "tester") -> list[dict[str, Any]]:
+        given = {"to": name, "message": message}
+        call = {"type": "tool_use", "id": "s", "name": "SendMessage", "input": given}
+        return [
+            self.record("assistant", call),
+            self.record("user", {"type": "tool_result", "tool_use_id": "s"}),
+        ]
+
+    def heard(self, text: str, name: str = "tester") -> dict[str, Any]:
+        body = f'<teammate-message teammate_id="{name}">\n{text}\n</teammate-message>'
+        return self.record("user", {"type": "text", "text": body})
+
+    def waiting(self, *rows: dict[str, Any], after: float = 0.0) -> bool:
+        return auto_steer_rule.waiting_on_helpers(rows, after)
+
+    def test_a_helper_at_work_holds_the_check_until_it_says_it_is_idle(self) -> None:
+        idle = self.heard('{"type":"idle_notification"}')
+        self.assertFalse(self.waiting())
+        self.assertTrue(self.waiting(self.spawn()))
+        self.assertTrue(self.waiting(self.spawn(), self.heard("Half done.")))
+        self.assertTrue(self.waiting(self.spawn(), self.spawn("other"), idle))
+        self.assertFalse(self.waiting(self.spawn(), idle))
+        self.assertTrue(self.waiting(self.spawn(), idle, *self.send("One more thing")))
+        self.assertFalse(self.waiting(self.spawn(), idle, *self.send({"type": "shutdown_request"})))
+        self.assertFalse(self.waiting(*self.send("Hello", "another-session")))
+        # Claude Code logs the request it sent as an undated copy of the same blocks.
+        call, result = self.send("One more thing")
+        copies = [{"type": "api-request-blob", "message": row["message"]} for row in (call, result)]
+        self.assertTrue(self.waiting(self.spawn(), idle, call, result, *copies))
+
+    def test_a_finished_job_or_message_still_queued_holds_the_check(self) -> None:
+        def queue(operation: str) -> dict[str, Any]:
+            return {"type": "queue-operation", "operation": operation, "timestamp": self.AT}
+
+        self.assertTrue(self.waiting(queue("enqueue")))
+        self.assertTrue(self.waiting(queue("enqueue"), queue("enqueue"), queue("remove")))
+        self.assertFalse(self.waiting(queue("enqueue"), queue("dequeue")))
+        self.assertFalse(self.waiting(queue("enqueue"), queue("enqueue"), queue("popAll")))
+
+    def test_a_helper_that_never_reports_back_does_not_silence_a_session_for_good(self) -> None:
+        after = auto_steer_rule._epoch(self.AT)
+        self.assertTrue(self.waiting(self.spawn(), after=after - 1))
+        self.assertFalse(self.waiting(self.spawn(), after=after))
+
+
+class HelpersInALiveSession(AutoSteerCase):
+    def test_an_automatic_check_waits_for_a_helper_and_a_press_does_not(self) -> None:
+        with (
+            self.board() as port,
+            mock.patch.object(auto_steer_rule, "waiting_on_helpers", return_value=True) as held,
+        ):
+            self.switch(port)
+            self.assertEqual(("", "helpers"), self.speak())
+            self.assertEqual(self.now - auto_steer_rule.HELPER_SEC, held.call_args[0][1])
+            self.press(port)
+            self.assertTrue(self.speak()[0])
 
 
 class TheStopHook(AutoSteerCase):
@@ -782,6 +1091,20 @@ class TheStopHook(AutoSteerCase):
             self.run_hook()
             post.assert_called_once()
 
+    def test_a_press_goes_in_while_work_is_running_and_never_twice_in_one_turn(self) -> None:
+        with self.board() as port:
+            self.switch(port, setting="ask")
+            self.httpd_admits_token()
+            with mock.patch.object(terminal_client, "post") as post:
+                self.run_hook()
+                post.assert_not_called()  # Nothing by itself, so not even a question to the board.
+            self.press(port)
+            busy = {"background_tasks": [{"id": "1"}], "last_assistant_message": "Shall I?"}
+            self.assertEqual("", self.run_hook(**busy, stop_hook_active=True))
+            self.assertEqual("", self.run_hook(**busy, agent_id="helper-1"))
+            self.assertIn(LINE, self.run_hook(**busy))
+            self.assertEqual("", self.run_hook(**busy))
+
     def test_a_board_slow_to_answer_gives_no_note(self) -> None:
         offer = terminal_client.Reply(200, {"id": "a" * 32})
         with (
@@ -813,7 +1136,12 @@ class TheTerminal(AutoSteerCase):
             self.assertEqual(("", "off"), self.speak())
 
     def terminal(
-        self, env: dict[str, str] | None = None, *, off: bool = False, session: str | None = None
+        self,
+        env: dict[str, str] | None = None,
+        *,
+        off: bool = False,
+        session: str | None = None,
+        choice: str | None = None,
     ) -> Any:
         out, err, typed = io.StringIO(), io.StringIO(), io.StringIO(self.typed)
         typed.isatty = lambda: True  # type: ignore[method-assign]
@@ -828,6 +1156,7 @@ class TheTerminal(AutoSteerCase):
             code = terminal_auto_steer.run(
                 off=off,
                 session=session,
+                choice=choice,
                 environ={"COMPASS_HOME": str(self.config.state_home), **(env or {})},
             )
         return code, out.getvalue(), err.getvalue()
@@ -838,7 +1167,7 @@ class TheTerminal(AutoSteerCase):
             self.assertEqual(0, code)
             self.assertIn(LINE, out)
         code, out, _ = self.terminal(off=True, session=f"claude:{SID}")
-        self.assertEqual((0, True), (code, "Notes are off" in out))
+        self.assertEqual((0, True), (code, "Goal checks are off" in out))
         self.assertIs(False, auto_steer_store.Store(self.config.state_home, SID).read()["on"])
 
     def test_a_person_sees_the_words_first_and_only_a_yes_approves_them(self) -> None:
@@ -848,12 +1177,44 @@ class TheTerminal(AutoSteerCase):
                 self.assertEqual((1, True), (code, LINE in out))
                 self.assertEqual(("", "off"), self.speak())
 
+    def test_a_person_sets_and_asks_from_a_terminal_and_is_asked_only_to_turn_it_up(self) -> None:
+        with self.board() as self.port:
+            name = f"claude:{SID}"
+            code, out, _ = self.terminal(session=name, choice="keep")
+            self.assertEqual((0, True), (code, 'set goal checks to "Keep checking"?' in out))
+            self.typed = ""
+            code, out, _ = self.terminal(session=name, choice="ask")
+            self.assertEqual((0, True, False), (code, '"Only when I ask"' in out, "[y/N]" in out))
+            code, out, _ = self.terminal(session=name, choice="now")
+            self.assertEqual((0, True), (code, "when the agent next pauses" in out))
+            self.assertTrue(self.speak()[0])
+            code, _, err = self.terminal(session=name, choice="now")
+            self.assertEqual((1, True), (code, "less than a minute" in err))
+        with self.board(state="idle", turn_end_at=1.0) as self.port:
+            code, out, _ = self.terminal(session=name, choice="now")
+            self.assertEqual((1, True), (code, "already stopped" in out))
+            self.assertIn(LINE, out)
+
+    def test_the_options_a_person_can_type(self) -> None:
+        for argv, parsed in (
+            (["--auto-steer"], (True, False, None, None)),
+            (["--auto-steer", "keep"], (True, False, None, "keep")),
+            (["--auto-steer=now", "--session=claude:x"], (True, False, "claude:x", "now")),
+            (["--auto-steer", "--off"], (True, True, None, None)),
+            (["--auto-steer", "ask", "--off"], (False, False, None, None)),
+            (["--auto-steer", "always"], (False, False, None, None)),
+            (["--auto-steer", "--auto-steer", "ask"], (False, False, None, None)),
+            (["--monitor", "keep"], (False, False, None, None)),
+        ):
+            with self.subTest(argv=argv):
+                self.assertEqual(parsed, terminal_auto_steer.parse(argv))
+
     def test_an_agent_cannot_name_a_session_to_skip_the_typed_command_check(self) -> None:
         with self.board() as self.port:
             for env in ({"CLAUDECODE": "1"}, {terminal_client.CLAUDE_SESSION_ENV: SID}):
                 code, _, err = self.terminal(env, session=f"claude:{SID}")
                 self.assertEqual(1, code)
-                self.assertIn("Only you can turn notes on", err)
+                self.assertIn("Only you can do this", err)
             self.assertEqual(("", "off"), self.speak())
 
     def test_another_harness_is_refused_in_one_sentence(self) -> None:

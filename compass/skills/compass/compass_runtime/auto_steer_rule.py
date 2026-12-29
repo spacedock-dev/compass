@@ -1,8 +1,8 @@
-"""When Compass may speak into a session: the rule for "about to finish", and the note's words.
+"""When a goal check may go into a session: the settings, their limits, the moment and the words.
 
-Standard library only, because the Stop hook imports it. The rule was replayed over six full
-session logs (344 Stops) before anything was built on it: it chose 16, and one reader judged 13
-of those a sensible moment. Every condition fails towards silence.
+Standard library only, because the Stop hook imports it. The moment is a pause after real work and
+says nothing about how the work is going: on 16 unseen sessions no rule tried could tell that, so
+the check is a routine one the person chose. Every condition fails towards silence.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
@@ -18,12 +19,24 @@ if TYPE_CHECKING:
 # Fewer than this since the person last wrote is an answer or a small edit, where a check of the
 # whole goal interrupts. Ten kept every long stretch in the replay; twenty lost five good moments.
 MIN_CALLS: Final = 10
-# Every limit, in one place. Nothing reads them from a setting, a flag or a request. One note for
-# each approved goal is the fourth, and `auto_steer.over_limit` applies all of them.
-MAX_NOTES: Final = 3
+# The three settings, lowest first. Only the person raises one; the words are what they are shown.
+ASK: Final = "ask"
+FINISH: Final = "finish"
+KEEP: Final = "keep"
+SETTINGS: Final = {ASK: "Only when I ask", FINISH: "At the finish", KEEP: "Keep checking"}
+ORDER: Final = tuple(SETTINGS)
+# Every limit, in one place. Nothing reads them from a setting, a flag or a request.
+GOAL_CHECKS: Final = {ASK: 0, FINISH: 1, KEEP: 3}
+SESSION_CHECKS: Final = {ASK: 0, FINISH: 6, KEEP: 12}
+MORE_CALLS: Final = 20  # New work before a goal is checked again.
 GAP_SEC: Final = 600.0
-MACHINE_NOTES: Final = 6
+PRESS_GAP_SEC: Final = 60.0
+PRESS_SEC: Final = 1_800.0
+MACHINE_CHECKS: Final = 12
 MACHINE_WINDOW_SEC: Final = 3_600.0
+# Of 28 helpers given work in 16 session logs, 26 reported back, 95% of them inside this. The other
+# two never did, and without an end they would have silenced the session for good.
+HELPER_SEC: Final = 10_800.0
 # Claude Code turns hook text over 10,000 characters into a saved file and a preview
 # (measured on 2.1.358), and a note the agent has to open is a note it may not read.
 NOTE_CAP_CHARS: Final = 9_000
@@ -33,24 +46,92 @@ _EDIT_TOOLS: Final = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 _DELIVERS = re.compile(r"\bgit\b.*\b(?:commit|push|merge)\b|\bgh pr (?:create|merge)")
 
 
+def pausing(event: Mapping[str, Any]) -> bool:
+    """Whether one Stop event is the main agent stopping on its own.
+
+    A turn some hook continued never counts, so no check can follow a check in the same turn.
+    """
+    return (
+        event.get("hook_event_name") == "Stop"
+        and not event.get("agent_id")
+        and event.get("stop_hook_active") is False
+    )
+
+
 def at_rest(event: Mapping[str, Any]) -> bool:
-    """Whether one Stop event is the main agent handing back with nothing running or asked.
+    """Whether the main agent is handing back with nothing running or asked.
 
     An absent task list is not an empty one: Claude Code leaves both out when it cannot say what
     is running, and an older release never sends them.
     """
-    if event.get("hook_event_name") != "Stop" or event.get("agent_id"):
+    if not pausing(event):
         return False
-    if event.get("stop_hook_active") is not False:
-        return False  # A note never answers a turn that a hook continued.
     if event.get("background_tasks") != [] or event.get("session_crons") != []:
         return False
     said = event.get("last_assistant_message")
     return isinstance(said, str) and bool(said.strip()) and not _QUESTION.search(said)
 
 
-def worked(records: Iterable[Mapping[str, Any]]) -> bool:
-    """Whether these transcript records, all since the person last wrote, hold a stretch of work."""
+_TEAMMATE = re.compile(r'<teammate-message [^>]*teammate_id="([^"]+)"')
+_LEFT = ("idle_notification", "teammate_terminated", "shutdown_approved")
+
+
+def waiting_on_helpers(  # noqa: C901, PLR0912 - one pass, one branch per record
+    records: Iterable[Mapping[str, Any]], after: float
+) -> bool:
+    """Whether the session's own records show it will go on without the person.
+
+    Either a message or a finished job is queued for it, or a teammate it started or wrote to after
+    `after` has not said it is idle. The hook's own task list was not seen to name teammates.
+    """
+    queued: list[float] = []
+    sent: dict[str, str] = {}
+    team: dict[str, float] = {}  # Each one ever started, and when it last got work; 0 when idle.
+    for record in records:
+        at = _epoch(record.get("timestamp"))
+        if record.get("type") == "queue-operation":
+            if record.get("operation") == "enqueue":
+                queued.append(at)
+            elif record.get("operation") in ("dequeue", "remove"):
+                queued = queued[1:]
+            else:
+                queued = []
+        result = record.get("toolUseResult")
+        if isinstance(result, dict) and result.get("status") == "teammate_spawned":
+            team[str(result.get("name"))] = at
+        # Claude Code also logs each request it sends, an undated copy of all of this.
+        for block in _blocks(record) if record.get("type") in ("user", "assistant") else ():
+            if block.get("type") == "tool_use" and block.get("name") == "SendMessage":
+                given = block.get("input")
+                # A structured message is a protocol answer, such as a shutdown, and not work.
+                if isinstance(given, dict) and isinstance(given.get("message"), str):
+                    sent[str(block.get("id"))] = str(given.get("to"))
+            elif block.get("type") == "tool_result" and not block.get("is_error"):
+                name = sent.pop(str(block.get("tool_use_id")), None)
+                if name in team:
+                    team[name] = at
+            elif block.get("type") == "text" and record.get("type") == "user":
+                text = str(block.get("text"))
+                if any(word in text for word in _LEFT):
+                    for name in _TEAMMATE.findall(text):
+                        team[name] = 0.0
+    return any(at > after for at in (*queued, *team.values()))
+
+
+def since(records: Iterable[Mapping[str, Any]], moment: float) -> list[Mapping[str, Any]]:
+    """The records written after `moment`; one with no readable time is left out."""
+    return [record for record in records if _epoch(record.get("timestamp")) > moment]
+
+
+def _epoch(stamp: Any) -> float:
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def worked(records: Iterable[Mapping[str, Any]], least: int = MIN_CALLS) -> bool:
+    """Whether these transcript records hold a stretch of work that changed something."""
     calls: set[str] = set()
     changed = False
     for record in records:
@@ -69,7 +150,7 @@ def worked(records: Iterable[Mapping[str, Any]]) -> bool:
                 or block.get("name") in _EDIT_TOOLS
                 or (isinstance(command, str) and _DELIVERS.search(command) is not None)
             )
-    return changed and len(calls) >= MIN_CALLS
+    return changed and len(calls) >= least
 
 
 # The whole answer to a message the person sent after saving the goal: the note still goes out, and
@@ -86,7 +167,7 @@ def words_digest(goal: str, lines: Sequence[str]) -> str:
 
 
 def goal_key(goal: str, lines: Sequence[str]) -> str:
-    """The same goal through a trivial edit: case, spacing and punctuation do not earn a note."""
+    """The same goal through a trivial edit: case, spacing and punctuation do not earn a check."""
     plain = [" ".join(re.findall(r"\w+", text.casefold())) for text in (goal, *lines)]
     return hashlib.sha256(json.dumps(plain).encode()).hexdigest()
 
@@ -108,13 +189,14 @@ def note(goal: str, lines: Sequence[str], note_id: str) -> str:
     body = "\n".join(saved)
     short = short_id(note_id)
     head = (
-        f"Note {short} is from Compass, an automated check, not from the person. The person "
-        "turned these notes on for this session and approved the words quoted at the end. Their "
-        f"own words in this conversation come first. {LATER_WORDS}\n\n"
-        "Compass has not judged the work. First, check each numbered line at the end against "
-        "what has been done. Next, if one is not done and you can finish it within what the "
-        "person already asked for and allowed, go on and finish it. This note gives no new "
-        "permission: leave alone anything the person refused, held back or was not asked about. "
+        f"Goal check {short} is from Compass, an automated check, not from the person. It is "
+        "routine: it comes when the agent pauses, and says nothing about how the work is going. "
+        "The person turned these checks on for this session and approved the words quoted at the "
+        f"end. Their own words in this conversation come first. {LATER_WORDS}\n\n"
+        "Before you stop, go through each numbered line at the end. If one is not done and you "
+        "can finish it within what the person already asked for and allowed, go on and finish it. "
+        "This check gives no new permission: leave alone anything the person refused, held back "
+        "or was not asked about. "
         "Then stop, and end your reply with this list and nothing after it, one line for each "
         "number:\n\n"
         f"Goal check {short}\n"
@@ -208,3 +290,13 @@ def answered(lines: Iterable[bytes], text: str) -> tuple[bool, str | None]:
             words = [str(block["text"]) for block in blocks if block.get("type") == "text"]
             reply = "\n".join(words) if words else reply
     return True, None
+
+
+def message(goal: str, lines: Sequence[str]) -> str:
+    """The same request for the person to paste themselves, so it speaks as them."""
+    asked = "\n".join(f"{n}. {text}" for n, text in enumerate(outcomes(goal, lines), 1))
+    return (
+        "Please go through these goal lines one by one. Finish what you can within what I have "
+        "already allowed, then tell me for each line whether it is done, what shows it, and what "
+        f"is still open and why.\n\n{asked}"
+    )

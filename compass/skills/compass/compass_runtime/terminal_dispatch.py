@@ -46,8 +46,11 @@ OPERATIONS = (
     ),
     Operation(
         "--auto-steer",
-        "let Compass send this Claude Code session short notes about its saved goal; "
+        "let Compass ask this Claude Code session to go through its saved goal: "
+        "ask (only when you ask), finish (at the finish, the default) or keep (keep checking); "
+        "now asks for one check; "
         "--off stops them",
+        terminal_auto_steer.CHOICES,
     ),
     Operation(
         "--project",
@@ -85,7 +88,7 @@ OPTIONS = (
         "--session",
         "HARNESS:SESSION_ID",
         "the session --footer, --goal, --project, --summary or --drift reports for, "
-        "--monitor holds or --auto-steer allows notes in; "
+        "--monitor holds or --auto-steer checks; "
         "such as claude:SESSION_ID; "
         "default: the status line's session_id (--footer only), then CLAUDE_CODE_SESSION_ID",
     ),
@@ -97,7 +100,8 @@ SWITCHES = (
     Operation("--again", "summarize from the start, only with --summary"),
     Operation(
         "--off",
-        "stop this terminal holder or this session's notes, only with --monitor or --auto-steer",
+        "stop this terminal holder or this session's goal checks, "
+        "only with --monitor or --auto-steer",
     ),
     Operation("--clear", "save an empty goal, only with --goal"),
     Operation("--adopt", "adopt the harness goal or drafted prompt, only with --goal"),
@@ -153,9 +157,11 @@ def run(argv: list[str]) -> int:  # noqa: C901, PLR0911 - one dispatch per short
     monitor, off, named = terminal_client.parse_monitor_args(argv)
     if monitor:
         return terminal_client.run_monitor(off=off, session=named, no_update_check=no_update_check)
-    notes, off, named = terminal_auto_steer.parse(argv)
-    if notes:
-        return terminal_auto_steer.run(off=off, session=named, no_update_check=no_update_check)
+    steer, off, named, choice = terminal_auto_steer.parse(argv)
+    if steer:
+        return terminal_auto_steer.run(
+            off=off, session=named, choice=choice, no_update_check=no_update_check
+        )
     if terminal_footer.parse_footer_args(argv)[0]:
         return terminal_footer.run_footer(argv, os.environ, sys.stdin, sys.stdout)
     if argv == ["--forward-usage"]:

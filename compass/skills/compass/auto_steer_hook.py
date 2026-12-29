@@ -1,9 +1,9 @@
 # ruff: noqa: INP001 - launched as a script from the plugin root
-"""At a Claude Code Stop, hand the agent Compass's note when this session allows one.
+"""At a Claude Code Stop, hand the agent a goal check when this session's setting allows one.
 
 Every session with the plugin runs this at the end of every turn, so the checks go from cheapest
-to dearest: is there a permission file for this session, is the agent at rest, and only then the
-board. Any failure prints nothing, and the agent stops as it would have.
+to dearest: is there a permission file for this session, is this a pause that could take one, and
+only then the board. Any failure prints nothing, and the agent stops as it would have.
 """
 
 from __future__ import annotations
@@ -53,7 +53,10 @@ def main() -> int:  # noqa: C901, PLR0911 - one exit per check, cheapest first
         port = record.get("port")
         if record.get("on") is not True or type(port) is not int:
             return 0
-        if not auto_steer_rule.at_rest(event):
+        resting = auto_steer_rule.at_rest(event)
+        by_itself = resting and record.get("setting") != auto_steer_rule.ASK
+        # The person's own press goes in at any pause; the board decides whether it still stands.
+        if not by_itself and not (record.get("press") and auto_steer_rule.pausing(event)):
             return 0
         token = event_hook.capability(port, "claude")
         if token is None:
@@ -66,7 +69,7 @@ def main() -> int:  # noqa: C901, PLR0911 - one exit per check, cheapest first
             reply = client.post(port, path, body, timeout=timeout, headers=sent)
             return reply.data if reply.status == 200 and isinstance(reply.data, dict) else {}
 
-        note_id = ask("offer", OFFER_SEC).get("id")
+        note_id = ask("offer", OFFER_SEC, agent="resting" if resting else "busy").get("id")
         if not isinstance(note_id, str) or not note_id:
             return 0
         note = ask("claim", CLAIM_SEC, id=note_id).get("note")

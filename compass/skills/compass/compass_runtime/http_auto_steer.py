@@ -1,4 +1,4 @@
-"""The routes that switch Compass's notes for one session, and hand the Stop hook its note."""
+"""The routes that set one session's goal checks, and hand the Stop hook its note."""
 
 from __future__ import annotations
 
@@ -6,13 +6,48 @@ import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from compass_runtime import auto_steer, events, focused_context, http_server, typed_press
+from compass_runtime import (
+    auto_steer,
+    auto_steer_rule,
+    events,
+    focused_context,
+    http_server,
+    typed_press,
+)
 
 if TYPE_CHECKING:
     from urllib.parse import ParseResult
 
-TYPED_ACTION = "auto-steer on"
+# What each command a person types in the session may ask for: `on` alone takes the default.
+TYPED = {
+    "auto-steer on": None,
+    "auto-steer now": "now",
+    **{f"auto-steer {setting}": setting for setting in auto_steer_rule.SETTINGS},
+}
 MAX_ID_CHARS = 64
+
+
+def _request_ok(payload: dict[str, Any]) -> bool:
+    """Exactly one thing asked for: a switch, a press, or a mark on one check."""
+    if "note" in payload:
+        return isinstance(payload["note"], str) and isinstance(payload.get("not_useful"), bool)
+    wanted = payload.get("setting")
+    if payload.get("check") is True:
+        wanted = "now"
+        if "on" in payload:
+            return False
+    elif not isinstance(payload.get("on"), bool):
+        return False
+    typed = payload.get("typed_action", "auto-steer on")
+    if not isinstance(typed, str) or typed not in TYPED:
+        return False
+    return (
+        wanted in (None, "now", *auto_steer_rule.SETTINGS)
+        and (wanted != "now" or payload.get("check") is True)
+        # The typed command names what it allows, so it cannot be spent on more.
+        and ("typed_action" not in payload or TYPED[typed] == wanted)
+        and isinstance(payload.get("words", ""), str)
+    )
 
 
 class AutoSteerRoutes(http_server.RouteBase):
@@ -63,21 +98,19 @@ class AutoSteerRoutes(http_server.RouteBase):
         self._auto_steer_answer(200, {"state": state})
 
     def _auto_steer(self) -> None:
-        """Turn notes on or off for one session, from its page or a terminal."""
+        """Choose a setting, press for a check or mark one, from the page or a terminal."""
         if not self._resource_admitted():
             self._refuse_resource()
             return
         payload = self._auto_steer_body()
         if payload is None:
             return
-        harness, sid, on = payload.get("harness"), payload.get("sid"), payload.get("on")
+        harness, sid = payload.get("harness"), payload.get("sid")
         if (
             not isinstance(harness, str)
             or not isinstance(sid, str)
             or not 0 < len(sid) <= 36
-            or not isinstance(on, bool)
-            or payload.get("typed_action", TYPED_ACTION) != TYPED_ACTION
-            or not isinstance(payload.get("words", ""), str)
+            or not _request_ok(payload)
         ):
             self._reject(400)
             return
@@ -88,22 +121,45 @@ class AutoSteerRoutes(http_server.RouteBase):
         if row is None:
             self._auto_steer_answer(200, {"ok": False, "reason": "unavailable"})
             return
+        application = self.server.application
+        if "note" in payload:
+            refused: str | None = auto_steer.not_useful(
+                application, row, payload["note"], marked=payload["not_useful"]
+            )
+        else:
+            refused = self._auto_steer_change(row, payload)
+        if refused is None:
+            return
+        state = auto_steer.published(application, row, port=self.server.server_port)
+        self._auto_steer_answer(200, {"ok": not refused, "reason": refused, "state": state})
+
+    def _auto_steer_change(self, row: dict[str, Any], payload: dict[str, Any]) -> str | None:
+        """Why the setting or the press was refused, "" when saved; None once already answered."""
+        application, sid = self.server.application, str(row["sid"])
+        record = auto_steer.saved_record(application, row)
+        setting: str | None = None
+        if payload.get("on"):
+            setting = payload.get("setting") or auto_steer.default(record)
         uuid = ""
-        if on and "typed_action" in payload:
-            uuid = self._typed_record(harness, str(row["sid"]), payload)
+        # Off and down never wait for a typed command: turning Compass down is always allowed.
+        asks = payload.get("check") or (setting and not auto_steer.lowers(record, setting))
+        if asks and "typed_action" in payload:
+            uuid = self._typed_record(auto_steer.HARNESS, sid, payload)
             if not uuid:
-                return
+                return None
         # A label for the page, not proof: a local caller can claim to be any of the three.
         origin = "typed" if uuid else "terminal" if payload.get("from") == "terminal" else "page"
-        application, refused = self.server.application, "not-saved"
+        refused = "not-saved"
         try:
-            if uuid and auto_steer.headless_prompt(application, str(row["sid"])):
+            if uuid and auto_steer.headless_prompt(application, sid):
                 refused = "headless"
+            elif payload.get("check"):
+                refused = auto_steer.press(application, row)
             else:
                 refused = auto_steer.switch(
                     application,
                     row,
-                    on=on,
+                    setting=setting,
                     port=self.server.server_port,
                     words=payload.get("words", ""),
                     origin=origin,
@@ -111,8 +167,7 @@ class AutoSteerRoutes(http_server.RouteBase):
         finally:
             if uuid and refused:
                 typed_press.release(application.config, uuid)
-        state = auto_steer.published(application, row, port=self.server.server_port)
-        self._auto_steer_answer(200, {"ok": not refused, "reason": refused, "state": state})
+        return refused
 
     def _auto_steer_authorized(self) -> bool:
         coordinator = self.server.observation
@@ -138,8 +193,10 @@ class AutoSteerRoutes(http_server.RouteBase):
         return [str(value) for value in values]
 
     def _auto_steer_offer(self) -> None:
-        if (ids := self._auto_steer_hook_ids("session_id")) is not None:
-            note_id, reason = auto_steer.offer(self.server.application, ids[0])
+        if (ids := self._auto_steer_hook_ids("session_id", "agent")) is not None:
+            note_id, reason = auto_steer.offer(
+                self.server.application, ids[0], resting=ids[1] == "resting"
+            )
             self._auto_steer_answer(200, {"id": note_id, "reason": reason})
 
     def _auto_steer_claim(self) -> None:

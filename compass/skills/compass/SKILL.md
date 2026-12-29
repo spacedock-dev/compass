@@ -38,6 +38,10 @@ or supply a session id. Ask the person to run the command from the terminal wher
 | `monitor on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor` |
 | `monitor off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --monitor --off` |
 | `auto-steer on` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer` |
+| `auto-steer ask` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer ask` |
+| `auto-steer finish` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer finish` |
+| `auto-steer keep` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer keep` |
+| `auto-steer now` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer now` |
 | `auto-steer off` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --auto-steer --off` |
 | `pause` | `python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --pause-model-calls` |
 
@@ -85,10 +89,11 @@ to a terminal; other local processes can still access it.
 person typed that action; it can spend on model checks. Compass verifies the typed command once
 before saving a drafted goal or starting. It prints what it sends when disclosure is due, the saved goal with its source and session page URL, or why it makes no check yet. With saved outcome lines it leaves the goal alone. Never repeat it on your own, including after a dashboard restart.
 
-`auto-steer on` lets Compass send this Claude Code session a short note, in fixed words with the
-goal the person saved, when the agent looks about to finish. `auto-steer off` stops it. Never add
-`--session`, and run `auto-steer on` only when the person typed that action; Compass checks. Never
-save a goal to make it work. The note is from Compass, not the person.
+`auto-steer on` lets Compass ask this Claude Code session to go through the goal the person saved:
+once, at the finish. `ask` does it only when they ask, `keep` keeps checking, `now` asks for one
+check at the next pause, and `off` stops it. Never add `--session`. Run any but `off` only when the
+person typed that action; Compass checks. Never save a goal to make it work. The check is routine
+and from Compass, not the person.
 
 Resolve `<skill-dir>` to the directory holding this `SKILL.md`, as `## Start` does, and write the
 command exactly as the table spells it, both paths in double quotes. Claude Code runs that exact

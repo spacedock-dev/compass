@@ -1401,7 +1401,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.auto_steer": {
             "compass_runtime.annotation_file",
             "compass_runtime.annotation_view",
-            "compass_runtime.auto_steer_need",
             "compass_runtime.auto_steer_rule",
             "compass_runtime.auto_steer_store",
             "compass_runtime.drift_evidence",
@@ -1412,19 +1411,20 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
             "compass_runtime.redaction",
         },
-        "compass_runtime.auto_steer_need": set(),
         "compass_runtime.auto_steer_rule": set(),
         "compass_runtime.auto_steer_store": {
             "compass_runtime.io",
         },
         "compass_runtime.http_auto_steer": {
             "compass_runtime.auto_steer",
+            "compass_runtime.auto_steer_rule",
             "compass_runtime.events",
             "compass_runtime.focused_context",
             "compass_runtime.http_server",
             "compass_runtime.typed_press",
         },
         "compass_runtime.terminal_auto_steer": {
+            "compass_runtime.auto_steer_rule",
             "compass_runtime.auto_steer_store",
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_sessions",

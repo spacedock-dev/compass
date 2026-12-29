@@ -775,7 +775,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
             command.replace("<skill-dir>", "${CLAUDE_SKILL_DIR}")
             for action, command in self.rows()
             # Letting Compass write into the session is the one action Claude Code still asks about.
-            if action != "auto-steer on"
+            if not action.startswith("auto-steer") or action == "auto-steer off"
         ]
         self.assertEqual(rules, expected)
 

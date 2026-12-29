@@ -206,7 +206,7 @@ SHARED_FRONTMATTER_FIELDS = {"name", "description", "license", "allowed-tools"}
 ALLOWED_TOOL_RULE_RE = re.compile(
     r'Bash\(python3 "\$\{CLAUDE_SKILL_DIR\}/launch\.py" "\$\{CLAUDE_SKILL_DIR\}/server\.py"'
     r"(?: --summary --(?:update|again)| --(?:monitor|auto-steer) --off"
-    r"|(?! --auto-steer\)) --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
+    r"|(?! --auto-steer(?! --off)) --[a-z]+(?:-[a-z]+)*(?: [a-z]+)?)\)"
 )
 # The skill now carries font software whose OFL terms must survive distribution;
 # pinning the expression prevents its metadata from reverting to Apache-only.
@@ -530,7 +530,6 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
     "skills/compass/compass_runtime/auto_steer.py",
-    "skills/compass/compass_runtime/auto_steer_need.py",
     "skills/compass/compass_runtime/auto_steer_rule.py",
     "skills/compass/compass_runtime/auto_steer_store.py",
     "skills/compass/compass_runtime/http_auto_steer.py",

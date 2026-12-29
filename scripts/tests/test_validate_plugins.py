@@ -206,6 +206,7 @@ class ValidatorTests(unittest.TestCase):
             f"Bash({launcher} --monitor --stop)",
             # Letting Compass write into a session stays a question for the person.
             f"Bash({launcher} --auto-steer)",
+            f"Bash({launcher} --auto-steer keep)",
             f"Bash({launcher} --monitor --off extra)",
             "Read",
             f"Bash({launcher} --sessions) Bash(python3 *)",

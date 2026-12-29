@@ -1,0 +1,305 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { GoalCheck, type GoalCheckProps, type SentCheck } from './goalCheck.prototype';
+
+/* A prototype for sign-off: the goal check on a session's page. Not on the live page. The check and the
+   message to copy are the exact texts the board makes for these goal lines. */
+
+const GOAL = 'Add CSV export to the reports page';
+const LINES = [
+  'Export downloads a CSV of the visible rows',
+  'The export tests pass',
+  'The help page explains the new button',
+] as const;
+const NUMBERED = LINES.map((line, index) => `${String(index + 1)}. ${line}`).join('\n');
+
+const words = (
+  id: string,
+) => `Goal check ${id} is from Compass, an automated check, not from the person. It is routine: it comes when the agent pauses, and says nothing about how the work is going. The person turned these checks on for this session and approved the words quoted at the end. Their own words in this conversation come first. If anything they said later changed the plan, their later words win: say so for that line.
+
+Before you stop, go through each numbered line at the end. If one is not done and you can finish it within what the person already asked for and allowed, go on and finish it. This check gives no new permission: leave alone anything the person refused, held back or was not asked about. Then stop, and end your reply with this list and nothing after it, one line for each number:
+
+Goal check ${id}
+1. Done - what shows it, such as a command's result, a file or a link
+2. Still open - what is missing and why
+3. Changed - what the person said later that changed it
+
+Write "Still open" for anything you did not finish or cannot show.
+
+What the person approved for this session:
+Goal: ${GOAL}
+${NUMBERED}`;
+
+const MESSAGE = `Please go through these goal lines one by one. Finish what you can within what I have already allowed, then tell me for each line whether it is done, what shows it, and what is still open and why.
+
+${NUMBERED}`;
+
+const ANSWERED: SentCheck = {
+  id: '482913',
+  sentAt: 'Today at 14:32',
+  goal: GOAL,
+  text: words('482913'),
+  pressed: false,
+  state: 'received',
+  answers: [
+    { line: LINES[0], says: 'done' },
+    { line: LINES[1], says: 'open' },
+    { line: LINES[2], says: 'unsaid' },
+  ],
+};
+const { answers: _answers, ...UNANSWERED } = ANSWERED;
+
+function Prototype(props: GoalCheckProps) {
+  const [on, setOn] = useState(props.on);
+  const [setting, setSetting] = useState(props.setting);
+  const [marked, setMarked] = useState<Record<string, boolean>>({});
+  return (
+    <main className="mx-auto max-w-[720px] p-6 max-[480px]:p-3">
+      <GoalCheck
+        {...props}
+        on={on}
+        setting={setting}
+        checks={props.checks.map((check) => ({
+          ...check,
+          notUseful: marked[check.id] ?? check.notUseful ?? false,
+        }))}
+        onSwitch={(next) => {
+          setOn(next);
+          props.onSwitch(next);
+        }}
+        onSetting={(next) => {
+          setSetting(next);
+          props.onSetting(next);
+        }}
+        onNotUseful={(id, next) => {
+          setMarked((before) => ({ ...before, [id]: next }));
+          props.onNotUseful(id, next);
+        }}
+      />
+    </main>
+  );
+}
+
+const meta = {
+  title: 'Prototypes/Goal check',
+  component: Prototype,
+  args: {
+    on: true,
+    setting: 'finish',
+    checks: [],
+    goal: GOAL,
+    lines: LINES,
+    onSwitch: fn(),
+    onSetting: fn(),
+    onCheckNow: fn(),
+    onCopy: fn(),
+    onSaveGoal: fn(),
+    onNotUseful: fn(),
+  },
+} satisfies Meta<typeof Prototype>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const toggle = (canvas: HTMLElement) => within(canvas).getByRole('switch', { name: 'Goal check' });
+const press = (canvas: HTMLElement, name: string | RegExp) =>
+  userEvent.click(within(canvas).getByRole('button', { name }));
+
+export const Off: Story = {
+  args: { on: false },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(LINES[1])).toBeVisible();
+    await expect(canvas.getByText(/Turning this on approves these exact words/)).toBeVisible();
+    await expect(canvas.queryByRole('radio')).toBeNull();
+    await userEvent.click(toggle(canvasElement));
+    await expect(args.onSwitch).toHaveBeenLastCalledWith(true);
+    await expect(canvas.getByRole('radio', { name: /At the finish/ })).toBeChecked();
+  },
+};
+
+export const OnlyWhenIAsk: Story = {
+  args: { setting: 'ask' },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('radio', { name: /Only when I ask/ })).toBeChecked();
+    await press(canvasElement, 'Check the goal now');
+    await expect(args.onCheckNow).toHaveBeenCalledOnce();
+  },
+};
+
+export const AtTheFinish: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('radio', { name: /At the finish/ })).toBeChecked();
+    await userEvent.click(canvas.getByRole('radio', { name: /Keep checking/ }));
+    await expect(args.onSetting).toHaveBeenLastCalledWith('keep');
+  },
+};
+
+export const KeepChecking: Story = {
+  args: { setting: 'keep' },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('radio', { name: /Keep checking.*up to 3 times/ }),
+    ).toBeChecked();
+  },
+};
+
+export const YouAskedAndItIsWaiting: Story = {
+  args: { situation: { kind: 'asked', until: '15:02' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/will ask when the agent next pauses/)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  },
+};
+
+export const YourCheckWentIn: Story = {
+  args: { checks: [{ ...UNANSWERED, pressed: true }] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('button', { name: /You asked The agent has it/ })).toBeVisible();
+    await expect(canvas.queryByText(/not reported done/)).toBeNull();
+  },
+};
+
+export const YourRequestLapsed: Story = {
+  args: { situation: { kind: 'lapsed', until: '15:02' } },
+  play: async ({ canvasElement, args }) => {
+    await expect(within(canvasElement).getByText(/didn't pause by 15:02/)).toBeVisible();
+    await press(canvasElement, 'Ask again');
+    await expect(args.onCheckNow).toHaveBeenCalledOnce();
+  },
+};
+
+export const TheAgentAlreadyStopped: Story = {
+  args: { situation: { kind: 'stopped', message: MESSAGE } },
+  play: async ({ canvasElement, args }) => {
+    await expect(
+      within(canvasElement).getByText(/Please go through these goal lines/),
+    ).toBeVisible();
+    await press(canvasElement, 'Copy message');
+    await expect(args.onCopy).toHaveBeenCalledOnce();
+  },
+};
+
+export const AnsweredWithItemsStillOpen: Story = {
+  args: { checks: [ANSWERED] },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('2 of 3 not reported done')).toBeVisible();
+    await expect(canvas.getByText(/Compass did not check it/)).toBeVisible();
+    await press(canvasElement, /Today at 14:32.*Check 482913/);
+    await waitFor(() =>
+      expect(canvas.getByText(/an automated check, not from the person/)).toBeVisible(),
+    );
+    await press(canvasElement, 'Not useful: check 482913');
+    await expect(args.onNotUseful).toHaveBeenLastCalledWith('482913', true);
+    await expect(
+      canvas.getByRole('button', { name: 'Not useful: check 482913', pressed: true }),
+    ).toBeVisible();
+  },
+};
+
+export const SentNotSeenYet: Story = {
+  args: { checks: [{ ...UNANSWERED, state: 'sent' }] },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(/has not seen it in the session yet/),
+    ).toBeVisible();
+  },
+};
+
+export const YouChangedALineLater: Story = {
+  args: {
+    checks: [
+      {
+        ...ANSWERED,
+        answers: LINES.map((line, n) => ({ line, says: n === 2 ? 'changed' : 'done' }) as const),
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Nothing reported open')).toBeVisible();
+    await expect(canvas.getByText('You changed this')).toBeVisible();
+  },
+};
+
+export const PausedByTheSessionLimit: Story = {
+  args: { situation: { kind: 'session-limit', limit: 6 }, checks: [ANSWERED] },
+  play: async ({ canvasElement, args }) => {
+    await expect(within(canvasElement).getByText(/This session has had all 6/)).toBeVisible();
+    await press(canvasElement, 'Continue');
+    await expect(args.onSetting).toHaveBeenLastCalledWith('finish');
+  },
+};
+
+export const PausedByTheComputerLimit: Story = {
+  args: { situation: { kind: 'computer-limit', until: '15:20' } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/by themselves at 15:20/)).toBeVisible();
+  },
+};
+
+export const TurnedDownAfterNotUseful: Story = {
+  args: {
+    setting: 'finish',
+    steppedFrom: 'keep',
+    checks: [
+      { ...ANSWERED, notUseful: true },
+      { ...ANSWERED, id: '070355', sentAt: 'Today at 13:05', notUseful: true },
+    ],
+  },
+  play: async ({ canvasElement, args }) => {
+    await expect(within(canvasElement).getByText(/changed this to At the finish/)).toBeVisible();
+    await press(canvasElement, 'Go back to Keep checking');
+    await expect(args.onSetting).toHaveBeenLastCalledWith('keep');
+  },
+};
+
+export const SomeoneChangedTheGoal: Story = {
+  args: {
+    situation: { kind: 'words-changed' },
+    goal: 'Add CSV and PDF export to the reports page',
+  },
+  play: async ({ canvasElement, args }) => {
+    await expect(within(canvasElement).queryByText(/You approved these/)).toBeNull();
+    await press(canvasElement, 'Approve these words');
+    await expect(args.onSwitch).toHaveBeenLastCalledWith(true);
+  },
+};
+
+export const AiUsePaused: Story = {
+  args: { situation: { kind: 'ai-paused' } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/All AI use is paused/)).toBeVisible();
+  },
+};
+
+export const NoGoalSaved: Story = {
+  args: { on: false, lines: [], draft: 'Add CSV export to the reports page and document it' },
+  play: async ({ canvasElement, args }) => {
+    await expect(toggle(canvasElement)).toBeDisabled();
+    await press(canvasElement, 'Review and save this goal');
+    await expect(args.onSaveGoal).toHaveBeenCalledOnce();
+    await expect(args.onSwitch).not.toHaveBeenCalled();
+  },
+};
+
+export const OnAPhone: Story = {
+  args: { checks: [ANSWERED], situation: { kind: 'session-limit', limit: 6 } },
+  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+  render: (args) => (
+    <div style={{ width: 320, maxWidth: '100%' }}>
+      <Prototype {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByRole('region', { name: 'Goal check' });
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(320);
+  },
+};

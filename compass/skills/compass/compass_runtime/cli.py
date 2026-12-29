@@ -446,7 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
                 # Not a string: argparse checks a string `const` against `choices` and refuses it.
                 const=True,
                 choices=operation.choices,
-                metavar=operation.choices[0],
+                metavar="|".join(operation.choices),
                 help=operation.help,
             )
         else:
@@ -1329,13 +1329,16 @@ def run_client_operation(args: argparse.Namespace, argv: Sequence[str]) -> int |
             off=off, session=session, no_update_check=args.no_update_check, **startup
         )
     if args.auto_steer:
-        claimed, off, session = terminal_auto_steer.parse(
+        claimed, off, session, choice = terminal_auto_steer.parse(
             [arg for arg in argv if arg != "--no-update-check"]
         )
         if not claimed:
-            build_parser().error("--auto-steer accepts --off, --session and server startup options")
+            build_parser().error(
+                "--auto-steer accepts ask, finish, keep or now, --off, --session "
+                "and server startup options"
+            )
         return terminal_auto_steer.run(
-            off=off, session=session, no_update_check=args.no_update_check, **startup
+            off=off, session=session, choice=choice, no_update_check=args.no_update_check, **startup
         )
     if args.summary or args.summaries:
         remaining = [arg for arg in argv if arg != "--no-update-check"]

@@ -1,4 +1,4 @@
-"""`--auto-steer`: allow Compass's notes in one Claude Code session, or stop them."""
+"""`--auto-steer`: set one Claude Code session's goal checks, ask for one, or turn them off."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import auto_steer_store
+from compass_runtime import auto_steer_rule, auto_steer_store
 from compass_runtime import terminal_client as client
 from compass_runtime.terminal_sessions import printable
 
@@ -15,51 +15,69 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 FLAG = "--auto-steer"
-CLAUDE_ONLY = "Compass can send notes only into Claude Code sessions. Nothing was changed."
+CLAUDE_ONLY = "Compass can check the goal only in Claude Code sessions. Nothing was changed."
+NOW = "now"
+CHOICES = (*auto_steer_rule.ORDER, NOW)
 REFUSALS = {
     "claude-only": CLAUDE_ONLY,
     "unavailable": "Compass could not find this live Claude Code session. Nothing was changed.",
-    "ended": "This session has ended, so notes stay off.",
-    "paused": "AI use is paused, so notes stay off. Resume AI use on the board first.",
-    "not-saved": "Compass could not save this. Notes are not on.",
-    "words-changed": "The saved goal changed just now. Run this again to see and approve it.",
-    "session-limit": "Compass has sent this session all the notes it may, so notes stay off.",
+    "ended": "This session has ended. Nothing was changed.",
+    "paused": "AI use is paused, so Compass sends nothing. Resume AI use on the board first.",
+    "not-saved": "Compass could not save this. Run it again to check.",
+    "words-changed": "The saved goal changed. Turn goal checks on again to see and approve it.",
+    "off": "Goal checks are off for this session. Turn them on first with --auto-steer.",
+    "press-too-soon": "You asked for a check less than a minute ago. Try again shortly.",
     "headless": (
         "Compass takes this only from a command you type in an open session, not from claude -p. "
-        "Notes stay off. You can also run --auto-steer from your own terminal."
+        "Nothing was changed. You can also run --auto-steer from your own terminal."
     ),
     "typed-command-required": (
-        "Only you can turn notes on. Type /compass:compass auto-steer on in this session, "
+        "Only you can do this. Type the /compass:compass auto-steer command in this session, "
         "or run --auto-steer from your own terminal."
     ),
     "typed-command-unconfirmed": (
-        "Compass could not confirm that you typed this command, so notes stay off. Try again."
+        "Compass could not confirm that you typed this command, so nothing was changed. Try again."
     ),
 }
 
 
-def parse(argv: list[str]) -> tuple[bool, bool, str | None]:
-    """`(claimed, off, session)`, taking the options `--monitor` takes."""
-    if "--monitor" in argv or argv.count(FLAG) != 1:
-        return False, False, None
-    return client.parse_monitor_args(["--monitor" if arg == FLAG else arg for arg in argv])
+def parse(argv: list[str]) -> tuple[bool, bool, str | None, str | None]:
+    """`(claimed, off, session, choice)`, taking the options `--monitor` takes."""
+    rest, choice = list(argv), None
+    for index, arg in enumerate(rest):
+        if arg == FLAG and rest[index + 1 : index + 2] and rest[index + 1] in CHOICES:
+            choice = rest.pop(index + 1)
+            break
+        if arg.startswith(FLAG + "=") and arg[len(FLAG) + 1 :] in CHOICES:
+            choice, rest[index] = arg[len(FLAG) + 1 :], FLAG
+            break
+    if "--monitor" in rest or rest.count(FLAG) != 1:
+        return False, False, None, None
+    found = client.parse_monitor_args(["--monitor" if arg == FLAG else arg for arg in rest])
+    if found[1] and choice:
+        return False, False, None, None
+    return (*found, choice)
 
 
-def _approves(goal: Mapping[str, Any]) -> bool:
+def _approves(goal: Mapping[str, Any], name: str) -> bool:
     """Show the exact words before anything is allowed, and take only a typed yes."""
     print("Compass may quote these words, and no others, to the agent in this session:")
     print("\n".join(_goal_lines(goal)))
-    print("Turn notes on for these words? [y/N] ", end="", flush=True)
+    print(f'Approve these words and set goal checks to "{name}"? [y/N] ', end="", flush=True)
     return sys.stdin.isatty() and sys.stdin.readline().strip().lower() in ("y", "yes")
 
 
 def _off(home: str, sid: str) -> int:
     for store in auto_steer_store.named(home, sid.lower()):
         if not store.switch(on=False, now=time.time()):
-            print("Compass could not save this. Notes may still be on.", file=sys.stderr)
+            print("Compass could not save this. Goal checks may still be on.", file=sys.stderr)
             return 1
-    print("Notes are off for this session. Compass will not write into it.")
+    print("Goal checks are off for this session. Compass will not write into it.")
     return 0
+
+
+def _clock(at: float) -> str:
+    return time.strftime("%H:%M", time.localtime(at))
 
 
 def _goal_lines(goal: Mapping[str, Any]) -> list[str]:
@@ -67,39 +85,78 @@ def _goal_lines(goal: Mapping[str, Any]) -> list[str]:
     return lines + [f"{n}. {printable(text)}" for n, text in enumerate(goal["lines"], 1)]
 
 
+# What each setting does, after its own name.
+_WHEN = {
+    auto_steer_rule.ASK: "Compass checks only when you press for it.",
+    auto_steer_rule.FINISH: (
+        "The first time the agent pauses after a stretch of work, Compass asks it to go through "
+        "your goal, finish what it can and say what is still open. Once for each goal."
+    ),
+    auto_steer_rule.KEEP: (
+        "Compass asks the agent to go through your goal when it pauses after a stretch of work, "
+        "and again after more work. Up to three times for each goal."
+    ),
+}
+
+
 def _report(answer: Mapping[str, Any]) -> int:
     state = answer.get("state") or {}
     url = printable(state.get("page_url"))
     if answer.get("ok") is True:
-        used, limit = len(state["notes"]), state["limit"]
-        print("Notes are on for this session, and only this one. You approved these exact words:")
-        print("\n".join(_goal_lines(state["goal"])))
-        print("When Compass sees a need as the agent finishes, it sends the agent back once, to")
-        print("finish what it can and say what is still open. Then it lets the agent stop.")
-        print(
-            "If these words change, by anyone's edit, notes pause until you approve the new ones."
-        )
-        print("If you tell the agent something later that changes the plan, your later words win.")
-        if state["goal_used"]:
-            print("Compass has already asked about this goal, so it stays quiet until you approve")
-            print("a new one.")
-        if not state["need_check_built"]:
-            print("This version cannot tell yet when a note is needed, so it sends none.")
-        print(
-            f"Once for each goal, 10 minutes apart, {limit} for this session. Sent so far: {used}."
-        )
-        print(f"See every note, or change the goal: {url}")
-        print("Turn it off: /compass:compass auto-steer off")
+        setting = state["setting"]
+        print(f'Goal checks for this session: "{auto_steer_rule.SETTINGS[setting]}".')
+        print(_WHEN[setting])
+        print("These are the words you approved. If anyone changes them, checks wait for you:")
+        print("\n".join(_goal_lines(state["goal"] or {"lines": ["No goal is saved now."]})))
+        print("Anything you tell the agent later wins over these words.")
+        if state["limit"] == "goal-used":
+            print("This goal has had its automatic checks. You can still ask for one.")
+        if state["machine_full_until"]:
+            print(_machine_full(state))
+        print(f"See every check, or change the goal: {url}")
+        print("Check now: --auto-steer now. Turn it off: --auto-steer --off")
         return 0
     reason = str(answer.get("reason") or "")
     if reason == "goal-needed":
-        print("Notes need a goal you have saved, so they stay off.", file=sys.stderr)
+        print("Goal checks need a goal you have saved, so they stay off.", file=sys.stderr)
         if state.get("draft"):
             print(f"Is this your goal? {printable(state['draft'])}", file=sys.stderr)
-        print(f"Save it here, then turn notes on again: {url}", file=sys.stderr)
+        print(f"Save it here, then turn goal checks on again: {url}", file=sys.stderr)
+        return 1
+    if reason == "machine-limit":
+        print(_machine_full(state), file=sys.stderr)
         return 1
     print(REFUSALS.get(reason, REFUSALS["not-saved"]), file=sys.stderr)
     return 1
+
+
+def _machine_full(state: Mapping[str, Any]) -> str:
+    until = state.get("machine_full_until")
+    when = f" There is room again at {_clock(until)}." if until else ""
+    return f"This computer has had its {auto_steer_rule.MACHINE_CHECKS} checks for the hour.{when}"
+
+
+def _report_press(answer: Mapping[str, Any]) -> int:
+    state = answer.get("state") or {}
+    if answer.get("ok") is True:
+        until = _clock(state["press"]["until"])
+        print(f"Compass will ask when the agent next pauses. If it doesn't pause by {until},")
+        print("the request lapses and you can ask again.")
+        return 0
+    if answer.get("reason") == "stopped":
+        print("The agent has already stopped, so Compass can't ask it. Send it this yourself:")
+        print("\n" + "\n".join(printable(line) for line in state["message"].splitlines()))
+        return 1
+    return _report(answer)
+
+
+def _default(state: Mapping[str, Any]) -> str:
+    return str(state["setting"]) if state["on"] else auto_steer_rule.FINISH
+
+
+def _lowers(state: Mapping[str, Any], setting: str) -> bool:
+    order = auto_steer_rule.ORDER
+    return bool(state["on"]) and order.index(setting) < order.index(state["setting"])
 
 
 @client.report_blocked_connection
@@ -107,6 +164,7 @@ def run(  # noqa: PLR0911 - one exit per refusal
     *,
     off: bool,
     session: str | None,
+    choice: str | None = None,
     environ: Mapping[str, str] | None = None,
     no_update_check: bool = False,
     server_options: client.ServerOptions | None = None,
@@ -129,7 +187,7 @@ def run(  # noqa: PLR0911 - one exit per refusal
     inside = bool(env.get("CLAUDECODE") or env.get(client.CLAUDE_SESSION_ENV))
     if not inside and not sys.stdout.isatty():
         # As `--goal` does before it saves: a script's or an agent's shell has no terminal.
-        print("Turning notes on needs your own terminal. Notes stay off.", file=sys.stderr)
+        print("This needs your own terminal. Nothing was changed.", file=sys.stderr)
         return 1
     found = client.ensure_dashboard(
         home,
@@ -154,17 +212,27 @@ def run(  # noqa: PLR0911 - one exit per refusal
         if not isinstance(state, dict):
             print(REFUSALS["unavailable"], file=sys.stderr)
             return 1
-        goal = state.get("goal")
-        if goal and not inside and not _approves(goal):
-            print("Notes stay off.")
-            return 1
-        words = (goal or {}).get("words", "")
-        body: dict[str, Any] = {"harness": "claude", "sid": sid, "on": True, "words": words}
-        body |= {"typed_action": "auto-steer on"} if inside else {"from": "terminal"}
+        body: dict[str, Any] = {"harness": "claude", "sid": sid}
+        if choice == NOW:
+            body["check"] = True
+        else:
+            goal, name = state.get("goal"), choice or _default(state)
+            if (
+                goal
+                and not inside
+                and not _lowers(state, name)
+                and not _approves(goal, auto_steer_rule.SETTINGS[name])
+            ):
+                print("Nothing was changed.")
+                return 1
+            body |= {"on": True, "words": (goal or {}).get("words", "")}
+            body |= {"setting": choice} if choice else {}
+        body |= {"typed_action": f"auto-steer {choice or 'on'}"} if inside else {"from": "terminal"}
         reply = client.post(
             found.port, "/api/auto-steer", body, wait_when_busy=True, timeout=wait, cap=cap
         )
     except client.DashboardUnreachable:
         print("Compass did not confirm this. Run it again to check.", file=sys.stderr)
         return 1
-    return _report(reply.data if isinstance(reply.data, dict) else {})
+    show = _report_press if choice == NOW else _report
+    return show(reply.data if isinstance(reply.data, dict) else {})

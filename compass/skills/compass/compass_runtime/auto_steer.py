@@ -1,6 +1,8 @@
-"""Whether Compass may speak into one session now, and the note when it may.
+"""One session's goal checks: whether one may go in now, and its words when it may.
 
-The board alone decides, because it holds the goal, the approval and the pause. A note takes
+The board alone decides, because it holds the goal, the approval and the pause. A check goes in
+because its setting says so or because the person pressed for one, and never because Compass thinks
+the agent went wrong: it does not judge the work. A note takes
 three steps. `offer` decides and answers with a random ID and no words. `claim` spends that ID once,
 counts the note against every limit, saves it, and only then returns the words, so a hook that dies
 costs a note and never repeats one. `confirm` records that the hook printed it, which does not show
@@ -12,9 +14,9 @@ from a program running as the same user, which can read the token and these file
 
 from __future__ import annotations
 
-import contextlib
 import hmac
 import json
+import math
 import secrets
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -22,7 +24,6 @@ from typing import TYPE_CHECKING, Any, Final
 from compass_runtime import (
     annotation_file,
     annotation_view,
-    auto_steer_need,
     auto_steer_rule,
     drift_evidence,
     focused_context,
@@ -43,6 +44,9 @@ HARNESS: Final = "claude"
 OFFER_SEC: Final = 5.0
 REPLY_CAP_CHARS: Final = 4_000
 APPROVERS: Final = ("typed", "terminal", "page")
+# Notes kept word for word. Older ones keep only what the limits count, so that a long session
+# cannot outgrow the record and lock itself out.
+WHOLE_NOTES: Final = 20
 # A long unattended stretch is the case this exists for, so read further back than a typed
 # press does. A stretch longer than this still counts the work inside it.
 TAIL_BYTES: Final = 16 * 1024 * 1024
@@ -84,6 +88,30 @@ def headless_prompt(application: Any, sid: str) -> bool:
     return prompt is None or prompt.get("entrypoint") == "sdk-cli"
 
 
+def _next_free(released_at: list[float], now: float) -> float | None:
+    """When the whole computer has room for another check; None when it has room now."""
+    over = len(released_at) - auto_steer_rule.MACHINE_CHECKS
+    if over < 0:
+        return None
+    return max(now, sorted(released_at)[over] + auto_steer_rule.MACHINE_WINDOW_SEC)
+
+
+def _machine(application: Any) -> list[float] | None:
+    return released(
+        str(application.config.state_home),
+        now=application.clock(),
+        window=auto_steer_rule.MACHINE_WINDOW_SEC,
+    )
+
+
+def stopped(row: Mapping[str, Any]) -> bool:
+    """Whether the board saw this session finish its turn, so no hook runs until it is written to.
+
+    An idle row with no recorded finish may be a long command, and is not called stopped.
+    """
+    return row.get("state") == "idle" and row.get("turn_end_at") is not None
+
+
 def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[str, Any]:
     """What the page and the terminal show for one session."""
     sid, session_id = str(row.get("sid") or ""), str(row.get("resume_id") or "")
@@ -98,30 +126,37 @@ def published(application: Any, row: Mapping[str, Any], *, port: int) -> dict[st
             )
         ),
     )
+    now = application.clock()
     words = auto_steer_rule.words_digest(goal, lines) if revision else ""
-    on = record.get("on") is True
+    setting, on = _setting(record), record.get("on") is True
     approved = record.get("approved") or {}
+    limit = over_limit(record, auto_steer_rule.goal_key(goal, lines), now) if on else ""
+    press = record.get("press")
+    notes = record.get("notes", [])
     return {
         "page_url": terminal_sessions.session_url(
             port, str(row.get("project") or ""), HARNESS, sid
         ),
         "on": on,
-        "off_reason": record.get("off_reason"),
+        "setting": setting,
+        "settings": auto_steer_rule.SETTINGS,
         "words_changed": on and _approved(record) != words,
         "approved_at": approved.get("at"),
         "approved_from": approved.get("from"),
-        "goal_used": revision > 0
-        and any(
-            sent.get("key") == auto_steer_rule.goal_key(goal, lines)
-            for sent in record.get("notes", [])
-        ),
         "paused": _paused(application),
+        # Why no automatic check can go in now, for as long as that lasts.
+        "limit": limit,
+        "machine_full_until": _next_free(_machine(application) or [], now),
+        "automatic": len(_automatic(record)) - record.get("forgiven", 0),
+        "automatic_limit": auto_steer_rule.SESSION_CHECKS[setting],
+        "goal_limit": auto_steer_rule.GOAL_CHECKS[setting],
+        "stepped_from": record.get("stepped_from"),
+        "press": {**press, "expired": _waiting(record, now) is None} if press else None,
+        "stopped": stopped(row),
         "goal": {"text": goal, "lines": lines, "words": words} if revision else None,
+        "message": auto_steer_rule.message(goal, lines) if revision else None,
         "draft": draft["text"] if draft and not revision else None,
-        "notes": [_shown(sent) for sent in record.get("notes", [])],
-        "limit": auto_steer_rule.MAX_NOTES,
-        "quiet": record.get("quiet"),
-        "need_check_built": auto_steer_need.BUILT,
+        "notes": [_shown(sent) for sent in notes if "text" in sent],
     }
 
 
@@ -133,6 +168,8 @@ def _shown(sent: Mapping[str, Any]) -> dict[str, Any]:
         "id": auto_steer_rule.short_id(sent["id"]),
         "at": sent["at"],
         "text": sent["text"],
+        "pressed": sent.get("pressed") is True,
+        "not_useful": sent.get("not_useful") is True,
         "state": "received" if sent.get("received") else "sent",
         "reply": sent.get("reply"),
         # The agent's claim, never a finding of Compass's.
@@ -144,12 +181,45 @@ def _shown(sent: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _setting(record: Mapping[str, Any]) -> str:
+    """The saved setting. Anything unknown counts as the lowest, which sends nothing by itself."""
+    setting = record.get("setting")
+    return setting if setting in auto_steer_rule.SETTINGS else auto_steer_rule.ASK
+
+
+def lowers(record: Mapping[str, Any], setting: str) -> bool:
+    """Whether this only turns a session that is on down, which never needs an approval."""
+    order = auto_steer_rule.ORDER
+    return record.get("on") is True and order.index(setting) < order.index(_setting(record))
+
+
+def saved_record(application: Any, row: Mapping[str, Any]) -> dict[str, Any]:
+    """The session's saved record; empty when nothing was ever allowed."""
+    session_id = str(row.get("resume_id") or "")
+    if not SESSION.fullmatch(session_id):
+        return {}
+    return Store(application.config.state_home, session_id).read()
+
+
+def default(saved: Mapping[str, Any]) -> str:
+    """What turning it on means when no setting is named: the one in force, else the middle one."""
+    return _setting(saved) if saved.get("on") is True else auto_steer_rule.FINISH
+
+
 def switch(  # noqa: PLR0911 - one exit per refusal
-    application: Any, row: Mapping[str, Any], *, on: bool, port: int, words: str, origin: str
+    application: Any,
+    row: Mapping[str, Any],
+    *,
+    setting: str | None,
+    port: int,
+    words: str,
+    origin: str,
 ) -> str:
-    """Turn one session's notes on or off. Returns why not, or "" when it is saved.
+    """Choose one session's setting, or None for off. Returns why not, or "" when it is saved.
 
     `words` is the digest of what the person was shown, so words changed since are not approved.
+    Choosing the same setting again approves the words again and starts a used-up session count
+    afresh. That is the way to continue after the session limit.
     """
     session_id = str(row.get("resume_id") or "")
     if row.get("harness") != HARNESS:
@@ -157,8 +227,12 @@ def switch(  # noqa: PLR0911 - one exit per refusal
     if not SESSION.fullmatch(session_id):
         return "unavailable"
     store, now = Store(application.config.state_home, session_id), application.clock()
-    if not on:
+    if setting is None:
         return "" if store.switch(on=False, now=now) else "not-saved"
+    saved = store.read()
+    if lowers(saved, setting):
+        kept = {"press": saved.get("press"), "setting": setting}
+        return "" if store.switch(on=True, now=now, **kept) else "not-saved"
     if row.get("ended_at"):
         return "ended"
     if _paused(application):
@@ -168,86 +242,180 @@ def switch(  # noqa: PLR0911 - one exit per refusal
         return "goal-needed"
     if not hmac.compare_digest(auto_steer_rule.words_digest(goal, lines), words):
         return "words-changed"
-    spent = over_limit(store.read(), auto_steer_rule.goal_key(goal, lines), now)
-    if spent == "session-limit":
-        return spent
-    approved = {"words": words, "at": now, "from": origin}
-    return "" if store.switch(on=True, port=port, now=now, approved=approved) else "not-saved"
+    changed: dict[str, Any] = {
+        "setting": setting,
+        "port": port,
+        "approved": {"words": words, "at": now, "from": origin},
+    }
+    used = len(_automatic(saved))
+    if used - saved.get("forgiven", 0) >= auto_steer_rule.SESSION_CHECKS[setting]:
+        changed["forgiven"] = used
+    return "" if store.switch(on=True, now=now, **changed) else "not-saved"
+
+
+def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
+    application: Any, row: Mapping[str, Any]
+) -> str:
+    """Queue one check for the agent's next pause because the person asked, or say why not."""
+    session_id = str(row.get("resume_id") or "")
+    if row.get("harness") != HARNESS:
+        return "claude-only"
+    if not SESSION.fullmatch(session_id):
+        return "unavailable"
+    if row.get("ended_at"):
+        return "ended"
+    if _paused(application):
+        return "paused"
+    store, now = Store(application.config.state_home, session_id), application.clock()
+    if store.read().get("on") is not True:
+        return "off"
+    if _words(application, session_id[:8]) != _approved(store.read()):
+        return "words-changed"
+    if stopped(row):
+        return "stopped"
+    machine = _machine(application)
+    if machine is None:
+        return "not-saved"
+    if _next_free(machine, now) is not None:
+        return "machine-limit"
+    try:
+        with store.held() as record:
+            if record.get("on") is not True:
+                return "off"
+            if _waiting(record, now):
+                return ""
+            if abs(now - record.get("pressed_at", -math.inf)) < auto_steer_rule.PRESS_GAP_SEC:
+                return "press-too-soon"
+            asked = {"at": now, "until": now + auto_steer_rule.PRESS_SEC}
+            store.write({**record, "press": asked, "pressed_at": now})
+    except OSError:
+        return "not-saved"
+    return ""
+
+
+def _waiting(record: Mapping[str, Any], now: float) -> dict[str, Any] | None:
+    """The person's press while it can still be delivered. A clock set back ends it too."""
+    asked = record.get("press")
+    if not isinstance(asked, dict) or not asked["at"] <= now <= asked["until"]:
+        return None
+    return asked
+
+
+def not_useful(application: Any, row: Mapping[str, Any], short_id: str, *, marked: bool) -> str:
+    """Save the person's mark on one check. Two in a row turn the session down one setting.
+
+    It can only turn down, and nothing here is sent anywhere.
+    """
+    session_id = str(row.get("resume_id") or "")
+    if not SESSION.fullmatch(session_id):
+        return "unavailable"
+    store = Store(application.config.state_home, session_id)
+    try:
+        with store.held() as record:
+            notes = [dict(sent) for sent in record["notes"]]
+            at = next(
+                (
+                    n
+                    for n in reversed(range(len(notes)))
+                    if auto_steer_rule.short_id(notes[n]["id"]) == short_id
+                ),
+                None,
+            )
+            if at is None:
+                return "unavailable"
+            notes[at]["not_useful"] = marked
+            changed: dict[str, Any] = {"notes": notes}
+            setting = _setting(record)
+            if record.get("on") is True and setting != auto_steer_rule.ASK:
+                for first, second in ((at - 1, at), (at, at + 1)):
+                    pair = notes[max(first, 0) : second + 1]
+                    if len(pair) == 2 and all(
+                        sent.get("not_useful") is True and not sent.get("counted") for sent in pair
+                    ):
+                        for sent in pair:
+                            sent["counted"] = True  # The same two never turn it down twice.
+                        order = auto_steer_rule.ORDER
+                        changed["setting"] = order[order.index(setting) - 1]
+                        changed["stepped_from"] = setting
+                        break
+            store.write({**record, **changed})
+    except OSError:
+        return "not-saved"
+    return ""
+
+
+def _automatic(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [sent for sent in record.get("notes") or [] if not sent.get("pressed")]
 
 
 def over_limit(record: Mapping[str, Any], key: str, now: float) -> str:
-    """Which of this session's own limits one more note would pass, or ""."""
-    notes = record.get("notes") or []
-    if len(notes) >= auto_steer_rule.MAX_NOTES:
+    """Which of this session's own limits one more automatic check would pass, or ""."""
+    setting, automatic = _setting(record), _automatic(record)
+    if setting == auto_steer_rule.ASK:
+        return "ask-only"
+    if len(automatic) - record.get("forgiven", 0) >= auto_steer_rule.SESSION_CHECKS[setting]:
         return "session-limit"
-    if any(sent.get("key") == key for sent in notes):
+    used = sum(sent.get("key") == key for sent in automatic)
+    if used >= auto_steer_rule.GOAL_CHECKS[setting]:
         return "goal-used"
-    # A last note dated later than now is a clock set back, and still too soon.
+    # A pressed check counts here too: the person just had an answer. A last check dated later than
+    # now is a clock set back, and still too soon.
+    notes = record.get("notes") or []
     if notes and now - notes[-1]["at"] < auto_steer_rule.GAP_SEC:
         return "too-soon"
     return ""
 
 
-def _refuse(store: Store, record: Mapping[str, Any], reason: str, now: float) -> tuple[str, str]:
-    """Hand out nothing over a limit. Only the session's and the machine's turn the notes off.
-
-    A goal already asked about, or a stop soon after a note, is ordinary work and not a sign of
-    misuse, so those two only stay quiet.
-    """
-    changed: dict[str, Any] = {"offer": None}
-    if reason in ("session-limit", "machine-limit"):
-        changed.update(on=False, off_reason=reason, changed_at=now)
-    store.write({**record, **changed})
-    return "", reason
-
-
-def _held_back(store: Store, key: str, now: float) -> str:
-    """The limit a note would pass now, or "". Asked before the need check, which may cost."""
-    try:
-        with store.held() as record:
-            if record.get("on") is not True:
-                return "off"
-            reason = over_limit(record, key, now)
-            if not reason:
-                sent = released(store.home, now=now, window=auto_steer_rule.MACHINE_WINDOW_SEC)
-                if sent is None:
-                    return "not-saved"
-                reason = "machine-limit" if len(sent) >= auto_steer_rule.MACHINE_NOTES else ""
-            return _refuse(store, record, reason, now)[1] if reason else ""
-    except OSError:
-        return "not-saved"
-
-
-def _since_person(transcript: str) -> list[dict[str, Any]] | None:
-    """The main-thread records after the person's newest message, or None when unreadable."""
+def _records(transcript: str) -> tuple[list[dict[str, Any]], int] | None:
+    """The main thread's records, and where the person's newest message ends; None if unreadable."""
     lines = typed_press.tail_lines(transcript, TAIL_BYTES)
     if lines is None:
         return None
     prompt = typed_press.latest_prompt(lines)
     found: list[dict[str, Any]] = []
-    after = prompt is None
+    start = 0
     for raw in lines:
         try:
             record = json.loads(raw)
         except (ValueError, RecursionError):
             continue
-        if not isinstance(record, dict):
+        if not isinstance(record, dict) or record.get("isSidechain"):
             continue
-        if after:
-            found.append(record)
-        elif prompt is not None and record.get("uuid") == prompt.get("uuid"):
-            after = True
-    return found
+        found.append(record)
+        if prompt is not None and record.get("uuid") == prompt.get("uuid"):
+            start = len(found)
+    return found, start
 
 
-def offer(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
-    application: Any, session_id: str
+def _moment(record: Mapping[str, Any], key: str, transcript: str, now: float) -> str:
+    """Why this pause is not one for an automatic check, or ""."""
+    read = _records(transcript)
+    if read is None:
+        return "little-work"
+    found, start = read
+    if auto_steer_rule.waiting_on_helpers(found, now - auto_steer_rule.HELPER_SEC):
+        return "helpers"
+    notes = record.get("notes") or []
+    last = notes[-1]["at"] if notes else 0.0
+    # A goal already checked needs new work since that check, whoever has written in between.
+    again = any(sent.get("key") == key for sent in notes)
+    work = auto_steer_rule.since(found if again else found[start:], last)
+    least = auto_steer_rule.MORE_CALLS if again else auto_steer_rule.MIN_CALLS
+    return "" if auto_steer_rule.worked(work, least) else "little-work"
+
+
+def offer(  # noqa: C901, PLR0911, PLR0912 - one exit per reason to stay quiet
+    application: Any, session_id: str, *, resting: bool
 ) -> tuple[str, str]:
-    """`(id, "")` when a note may be claimed now, else `("", why not)`. Releases no words."""
+    """`(id, "")` when a check may be claimed now, else `("", why not)`. Releases no words.
+
+    `resting` is what the hook saw: nothing running and nothing asked. A check the person pressed
+    for goes in at any pause, and the limits come before the transcript because they cost less.
+    """
     if not SESSION.fullmatch(session_id):
         return "", "unavailable"
     store = Store(application.config.state_home, session_id)
-    record = store.read()
+    record, now = store.read(), application.clock()
     if record.get("on") is not True:
         return "", "off"
     if _paused(application):
@@ -256,49 +424,54 @@ def offer(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     revision, goal, lines = _goal(application, sid)
     if not revision:
         return "", "goal-needed"
-    words = _approved(record)
+    words, key = _approved(record), auto_steer_rule.goal_key(goal, lines)
     if auto_steer_rule.words_digest(goal, lines) != words:
         return "", "words-changed"
+    pressed = _waiting(record, now) is not None
+    if not pressed:
+        if not resting:
+            return "", "busy"
+        if reason := over_limit(record, key, now):
+            return "", reason
+    machine = _machine(application)
+    if machine is None:
+        return "", "not-saved"
+    if _next_free(machine, now) is not None:
+        return "", "machine-limit"
     transcript = transcript_lookup.resolve_transcript(
         application.config, application.state, HARNESS, sid
     )
     # Two live sessions can share eight characters; the full id must name this transcript.
     if not transcript or Path(transcript).stem != session_id:
         return "", "unavailable"
-    since = _since_person(transcript)
-    if since is None or not auto_steer_rule.worked(since):
-        return "", "little-work"
-    key = auto_steer_rule.goal_key(goal, lines)
-    if held_back := _held_back(store, key, application.clock()):
-        return "", held_back
+    if not pressed and (reason := _moment(record, key, transcript, now)):
+        return "", reason
     application.state.snapshot.clear()
     row = focused_context._published_row_of(application, HARNESS, sid)  # noqa: SLF001
     if row is None or row.get("ended_at"):
         return "", "unavailable"
-    need = auto_steer_need.check(goal=goal, lines=lines, since_person=since)
-    if need != auto_steer_need.NEEDED:
-        _kept_quiet(store, need, application.clock())
-        return "", need if need == auto_steer_need.NOT_NEEDED else auto_steer_need.CANT_TELL
-    return _issue(application, store, words, key)
+    return _issue(application, store, words, key, pressed=pressed)
 
 
-def _kept_quiet(store: Store, need: str, now: float) -> None:
-    """Keep the latest check that ended in silence, for the page's one line about it."""
-    with contextlib.suppress(OSError), store.held() as record:
-        if record.get("on") is True:
-            store.write({**record, "quiet": {"at": now, "need": need}})
+def _barred(record: Mapping[str, Any], key: str, now: float, *, pressed: bool) -> str:
+    """What bars this one check now: its press is gone, or an automatic one is over a limit."""
+    if pressed:
+        return "" if _waiting(record, now) else "press-expired"
+    return over_limit(record, key, now)
 
 
-def _issue(application: Any, store: Store, words: str, key: str) -> tuple[str, str]:
+def _issue(
+    application: Any, store: Store, words: str, key: str, *, pressed: bool
+) -> tuple[str, str]:
     now = application.clock()
     try:
         with store.held() as record:
             if record.get("on") is not True or _approved(record) != words:
                 return "", "off"
-            if reason := over_limit(record, key, now):
-                return _refuse(store, record, reason, now)
+            if reason := _barred(record, key, now, pressed=pressed):
+                return "", reason
             note_id = secrets.token_hex(16)
-            made = {"id": note_id, "words": words, "until": now + OFFER_SEC}
+            made = {"id": note_id, "words": words, "until": now + OFFER_SEC, "pressed": pressed}
             store.write({**record, "offer": made})
     except OSError:
         return "", "not-saved"
@@ -340,27 +513,36 @@ def claim(  # noqa: C901, PLR0911 - one exit per refusal
             if not words == made["words"] == _approved(record):
                 store.write(record)
                 return "", "words-changed"
-            if reason := over_limit(record, key, now):
-                return _refuse(store, record, reason, now)
+            pressed = made.get("pressed") is True
+            if reason := _barred(record, key, now, pressed=pressed):
+                store.write(record)
+                return "", reason
             # Spent before the machine's count, so no failure below can leave the ID usable.
             store.write(record)
             counted = count_release(
                 store.home,
                 now=now,
-                limit=auto_steer_rule.MACHINE_NOTES,
+                limit=auto_steer_rule.MACHINE_CHECKS,
                 window=auto_steer_rule.MACHINE_WINDOW_SEC,
             )
             if counted is None:
                 return "", "not-saved"
             if not counted:
-                return _refuse(store, record, "machine-limit", now)
+                return "", "machine-limit"  # A press keeps waiting for room.
             text = auto_steer_rule.note(goal, lines, note_id)
             asked = auto_steer_rule.outcomes(goal, lines)
             sent = {"id": note_id, "at": now, "key": key, "text": text, "asked": asked}
-            store.write({**record, "notes": [*record["notes"], sent]})
+            sent["pressed"] = pressed
+            store.write({**record, "press": None, "notes": _trimmed([*record["notes"], sent])})
     except OSError:
         return "", "not-saved"
     return text, ""
+
+
+def _trimmed(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    words = ("text", "asked", "reply", "says")
+    old, whole = notes[:-WHOLE_NOTES], notes[-WHOLE_NOTES:]
+    return [{k: v for k, v in sent.items() if k not in words} for sent in old] + whole
 
 
 def confirm(application: Any, session_id: str, note_id: str) -> bool:
@@ -390,7 +572,9 @@ def _follow_up(application: Any, session_id: str) -> dict[str, Any]:
     """
     store = Store(application.config.state_home, session_id)
     record = store.read()
-    waiting = [sent for sent in record.get("notes", []) if sent.get("reply") is None]
+    waiting = [
+        sent for sent in record.get("notes", []) if "text" in sent and sent.get("reply") is None
+    ]
     path = waiting and transcript_lookup.resolve_transcript(
         application.config, application.state, HARNESS, session_id[:8]
     )

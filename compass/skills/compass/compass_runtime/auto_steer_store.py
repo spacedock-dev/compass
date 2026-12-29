@@ -1,4 +1,4 @@
-"""One session's permission for Compass's notes, and every note sent into it.
+"""One session's permission for Compass's goal checks, and every note sent into it.
 
 One private file per session, named by Claude Code's full session id. The Stop hook looks for that
 file before anything else, so a session nobody allowed costs it one stat. The terminal turns notes
@@ -71,21 +71,14 @@ class Store:
             root=self.home,
         )
 
-    def switch(
-        self, *, on: bool, now: float, port: int | None = None, approved: Any = None
-    ) -> bool:
+    def switch(self, *, on: bool, now: float, **changed: Any) -> bool:
         """Save the permission; the notes and their count stay. False when it was not saved."""
         if not on and self.read().get("on") is not True:
             return True  # Nothing is allowed already, a damaged record included.
+        fresh = {"offer": None, "press": None, "stepped_from": None}
         try:
             with self.held() as record:
-                changed: dict[str, Any] = {"on": on, "changed_at": now}
-                changed.update(offer=None, off_reason=None)
-                if approved is not None:
-                    changed["approved"] = approved
-                if port is not None:
-                    changed["port"] = port
-                self.write({**record, **changed})
+                self.write({**record, **fresh, **changed, "on": on, "changed_at": now})
         except OSError:
             return False
         return True
