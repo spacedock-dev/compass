@@ -696,7 +696,7 @@ The cockpit prototype also reads dispatch evidence:
 - `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
-- A Claude Code helper's `.meta.json` gives its name, description, type and team.
+- A Claude helper's `.meta.json` gives its name, description, type and team.
   `helper_states.HelperLog` decodes each record of its log and uses its type,
   subtype, time and origin; a message's id, stop reason, block types and API-error flag; each
   call's id and name, and the task id a `TaskStop` or `KillShell` input names; a result's call id,
