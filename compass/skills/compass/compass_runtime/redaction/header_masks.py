@@ -527,6 +527,15 @@ class HeaderMasks:
         which have no mask of this module, and covers its own once
         ([why](docs/design-redaction.md#header-masks-go-on-last)). `echoed` is `shown` without the
         header values a command held, and `late` is `shown` without those of the last list."""
+        # Every search below stops at a text with no colon. The Work map summary asks about 55,000
+        # words of a log one at a time, within its hook's two seconds.
+        if (
+            isinstance(source, str)
+            and echoed is late is None
+            and _COLON.search(shown) is None
+            and (shown == source or _COLON.search(source) is None)
+        ):
+            return shown
         return _write_marked(
             shown, self._masks(shown, source, self._older(shown, source, echoed), late)
         )
