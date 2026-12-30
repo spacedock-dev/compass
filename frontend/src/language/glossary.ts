@@ -68,6 +68,9 @@ export const SHOWN = {
   console: 'Usage and alerts',
   sessionDataNotPublished: 'Session data not published.',
   waitingForBoard: 'Waiting for the first board.',
+  readingSessions:
+    'Compass is reading your sessions. The first time after a start can take a minute.',
+  readingSessionsShort: 'Reading your sessions',
   waitingTitle: '● Needs you ·',
   titleNotPublished: 'Title not published',
   commandOnlyTitle: 'No name: the session opened with a command',
@@ -272,7 +275,21 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Keeps current label',
       'Initial board read',
       'A measured zero',
-      'Used before the first board arrives',
+      'Used after the first read failed, until a board arrives',
+    ]),
+    readingSessions: kept([
+      SHOWN.readingSessions,
+      'The first payload has not arrived yet. / Waiting for the first board.',
+      'Initial board read, still running',
+      'A read that failed, or a measured zero',
+      'Used on every page before the first board, while nothing has failed',
+    ]),
+    readingSessionsShort: kept([
+      SHOWN.readingSessionsShort,
+      'Waiting for the first board.',
+      'Initial board read, still running',
+      'A read that failed, or a measured zero',
+      'Header status, where only a short label fits',
     ]),
     waitingTitle: kept([
       SHOWN.waitingTitle,

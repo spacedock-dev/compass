@@ -32,11 +32,20 @@ const HEADINGS: Readonly<Record<'sessions' | 'projects', string>> = {
 /* Unread is not unavailable, and neither is an empty board: a view says which of the three it is. */
 function BoardStatus({ snapshot }: { readonly snapshot: BoardSnapshot }) {
   const status = selectDataStatus(snapshot);
-  if (status === 'unread')
-    return <p className="next-absence">The first payload has not arrived yet.</p>;
+  if (status === 'unread') return <p className="next-absence">{SHOWN.readingSessions}</p>;
   if (status === 'unavailable')
     return <p className="next-absence">No data has been received in this tab.</p>;
   return null;
+}
+
+/* A pasted link's own absence, before any board: still being read, or not read when it failed. */
+function FirstRead() {
+  const reading = useDisplayed(selectDataStatus) === 'unread';
+  return (
+    <p className="next-absence">
+      {reading ? SHOWN.readingSessions : 'The first payload has not arrived yet.'}
+    </p>
+  );
 }
 
 /* Sessions is the landing view. Before the first payload and after reads that never succeeded it says so,
@@ -126,7 +135,7 @@ function SessionView({ route }: { readonly route: SessionRoute }) {
         data-next-view-body="session"
         data-next-session-state="unread"
       >
-        <p className="next-absence">The first payload has not arrived yet.</p>
+        <FirstRead />
       </section>
     );
   }
@@ -179,7 +188,7 @@ function ProjectView({ route }: { readonly route: ProjectRoute }) {
         data-next-view-body="project"
         data-next-project-state="unread"
       >
-        <p className="next-absence">The first payload has not arrived yet.</p>
+        <FirstRead />
       </section>
     );
   }

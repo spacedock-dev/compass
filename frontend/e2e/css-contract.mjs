@@ -800,7 +800,9 @@ async function settle(page) {
   await page.waitForFunction(
     () =>
       document.querySelector('nav[aria-label="Primary"]') &&
-      !/Waiting for the first board|first payload has not arrived/.test(document.body.innerText),
+      !/reading your sessions|Waiting for the first board|first payload has not arrived/i.test(
+        document.body.innerText,
+      ),
     null,
     { timeout: patience(15000) },
   );

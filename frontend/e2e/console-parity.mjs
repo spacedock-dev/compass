@@ -341,7 +341,9 @@ async function load(o, fragment, { wait = '[data-next-cockpit-panel]', state = '
   await o.page.waitForFunction(
     () =>
       document.querySelector('nav[aria-label="Primary"]') &&
-      !/Waiting for the first board|first payload has not arrived/.test(document.body.innerText),
+      !/reading your sessions|Waiting for the first board|first payload has not arrived/i.test(
+        document.body.innerText,
+      ),
   );
   await o.page.waitForSelector(wait, { state, timeout: patience(20000) });
 }

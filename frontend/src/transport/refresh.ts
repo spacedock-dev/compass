@@ -26,6 +26,7 @@ export interface RefreshSink {
 type RunKind = 'call' | 'poll' | 'wake';
 
 interface Run {
+  readonly controller: AbortController;
   readonly request: number;
   readonly manual: boolean;
   readonly kind: RunKind;
@@ -41,7 +42,8 @@ interface Wanted {
 /* A save drew four GETs and painted on each, so there are three kinds of call.
    `refresh` is a reader's or a write's, and `poll` the boot's and the fallback
    poll's: each fetches at once and supersedes a fetch already out, whose answer
-   is dropped, so a hung GET can never hold the board past the next poll.
+   is dropped, so a hung GET can never hold the board past the next poll. A poll
+   also ends the poll's fetch it supersedes.
    `wake` is the stream's and another tab's: it joins a fetch a write or a wake
    has out by queueing one more, and an answer that arrives with a run queued is
    dropped for it, never painted. A wake supersedes a poll's fetch, so a slow
@@ -61,7 +63,7 @@ export function createRefreshController(deps: {
   const controllers = new Set<AbortController>();
 
   async function once(run: Run): Promise<boolean> {
-    const controller = new AbortController();
+    const { controller } = run;
     controllers.add(controller);
     if (run.manual) {
       manualInFlight = true;
@@ -112,8 +114,12 @@ export function createRefreshController(deps: {
   }
 
   function start(manual: boolean, waiters: (() => void)[], kind: RunKind): void {
-    const run: Run = { request: ++latestRequest, manual, waiters, kind };
+    const controller = new AbortController();
+    const run: Run = { request: ++latestRequest, manual, waiters, kind, controller };
     if (active) {
+      /* Its answer is dropped either way. Left out, one more waited on every poll of a slow first
+         reading, and a browser allows six connections to one address. */
+      if (kind === 'poll' && active.kind === 'poll') active.controller.abort();
       run.waiters.push(...active.waiters);
       active.waiters = [];
     }

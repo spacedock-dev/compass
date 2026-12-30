@@ -413,7 +413,7 @@ const reactReady = (page) =>
   page.waitForFunction(
     () =>
       globalThis.document.querySelector('nav[aria-label="Primary"]') &&
-      !/Waiting for the first board|first payload has not arrived/.test(
+      !/reading your sessions|Waiting for the first board|first payload has not arrived/i.test(
         globalThis.document.body.innerText,
       ),
   );

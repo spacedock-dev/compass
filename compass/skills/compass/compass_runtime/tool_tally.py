@@ -442,6 +442,49 @@ class _ToolReportTally:
             "first_at": min(previous["first_at"], at) if previous else at,
         }
 
+    def _launch_result(self, call_id: str, stream: str) -> tuple[_Result | None, str]:
+        """The result a launch is judged by, its own stream's, and that result's text."""
+        found = self.results.get(tool_entries._launch_record_id(call_id, stream or "parent"))  # noqa: SLF001
+        return found, check_results._tool_result_text(found.block) if found is not None else ""  # noqa: SLF001
+
+    def _add_shell_launch(
+        self,
+        call: shell_calls._ShellLaunch,
+        at: float,
+        call_id: str,
+        tool_input: dict[str, Any],
+        worker: str,
+        stream: str,
+    ) -> bool:
+        """Count and list what a Bash call that ran sent to the background, or say it sent nothing.
+
+        The one launch rule, for the whole record and for `_LaunchTally`.
+        """
+        found, text = self._launch_result(call_id, stream)
+        never_ran = (
+            found is not None
+            and found.block.get("is_error") is True
+            and not self._exited(found, text)
+        )
+        if never_ran or call.unbalanced or not (count := call.launches()):
+            return False
+        self.scan["background"] += count
+        if self.edges.launches:
+            # Paired with its completion from Claude Code's own notifications, which no other
+            # harness writes: elsewhere a launch is counted and never listed as unpaired work.
+            self._add_launch(
+                at,
+                call_id,
+                "Bash",
+                count,
+                worker,
+                stream,
+                explicit_background=tool_input.get("run_in_background") is True,
+                # Claude Code gives a call it watches a task id, however it got moved.
+                unwatched=not (call.all_background or _has_task_id(found)),
+            )
+        return True
+
     def _add_shell(
         self,
         at: float,
@@ -454,11 +497,7 @@ class _ToolReportTally:
         found = self.results.get(call_id)
         result = found.block if found is not None else None
         text = check_results._tool_result_text(result) if result is not None else ""  # noqa: SLF001
-        launch_found = self.results.get(tool_entries._launch_record_id(call_id, stream or "parent"))  # noqa: SLF001
-        launch_result = launch_found.block if launch_found is not None else None
-        launch_text = (
-            check_results._tool_result_text(launch_result) if launch_result is not None else ""  # noqa: SLF001
-        )
+        launch_found, launch_text = self._launch_result(call_id, stream)
         launch_call = shell_calls._ShellCall(  # noqa: SLF001
             at,
             cwd,
@@ -466,30 +505,10 @@ class _ToolReportTally:
             moved=self.edges.launches and bool(_MOVED_TO_BACKGROUND_RE.match(launch_text)),
             declared=self.declared,
         )
-        launched = not (
-            launch_result is not None
-            and launch_result.get("is_error") is True
-            and not self._exited(launch_found, launch_text)
-        )
-        if launched and not launch_call.unbalanced and (count := launch_call.launches()):
-            self.scan["background"] += count
+        if self._add_shell_launch(launch_call, at, call_id, tool_input, worker, stream):
             tests, polls = launch_call.background_checks()
             self._background_tests += tests
             self._background_polls.extend(polls)
-            if self.edges.launches:
-                # Paired with its completion from Claude Code's own notifications, which no other
-                # harness writes: elsewhere a launch is counted and never listed as unpaired work.
-                self._add_launch(
-                    at,
-                    call_id,
-                    "Bash",
-                    count,
-                    worker,
-                    stream,
-                    explicit_background=tool_input.get("run_in_background") is True,
-                    # Claude Code gives a call it watches a task id, however it got moved.
-                    unwatched=not (launch_call.all_background or _has_task_id(launch_found)),
-                )
         if result is not None and result.get("is_error") is True and not self._exited(found, text):
             # V3: the call never ran, so it is no run and supersedes nothing.
             self.scan["not_run"] += 1
@@ -1602,3 +1621,42 @@ def _press(tally: _ToolReportTally) -> tool_entries.PressChecks:
         tally.passing_calls(),
         tally.shared_calls(),
     )
+
+
+class _LaunchTally(_ToolReportTally):
+    """The background launches alone, by the same rule as the whole record.
+
+    Its runs, writes, commands and their counts stay empty because nothing looked, never because
+    there were none: read only the launches from it. The board needs just those for every session it
+    shows, and building the whole record for them was over nine tenths of its first reading
+    (265 s for 149 sessions, measured 2026-12-30).
+    """
+
+    def add(
+        self,
+        at: float,
+        cwd: str,
+        call_id: str,
+        name: str,
+        tool_input: dict[str, Any],
+        worker: str = "",
+    ) -> None:
+        if name in {"Bash", "Agent", "Task", "Monitor"}:
+            super().add(at, cwd, call_id, name, tool_input, worker)
+
+    def _add_pull_request(self, at: float, call_id: str, worker: str) -> None:
+        pass
+
+    def _add_shell(
+        self,
+        at: float,
+        cwd: str,  # noqa: ARG002 - the whole record's signature
+        call_id: str,
+        tool_input: dict[str, Any],
+        worker: str,
+        stream: str,
+    ) -> None:
+        _found, text = self._launch_result(call_id, stream)
+        moved = self.edges.launches and bool(_MOVED_TO_BACKGROUND_RE.match(text))
+        call = shell_calls._ShellLaunch(tool_input, moved=moved)  # noqa: SLF001
+        self._add_shell_launch(call, at, call_id, tool_input, worker, stream)

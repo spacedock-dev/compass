@@ -277,7 +277,9 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Decisions | Keeps current label | Recorded project decisions | Current state | The decisions tab slug stays |
 | Usage and alerts | Console | Project capacity and alerts | Read-only terminal | The console tab slug stays. The terminal moves to technical details |
 | Session data not published. | Keeps current label | The session collection is missing | A measured zero | Used after a board arrives without session data |
-| Waiting for the first board. | Keeps current label | Initial board read | A measured zero | Used before the first board arrives |
+| Waiting for the first board. | Keeps current label | Initial board read | A measured zero | Used after the first read failed, until a board arrives |
+| Compass is reading your sessions. The first time after a start can take a minute. | The first payload has not arrived yet. / Waiting for the first board. | Initial board read, still running | A read that failed, or a measured zero | Used on every page before the first board, while nothing has failed |
+| Reading your sessions | Waiting for the first board. | Initial board read, still running | A read that failed, or a measured zero | Header status, where only a short label fits |
 | ● Needs you · | Keeps current label | Published request or block on the open session | The Needs you navigation destination | Browser tab title prefix |
 | Title not published | Keeps current label | Missing or identifier-only session title | A session ID or a command-only opening | Session heading, breadcrumb and browser tab title |
 | No name: the session opened with a command | Keeps current label | The opening prompt was a harness command | A missing published title | Session heading, breadcrumb and browser tab title |
@@ -915,7 +917,7 @@ The [DRC-5500 follow-up](#drc-5500-owner-follow-up-ruling-2026-11-22) closes the
 >
 > **Header pill.** The header pill and the Working now card count sessions in the Working state.
 > * At zero: "Nothing working right now".
-> * Before data: "Waiting for the first board."
+> * Before data: "Waiting for the first board." (Since 2026-12-30 the pill says "Reading your sessions" while the first read runs. These words stay for a first read that failed.)
 >
 > **Open.** The offered rename of the Needs you nav item stays open. (Closed later by the DRC-5500 follow-up ruling: it keeps the name Needs you.)
 

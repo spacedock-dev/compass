@@ -2,24 +2,32 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
 import json
 import unittest
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 from compass_runtime import (
+    check_results,
     claude_checks,
+    compass_turns,
+    declared_scripts,
     harness_prompts,
     levels,
     live_estimate,
     press_checks,
     reading_ledger,
     semantic_facts,
+    shell_calls,
+    tool_entries,
 )
+from compass_runtime.redaction import words as redaction_words
 from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import START, ClaudeChecksTestCase
@@ -31,8 +39,127 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
     def launches(self) -> list[dict[str, Any]]:
         return [row for row in self.read()[0] if row["kind"] == "background_launch"]
 
+    def launch_facts(self) -> list[Any]:
+        """Everything the reader's launch counts and times are worked out from."""
+        config, path = self.config, str(self.path)
+        tally = press_checks._delegated_tally(
+            config, path, claude_checks._subagent_transcripts(path)
+        )
+        answers = {
+            call: tally.results.get(tool_entries._launch_record_id(call, "parent"))
+            for call in tally.launches
+        }
+        return [
+            list(tally.launches.items()),
+            tally.unwatched_calls,
+            tally.explicit_background_calls,
+            {call: found and found.block.get("is_error") for call, found in answers.items()},
+            tally.reads_from,
+            tally.parent_failed,
+            tally.last_turn_floor,
+        ]
+
+    def assert_the_full_record_agrees(self) -> list[Any]:
+        """The launches-only read and the whole record must give the same launches."""
+
+        def whole(build: Any) -> Any:
+            return lambda *args, **named: build(*args, **{**named, "launches_only": False})
+
+        quick = self.launch_facts()
+        with (
+            mock.patch.object(
+                claude_checks, "_live_check_scan", whole(claude_checks._live_check_scan)
+            ),
+            mock.patch.object(
+                claude_checks, "_tally_from_scan", whole(claude_checks._tally_from_scan)
+            ),
+        ):
+            self.assertEqual(self.launch_facts(), quick)
+        return quick
+
+    def read(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        # So every launch shape a test here writes is also read the quick way.
+        found = super().read()
+        self.assert_the_full_record_agrees()
+        return found
+
+    def test_a_reader_gets_the_same_launches_without_the_whole_record_being_built(self) -> None:
+        moved = "Command running in background with ID: b7."
+        for command, output, extra in (
+            ("worker &", "", {}),
+            ("a & b & wait", "", {}),
+            ("(mypy a.py) & (mypy b.py) & wait", "", {}),
+            ("bash -c 'a & b'", "", {}),
+            # Starts background work with no `&` written in it.
+            ("bash -c $'sleep 5 \\x26'", "", {}),
+            ("nohup worker &", "", {}),
+            ("nohup worker", "", {}),
+            ("a && b", "", {}),
+            ("echo 'a & b'", "", {}),
+            ("echo 'unclosed &", "", {}),
+            ("echo 'unclosed", "", {"run_in_background": True}),
+            ("worker", "", {"run_in_background": True}),
+            ("worker", moved, {}),
+            ("c & d", moved, {}),
+            ("pytest & ", "1 passed", {"is_error": True}),
+        ):
+            self.session.bash(command, output, **extra)
+        never_ran = self.session.call("Bash", {"command": "worker &"})
+        self.session.result(never_ran, "Permission denied by user", is_error=True)
+        self.session.call("Bash", {"command": "still-running &"})
+        for tool in ("Agent", "Task", "Monitor"):
+            self.session.call(tool, {"run_in_background": True, "name": "reviewer"})
+            self.session.call(tool, {"name": "waited-for"})
+        refused = self.session.call("Agent", {"run_in_background": True})
+        self.session.result(refused, "no", is_error=True)
+        self.session.write("src/app.py")
+        self.background("b8")
+        self.stop("b8", is_error=False, text="Successfully stopped task: b8 (server)")
+        self.session.save(self.path)
+
+        launches = dict(self.assert_the_full_record_agrees()[0])
+        self.assertEqual(15, len(launches))
+        self.assertEqual(17, sum(row["count"] for row in launches.values()))
+        self.assertEqual(1, sum(row["completed_at"] is not None for row in launches.values()))
+
+    def test_a_reader_is_not_kept_waiting_for_work_the_launches_do_not_need(self) -> None:
+        self.session.prompt("Fix the parser")
+        self.session.bash("pytest tests & ", "1 passed")
+        self.session.bash("API_TOKEN=hunter2hunter2 pytest", "2 passed")
+        self.session.write("src/app.py")
+        self.session.save(self.path)
+        unneeded: tuple[tuple[Any, str], ...] = (
+            (declared_scripts, "_declared_scripts"),
+            (check_results, "_redacted"),
+            (check_results, "_call_tail"),
+            (redaction_words, "masked_values"),
+            (shell_calls, "_ShellCall"),
+            (claude_checks, "_last_person_at"),
+            (claude_checks, "_claude_helpers"),
+            (compass_turns, "launcher_calls"),
+        )
+
+        def calls(read: Any) -> dict[str, int]:
+            with contextlib.ExitStack() as stack:
+                seen = {
+                    name: stack.enter_context(
+                        mock.patch.object(module, name, wraps=getattr(module, name))
+                    )
+                    for module, name in unneeded
+                }
+                read()
+                return {name: spy.call_count for name, spy in seen.items()}
+
+        # The whole record needs each of them, so a count of none below means it was skipped.
+        self.assertNotIn(0, calls(super().read).values())
+        self.assertEqual({name: 0 for _module, name in unneeded}, calls(self.published))
+
     def summary(self) -> dict[str, Any]:
         self.session.save(self.path)
+        self.assert_the_full_record_agrees()
+        return self.published()
+
+    def published(self) -> dict[str, Any]:
         return press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
         )

@@ -2,6 +2,8 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BOARD, mountShell } from './testing';
 
+const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
+
 async function open(fragment: string, data: unknown = BOARD) {
   const page = mountShell({ hash: fragment, data });
   await page.settle();
@@ -50,7 +52,7 @@ describe('every top-level view is drawn by its own screen', () => {
 });
 
 describe('an absent source is stated as absent', () => {
-  it('says the first payload has not arrived, on every route, before one has', () => {
+  it('says Compass is reading the sessions, on every route, before one has', () => {
     // Read straight after mounting, before the boot read has answered either way.
     for (const fragment of [
       '#n=sessions',
@@ -58,7 +60,7 @@ describe('an absent source is stated as absent', () => {
       '#n=session:alpha%2Fapp:claude:shared-sid',
     ]) {
       const page = mountShell({ hash: fragment, data: BOARD });
-      expect(screen.getByText('The first payload has not arrived yet.')).toBeInTheDocument();
+      expect(screen.getByText(READING)).toBeInTheDocument();
       expect(document.body.textContent).not.toContain('Not present in the current payload');
       expect(document.body.textContent).not.toContain('This session is not in the current payload');
       page.unmount();
@@ -71,6 +73,30 @@ describe('an absent source is stated as absent', () => {
       await page.shell.runtime.refresh();
     });
     expect(screen.getByText('No data has been received in this tab.')).toBeInTheDocument();
+  });
+
+  it('stops saying Compass is reading once the first read has failed', async () => {
+    for (const [fragment, words] of [
+      ['#n=sessions', 'No data has been received in this tab.'],
+      ['#n=attention', 'No data has been received in this tab.'],
+      ['#n=intent', 'Waiting for the first board.'],
+      ['#n=project:alpha%2Fapp', 'The first payload has not arrived yet.'],
+      ['#n=session:alpha%2Fapp:claude:shared-sid', 'The first payload has not arrived yet.'],
+    ] as const) {
+      const page = mountShell({ hash: fragment, data: null });
+      expect(screen.getByText(READING)).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Working sessions' }).textContent).toBe(
+        'Reading your sessions',
+      );
+      await page.settle();
+      expect(document.body.textContent).not.toMatch(/reading your sessions/i);
+      const view = document.querySelector('[data-next-view-body]') as HTMLElement;
+      expect(within(view).getByText(words)).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Working sessions' }).textContent).toBe(
+        'Waiting for the first board.',
+      );
+      page.unmount();
+    }
   });
 
   it('says a board with no session collection published none, rather than that a project is missing from it', async () => {

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { mountSessions, type AnswerScript } from './testing';
 import { answerNotesFor } from './heldState';
 
+const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
+
 const NOW = 5000;
 const ASK = {
   id: 'ask-1',
@@ -538,9 +540,9 @@ describe('answering a held request', () => {
 });
 
 describe('a session that is not in the payload', () => {
-  it('says the board has not arrived before the first payload, and never "not in the payload"', async () => {
+  it('says Compass is reading the sessions before the first payload, and never "not in the payload"', async () => {
     const page = mountSessions({ hash: ROUTE, data: board([ONE]), strict: false });
-    expect(screen.getByText('The first payload has not arrived yet.')).toBeInTheDocument();
+    expect(screen.getByText(READING)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('not in the current payload');
     await page.settle();
   });

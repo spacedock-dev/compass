@@ -289,6 +289,7 @@ describe('the header counts come from the displayed board', () => {
 
   it('claims no Working count or badge before a board, or without a published collection', async () => {
     const unread = mountShell({});
+    expect(working().textContent).toBe('Reading your sessions');
     await unread.settle();
     expect(working().textContent).toBe('Waiting for the first board.');
     expect(working().querySelector('[aria-hidden="true"]')).toBeNull();

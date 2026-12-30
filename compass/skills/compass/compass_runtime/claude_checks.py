@@ -211,8 +211,13 @@ def _live_check_scan(
     child_paths: Sequence[str] | None = None,
     goal_texts: Iterable[str] = (),
     remotes: git_status.StampCache | None = None,
+    launches_only: bool = False,
 ) -> _CheckScan:
-    """Parent-first actual bytes; metadata sorts children without spending B."""
+    """Parent-first actual bytes; metadata sorts children without spending B.
+
+    `launches_only` leaves out the project's declared scripts, which take git reads and which only
+    a check is judged by.
+    """
     budget = _scan_budget(config, max_bytes)
     parent_read = runtime_io.scan_reverse_lines(config, transcript_path, budget)
     parent = _scan_records(parent_read)
@@ -283,7 +288,11 @@ def _live_check_scan(
         budget,
         tuple(source_reads),
         began_in,
-        declared_scripts._declared_scripts(config, transcript_path, began_in, parent, children),  # noqa: SLF001
+        None
+        if launches_only
+        else declared_scripts._declared_scripts(  # noqa: SLF001
+            config, transcript_path, began_in, parent, children
+        ),
         shell_calls._CiBinding(config, transcript_path, goal_texts, remotes),  # noqa: SLF001
         tuple(child_ids),
     )
@@ -608,6 +617,7 @@ def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     ci_binding: shell_calls._CiBinding | None = None,
     compass_calls: frozenset[str] = frozenset(),
     helpers: Iterable[dict[str, Any]] = (),
+    launches_only: bool = False,
 ) -> tool_tally._ToolReportTally:
     """One tally over a parent's calls and its subagents', in call time order.
 
@@ -622,13 +632,15 @@ def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     dropped, since dropping calls would drop an older failure too. A named
     unavailable child makes every held pass incomplete without inventing a
     timestamp. A measured failure remains a failure.
+
+    `launches_only` lists the background launches and nothing else (`_LaunchTally`).
     """
-    tally = tool_tally._ToolReportTally(  # noqa: SLF001
-        _merged_check_results(parent, subagents), session_dir, declared, ci_binding
-    )
+    kind = tool_tally._LaunchTally if launches_only else tool_tally._ToolReportTally  # noqa: SLF001
+    tally = kind(_merged_check_results(parent, subagents), session_dir, declared, ci_binding)
     tally.compass_calls = compass_calls
     tally.reads_from = reads_from
-    tally.scan["last_user_at"] = _last_person_at(parent)
+    if not launches_only:
+        tally.scan["last_user_at"] = _last_person_at(parent)
     tally.named_unread = named_unread
     tally.parent_failed = parent_failed
     tally.orphan_unread = orphan_unread
@@ -773,7 +785,9 @@ def _compass_launcher_calls(scan: _CheckScan) -> frozenset[str]:
     )
 
 
-def _tally_from_scan(scan: _CheckScan) -> tool_tally._ToolReportTally:
+def _tally_from_scan(
+    scan: _CheckScan, *, launches_only: bool = False
+) -> tool_tally._ToolReportTally:
     return _tally_of(
         scan.parent,
         scan.children,
@@ -785,8 +799,9 @@ def _tally_from_scan(scan: _CheckScan) -> tool_tally._ToolReportTally:
         session_dir=scan.session_dir,
         declared=scan.declared,
         ci_binding=scan.ci_binding,
-        compass_calls=_compass_launcher_calls(scan),
-        helpers=_claude_helpers(scan),
+        compass_calls=frozenset() if launches_only else _compass_launcher_calls(scan),
+        helpers=() if launches_only else _claude_helpers(scan),
+        launches_only=launches_only,
     )
 
 

@@ -115,6 +115,35 @@ describe('request identity and waiters', () => {
     expect(second.done).toBe(true);
   });
 
+  it('never leaves a second poll waiting beside the first while a long first reading runs', async () => {
+    const h = harness();
+    const polls = [1, 2, 3, 4, 5, 6].map(() => track(h.controller.poll()));
+    expect(h.fetches.map(({ signal }) => signal.aborted)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    for (const { answer } of h.fetches.slice(0, -1)) answer.resolve({ kind: 'aborted' });
+    await h.settleAll();
+    expect(h.events).toEqual([]);
+    h.fetches.at(-1)?.answer.resolve(ok(6));
+    await h.settleAll();
+    expect(h.events).toEqual(['accepted:6@', 'paint:background:data']);
+    expect(polls.every(({ done }) => done)).toBe(true);
+  });
+
+  it("leaves a reader's own refresh and a wake to run out when a poll supersedes them", () => {
+    const h = harness();
+    void h.controller.refresh({ manual: true });
+    void h.controller.poll();
+    h.controller.wake('5.1');
+    void h.controller.poll();
+    expect(h.fetches.map(({ signal }) => signal.aborted)).toEqual([false, false, false, false]);
+  });
+
   it('makes an awaited post-save refresh wait for a fetch that started after the call', async () => {
     const h = harness();
     void h.controller.poll();
