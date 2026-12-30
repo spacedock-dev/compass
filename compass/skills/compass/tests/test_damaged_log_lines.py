@@ -34,6 +34,16 @@ WORDS = (
 )
 NESTED = "{" + WORDS + ',"deep":' + "[" * DEPTH + "]" * DEPTH + "}"
 CUT_OFF = "{" + WORDS + ',"deep":['
+# Cut off too, because a reader that replaces what is not text would find the rest of it whole.
+NOT_TEXT = ("{" + WORDS + ',"n":"').encode() + b"bad-\xff"
+# Python converts no number longer than 4,300 digits.
+LONG_NUMBER = "{" + WORDS + ',"n":' + "7" * 5_000 + "}"
+DAMAGE = {
+    "nested": NESTED.encode(),
+    "cut off": CUT_OFF.encode(),
+    "not text": NOT_TEXT,
+    "long number": LONG_NUMBER.encode(),
+}
 
 
 def said(role: str, content: Any, *, age: float = 60, **extra: Any) -> dict[str, Any]:
@@ -152,14 +162,14 @@ READERS: dict[str, tuple[Read, tuple[dict[str, Any], ...], str, Any]] = {
 
 @mock.patch.object(json, "loads", refuse_deep)
 class OneDamagedLineTest(unittest.TestCase):
-    def test_a_reader_still_gets_the_rest_of_a_log_with_one_line_nested_too_deeply(self) -> None:
+    def test_a_reader_still_gets_the_rest_of_a_log_with_one_damaged_line(self) -> None:
         for what, (read, rows, where, expected) in READERS.items():
-            for kind, damaged in (("nested", NESTED), ("cut off", CUT_OFF)):
+            for kind, damaged in DAMAGE.items():
                 with self.subTest(what, line=kind), tempfile.TemporaryDirectory() as tmp:
-                    lines = [json.dumps(row) for row in rows]
+                    lines = [json.dumps(row).encode() for row in rows]
                     lines.insert(0 if where == "first" else len(lines), damaged)
                     path = os.path.join(tmp, "log.jsonl")
-                    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    Path(path).write_bytes(b"\n".join(lines) + b"\n")
                     # Wide enough that the head readers meet the whole damaged line.
                     config, state = make_runtime(
                         claude_agent_scan_bytes=1_000_000,
@@ -205,11 +215,12 @@ class TheBoardWithADamagedLogTest(RuntimeTestCase):
         whole = {DAMAGED[:8]: 3, HEALTHY[:8]: 0}
         self.assertEqual(whole, self.listed())
         for name in ("helper", "session", "teammate", "teammate's helper"):
-            with self.subTest(damaged=name):
-                before = self.logs[name].read_text(encoding="utf-8")
-                self.logs[name].write_text(before + NESTED + "\n", encoding="utf-8")
-                self.assertEqual(whole, self.listed())
-                self.logs[name].write_text(before, encoding="utf-8")
+            for kind, damaged in DAMAGE.items():
+                with self.subTest(damaged=name, line=kind):
+                    before = self.logs[name].read_bytes()
+                    self.logs[name].write_bytes(before + damaged + b"\n")
+                    self.assertEqual(whole, self.listed())
+                    self.logs[name].write_bytes(before)
 
     def test_a_reader_still_sees_every_session_beside_a_damaged_team_or_task_file(self) -> None:
         for path in (
