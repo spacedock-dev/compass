@@ -1382,6 +1382,9 @@ class WaitDetailTest(unittest.TestCase):
         def reread_git(self, harness: str, sid: str) -> None:
             del harness, sid
 
+        def read_restored_end(self, *_: object) -> None:
+            return
+
         def git_for(self, harness: str, sid: str) -> None:
             """Never probed: this stub has no repository behind it."""
             del harness, sid
@@ -1530,6 +1533,9 @@ class StateDisputeTest(unittest.TestCase):
 
         def reread_git(self, harness: str, sid: str) -> None:
             del harness, sid
+
+        def read_restored_end(self, *_: object) -> None:
+            return
 
         def git_for(self, harness: str, sid: str) -> None:
             """Never probed: this stub has no repository behind it."""
@@ -1847,6 +1853,9 @@ class _NoCommandReports:
 
     def reread_git(self, harness: str, sid: str) -> None:
         del harness, sid
+
+    def read_restored_end(self, *_: object) -> None:
+        return
 
 
 class ApplicationOverlayTest(support.RuntimeTestCase):

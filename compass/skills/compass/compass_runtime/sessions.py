@@ -39,6 +39,12 @@ def capture_folders(*, enabled: bool) -> Iterator[CapturedFolders]:
         _collected_folders.reset(token)
 
 
+def collected_folder(session: Session) -> str:
+    """The working folder kept for this row, or `""` when no capture is open or none was found."""
+    held = (_collected_folders.get() or {}).get(id(session))
+    return held[1] if held else ""
+
+
 # Each collected row's folders holding files it or its subagents wrote, newest first.
 type CapturedEdits = dict[int, tuple[Session, tuple[str, ...]]]
 

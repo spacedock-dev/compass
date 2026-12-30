@@ -267,7 +267,7 @@ class Observation:
         # than a whole-file snapshot of `_ended`, because memory starts empty on
         # every run and a snapshot would erase the very ends the store exists to
         # carry across the restart.
-        self._end_ops: deque[tuple[str, SessionKey, float]] = deque()
+        self._end_ops: deque[tuple[str, SessionKey, float, str]] = deque()
         self._end_flushing = False
         # The session keys with a probe in flight, on `quota`'s per-vendor
         # pattern (`usage_fetch_inflight`, discarded in its own `finally`) and on
@@ -288,6 +288,11 @@ class Observation:
         # The re-reads in flight, apart from `_git_inflight` so that reading an old row again
         # can never make the probe refuse a session that has just ended.
         self._git_rereads: set[SessionKey] = set()
+        # What happened to a session while its probe ran: the folder of a newer end, or None once
+        # it went back to work. Only ever a key of `_git_inflight`, and taken when the probe lands.
+        self._git_overtaken: dict[SessionKey, str | None] = {}
+        # The ends an earlier run stored whose folder this run has already tried to read.
+        self._git_restored: set[SessionKey] = set()
         # (harness, sid) -> the terminal a raise would name. Held beside `_git`
         # but NOT bounded the same way (see `_focus_at`), and not in the overlay
         # ledger either: an overlay is a display claim that lapses, while a pane
@@ -479,7 +484,7 @@ class Observation:
             # session, and the working and needs-input edges fire per turn, on
             # a transcript the collection's own guard already reads.
             if self._lift_ended(key, event, overlay) or runtime_events.reopens_session(event):
-                self._end_ops.append(("lift", key, 0.0))
+                self._end_ops.append(("lift", key, 0.0, ""))
             self._mark_parent(key, event, now)
             self._mark_focus(key, event)
             self._dirty[event.harness] = self._dirty.get(event.harness, 0) + 1
@@ -515,7 +520,7 @@ class Observation:
                 # would, and this session would then be unprobeable for the life
                 # of the process.
                 with self._lock:
-                    self._git_inflight.discard(key)
+                    self._release_git(key)
                     self._bump("git.failed")
         return "accepted"
 
@@ -538,7 +543,7 @@ class Observation:
             # Only what memory accepted. Writing a refused end would have
             # the next collection restore from disk what the cap just
             # refused: the counter would say refused, the row ended.
-            self._end_ops.append(("record", key, self._ended[key]))
+            self._end_ops.append(("record", key, self._ended[key], ""))
         # The session is over, so the pane it ran in is nobody's target.
         # Retired here rather than in `_mark_finished`, which is where
         # the git reading goes: that method pops on a WORKING overlay,
@@ -553,8 +558,11 @@ class Observation:
         # exactly the case being refused. `_claim_git` is last in the
         # conjunction because it has an effect, so the two flag checks
         # have to be what short-circuits it away.
-        if self.config.git_probe_enabled and event.cwd and self._claim_git(key):
-            return event.cwd
+        if self.config.git_probe_enabled and event.cwd:
+            if self._claim_git(key):
+                return event.cwd
+            if key in self._git_inflight:
+                self._git_overtaken[key] = event.cwd
         return None
 
     def _remember(self, key: SessionKey, overlay: runtime_events.Overlay) -> None:
@@ -611,6 +619,8 @@ class Observation:
             # lapses and the reading would outlive it — so the retirement has to
             # happen where the mark's does rather than only at render time.
             self._git.pop(key, None)
+            if key in self._git_inflight:
+                self._git_overtaken[key] = None
             return
         if overlay.kind != runtime_events.OVERLAY_IDLE:
             return
@@ -709,8 +719,17 @@ class Observation:
                     if not self._end_ops:
                         self._end_flushing = False
                         return
-                    op, key, at = self._end_ops.popleft()
-                if op == "record":
+                    op, key, at, left = self._end_ops.popleft()
+                if op == "left":
+                    runtime_ends.note_left(
+                        self.config,
+                        harness=key[0],
+                        sid=key[1],
+                        at=at,
+                        left=left,
+                        diagnostic_sink=self.diagnostic_sink,
+                    )
+                elif op == "record":
                     runtime_ends.record(
                         self.config,
                         harness=key[0],
@@ -849,40 +868,141 @@ class Observation:
         self._git_inflight.add(key)
         return True
 
-    def _probe_and_mark(self, key: SessionKey, cwd: str) -> None:
-        """Run one probe off-thread, then take the lock only to record two scalars.
+    def _release_git(self, key: SessionKey) -> None:
+        """Give a probe slot back, with whatever overtook that probe. Caller must hold `_lock`."""
+        self._git_inflight.discard(key)
+        self._git_overtaken.pop(key, None)
+
+    def _probe_and_mark(self, key: SessionKey, cwd: str, *, stored_at: float = 0.0) -> None:
+        """Read an ended session's folder off-thread, and record the answer for its newest end.
+
+        A read answers for the moment it began, so the newest end wins:
+
+        - A clean one that began before a newer end is asked again, in that end's folder. One that
+          saw work stands, since a listed checkout is read again anyway.
+        - One that began before the session went back to work is dropped.
+        - A clean one that took long enough for a board to be drawn without it is asked once
+          more. Nothing reads a clean ending again, so a file written while `git` was still
+          walking the folder would otherwise never be told.
+
+        Each of these is decided in the lock hold that records the answer or gives the slot back,
+        so an end that arrives later claims a probe of its own. `stored_at` is the time of an end
+        an earlier run stored.
+        """
+        claimed, asked_again = True, False
+        try:
+            while claimed:
+                began = self.monotonic()
+                result = self._read_folder(cwd)
+                late = self.monotonic() - began > self.config.event_coalesce_sec
+                clean = result is not None and not result.dirty
+                with self._lock:
+                    if key in self._git_overtaken:
+                        newer = self._git_overtaken.pop(key)
+                        if newer is not None and (result is None or clean):
+                            cwd, asked_again = newer, False
+                            continue
+                        if newer is None:
+                            result = None
+                    elif clean and late and not asked_again:
+                        asked_again = True
+                        continue
+                    if result is not None:
+                        self._mark_git(key, result)
+                        self._note_left(key, result, stored_at)
+                    self._release_git(key)
+                    claimed = False
+        finally:
+            # For `quota`'s reason at `usage_fetch_inflight`: a probe that raised must not leave
+            # the key claimed, or the raise disables the feature for that session. Not once the
+            # slot is given back, because a newer end may hold it by now.
+            if claimed:
+                with self._lock:
+                    self._release_git(key)
+        self._flush_end_ops()
+
+    def _read_folder(self, cwd: str) -> runtime_git.GitStatus | None:
+        """One dated reading, or None.
 
         The catch is blind for the reason `quota` gives at its own boundary: this
         runs on a thread nobody joins, so an escaping exception would be printed by
         the interpreter and lost. No reading is worth a diagnostic either, because
         anything git raises here can carry a path in its text.
         """
+        started, before = self.clock(), runtime_git.checkout_of(cwd)
         try:
-            started, before = self.clock(), runtime_git.checkout_of(cwd)
-            try:
-                result = self._git_prober(cwd)
-            except Exception:  # noqa: BLE001 — a raising probe must not kill its own thread
-                with self._lock:
-                    self._bump("git.failed")
-                return
-            if result is None:
-                return
-            checkout = runtime_git.checkout_of(cwd)
-            result = dataclasses.replace(
-                result,
-                read_at=started,
-                tried_at=started,
-                checkout=checkout if checkout == before else None,
-            )
+            result = self._git_prober(cwd)
+        except Exception:  # noqa: BLE001 — a raising probe must not kill its own thread
             with self._lock:
-                self._mark_git(key, result)
-        finally:
-            # In a `finally` rather than beside each return, for `quota`'s reason
-            # at `usage_fetch_inflight`: a probe that raised must not leave the
-            # key claimed, or the raise disables the feature for that session
-            # rather than costing it one reading.
+                self._bump("git.failed")
+            return None
+        if result is None:
+            return None
+        checkout = runtime_git.checkout_of(cwd)
+        return dataclasses.replace(
+            result,
+            read_at=started,
+            tried_at=started,
+            checkout=checkout if checkout == before else None,
+        )
+
+    def _note_left(self, key: SessionKey, result: runtime_git.GitStatus, stored_at: float) -> None:
+        """Queue what this end's folder held, for the run after a restart. Under `_lock`."""
+        at = self._ended.get(key, stored_at)
+        left = runtime_git.checkout_digest(result.checkout) if result.dirty else runtime_ends.CLEAN
+        if at and left:
+            self._end_ops.append(("left", key, at, left))
+
+    def read_restored_end(self, harness: str, sid: str, at: float, cwd: str) -> None:
+        """Read the folder of a session whose end an earlier run stored, once for each run.
+
+        Readings live in this process, so after a restart nothing else would say what the session
+        left. `cwd` is the row's own folder, because the store keeps no path. Few run at once: a
+        restart brings back a whole day of ends together. The rest wait for a later collection.
+        """
+        key = (harness, sid)
+        with self._lock:
+            if (
+                not self.config.git_probe_enabled
+                or key in self._ended
+                or key in self._git
+                or key in self._git_restored
+                or key in self._git_inflight
+                or len(self._git_inflight) >= self.config.git_reread_max_inflight
+            ):
+                return
+            self._git_restored.add(key)
+            self._git_inflight.add(key)
+        try:
+            self._spawn(lambda: self._read_restored(key, at, cwd))
+        except RuntimeError:
             with self._lock:
-                self._git_inflight.discard(key)
+                self._release_git(key)
+                self._bump("git.failed")
+
+    def _read_restored(self, key: SessionKey, at: float, cwd: str) -> None:
+        """Skip an end that read clean, whose folder holds other people's changes by now.
+
+        Skip too where the work was left in another checkout: a session can move to one after it
+        starts, and this folder's changes are not that session's.
+        """
+        left = next(
+            (
+                entry.get("left")
+                for entry in runtime_ends.load(self.config)
+                if (entry["harness"], entry["sid"]) == key
+            ),
+            None,
+        )
+        if left is None or left == runtime_git.checkout_digest(runtime_git.checkout_of(cwd)):
+            self._probe_and_mark(key, cwd, stored_at=at)
+            return
+        with self._lock:
+            newer = self._git_overtaken.get(key)
+            if newer is None:
+                self._release_git(key)
+        if newer is not None:
+            self._probe_and_mark(key, newer)
 
     def _mark_git(self, key: SessionKey, result: runtime_git.GitStatus) -> None:
         """Record a reading, refusing rather than evicting at the same cap.
@@ -1205,6 +1325,7 @@ class Observation:
                 del self._finished[key]
             for key in [k for k in self._git if k not in keys and k not in self._overlays]:
                 del self._git[key]
+            self._git_restored &= keys
             # NOT the rule above, and the difference is the point. `session_ended`
             # pops this session's overlays, so straight after an end the key is in
             # neither the collected set nor the ledger — exactly the two

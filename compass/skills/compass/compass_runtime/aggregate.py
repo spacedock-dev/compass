@@ -908,8 +908,11 @@ class Application:
         if passive or self.overlays is None:
             return
         for session in out_sessions:
+            harness, sid = str(session["harness"]), str(session["sid"])
             if session["git_reading"] is not None:
-                self.overlays.reread_git(str(session["harness"]), str(session["sid"]))
+                self.overlays.reread_git(harness, sid)
+            elif session["ended_at"] and (folder := sessions.collected_folder(session)):
+                self.overlays.read_restored_end(harness, sid, session["ended_at"], folder)
 
     def _attach_command_reports(self, out_sessions: list[Session]) -> dict[str, Any]:
         enabled = self.config.irreversible_enabled and self.overlays is not None
@@ -1243,7 +1246,10 @@ class Application:
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
             with (
                 codex.capture_owners() as owners,
-                sessions.capture_folders(enabled=self.config.plan_enabled) as captured,
+                # Also for the folder of an end an earlier run stored, which this one must read.
+                sessions.capture_folders(
+                    enabled=self.config.plan_enabled or self.overlays is not None
+                ) as captured,
                 sessions.capture_edits(enabled=self.config.plan_enabled) as edited,
                 store_coverage.capture(
                     enabled=self.config.plan_enabled,

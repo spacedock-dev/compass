@@ -42,8 +42,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
 from compass_runtime.config import (
     remove_state_file,
@@ -70,12 +71,22 @@ KEY_CAP_CHARS: Final = 200
 _WRITE_LOCK: Final = threading.Lock()
 
 
+# `End.left` for a folder read clean. Any other value is the digest of the checkout that was not.
+CLEAN: Final = "clean"
+_LEFT: Final = re.compile(rf"{CLEAN}|[0-9a-f]{{64}}")
+
+
 class End(TypedDict):
-    """One observed session end: which id, and when the harness said so."""
+    """One observed session end: which id, when the harness said so, and what its folder held.
+
+    `left` is what lets the next run read the folder again without blaming a session that ended
+    clean for files made since. It is absent until the folder is read, and never holds a path.
+    """
 
     harness: str
     sid: str
     at: float
+    left: NotRequired[str]
 
 
 def store_path(config: RuntimeConfig) -> str:
@@ -97,7 +108,11 @@ def _entry(value: Any) -> End | None:
     at = records.norm_epoch(value.get("at"))
     if not harness or not sid or at <= 0:
         return None
-    return {"harness": harness, "sid": sid, "at": at}
+    entry: End = {"harness": harness, "sid": sid, "at": at}
+    left = value.get("left")
+    if isinstance(left, str) and _LEFT.fullmatch(left):
+        entry["left"] = left
+    return entry
 
 
 def _bounded(entries: Iterable[End], limit: int) -> tuple[End, ...]:
@@ -180,6 +195,30 @@ def record(
         return False
     with _WRITE_LOCK:
         return save(config, [*load(config), fresh], diagnostic_sink=diagnostic_sink)
+
+
+def note_left(
+    config: RuntimeConfig,
+    *,
+    harness: str,
+    sid: str,
+    at: float,
+    left: str,
+    diagnostic_sink: Callable[[str], None] = print,
+) -> bool:
+    """Keep what the folder of one stored end held. True when the store changed.
+
+    Only on the end that was read: a newer one has a reading of its own coming.
+    """
+    with _WRITE_LOCK:
+        held = load(config)
+        for entry in held:
+            if (entry["harness"], entry["sid"], entry["at"]) == (harness, sid, at):
+                if entry.get("left") == left:
+                    return False
+                entry["left"] = left
+                return save(config, held, diagnostic_sink=diagnostic_sink)
+        return False
 
 
 def lift(

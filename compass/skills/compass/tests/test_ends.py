@@ -461,6 +461,9 @@ class ColdSource:
     def reread_git(self, harness: str, sid: str) -> None:
         del harness, sid
 
+    def read_restored_end(self, *_: object) -> None:
+        return
+
     def git_for(self, harness: str, sid: str) -> None:
         del harness, sid
 

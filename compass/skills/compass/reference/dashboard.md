@@ -415,7 +415,7 @@ commands rather than every tool call. A waiting question has no card, because th
 already leads with it, and neither does a session under **Ready to wrap up**.
 
 A session that ended with uncommitted work is checked again when Compass refreshes the board or a
-session sends it an event, at most once a minute. Its row names up to three of the changed files
+session sends it an event, at most once a minute, and once after Compass restarts. Its row names up to three of the changed files
 and counts the rest, on this computer only. Each counted change is one line of `git status`, so a new
 folder counts as one. The row says "3 changes" rather than "3 changed files" for that reason. The row leaves the list while the checkout is clean or
 its folder is gone, which says nothing about whether the changes were kept, and returns if

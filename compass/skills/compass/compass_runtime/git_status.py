@@ -50,6 +50,7 @@ are kept for the reader, masked and bounded by `_shown_name`; no other pathname 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
@@ -194,6 +195,11 @@ class GitStatus:
 
     def published(self) -> dict[str, Any]:
         return {"read_at": self.read_at, "state": self.state}
+
+
+def checkout_digest(checkout: Checkout | None) -> str:
+    """A one-way name for a checkout, so a stored end can be matched to it and hold no path."""
+    return hashlib.sha256(os.fsencode(checkout.root)).hexdigest() if checkout else ""
 
 
 def checkout_of(folder: str) -> Checkout | None:

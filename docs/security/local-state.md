@@ -222,11 +222,10 @@ be taken on any of them again. So the coordinator now writes the end through to
 through a temp file and `os.replace`, and a collection reads it back onto a row the running
 coordinator never saw end.
 
-A record holds a harness key, a session id and the harness's own stamp for the end. Nothing else:
-no title, no prompt, no project path, no reason. One record per session id, the later stamp
-winning, and at most 512 of them, the same count the coordinator's own memory refuses new ends
-at, so the file can never restore more than a running board would have held. Nothing sends it
-anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
+A record holds a harness key, a session id, the harness's own stamp for the end and, once its folder
+is read, `clean` or a SHA-256 digest of the checkout path. Nothing else: no title, prompt, readable
+path or reason. One record per session id, the later stamp winning, and at most 512 of them, as in
+the coordinator's memory. Nothing sends it anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
 exactly as it did before this store existed; one malformed entry is dropped on its own without
 discarding the rest.
 

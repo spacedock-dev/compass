@@ -714,13 +714,15 @@ def _side_channel_patch(
     null's job done by false, the failure pattern recorded in DRC-4101.
     """
     stale = bool(finished_at) and session_activity > finished_at + activity_grace_sec
-    # One condition for both, because both describe the same observed stop and
-    # neither is answerable without it.
     fresh = bool(finished_at) and not stale
+    # An end a restart gave back has no stop beside it, and the end is then the moment the
+    # reading answers for.
+    read_for = finished_at or ended_at
+    describes = bool(read_for) and session_activity <= read_for + activity_grace_sec
     patch: dict[str, Any] = {}
     if fresh:
         patch["finished_at"] = finished_at
-    if git is not None and fresh:
+    if git is not None and describes:
         patch["dirty"], patch["changed"] = git
         if git_reading is not None:
             patch["git_reading"] = dict(git_reading)

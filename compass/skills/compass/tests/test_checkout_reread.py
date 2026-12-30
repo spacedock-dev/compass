@@ -49,8 +49,9 @@ def _git(cwd: str, *args: str) -> None:
     )
 
 
-@unittest.skipUnless(GIT, "git is not installed")
-class CheckoutRereadTest(unittest.TestCase):
+class CheckoutCase(unittest.TestCase):
+    """One session in a real linked worktree, on a board that can be started again."""
+
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
@@ -66,14 +67,20 @@ class CheckoutRereadTest(unittest.TestCase):
         _git(self.repo, "worktree", "add", "-q", self.worktree)
 
         self.now = NOW
-        config = support.make_config(state_home=root, state_dir=Path(root))
-        _, state = support.make_runtime()
+        self.config = support.make_config(state_home=root, state_dir=Path(root))
         self.later: list[Callable[[], None]] = []
         self.deferred = False
         self.reads = 0
 
         self.activity = 0.0
         self.title: str | None = None
+        # The folder the session's own log names, for the tests that restart the board.
+        self.folder = ""
+        self.start_board()
+
+    def start_board(self) -> None:
+        """A new process over the same state folder: nothing the last one held in memory."""
+        _, state = support.make_runtime()
 
         def collect(
             _config: Any, _state: Any, _when: float, _window: float, _show_all: bool
@@ -81,10 +88,11 @@ class CheckoutRereadTest(unittest.TestCase):
             row = runtime_sessions.base_session("claude", PREFIX, "proj")
             row["last_activity"] = row["own_activity"] = self.activity
             row["title"] = self.title
+            runtime_sessions.apply_project_identity(self.config, row, self.folder)
             return [row]
 
         self.app = aggregate.Application(
-            config,
+            self.config,
             state,
             (
                 harness_registry.HarnessSpec(
@@ -159,6 +167,9 @@ class CheckoutRereadTest(unittest.TestCase):
         self.board()
         return self.row()
 
+
+@unittest.skipUnless(GIT, "git is not installed")
+class CheckoutRereadTest(CheckoutCase):
     def test_a_reader_sees_which_files_an_ended_session_left(self) -> None:
         self.leave("one.txt")
         self.end_session()
