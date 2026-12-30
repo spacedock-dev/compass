@@ -658,10 +658,7 @@ def analyze_codex_transcript(config: RuntimeConfig, path: str) -> dict[str, Any]
                     and isinstance(block.get("text"), str)
                 ]
                 raw = "\n".join(chunks)
-                bounded = "\n".join(
-                    rows.safe_text(line, sessions.LAST_OUTPUT_CAP_CHARS) for line in raw.split("\n")
-                )[: sessions.LAST_OUTPUT_CAP_CHARS]
-                info["last_output"] = bounded or None
+                info["last_output"] = rows.safe_lines(raw, sessions.LAST_OUTPUT_CAP_CHARS) or None
     info["pending_shell_calls"] = list(pending_shell_calls.values())
     return info
 

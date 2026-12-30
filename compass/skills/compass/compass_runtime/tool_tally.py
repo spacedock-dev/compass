@@ -172,6 +172,7 @@ class _ToolReportTally:
         # The request header values, which the scrub searches for after the rest. Their own bound,
         # so that a run of headers never pushes an older value out.
         self.masked_added = _KeptValues()
+        self.masked_late = _KeptValues()
         self.masked_values_partial = False
         # (time, call id) of every recorded write and fixer run. A pass is aged
         # by one from another call at or after its own time, since recorded
@@ -529,6 +530,7 @@ class _ToolReportTally:
         self.shell_seq += 1
         self.masked_values_partial |= self.masked_values.keep(call.masked_values)
         self.masked_values_partial |= self.masked_added.keep(call.masked_values.added)
+        self.masked_values_partial |= self.masked_late.keep(call.masked_values.late)
         changes = call.changes() and (bool(stream) or call_id not in self.compass_calls)
         # On Codex every call that may change files is dated as a change, fixer or not, since a
         # call's order by start cannot place one that overlapped a pass (`_changed_at`).
@@ -1498,7 +1500,7 @@ class _ToolReportTally:
         return found
 
     def all_masked(self) -> value_scrub.MaskedValues:
-        return value_scrub.MaskedValues(self.masked_values, self.masked_added)
+        return value_scrub.MaskedValues(self.masked_values, self.masked_added, self.masked_late)
 
     def tier3_calls(self) -> frozenset[str]:
         """The call ids that ever held a listed foreground run of a tier 3 command, not only the

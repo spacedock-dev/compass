@@ -739,6 +739,8 @@ class EchoValues(list[str]):
     # Request header values, searched for after the rest. The older search and the cut it decides
     # then run as if these were not here.
     added: frozenset[str] = frozenset()
+    # Those only the last header step knows, in a list searched for apart from both.
+    late: frozenset[str] = frozenset()
 
     def __init__(self, values: list[str], earlier: list[str]) -> None:
         super().__init__(values)
@@ -749,6 +751,7 @@ class EchoValues(list[str]):
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
     values = _base_values(words, results=results)
     values.added = frozenset(HEADERS.values(words).difference(values))
+    values.late = frozenset(HEADERS.late_values(words).difference(values, values.added))
     return values
 
 

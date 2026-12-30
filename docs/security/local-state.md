@@ -941,7 +941,7 @@ but exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base6
 decodes with a colon. Other cues include XML password text, CDATA and attributes,
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
 Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
-`-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
+`-b` or `--cookie` pairs, even after empty pairs, lone cookie values and cookie and header dictionaries.
 Compass also reads a header behind a dash, and a value folded onto the next line
 if it looks like a key. Nested quotes can defeat this. Header names include `X-Api-Key`,
 `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY`, `anthropic-api-key`,
@@ -958,11 +958,11 @@ and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and
 also after a prompt, path or `sudo`.
 The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
-Compass also looks for cues in wide letters and through up to two layers of percent escapes,
+Compass looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
 extend the mask. Never share deeper encodings.
 
-Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
+Compass checks `Authorization` and `Proxy-Authorization` with any scheme or none.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
 or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
 (`"password":`, `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`, `Stripe_Key`).
