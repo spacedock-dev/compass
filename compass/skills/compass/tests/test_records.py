@@ -3603,6 +3603,13 @@ class LongValueScrubTest(unittest.TestCase):
         "flag": (lambda m: "!" * m + "x", lambda m: "z -p" + "!" * m),
     }
 
+    def setUp(self) -> None:
+        # These texts only nearly hold the value, so the scrub's early stop would skip what this
+        # class measures. One other value in the text is enough to run it all.
+        early = mock.patch.object(value_scrub, "_LOOKED_FOR_FIRST", 0)
+        early.start()
+        self.addCleanup(early.stop)
+
     def steps(self, shape: str, m: int) -> int:
         value, text = (build(m) for build in self.SHAPES[shape])
         built: list[Any] = []
