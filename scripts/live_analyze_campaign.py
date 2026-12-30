@@ -9,14 +9,20 @@ instrumentation is not a process/network trace or a pristine-main walkthrough.
 # ruff: noqa: INP001 - operator scripts intentionally have no package root
 from __future__ import annotations
 
+import contextlib
 import shutil
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 import abstention_ledger
 import analyze_campaign
 import score_abstention
+
+# Open on the reserving thread only, between a reservation and the one Claude process it pays for:
+# the board is threaded, and the Live monitor must not start on another press's reservation.
+_RESERVATION = threading.local()
 
 
 class LiveTransport:
@@ -74,15 +80,19 @@ class LiveTransport:
         slot = self.retry_slot or self.campaign.request_slot("live", request)
         charge = self.campaign.reserve("live", slot, request, retry=bool(self.retry_slot))
         self.retry_slot = ""
-        raw, status = self.inner(
-            config,
-            prompt,
-            output_cap_bytes=output_cap_bytes,
-            on_spawn=on_spawn,
-            runner=supervise.run,
-            binary_resolver=self.pinned_binary,
-            analyze=analyze,
-        )
+        _RESERVATION.open = True
+        try:
+            raw, status = self.inner(
+                config,
+                prompt,
+                output_cap_bytes=output_cap_bytes,
+                on_spawn=on_spawn,
+                runner=supervise.run,
+                binary_resolver=self.pinned_binary,
+                analyze=analyze,
+            )
+        finally:
+            _RESERVATION.open = False
         if status != "ok":
             self.campaign.settle(charge, "unusable")
         return raw, status
@@ -91,6 +101,25 @@ class LiveTransport:
 def _refuse_unmetered_codex(*_args: Any, **_kwargs: Any) -> tuple[str, str]:
     """The Claude-only live allowance grants no unmetered alternate executor."""
     raise abstention_ledger.LedgerError("the live campaign refuses unmetered Codex calls")
+
+
+def _only_reserved(runners: Any, prepare: Any) -> Any:
+    """`prepare_claude_exec`, refused unless a reservation is open.
+
+    Every Claude process starts from what this yields. The Live monitor comes here directly, and
+    is refused rather than metered: its Haiku prompt has no reviewed campaign request to reserve.
+    It gets the lane's own local refusal, so it charges the reader nothing.
+    """
+
+    @contextlib.contextmanager
+    def guarded(*args: Any, **kwargs: Any) -> Any:
+        if not getattr(_RESERVATION, "open", False):
+            raise runners.ClaudePreparationError("unavailable")
+        _RESERVATION.open = False
+        with prepare(*args, **kwargs) as prepared:
+            yield prepared
+
+    return guarded
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -112,16 +141,19 @@ def main(argv: list[str] | None = None) -> int:
         )
     actual = model_runners.claude_exec
     actual_codex = model_runners.codex_exec
+    actual_prepare = model_runners.prepare_claude_exec
     with score_abstention.verify_claude_binary() as verified:
         model_runners.claude_exec = LiveTransport(
             model_runners, verified=verified, retry_slot=retry
         )
         model_runners.codex_exec = _refuse_unmetered_codex
+        model_runners.prepare_claude_exec = _only_reserved(model_runners, actual_prepare)
         try:
             return cli.main(args)
         finally:
             model_runners.claude_exec = actual
             model_runners.codex_exec = actual_codex
+            model_runners.prepare_claude_exec = actual_prepare
 
 
 if __name__ == "__main__":
