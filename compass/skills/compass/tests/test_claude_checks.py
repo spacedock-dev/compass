@@ -1936,6 +1936,14 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         shown = value_scrub.scrub_values("It sent FakeKey4z9Q.", known, prose=True)
         self.assertFalse("FakeKey4z9Q" in shown)
 
+    def test_the_press_says_so_when_it_dropped_a_token_only_the_last_step_knows(self) -> None:
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 2):
+            for index in range(3):
+                self.session.bash(f"curl -H 'Cookie: FakeKey{index}z9Q=' x.example", "ok")
+            press = self.press()
+        self.assertEqual(2, len(value_scrub.joined_values([press.masked_values]).late))
+        self.assertTrue(press.masked_values_partial)
+
     def test_a_command_behind_the_rtk_prefix_is_masked_like_the_bare_command(self) -> None:
         self.session.bash("rtk vault login hvs.FakeFake99", "ok")
         self.session.bash("pytest -q", "3 passed in 0.1s")

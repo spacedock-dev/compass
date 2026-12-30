@@ -77,6 +77,8 @@ FILTERS: Final = frozenset(
         "cover",
         "cover_words",
         "cover_tail",
+        "cover_older",
+        "cover_rest",
         "cover_label",
         "scrub",
         "scrub_values",
@@ -366,6 +368,10 @@ REVIEWED: Final = {
         "A step of the older direction reading.",
     ),
     "redaction/prose.py:mask_prose": ("_base_prose cover", COVERED),
+    "redaction/header_masks.py:HeaderMasks.cover_tail": (
+        "cover_older cover_rest",
+        "The older masks finish on the tail alone, then join the rest for one cover.",
+    ),
     "redaction/rows.py:redact_project_label": (
         "_base_label cover_label settled",
         "A label settles, so its own answer reads back unchanged.",
@@ -376,8 +382,8 @@ REVIEWED: Final = {
     "redaction/rows.py:redact_clip": ("_base_clip cover", COVERED),
     "redaction/rows.py:safe_text": ("_base_text cover", COVERED),
     "redaction/rows.py:safe_lines": (
-        "cover*2 redact_secrets safe_text",
-        "Each reading starts from the answer as written, and what any of them hides is united.",
+        "_base_text cover cover_older cover_rest redact_secrets",
+        "Each reading starts from the older lines or the text as written. Their masks are united.",
     ),
     "redaction/rows.py:_later_spans": ("_base_text", "A step of the older row reading."),
     "redaction/rows.py:redact_label_end": (

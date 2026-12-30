@@ -11,10 +11,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from compass_runtime import (
     check_results,
     codex_transcripts,
+    semantic_history,
     sessions,
     shell_calls,
     value_scrub,
@@ -25,6 +27,7 @@ from compass_runtime.redaction.words import mask_words, masked_values
 from . import redaction_compositions as compositions
 from .support import make_config
 from .test_header_redaction import HeaderCase, made
+from .test_header_redaction import word as made_word
 
 SHAPES = {
     "a cookie with no name": "Cookie: {}=",
@@ -91,6 +94,13 @@ class HeaderShapeTest(HeaderCase):
             'Authorization: Digest nc=1, qop=auth, response="{}", opaque=1',
             "Authorization: Digest nc=1, response={}",
             "authorization: nc=1, response='{}'",
+            "`Cookie: {}=`",
+            "Sent `Set-Cookie: {}==`.",
+            "Cookie: {}=.",
+            "Cookie: {}=!",
+            "Cookie: {}=:",
+            "*Cookie: {}=*",
+            "Cookie%3A%20{}%3D`",
         ):
             value = key()
             self.private(form.format(value), value, form=form)
@@ -112,6 +122,56 @@ class HeaderShapeTest(HeaderCase):
                 self.assertFalse(value in shown)
                 self.assertTrue(shown.endswith("ok"))
                 self.assertIsNone(call.written_path(f"out-{value}.txt", 1, "/work"))
+
+    def test_a_reader_never_sees_a_value_a_command_in_a_command_sent(self) -> None:
+        # The line around it holds the words of a `Vault` header too, but not of these two.
+        for argument, form in itertools.product(
+            (ARGUMENTS[0], ARGUMENTS[3]),
+            (
+                "git log $(echo $(curl -H {} example.org))",
+                'git log "$(cat <(curl -H {} example.org))"',
+                "sh -c 'make test' $(curl -H {} example.org)",
+                "TOKEN=$(curl -H {} example.org) bash -c 'make test'",
+            ),
+        ):
+            value = key()
+            command = form.format(argument.format(value))
+            call = shell_calls._ShellCall(0.0, "/work", {"command": command})
+            shown = check_results._scrubbed_tail(f"+ {value}\nok", call.masked_values)
+            with self.subTest(argument=argument, form=form):
+                self.assertFalse(value in shown)
+                self.assertTrue(shown.endswith("ok"))
+
+    def test_a_reader_never_sees_the_rest_of_a_header_value_that_starts_with_a_sent_one(
+        self,
+    ) -> None:
+        # The new mask went on first, and the longer value was then not found again as a whole.
+        for argument, name, join in itertools.product(
+            (ARGUMENTS[0], ARGUMENTS[3]),
+            ("X-Auth-Key: ", "X-Api-Key:\n", "Authorization:\n"),
+            "~%=!",
+        ):
+            first, rest = key(), key()
+            command = f"curl -H {argument.format(first)} example.org"
+            call = shell_calls._ShellCall(0.0, "/work", {"command": command})
+            whole = first + join + rest
+            shown = check_results._scrubbed_tail(
+                f"{name}{whole}\nthen {whole} ok", call.masked_values
+            )
+            with self.subTest(argument=argument, name=name, join=join):
+                self.assertFalse(compositions.visible(shown, first))
+                self.assertFalse(compositions.visible(shown, rest))
+                self.assertTrue(shown.endswith(" ok"))
+
+    def test_a_reader_is_told_when_the_values_of_the_last_step_were_not_all_searched(self) -> None:
+        values = check_results._CallValues()
+        values.late = {key()}
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 8):
+            self.assertEqual(
+                check_results.TAIL_WITHHELD, check_results._scrubbed_tail("ready", values)
+            )
+            known = value_scrub.MaskedValues(late=values.late)
+            self.assertFalse(value_scrub.finished("ready", "ready", known).complete)
 
     def test_a_reader_never_sees_the_end_of_a_longer_value_that_starts_with_a_token(self) -> None:
         # Searched for in one list, the token is found first and the rest of the long one stays.
@@ -162,6 +222,27 @@ class HeaderShapeTest(HeaderCase):
                 with self.subTest(form=form):
                     self.assertFalse(compositions.visible(shown, value))
 
+    def test_a_reader_never_sees_a_word_a_row_hid_below_a_cookie(self) -> None:
+        # On one line the word below reads as the value of the name in the cookie. The page shows
+        # it, and a row or a result made from that page did not.
+        for form in (
+            "Cookie: {}=\n{} ok",
+            "Cookie: theme=dark; {}=\r\n{} ok",
+            "Cookie%3A%20{}%3D\n{} ok",
+        ):
+            below = made_word()
+            raw = form.format(key(), below)
+            page = rows.redact_secrets(raw)
+            session = {"harness": "codex", "sid": "s", "last_activity": 5.0, "state": "done"}
+            result = semantic_history._final_output_events(
+                [session | {"last_output": codex_answer(raw)}]
+            )
+            with self.subTest(form=form):
+                self.assertTrue(below in page)
+                if "%" not in form:  # The base shows this one on every row.
+                    self.assertFalse(below in rows.safe_text(page, 4096))
+                    self.assertFalse(below in result[0]["summary"])
+
     def test_a_reader_never_sees_the_end_of_a_token_the_output_cut_left(self) -> None:
         size = check_results.TOOL_REPORT_TAIL_CHARS
         for form in ("X-Vault-Token: {}", 'Authorization: Digest nc=1, response="{}"'):
@@ -188,11 +269,25 @@ class HeaderShapeTest(HeaderCase):
         ):
             self.readable(raw, phrase, surfaces="page clip row model direction output")
 
+    def test_a_reader_still_sees_the_name_of_a_cookie_that_looks_like_a_key(self) -> None:
+        # An older mask stands after this name too, as it does after a lone value in backticks.
+        for form in ("Cookie: {}={}", "Cookie: {}=.{}", "Cookie: a=b; {}={}; Path=/"):
+            name, value = key(), key()
+            raw = form.format(name, value)
+            self.readable(raw, name, surfaces="page clip row output", form=form)
+            self.private(raw, value, surfaces="page clip row output", form=form)
+
     def test_a_reader_still_sees_the_next_line_after_a_hidden_value(self) -> None:
         for form, phrase in (
             ("Cookie: {}=\nHost: example.org", "Host: example.org"),
             ("X-Vault-Token: {}\nHost: example.org", "Host: example.org"),
             ("X-Vault-Token: {}\nthe build passed", "the build passed"),
+            ("Cookie: {}=\nthe build passed", "the build passed"),
+            ("Cookie: theme=dark; {}=\nretry the call", "retry the call"),
+            ("Cookie: {}=\n-p 8080", "-p 8080"),
+            ("Cookie: {}=\n--verbose", "--verbose"),
+            ("cookie: {}=\nhost: example.org", "host: example.org"),
+            ("curl -H 'Cookie: {}='\nNext: open the request", "Next: open the request"),
             *(
                 (f"Cookie: {{}}=\n{name}{made()}", name)
                 for name in ("X-Auth-Key: ", "Cookie: id=", "X-Vault-Token%3A%20")
@@ -202,6 +297,7 @@ class HeaderShapeTest(HeaderCase):
             raw = form.format(value)
             self.readable(raw, phrase, surfaces="page clip output", form=form)
             self.private(raw, value, form=form)
+            self.assertTrue(phrase in (codex_answer(raw) or ""))
             self.assertFalse("\u2026\u2026" in rows.safe_text(raw, 4096))
 
     def test_a_reader_still_sees_a_plain_field_of_a_login_the_output_prints_again(self) -> None:
@@ -276,6 +372,42 @@ class CodexAnswerTest(unittest.TestCase):
         self.assertTrue("ordinary words" in shown)
         self.assertFalse("Past" in shown)
 
+    def test_a_reader_never_sees_a_word_past_where_the_lines_alone_were_cut(self) -> None:
+        # Two masks that touch are written as one, and a new mask is shorter than its value.
+        limit, count = sessions.LAST_OUTPUT_CAP_CHARS, 60
+        mark = "\u2026REDACTED"
+        for form, alone in (
+            ("Authorization: {}\u200bX-Api-Key: {}", f"Authorization: {mark} {mark}"),
+            ("Cookie: {}=", f"Cookie: {key()}="),
+        ):
+            lines = [form.format(key(), key()) for _ in range(count)]
+            text = "\n".join([*lines, " ".join(f"w{i:05d}" for i in range(900))])
+            whole = (limit - count * len(alone + "\n")) // len("w00000 ")
+            shown = codex_answer(text) or ""
+            with self.subTest(form=form):
+                self.assertTrue(f"w{whole - 1:05d}" in shown)
+                self.assertFalse(f"w{whole:05d}" in shown)
+
+    def test_a_reader_never_sees_part_of_a_private_key_the_limit_cut(self) -> None:
+        limit = sessions.LAST_OUTPUT_CAP_CHARS
+        kind = "PRIVATE KEY"
+        for room in range(10, 400, 39):
+            body = [made(64) for _ in range(5)]
+            block = "\n".join([f"-----BEGIN {kind}-----", *body, f"-----END {kind}-----"])
+            lead = ("ordinary words\n" * limit)[: limit - room - 1]
+            shown = codex_answer(f"{lead}\n{block}\nlater") or ""
+            with self.subTest(room=room):
+                self.assertFalse(any(compositions.visible(shown, line) for line in body))
+                self.assertTrue(shown.startswith(lead))
+
+    def test_a_reader_never_sees_a_value_the_answer_repeats_further_down(self) -> None:
+        for form in ("X-Vault-Token: {0}\nthen {0} ok", "Cookie: {0}=\nthen {0} ok"):
+            value = key()
+            shown = codex_answer(form.format(value)) or ""
+            with self.subTest(form=form):
+                self.assertFalse(compositions.visible(shown, value))
+                self.assertTrue(shown.endswith(" ok"))
+
     def test_a_reader_never_sees_a_key_under_a_header_that_follows_a_hidden_login(self) -> None:
         # The word under the first header hides only beside the second one's value, and back.
         for form in (
@@ -291,6 +423,29 @@ class CodexAnswerTest(unittest.TestCase):
     def test_a_reader_still_sees_an_answer_with_hidden_characters_beside_a_value(self) -> None:
         value = key()
         shown = codex_answer(f"Ready.\n'Authorization'\u200b\t: '{value}'\nall fine") or ""
+        self.assertFalse(compositions.visible(shown, value))
+        self.assertTrue(shown.startswith("Ready.\n") and shown.endswith("\nall fine"))
+
+    def test_a_reader_still_sees_an_answer_with_a_hidden_character_in_a_name(self) -> None:
+        # The filter drops the character with the name it joins, and the page keeps it elsewhere.
+        for char, form in itertools.product(
+            ("\u2060", "\u00ad", "\u200d", "\u200c", "\ufeff", "\ufe0f"),
+            (
+                "pass{}word={}",
+                "X-Vault-To{}ken: {}",
+                '"api{}_key": "{}"',
+                "Authorization{}: Bearer {}",
+            ),
+        ):
+            value = key()
+            shown = codex_answer(f"Ready.\n{form.format(char, value)}\nall fine") or ""
+            with self.subTest(char=ascii(char), form=form):
+                self.assertFalse(compositions.visible(shown, value))
+                self.assertTrue(shown.startswith("Ready.\n") and shown.endswith("\nall fine"))
+
+    def test_a_reader_loses_only_the_line_that_does_not_line_up(self) -> None:
+        value = key()
+        shown = codex_answer(f"Ready.\npass<b>word</b>: {value}\nall fine") or ""
         self.assertFalse(compositions.visible(shown, value))
         self.assertTrue(shown.startswith("Ready.\n") and shown.endswith("\nall fine"))
 

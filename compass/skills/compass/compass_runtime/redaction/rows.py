@@ -6,6 +6,7 @@ import itertools
 import re
 import sys
 from bisect import bisect_left, bisect_right
+from functools import cache
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from .flags import (
@@ -157,6 +158,9 @@ def _project_words(text: str) -> bool:
         )
     return False
 
+
+# What the row filter turns into a space or leaves out of a name.
+_UNSEEN = re.compile(rf" |{_HIDDEN_CHARS_RE.pattern}")
 
 # Every published function below finishes on its `_base_` reading and lays these masks over it.
 HEADERS: Final = HeaderMasks(_project_words)
@@ -962,16 +966,55 @@ def safe_text(
 def _line_masks(plain: str, shown: str) -> list[_SecretSpan]:
     if shown == plain:
         return []
+    lines, answers = plain.split("\n"), shown.split("\n")
+    if len(lines) != len(answers):
+        return _aligned(plain, shown)
+    # Line by line, so one that does not line up is hidden alone.
+    starts = itertools.accumulate((len(line) + 1 for line in lines), initial=0)
+    return [
+        _secret_span(at + mask.body_first, at + mask.body_last, _SECRET_MARKER)
+        for at, line, answer in zip(starts, lines, answers, strict=False)
+        if line != answer
+        for mask in _aligned(line, answer)
+    ]
+
+
+def _aligned(plain: str, shown: str) -> list[_SecretSpan]:
     masks = _mask_intervals(plain, shown)
     if shown == _SECRET_MARKER or [(m.body_first, m.body_last) for m in masks] != [(0, len(plain))]:
         return masks
     # A mask can change which hidden characters join a name and which become a space. Without
-    # the spaces the two texts still line up.
-    at = [i for i, char in enumerate(plain) if char != " "]
+    # either the two texts still line up.
+    bare, cuts, removed = _view(plain, [gap.span() for gap in _UNSEEN.finditer(plain)])
     return [
-        _secret_span(at[mask.body_first], at[mask.body_last - 1] + 1, _SECRET_MARKER)
-        for mask in _mask_intervals(plain.replace(" ", ""), shown.replace(" ", ""))
+        _secret_span(
+            _after_view_cut(cuts, removed, mask.body_first),
+            _before_view_cut(cuts, removed, mask.body_last),
+            _SECRET_MARKER,
+        )
+        for mask in _mask_intervals(bare, _UNSEEN.sub("", shown))
     ]
+
+
+def _cut_at(plain: str, shown: str, limit: int) -> int:
+    """Where the first `limit` characters of `shown` end in `plain`, which has the same lines."""
+    if len(shown) <= limit:
+        return len(plain)
+    first = shown.rfind("\n", 0, limit) + 1
+    lines = plain.split("\n")
+    row = shown.count("\n", 0, limit)
+    at = sum(len(line) + 1 for line in lines[:row])
+    if shown[limit] == "\n":
+        return at + len(lines[row])
+    kept = shown[first:limit]
+    # A marker the cut lands in is shown as far as it goes, so its mask starts before the cut.
+    marked = shown.rfind(_SECRET_MARKER, first, limit + len(_SECRET_MARKER) - 1)
+    inside = marked >= 0 and marked + len(_SECRET_MARKER) >= limit
+    if inside:
+        kept = shown[first:marked]
+    # What the cut leaves out of its line stands as one more mask.
+    masks = _aligned(lines[row], kept + _SECRET_MARKER)
+    return at + (masks[-1].body_first + inside if masks else len(lines[row]))
 
 
 def safe_lines(text: str, limit: int) -> str:
@@ -981,25 +1024,29 @@ def safe_lines(text: str, limit: int) -> str:
     line. Neither reading sees what the other does: a line's own mask can take the cue the next line
     needs. Both start from the answer as it was written, and what either hides stays hidden.
 
-    The cut lands where the lines alone put it. A longer mask must not bring in words from past it.
+    The cut lands where the lines alone put it, with none of the last header step's masks. A
+    shorter text must not bring in words from past it.
     """
 
+    @cache
+    def line(shown: str) -> str:
+        return HEADERS.cover_older(_base_text(shown, sys.maxsize), shown)
+
     def lines(shown: str) -> str:
-        return "\n".join(safe_text(line, sys.maxsize) for line in shown.split("\n"))
+        return "\n".join(map(line, shown.split("\n")))
 
     text = text.encode("utf-8", "replace").decode("utf-8")
-    plain = "\n".join(_safe_controls(_one_line(line)[0])[0] for line in text.split("\n"))
+    plain = "\n".join(_safe_controls(_one_line(row)[0])[0] for row in text.split("\n"))
     alone = lines(text)
     older = _line_masks(plain, alone)
-    shown, _project, interval = _marked_view(plain, older)
-    cut = interval(0, limit)[1] if len(shown) > limit else len(plain)
+    cut = _cut_at(plain, alone, limit)
     # What a session's result hides when it reads those lines again, and what a page hides.
     more = _line_masks(plain, HEADERS.cover(alone, alone))
     more += _line_masks(plain, lines(redact_secrets(text)))
     # Every value is found before the cut, which could leave the first half of one.
     masks = HEADERS.beside(plain, older, more) if more else older
     kept = [mask for mask in masks if mask.body_first < cut]
-    return HEADERS.cover(_write_marked(plain[:cut], kept), text)[:limit]
+    return HEADERS.cover_rest(_write_marked(plain[:cut], kept), text)[:limit]
 
 
 def _base_text(

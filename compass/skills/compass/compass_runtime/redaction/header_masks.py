@@ -82,9 +82,20 @@ _ARGUMENT = re.compile(rf"""(?i)["']?{_SERVICE}["']?\s*+:\s*+(?=\S)""")
 _ARGUMENT_FLAG = re.compile(r"--(?:proxy-)?header=|-H")
 _HEADER_FLAGS = frozenset({"-H", "--header", "--proxy-header"})
 _PASSES = 3
+# A mask, and what decoding an encoded text makes of one.
+_ANY_MARK = rf"(?:{re.escape(_SECRET_MARKER)}|\.\.\.{_SECRET_MARKER[1:]})"
 # A cookie with no name, a key where the scheme belongs, and one field of a Digest header or of one
 # with no scheme. A name before `=` is a value here only where nothing follows it.
-_NAMELESS = re.compile(r"""[ \t]*+["']?([A-Za-z0-9_+/.~%-]{8,}+={0,2}+)(?=[\s;,"'&<>)\]}|\\]|\Z)""")
+# Punctuation counts as the end only where nothing but a closing mark follows, because
+# `<name>=*` and `<name>=.value` have a name before the `=`.
+_NAMELESS = re.compile(
+    r"""[ \t]*+["']?(([A-Za-z0-9_+/.~%-]{8,}+)={0,2}+)"""
+    rf"""(?=(?P<mask>{_ANY_MARK})|[.!:*]*+(?:[\s;,"'&<>)\]}}|\\\x60]|\Z))"""
+)
+# The `=` after a covered cookie stays, and says that an older reading saw a name there. On one line
+# that reading hides the next word, or all of what follows a closing quote.
+_COVERED_NAME = re.compile(rf"""[ \t]*+["']?{_ANY_MARK}=(?:[ \t]++([^\s"',;]++)|["']([^"']++))""")
+_COVERED_COOKIE = re.compile(rf"{re.escape(_SECRET_MARKER)}[=%&\\]")
 _LONE_KEY = re.compile(r"([A-Za-z0-9_+/.~-]{8,}+={0,2}+)(?=[ \t]++[A-Za-z][\w-]*+=(?!=))")
 _LETTERS = re.compile(r"[A-Za-z0-9]{4}")
 _DIGEST = re.compile(r"""["']?(?i:digest)["']?[ \t]++""")
@@ -98,8 +109,6 @@ _WORDS = re.compile(r"\w(?:.*\w)?", re.DOTALL)
 _PADDING = re.compile(r"(?:[.)=]|%3[Dd])+\Z")
 _NEXT_COOKIE = re.compile("[;,]")
 _COMMA = re.compile(r"[ \t]*+,\s*+")
-# The name of an ordinary header, which holds no value.
-_NEXT_NAME = re.compile(r"(?<!\S)[A-Z][a-z]++(?:-[A-Z][a-z]++)*+(?=:[ \t])")
 
 
 class _Header(NamedTuple):
@@ -118,6 +127,10 @@ class _Found(NamedTuple):
     # The words after a break that read as an ordinary line. A reading that lost the break
     # cannot tell them from a value.
     ordinary: set[str]
+    # The words after a covered cookie, which count in this text and are searched for nowhere else.
+    beyond: list[tuple[int, int]]
+    # A name or a value before an older mask. Only the source can tell which.
+    unsure: list[tuple[int, int]]
 
 
 def _headers(text: str, pattern: re.Pattern[str] = _HEADER) -> Iterator[_Header]:
@@ -236,7 +249,7 @@ class HeaderMasks:
         yield from _as_written(text, "Cookie: ", header)
 
     def _read(self, text: str, *, split: bool) -> _Found:
-        found = _Found([], set())
+        found = _Found([], set(), [], [])
         for header in _headers(text):
             # A command split at its spaces has no line that a bare login could be prose on.
             if not (header.own or header.folded or (split and header.kind == "scheme")):
@@ -252,13 +265,25 @@ class HeaderMasks:
         # Documents name this header in backticks, and one of those is no value.
         return (span for span in self._api(text, header) if _LETTERS.search(text, *span))
 
-    def _nameless(self, text: str, header: _Header) -> Iterator[tuple[int, int]]:
+    def _nameless(
+        self, text: str, header: _Header, *, masked: bool = False
+    ) -> Iterator[tuple[int, int]]:
         line = _LINE.match(text, header.first, header.last)
         at, last = line.span() if line else (header.last, header.last)
         while True:
             value = _NAMELESS.match(text, at, last)
-            if value and self._key(value[1]):
-                yield value.span(1)
+            if value and self._key(value[1]) and bool(value["mask"]) == masked:
+                yield value.span(2)
+            if (end := _NEXT_COOKIE.search(text, at, last)) is None:
+                return
+            at = end.end()
+
+    def _after_covered(self, text: str, header: _Header) -> Iterator[tuple[int, int]]:
+        line = _LINE.match(text, header.first, header.last)
+        at, last = line.span() if line else (header.last, header.last)
+        while True:
+            if name := _COVERED_NAME.match(text, at, last):
+                yield name.span(name.lastindex or 0)
             if (end := _NEXT_COOKIE.search(text, at, last)) is None:
                 return
             at = end.end()
@@ -283,13 +308,16 @@ class HeaderMasks:
 
     def _read_late(self, text: str) -> _Found:
         """The shapes no older reading knows, for the step after all of them."""
-        found = _Found([], set())
+        found = _Found([], set(), [], [])
         readers = {"vault": self._vault, "pairs": self._nameless, "scheme": self._fields}
         for header in _headers(text, _LATE_HEADER):
             if (read := readers.get(header.kind)) is None:
                 continue
             spans = list(read(text, header))
             found.spans.extend(spans)
+            if header.kind == "pairs":
+                found.beyond.extend(self._after_covered(text, header))
+                found.unsure.extend(self._nameless(text, header, masked=True))
             if header.kind == "vault" and header.folded and not spans:
                 word = _VALUE.match(text, header.first)
                 found.ordinary.update([word[word.lastindex or 0]] if word else [])
@@ -301,7 +329,7 @@ class HeaderMasks:
         typed = text.replace(_SECRET_MARKER, "") if late else text
         encoded = any(c in text for c in "%&\\<") or not typed.isascii()
         if not _COLON.search(text) or not (encoded or hint.search(text)):
-            return _Found([], set())
+            return _Found([], set(), [], [])
 
         def read(shown: str) -> _Found:
             return self._read_late(shown) if late else self._read(shown, split=split)
@@ -313,6 +341,8 @@ class HeaderMasks:
                 more = read(view.text)
                 found.spans.extend(view.interval(*span) for span in more.spans)
                 found.ordinary.update(more.ordinary)
+                found.beyond.extend(view.interval(*span) for span in more.beyond)
+                found.unsure.extend(view.interval(*span) for span in more.unsure)
         return found
 
     def _find_words(self, words: Sequence[str]) -> _Found:
@@ -345,8 +375,15 @@ class HeaderMasks:
         ordinary = known.ordinary - values
         own = known if shown == raw else self._find(shown, split=split, late=late)
         found = [span for span in own.spans if shown[slice(*span)] not in ordinary]
+        found += [span for span in own.unsure if shown[slice(*span)] in values]
         if values and shown != raw:
-            found.extend(self._located(shown, values))
+            # A cookie's `=` stays in view, and is part of the piece that is looked for.
+            padded = {raw[a:b] + pad for a, b in known.spans if (pad := _padding(raw, b)) and late}
+            padded -= values
+            found.extend(
+                (a, a + len(shown[a:b].rstrip("=")) if shown[a:b] in padded else b)
+                for a, b in self._located(shown, values | padded)
+            )
         return [_secret_span(a, b, _SECRET_MARKER) for a, b in found if a < b]
 
     def _located(self, shown: str, values: set[str]) -> Iterator[tuple[int, int]]:
@@ -395,20 +432,39 @@ class HeaderMasks:
     def _again(self, text: str) -> list[_SecretSpan]:
         """What a second filter hides in a finished answer, header values included."""
         line = _BREAK.sub(" ", text)
-        found = _twice(text) + self._added(text, text)
-        return found + (self._added(line, line) if line != text else [])
+        found = _twice(text) + self._added(text, text) + self._beyond(text)
+        return found + (self._added(line, line) + self._beyond(line) if line != text else [])
 
-    def _masks(
-        self, shown: str, source: str | Sequence[str], echoed: str | None, late: str | None
+    def _beyond(self, text: str) -> list[_SecretSpan]:
+        """The words after a cookie the last step covered. An older reading takes them for the
+        value of the name it saw there, which the mask took."""
+        if not _COVERED_COOKIE.search(text):
+            return []
+        found = self._find(text, split=False, late=True).beyond
+        return [_secret_span(a, b, _SECRET_MARKER) for a, b in found]
+
+    def _older(
+        self, shown: str, source: str | Sequence[str], echoed: str | None = None
     ) -> list[_SecretSpan]:
         added = self._added(shown, source)
         if echoed is not None and echoed != shown:
             added = added + _mask_intervals(shown, echoed)
-        if added:
-            added = self._kept(shown, added)
-        # Everything above is the older answer, whole. What follows reads it and can only add.
+        return self._kept(shown, added) if added else added
+
+    def _masks(
+        self,
+        shown: str,
+        source: str | Sequence[str],
+        added: list[_SecretSpan],
+        late: str | None,
+        *,
+        again: bool = True,
+    ) -> list[_SecretSpan]:
+        # `added` is the older answer, whole. What follows reads it and can only add.
         covered, project, _source = _marked_view(shown, added)
         more = project(self._sought(covered, source, late=True))
+        if again:
+            more += project(self._beyond(covered))
         if late is not None and late != shown:
             more = more + _mask_intervals(shown, late)
         return self.beside(shown, added, more) if more else added
@@ -423,7 +479,6 @@ class HeaderMasks:
         owed = _union(project(self._again(covered)))
         free = [mark.span() for mark in _MARK.finditer(text)]
         free += [name.span() for name in _ANY_NAME.finditer(text)]
-        free += [name.span() for name in _NEXT_NAME.finditer(text)]
         if any(c in text for c in "%&\\"):
             view = _cue_view(text, tags=False)
             free += [view.interval(*name.span()) for name in _ANY_NAME.finditer(view.text)]
@@ -452,7 +507,20 @@ class HeaderMasks:
         which have no mask of this module, and covers its own once
         ([why](docs/design-redaction.md#header-masks-go-on-last)). `echoed` is `shown` without the
         header values a command held, and `late` is `shown` without those of the last list."""
-        return _write_marked(shown, self._masks(shown, source, echoed, late))
+        return _write_marked(
+            shown, self._masks(shown, source, self._older(shown, source, echoed), late)
+        )
+
+    def cover_rest(self, shown: str, source: str) -> str:
+        """`cover` for a caller's own answer that has masks of this module and is not finished, so
+        what a second filter would hide beside them is not looked for yet."""
+        older = self._older(shown, source)
+        return _write_marked(shown, self._masks(shown, source, older, None, again=False))
+
+    def cover_older(self, shown: str, source: str | Sequence[str]) -> str:
+        """`cover` without its last step. A caller that searches its own covered text again starts
+        here: a mask of the last step can hide the start of a longer value from that search."""
+        return _write_marked(shown, self._older(shown, source))
 
     def cover_words(self, shown: list[str], words: list[str]) -> list[str]:
         line = " ".join(shown)
@@ -477,12 +545,22 @@ class HeaderMasks:
         """The last `limit` characters of `whole`, covered. The cut stays where it was, and can
         land inside a value whose header it left out. `echoed` and `late` are as in `cover`."""
         cut = max(0, len(whole) - limit)
-        tail = [
-            _secret_span(max(0, s.body_first - cut), s.body_last - cut, _SECRET_MARKER)
-            for s in self._masks(whole, source, echoed, late)
-            if s.body_last > cut
-        ]
-        return self.cover(_write_marked(whole[cut:], tail), source)
+        end = whole[cut:]
+
+        def tail(masks: list[_SecretSpan]) -> list[_SecretSpan]:
+            return [
+                _secret_span(max(0, s.body_first - cut), s.body_last - cut, _SECRET_MARKER)
+                for s in masks
+                if s.body_last > cut
+            ]
+
+        # The older masks are finished on the tail by themselves, then joined with the rest.
+        older = self._older(whole, source, echoed)
+        found = tail(self._masks(whole, source, older, late))
+        alone = self.cover_older(_write_marked(end, tail(older)), source)
+        if alone != end:
+            found += _mask_intervals(end, alone)
+        return self.cover_rest(_write_marked(end, found), source)
 
     def cover_label(self, shown: str) -> str:
         """A folder's name with the values of service headers covered. A dash or a break joins
@@ -525,6 +603,11 @@ def _as_written(text: str, name: str, header: _Header) -> Iterator[tuple[int, in
 def _twice(text: str) -> list[_SecretSpan]:
     line = _BREAK.sub(" ", text)
     return _recognize(text).bodies() + (_recognize(line).bodies() if line != text else [])
+
+
+def _padding(text: str, at: int) -> str:
+    end = text[at : at + 2]
+    return end[: len(end) - len(end.lstrip("="))]
 
 
 def _outside(spans: list[_SecretSpan], hidden: list[tuple[int, int]]) -> list[_SecretSpan]:

@@ -167,6 +167,17 @@ take a cue that a second reading of the answer needs. So the module compares tha
 and without the new masks, and hides the words that would be lost. It leaves header names and
 existing masks alone, because a second reading can take the name of the next header for a value.
 
+`Cookie: <key>=` followed by an ordinary line needs one more rule. Read as one line, the first word of
+that line looks like the cookie's value, so a row hides it and a page shows it. The mask leaves the
+`=` in view, and the module takes `Cookie: …REDACTED=` as the name it covers. A row made from the page
+then hides the same word a row made from the text does, and the page can keep it. Letting through
+any word that looks ordinary was tried first and rejected: the summary of a Codex answer then showed
+a word it had hidden before.
+
+An older mask can stand where the value ends, as in `` `Cookie: <key>=` `` with the closing backtick
+masked. `Cookie: <name>=<value>` looks the same by then, so the source has to show that nothing
+followed the `=`.
+
 It says nothing about any other filter that reads the covered answer. A new mask can cover a tag, the
 start of a link, or the first half of a value a command holds. The filter that needed it then leaves
 the rest in view. The published functions each did this correctly, and callers that ran two of them
@@ -207,6 +218,9 @@ every later change to each of them.
   can be the start of a longer one in an older list, and hiding the short one first would leave the
   rest of the long one in view. The second and third lists are each searched for in the same text,
   and what either finds is hidden.
+- The same order holds wherever a caller covers its own answer twice. An output tail and a Codex answer
+  finish their older masks on a copy without the last step's (`cover_older`), then join both
+  (`cover_rest`). A longer value that starts with a new one is found whole only on that copy.
 - A mask changes the length of a text. A title, a prompt and an output tail are cut first and covered
   afterwards, so nothing from outside the cut comes in. A folder's name cut to its last two parts
   keeps the cut `main` makes, and takes the masks of the whole name with it.
@@ -220,7 +234,16 @@ the cue the next line needs. Each reading therefore starts from the answer as it
 what any of them hides stays hidden.
 
 Every value is found before the cut, which could otherwise leave the first half of one. The cut
-itself stays where the lines alone put it, so a longer mask brings in no words from past the limit.
+itself stays where the lines alone put it, read without the last step. Two masks that touch become one
+marker, and a new mask is shorter than its value, so measuring the finished text brought in words from
+past the limit.
+
+The filter drops some hidden characters and turns others into spaces, so its answer is lined up with
+the text without either. A line that still does not line up, such as one with a tag inside a name, is
+hidden whole. The other lines stay. An answer made only of these headers costs 3 to 13 times the
+processor time that filtering each line once did: 0.6 to 1.5 seconds for 100,000 characters, or 3
+where the headers are percent-encoded. Ordinary prose takes 0.02.
+
 An answer with too many tags to read is withheld whole, as it is on a page.
 
 ### What it reads
@@ -250,8 +273,14 @@ A value the last step hides must read as a key. A random value of letters with d
 can read as a word and a year, and then it stays in view, as it did before.
 
 A page or row filter may read a covered answer again. The filter for a person's message reads headers
-in its own way. Compass never gives it a covered answer, but a person can paste one. A value on the
+in its own way. A covered answer can reach it by two paths: a person can paste one, and the goal
+check's note (`auto_steer_rule.note`) carries the saved goal, already filtered, into the session. If
+that note is recorded as a person's message, the summary reader filters it again. A value on the
 line below a cookie with no name was already readable there, and it can stay readable in the message.
+
+A URL or other words after a quoted cookie with no name, on the same line, stay hidden, as in
+`curl -H 'Cookie: <key>=' https://example.org`. An older reading takes the closing quote for the start
+of the cookie's value.
 
 Three smaller cases stay visible for the same reason, that the answer no longer has what sets the
 value apart. A link shortened to its host can take a header's name with it, and a value made of plain
