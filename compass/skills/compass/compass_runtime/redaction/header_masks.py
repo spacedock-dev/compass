@@ -13,6 +13,7 @@ from itertools import accumulate
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .flags import _DIGEST_ASSIGNMENT_ONLY
+from .headers import _wrapped_values
 from .patterns import _BREAK_CHARS, _MASK_AUTH_WORDS, _SECRET_MARKER, _alternatives, _pattern
 from .recognition import _recognize
 from .recognizers import _code_scalar
@@ -94,7 +95,10 @@ _NAMELESS = re.compile(
 )
 # The `=` after a covered cookie stays, and says that an older reading saw a name there. On one line
 # that reading hides the next word, or all of what follows a closing quote.
-_COVERED_NAME = re.compile(rf"""[ \t]*+["']?{_ANY_MARK}=(?:[ \t]++([^\s"',;]++)|["']([^"']++))""")
+_COVERED_NAME = re.compile(
+    rf"""[ \t]*+["']?{_ANY_MARK}="""
+    rf"""(?:[ \t]++([^\s"',;]++)|"([^"{_BREAK_CHARS}]++)|'([^'{_BREAK_CHARS}]++))"""
+)
 _COVERED_COOKIE = re.compile(rf"{re.escape(_SECRET_MARKER)}[=%&\\]")
 _LONE_KEY = re.compile(r"([A-Za-z0-9_+/.~-]{8,}+={0,2}+)(?=[ \t]++[A-Za-z][\w-]*+=(?!=))")
 _LETTERS = re.compile(r"[A-Za-z0-9]{4}")
@@ -282,7 +286,8 @@ class HeaderMasks:
         line = _LINE.match(text, header.first, header.last)
         at, last = line.span() if line else (header.last, header.last)
         while True:
-            if name := _COVERED_NAME.match(text, at, last):
+            # Not only up to `last`: the quote that closes this header reads past the next name.
+            if name := _COVERED_NAME.match(text, at):
                 yield name.span(name.lastindex or 0)
             if (end := _NEXT_COOKIE.search(text, at, last)) is None:
                 return
@@ -429,11 +434,18 @@ class HeaderMasks:
             added = added + [_secret_span(s.body_first, s.body_last, _SECRET_MARKER) for s in lost]
         return added
 
-    def _again(self, text: str) -> list[_SecretSpan]:
-        """What a second filter hides in a finished answer, header values included."""
-        line = _BREAK.sub(" ", text)
-        found = _twice(text) + self._added(text, text) + self._beyond(text)
-        return found + (self._added(line, line) + self._beyond(line) if line != text else [])
+    def _again(self, text: str) -> tuple[list[_SecretSpan], list[_SecretSpan]]:
+        """What each second filter hides in a finished answer: one keeps its lines, one joins them.
+
+        Apart, because what one hides says nothing about the other. The masks a row takes from the
+        joined line are the core ones only."""
+        read, added = _recognize(text), self._added(text, text)
+        page = read.bodies() + added + self._beyond(text)
+        if (line := _BREAK.sub(" ", text)) == text:
+            return page, page
+        wrapped = [_secret_span(a, b, _SECRET_MARKER) for a, b in _wrapped_values(text)]
+        row = _recognize(line).core + read.display + read.additional + wrapped + added
+        return page, row + self._added(line, line) + self._beyond(line)
 
     def _beyond(self, text: str) -> list[_SecretSpan]:
         """The words after a cookie the last step covered. An older reading takes them for the
@@ -476,18 +488,22 @@ class HeaderMasks:
 
         That filter can take a header's name for a value, so a name and a mask stay as they are."""
         covered, project, _source = _marked_view(text, older)
-        owed = _union(project(self._again(covered)))
+        owed = [_union(project(found)) for found in self._again(covered)]
         free = [mark.span() for mark in _MARK.finditer(text)]
         free += [name.span() for name in _ANY_NAME.finditer(text)]
         if any(c in text for c in "%&\\"):
             view = _cue_view(text, tags=False)
             free += [view.interval(*name.span()) for name in _ANY_NAME.finditer(view.text)]
         added = older + more
-        lost = _gaps(text, owed, _union(added, free))
+        hidden = _union(added, free)
+        lost = [gap for due in owed for gap in _gaps(text, due, hidden)]
         for _ in range(_PASSES if lost else 0):
             covered, project, _source = _marked_view(text, added)
-            seen = _union(added + project(self._again(covered)), free)
-            lost = _gaps(text, owed, seen)
+            lost = [
+                gap
+                for due, found in zip(owed, self._again(covered), strict=True)
+                for gap in _gaps(text, due, _union(added + project(found), free))
+            ]
             if not lost:
                 break
             added += lost

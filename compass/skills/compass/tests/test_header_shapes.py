@@ -243,6 +243,19 @@ class HeaderShapeTest(HeaderCase):
                     self.assertFalse(below in rows.safe_text(page, 4096))
                     self.assertFalse(below in result[0]["summary"])
 
+    def test_a_reader_never_sees_what_a_row_hid_further_after_a_cookie(self) -> None:
+        # On one line the quote that closes the cookie opens a value, and other headers are in it.
+        # Without a quote, the row reads less in the joined line than the page's own reading does.
+        for form in (
+            '{{"Cookie": "{}="}} ok\nCookie: b={}\nid={}"',
+            "Cookie: {}=\"\n'maple' {}\nid={}\"",
+            "Cookie: {}=%20;\n\nid=x%2D{}:",
+        ):
+            values = [key() for _ in range(form.count("{}"))]
+            page = rows.redact_secrets(form.format(*values))
+            with self.subTest(form=form):
+                self.assertFalse(compositions.visible(rows.safe_text(page, 4096), values[-1]))
+
     def test_a_reader_never_sees_the_end_of_a_token_the_output_cut_left(self) -> None:
         size = check_results.TOOL_REPORT_TAIL_CHARS
         for form in ("X-Vault-Token: {}", 'Authorization: Digest nc=1, response="{}"'):

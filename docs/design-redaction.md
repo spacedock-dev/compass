@@ -166,13 +166,15 @@ header pattern of its own, so no value the first step reads ends sooner. A new m
 take a cue that a second reading of the answer needs. So the module compares that second reading with
 and without the new masks, and hides the words that would be lost. It leaves header names and
 existing masks alone, because a second reading can take the name of the next header for a value.
+The page's reading, which keeps the lines, and a row's, which joins them, are compared one at a time.
+Taken together, a word only the page's reading hid counted as hidden in the row too.
 
-`Cookie: <key>=` followed by an ordinary line needs one more rule. Read as one line, the first word of
-that line looks like the cookie's value, so a row hides it and a page shows it. The mask leaves the
-`=` in view, and the module takes `Cookie: …REDACTED=` as the name it covers. A row made from the page
-then hides the same word a row made from the text does, and the page can keep it. Letting through
-any word that looks ordinary was tried first and rejected: the summary of a Codex answer then showed
-a word it had hidden before.
+`Cookie: <key>=` followed by an ordinary line needs one more rule. Read as one line, the first word of that
+line looks like the cookie's value, so a row hides it and a page shows it. The mask leaves the `=` in view,
+and the module takes `Cookie: …REDACTED=` as the name it covers. A row made from the page then hides the same
+word a row made from the text does, and the page can keep it. After a closing quote it hides all the words up
+to the next one, other headers included. Letting through any word that looks ordinary was tried first and
+rejected: the summary of a Codex answer then showed a word it had hidden before.
 
 An older mask can stand where the value ends, as in `` `Cookie: <key>=` `` with the closing backtick
 masked. `Cookie: <name>=<value>` looks the same by then, so the source has to show that nothing
