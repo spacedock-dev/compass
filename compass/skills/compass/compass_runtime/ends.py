@@ -42,8 +42,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
 from compass_runtime.config import (
     remove_state_file,
@@ -70,12 +71,23 @@ KEY_CAP_CHARS: Final = 200
 _WRITE_LOCK: Final = threading.Lock()
 
 
+# `End.left` for a folder read clean. Any other value is the digest of the checkout that was not.
+CLEAN: Final = "clean"
+_LEFT: Final = re.compile(rf"{CLEAN}|[0-9a-f]{{12}}")
+
+
 class End(TypedDict):
-    """One observed session end: which id, and when the harness said so."""
+    """One observed session end: which id, when the harness said so, and what its folder held.
+
+    `left` is the evidence the next run needs before it reads the folder again: without the digest
+    of the checkout that held work, nothing says the files there now are this session's. It is
+    absent until the folder is read, and never holds a path.
+    """
 
     harness: str
     sid: str
     at: float
+    left: NotRequired[str]
 
 
 def store_path(config: RuntimeConfig) -> str:
@@ -97,7 +109,11 @@ def _entry(value: Any) -> End | None:
     at = records.norm_epoch(value.get("at"))
     if not harness or not sid or at <= 0:
         return None
-    return {"harness": harness, "sid": sid, "at": at}
+    entry: End = {"harness": harness, "sid": sid, "at": at}
+    left = value.get("left")
+    if isinstance(left, str) and _LEFT.fullmatch(left):
+        entry["left"] = left
+    return entry
 
 
 def _bounded(entries: Iterable[End], limit: int) -> tuple[End, ...]:
@@ -142,6 +158,28 @@ def load(config: RuntimeConfig) -> tuple[End, ...]:
     return _bounded(parsed, config.end_max_entries)
 
 
+def _text(entries: tuple[End, ...], cap: int) -> str:
+    """The file's text, held to what `load` accepts, because a longer file is read as no ends.
+
+    The oldest marks go first and an end goes only when no mark is left: a lost mark costs one
+    session its warning, and a lost end costs it every final reading.
+    """
+    rows = [json.dumps(entry) for entry in entries]
+    head, tail = f'{{"v": {SCHEMA_VERSION}, "entries": [', "]}"
+    size = len(head + ", ".join(rows) + tail)
+    for index, entry in enumerate(entries):
+        if size <= cap:
+            break
+        bare = json.dumps({key: value for key, value in entry.items() if key != "left"})
+        size -= len(rows[index]) - len(bare)
+        rows[index] = bare
+    first = 0
+    while size > cap and first < len(rows):
+        size -= len(rows[first]) + 2
+        first += 1
+    return head + ", ".join(rows[first:]) + tail
+
+
 def save(
     config: RuntimeConfig,
     entries: Iterable[End],
@@ -149,13 +187,10 @@ def save(
     diagnostic_sink: Callable[[str], None] = print,
 ) -> bool:
     """Write the store, reporting whether it reached disk."""
-    payload = {
-        "v": SCHEMA_VERSION,
-        "entries": [dict(entry) for entry in _bounded(entries, config.end_max_entries)],
-    }
     target = store_path(config)
     try:
-        runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=str(config.state_home))
+        text = _text(_bounded(entries, config.end_max_entries), config.end_read_cap_bytes)
+        runtime_io.atomic_write_owner_only(target, text, root=str(config.state_home))
     except (OSError, ValueError, TypeError, RecursionError):
         runtime_io.diag(
             f"Compass: could not write the session-end record {runtime_io.value(target)}; "
@@ -180,6 +215,30 @@ def record(
         return False
     with _WRITE_LOCK:
         return save(config, [*load(config), fresh], diagnostic_sink=diagnostic_sink)
+
+
+def note_left(
+    config: RuntimeConfig,
+    *,
+    harness: str,
+    sid: str,
+    at: float,
+    left: str,
+    diagnostic_sink: Callable[[str], None] = print,
+) -> bool:
+    """Keep what the folder of one stored end held. True when the store changed.
+
+    Only on the end that was read: a newer one has a reading of its own coming.
+    """
+    with _WRITE_LOCK:
+        held = load(config)
+        for entry in held:
+            if (entry["harness"], entry["sid"], entry["at"]) == (harness, sid, at):
+                if entry.get("left") == left:
+                    return False
+                entry["left"] = left
+                return save(config, held, diagnostic_sink=diagnostic_sink)
+        return False
 
 
 def lift(
@@ -207,6 +266,15 @@ def lift(
 def restored(entries: Iterable[End]) -> dict[tuple[str, str], float]:
     """The stored ends by session key, as `aggregate` reads them back onto rows."""
     return {(entry["harness"], entry["sid"]): entry["at"] for entry in entries}
+
+
+def work_left(entries: Iterable[End]) -> dict[tuple[str, str], str]:
+    """The digest of the checkout each stored end left work in, for the ends that say they did."""
+    return {
+        (entry["harness"], entry["sid"]): entry["left"]
+        for entry in entries
+        if entry.get("left", CLEAN) != CLEAN
+    }
 
 
 def forget(config: RuntimeConfig) -> bool:

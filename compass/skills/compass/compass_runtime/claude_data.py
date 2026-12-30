@@ -100,7 +100,7 @@ def transcript_started_at(
         if not line:
             continue
         try:
-            record = json.loads(line)
+            record = records.decode_line(line)
         except ValueError:
             continue
         if not isinstance(record, dict):
@@ -113,9 +113,11 @@ def transcript_started_at(
     # this change purely widening: no transcript that reported a start before
     # can lose it here. Its result is remembered too, null included: a stampless
     # transcript is the recurring cost, and it is the one the memo used to miss.
-    return remember(
-        records.parse_ts(runtime_io.read_first_json(config, path).get("timestamp") or "")
-    )
+    try:
+        first = runtime_io.read_first_json(config, path)
+    except RecursionError:  # As `records.decode_line`, for a reader other harnesses share.
+        return remember(None)
+    return remember(records.parse_ts(first.get("timestamp") or ""))
 
 
 def input_summary(block: Mapping[str, Any], *, limit: int) -> str:
@@ -208,7 +210,7 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
         if b'"aiTitle"' not in raw:
             continue
         try:
-            record = json.loads(raw)
+            record = records.decode_line(raw)
         except ValueError:
             continue
         if not isinstance(record, dict):
@@ -269,7 +271,7 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 if not line.startswith("{"):
                     continue
                 try:
-                    record = json.loads(line)
+                    record = records.decode_line(line)
                 except ValueError:
                     continue
                 if not isinstance(record, dict):
@@ -339,7 +341,7 @@ def session_instruction(
         if not raw.startswith(b"{") or b'"user"' not in raw:
             continue
         try:
-            record = json.loads(raw)
+            record = records.decode_line(raw)
         except ValueError:
             continue
         if not isinstance(record, dict) or record.get("type") != "user":
@@ -397,7 +399,7 @@ def last_user_event(config: RuntimeConfig, state: RuntimeState, path: str) -> st
         if not raw.startswith(b"{") or b'"user"' not in raw:
             continue
         try:
-            record = json.loads(raw)
+            record = records.decode_line(raw)
         except ValueError:
             continue
         if not isinstance(record, dict) or record.get("type") != "user":
@@ -585,7 +587,7 @@ def analyze_transcript(  # noqa: PLR0915 - one pass over the tail feeds every re
         if not line or line[0] != "{":
             continue
         try:
-            d = json.loads(line)
+            d = records.decode_line(line)
         except json.JSONDecodeError:
             continue
         t = d.get("type")
@@ -713,7 +715,7 @@ def _advance_prompts(path: str, held: _PromptRead) -> _PromptRead:
             ):
                 continue
             try:
-                record = json.loads(raw)
+                record = records.decode_line(raw)
             except ValueError:
                 continue
             if not isinstance(record, dict):
@@ -810,7 +812,7 @@ def head_cwd(config: RuntimeConfig, path: str) -> str:
             if '"cwd"' not in line:
                 continue
             try:
-                d = json.loads(line)
+                d = records.decode_line(line)
             except ValueError:
                 continue
             value = d.get("cwd") if isinstance(d, dict) else None
@@ -837,7 +839,7 @@ def head_start(config: RuntimeConfig, path: str) -> float | None:
             if '"timestamp"' not in line:
                 continue
             try:
-                record = json.loads(line)
+                record = records.decode_line(line)
             except ValueError:
                 continue
             stamp = records.parse_ts(record.get("timestamp")) if isinstance(record, dict) else None
@@ -935,7 +937,7 @@ def has_conversation(config: RuntimeConfig, state: RuntimeState, path: str) -> b
             if not line.strip():
                 continue
             try:
-                rec = json.loads(line)
+                rec = records.decode_line(line)
             except ValueError:
                 types.add(None)
                 continue
@@ -988,7 +990,7 @@ def agent_identity(
             if name and parent:
                 break
             try:
-                rec = json.loads(line)
+                rec = records.decode_line(line)
             except ValueError:
                 continue
             if not isinstance(rec, dict):
@@ -1041,7 +1043,7 @@ def agent_setting(config: RuntimeConfig, state: RuntimeState, path: str) -> str:
             if not line or b"agentSetting" not in line:
                 continue
             try:
-                record = json.loads(line)
+                record = records.decode_line(line)
             except ValueError:
                 continue
             if not isinstance(record, dict):

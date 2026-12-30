@@ -297,6 +297,9 @@ class EndsSource:
     def reread_git(self, harness: str, sid: str) -> None:
         del harness, sid
 
+    def read_restored_end(self, *_: object) -> None:
+        return
+
     def git_for(self, *_: str) -> None:
         return None
 

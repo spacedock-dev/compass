@@ -1571,10 +1571,25 @@ activity window. SIGKILL was the only measured ending without SessionEnd in
 sent it. After either expiry the existing freshness and stop rules apply. No process-liveness probe
 is added.
 
-The collector publishes nullable `work_in_flight_until` solely as headless current-turn
-background-task evidence; `state_detail` carries the wording. It does not advance `own_activity`,
+A helper's open call extends the parent in every Claude session, headless or not. A helper writes
+nothing while its command runs, so on 2026-12-29 a stopped session read Idle beside a helper its own
+list called Working. Every listed helper that `helper_states` reads as in a call counts: a subagent,
+a teammate its team has not marked inactive, and a teammate's own subagent. Two do not. A helper
+whose `SubagentStop` arrived after everything its log records has stopped, whatever call it left
+open; a newer record puts it back to work. A helper whose only open calls are `AskUserQuestion` or
+`ExitPlanMode` waits for the person and runs nothing. The stop is held in memory, so a restart
+forgets it and the 900 seconds bound that helper instead. The lease is the newest
+of those helpers' calls plus the same 900 seconds, and the row reads `running 1 subagent`. That rule
+is also what bounds a helper killed mid-call, so there is no second rule and no new threshold: once
+the call passes the limit, the helper reads `quiet` and the session's stop stands again. The same
+happens as soon as the last helper finishes. A helper waiting on its own background command has no
+open call and does not extend the parent. `test_busy_helpers.py` covers each case with a stop hook,
+with a remembered stop and with no hook.
+
+The collector publishes nullable `work_in_flight_until` solely as evidence of headless current-turn
+background tasks and of helpers' open calls; `state_detail` carries the wording. It does not advance `own_activity`,
 `work_activity` or `last_activity`. `reduce_overlays` lets an Idle overlay and a remembered turn stop yield within
-that background cap only; foreground evidence never suppresses either stop. It does not weaken an
+that lease only; the session's own foreground evidence never suppresses either stop. It does not weaken an
 explicit input overlay or change its activity guard. Transcript
 input tools and standing notification waits retain precedence over this extension. An observed
 `ended_at` disables the exception; after reduction, `Application._apply_overlays` settles an ended

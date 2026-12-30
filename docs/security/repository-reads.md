@@ -172,10 +172,13 @@ is said about the changes).
 
 ### Reading a listed checkout again
 
-A session that ended with uncommitted work is read again whenever the board is collected, a hook
-event's collection included (a passive read starts nothing), at most once a minute per session and
-four at once, off the request. One whose end read clean never is. A later clean or `gone` does
-not stop it: a stash can be popped, a disk can come back.
+A session that ended with uncommitted work is read again when the board is collected (a passive
+read starts nothing), at most once a minute per session and four at once, off the request. A later
+clean or `gone` does not stop it: a stash can be popped. An end that read clean is read once more,
+at once, if that took over 0.1 seconds. A probe makes at most four reads.
+
+After a restart, an end stored as leaving work is read once, only if the folder the session's log
+names is still that checkout.
 
 File status is compared before and after. The same command and environment run at the first
 repository's root only while that repository is there. `gone` means its folder is missing or
@@ -201,15 +204,14 @@ What is never read:
 - Branch and upstream state of any kind. The branch name, its tracking branch, and how far ahead or
   behind it sits are all outside this feature.
 
-The only readings are on the `session_ended` edge and the re-reads above, never on a turn stop, which would put one subprocess in the repository per turn.
+The only readings are on the `session_ended` edge and those above, never on a turn stop.
 
 One edge per session does not bound how many probes run at once: the event budget still allowed 240
-live probes per harness, 960 across the four event sources. So a session already being probed is refused a second probe, and the process holds at most 32 in flight across every harness.
+live probes per harness, 960 across the four event sources. So a session already being probed is refused a second probe, with at most 32 in flight across every harness.
 
-A session refused because its own probe is running keeps that probe's reading. A session refused by the ceiling publishes no reading at all until another eligible end event: releasing a slot re-dispatches nothing.
-Measured with the ceiling at 2 and four ends, the two probed sessions read `dirty=True, changed=5`,
-the two refused ones read null, and redelivering `session_ended` for a refused key dispatched a
-third probe. Retaining refusal is recorded in
+One refused because its own probe is running has its folder read next, and the older answer is dropped. A session refused by the ceiling publishes no reading at all until another eligible end.
+Measured with the ceiling at 2 and four ends, the two probed sessions read `dirty=True, changed=5`
+and the refused ones null; redelivering `session_ended` for one probed it. Retaining refusal is recorded in
 [N-9's rejected list](../design-needs-input.md#n-9-idle-was-two-situations-and-only-an-event-can-separate-them).
 
 The off switch is `--no-git`. It is on by default, and the flag is forwarded to a respawned daemon like
@@ -219,7 +221,7 @@ git command runs at all, and the three fields stay `null`.
 A violation of any boundary in this section is a security bug: a git command other than the one
 above, any of its fixed options dropped, a read of file contents or diffs or branch state, a pathname
 reaching a response other than the masked names above, one reaching a reader that is not on this
-computer or a prompt Compass builds, a probe other than at session end or the bounded re-read above,
+computer or a prompt Compass builds, a probe other than at session end or as above,
 a probe while the feature is off, an
 executable taken from anywhere but the resolved absolute path, a reading published about any
 repository but the one git discovers from the directory it names, subject to the metadata and
