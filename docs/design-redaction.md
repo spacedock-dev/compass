@@ -311,6 +311,12 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   is hidden. One shared list was tried. The search after `-p` takes the longest run of values and gives
   up when a word goes on after it. A login that starts with a header's key then hid neither in
   `-p<key>!<rest>-x`, where the key alone had been hidden.
+- The header step finds some values by what an earlier mask leaves beside them. A key on the line after a
+  covered cookie is found by the cookie's `=`, for instance, and a login that ends in that `=` hides it too.
+  So the header step finishes its answer without the logins first, and all of that answer is kept. The
+  logins are then added to it, and the same holds for the last read of a cut output. Reading the next line
+  both without and with the late masks was tried. It still showed the key when the cookie's value was one
+  only the last header list knew, and it did nothing for the cut output.
 - A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
   read `-p` and `@` first.
 - The value is found by its place in the command, never by searching the command for it. A password typed
@@ -319,9 +325,21 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   and the second word alone is not always searched for. So the uncut output is searched too, and what
   that hides is hidden in the cut one. The cut does not move.
 
-An output of 800,000 characters that is nothing but such logins takes about 2.5 times the processor time
-it took before, 1.1 seconds, because none of them were hidden then. Other outputs and commands cost what
-they did, or up to a quarter more where half the logins are of this kind.
+A scrub stops early when none of its values, nor a word of one, is in the text, after the checks that can
+withhold the text. It does so for a list of up to 64 spellings, which is about 32 plain passwords. Processor
+time for one output of 800,000 characters, best of two or three runs:
+
+| Output | Before | Now |
+|---|---|---|
+| Repeats no login: words, colours, JSON or log lines | 0.18 to 0.95 s | 0.10 to 0.87 s |
+| Plain sentences with one nested login at the end | 0.63 s | 1.81 s |
+| The same with a login whose quotes close | 1.87 s | 1.86 s |
+| Log lines with one nested login at the end | 0.95 s | 2.63 s |
+| One nested login on every line and nothing else | 0.19 s | 0.53 s |
+| An encoded cookie on every other line, each repeating the login | 7.26 s | 8.54 s |
+
+An output that repeats a nested login costs up to about three times what it did, because the login was not
+hidden then. That is what a login with closed quotes already cost.
 
 These stay readable, and did before:
 
