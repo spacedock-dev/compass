@@ -5,7 +5,7 @@ name: Release
 #
 #     git tag v0.2.0 && git push origin v0.2.0
 #
-# Nine jobs, split by what each may hold:
+# Ten jobs, split by what each may hold:
 #
 #   resolve          read-only token, no Node, no key. Fixes ONE commit (the target)
 #                    before anything runs: for a fresh release the main tip, captured
@@ -26,8 +26,10 @@ name: Release
 #                    no setup-action cache restore or post-job save of the verification log.
 #                    No job here restores or saves a cache.
 #   verify-tree      the same (no credentials). The repository validation suite on the
-#                    target, on a resume as well; it starts `node` whenever `node` is on
-#                    PATH, so it cannot share a job with the deploy key.
+#   verify-tree-2    target, on a resume as well; it starts `node` whenever `node` is on
+#                    PATH, so it cannot share a job with the deploy key. The dashboard
+#                    suite is split over the two in the quality gate's shards; the plugin
+#                    validator runs once, in the first. Each records its own commit.
 #   build-cli        read-only token, no key, one job per release target. Builds the
 #                    standalone `compass` binary with PyInstaller on a host of that OS and
 #                    architecture (it cannot cross-compile), proves the packed archive
@@ -38,7 +40,7 @@ name: Release
 #                    before release can publish. Reports the manifest digest for attach-cli.
 #   release          holds the deploy key and runs NO Node, pnpm, npm, corepack or
 #                    frontend dependency code. Refuses to continue unless its own
-#                    checkout IS the target both verifiers saw, then writes the bump
+#                    checkout IS the target every verifier saw, then writes the bump
 #                    commit, proves `git archive` of the exact release commit with
 #                    Python only, and only then pushes the bump, moves the tag, advances
 #                    `stable` and publishes.
@@ -79,7 +81,7 @@ name: Release
 #
 # If main advanced while the frontend was being verified, `release` fails before it
 # mutates anything. Use "Re-run all jobs" on the same run: only that re-runs `resolve`,
-# so the target, both verifiers and the publish all move to the new tip. "Re-run failed
+# so the target, the verifiers and the publish all move to the new tip. "Re-run failed
 # jobs" keeps the stale target and fails again. Every step is idempotent, so a re-run
 # after any partial failure finishes the release instead of wedging, even if a LATER
 # release completed in between: the resume path finds this tag's own release commit in
@@ -263,7 +265,7 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
   verify-tree:
-    name: Validate the release tree
+    name: Validate the release tree (first half)
     needs: resolve
     if: needs.resolve.outputs.mode == 'fresh' || needs.resolve.outputs.mode == 'resume'
     runs-on: ubuntu-24.04
@@ -296,20 +298,79 @@ jobs:
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes --requirement requirements-release.txt
 
-      - name: Run the full validation suite on the release tree
-        # On a resume too: the target is then a release commit this run did not write,
-        # and it is validated again rather than trusted from the run that pushed it.
-        # The dashboard suite runs through scripts/run_tests.py, the runner validate.yml and the
-        # quality gate use, so the release gives the verdict every pull request got: a test that
-        # passes on its isolated retry is listed, not fatal. Plain `unittest discover` here
-        # stopped v3.6.0 twice on a flake every gate run before it had passed on retry.
-        timeout-minutes: 20
+      # On a resume too: the target is then a release commit this run did not write,
+      # and it is validated again rather than trusted from the run that pushed it.
+      - name: Validate the plugin contract on the release tree
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           python3 scripts/validate_plugins.py
           python3 -m unittest scripts/tests/test_validate_plugins.py
           python3 -m unittest scripts/tests/test_bump_version.py
-          python3 scripts/run_tests.py -s compass/skills/compass/tests -t .
+
+      # The dashboard suite in the quality gate's two shards, one runner each: whole, it took 11 to
+      # 15 minutes of a 20-minute limit and a slow runner stopped v3.4.0 and v3.12.0 with no test
+      # failed. It runs through scripts/run_tests.py, the runner validate.yml and the quality gate
+      # use, so the release gives the verdict every pull request got: a test that passes on its
+      # isolated retry is listed, not fatal. Plain `unittest discover` here stopped v3.6.0 twice on
+      # a flake every gate run before it had passed on retry.
+      - name: Run the first half of the dashboard suite on the release tree
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          python3 scripts/run_tests.py --shard 1/2 -s compass/skills/compass/tests -t .
+
+      - name: Record the validated commit
+        id: verified
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          if [ "$SHA" != "$TARGET" ]; then
+            echo "::error::validated $SHA but the target is $TARGET"
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+  verify-tree-2:
+    name: Validate the release tree (second half)
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'fresh' || needs.resolve.outputs.mode == 'resume'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      verified: ${{ steps.verified.outputs.sha }}
+    env:
+      TARGET: ${{ needs.resolve.outputs.target }}
+    steps:
+      - name: Checkout exactly the target, without credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.resolve.outputs.target }}
+          persist-credentials: false
+
+      - name: Confirm the checkout is the target
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          python3 scripts/release_transition.py assert-head --expected "$TARGET"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install release validation dependencies
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes --requirement requirements-release.txt
+
+      - name: Run the second half of the dashboard suite on the release tree
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          python3 scripts/run_tests.py --shard 2/2 -s compass/skills/compass/tests -t .
 
       - name: Record the validated commit
         id: verified
@@ -471,7 +532,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [resolve, verify-frontend, verify-tree, build-cli, attest-cli]
+    needs: [resolve, verify-frontend, verify-tree, verify-tree-2, build-cli, attest-cli]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -483,6 +544,7 @@ jobs:
       TARGET: ${{ needs.resolve.outputs.target }}
       VERIFIED_FRONTEND: ${{ needs.verify-frontend.outputs.verified }}
       VERIFIED_TREE: ${{ needs.verify-tree.outputs.verified }}
+      VERIFIED_TREE_2: ${{ needs.verify-tree-2.outputs.verified }}
     steps:
       - name: Checkout main with full history and tags
         # actions/checkout@v7.0.1, pinned to an immutable SHA.
@@ -523,7 +585,8 @@ jobs:
           set -euo pipefail
           python3 scripts/release_transition.py assert-checkout \
             --mode "$MODE" --target "$TARGET" --tag "$TAG" \
-            --verified "$VERIFIED_FRONTEND" --verified "$VERIFIED_TREE"
+            --verified "$VERIFIED_FRONTEND" --verified "$VERIFIED_TREE" \
+            --verified "$VERIFIED_TREE_2"
 
       - name: Install release validation dependencies
         # An isolated environment called by explicit path, never put on PATH: a console
