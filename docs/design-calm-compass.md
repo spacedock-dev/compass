@@ -278,7 +278,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Usage and alerts | Console | Project capacity and alerts | Read-only terminal | The console tab slug stays. The terminal moves to technical details |
 | Session data not published. | Keeps current label | The session collection is missing | A measured zero | Used after a board arrives without session data |
 | Waiting for the first board. | Keeps current label | Initial board read | A measured zero | Used after the first read failed, until a board arrives |
-| Compass is reading your sessions. The first time after a start can take a minute. | The first payload has not arrived yet. / Waiting for the first board. | Initial board read, still running | A read that failed, or a measured zero | Used on every page before the first board, while nothing has failed |
+| Compass is reading your sessions. The first time after a start can take a minute. | The first payload has not arrived yet. / Waiting for the first board. | Initial board read, still running | A read that failed, or a measured zero | Used in the views that wait for the first board, while nothing has failed. Help and Settings show only the header status |
 | Reading your sessions | Waiting for the first board. | Initial board read, still running | A read that failed, or a measured zero | Header status, where only a short label fits |
 | ● Needs you · | Keeps current label | Published request or block on the open session | The Needs you navigation destination | Browser tab title prefix |
 | Title not published | Keeps current label | Missing or identifier-only session title | A session ID or a command-only opening | Session heading, breadcrumb and browser tab title |
@@ -1139,8 +1139,8 @@ Added after review on 2026-12-30, and **waiting for the owner's approval of the 
   message to copy. A session whose hook was never heard from, and a board started with `--no-events`, each
   get a line saying why.
 * **A Compass started with `--no-observer-model` says to start it again.** "Compass was started with
-  --no-observer-model, so it sends nothing. Start Compass again without it." stands on the card, under a
-  refused switch and in the terminal. Resuming does nothing there, so it wins over the words for a
+  --no-observer-model, so it sends nothing. Start Compass again without it." stands on the card, on or off,
+  under a refused switch and in the terminal. Resuming does nothing there, so it wins over the words for a
   person's own pause, which stay as approved.
 * **One quiet line for the last pause.** Under When Compass checks, and only for a reason the reader can
   use. Never a list of pauses.

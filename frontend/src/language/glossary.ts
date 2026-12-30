@@ -282,7 +282,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'The first payload has not arrived yet. / Waiting for the first board.',
       'Initial board read, still running',
       'A read that failed, or a measured zero',
-      'Used on every page before the first board, while nothing has failed',
+      'Used in the views that wait for the first board, while nothing has failed. Help and Settings show only the header status',
     ]),
     readingSessionsShort: kept([
       SHOWN.readingSessionsShort,

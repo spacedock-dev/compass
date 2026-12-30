@@ -27,10 +27,11 @@ The [route stories](../frontend/stories/PlanRoute.stories.tsx) and
 ## Held to recorded answers
 
 Departure (2026-12-30, first read): the recorded page counted zero before any board, and this page
-then said only that nothing had arrived. While the first read runs, and nothing has failed, every
-page now says "Compass is reading your sessions. The first time after a start can take a minute." and
-the header says "Reading your sessions". No recording holds the earlier words, so no comparison
-changed. A first read that failed keeps the words it had.
+then said only that nothing had arrived. While the first read runs, and nothing has failed, the
+header on every page now says "Reading your sessions". The views that wait for the board also say
+"Compass is reading your sessions. The first time after a start can take a minute." Help and Settings
+do not need the board, so they show only the header line. No recording holds the earlier words, so
+no comparison changed. A first read that failed keeps the words it had.
 
 Departure (2026-12-28, change counts): the recorded page wrote "1 changed entries". The board now
 says "1 change" and "3 changes". `frontend/test/entry_departure.ts` reads the recorded words that
