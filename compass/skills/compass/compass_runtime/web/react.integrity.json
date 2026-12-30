@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2728671,
+    "bytes": 2728923,
     "file": "react.html",
-    "sha256": "f0d776e99150ab848438539fd9d5fbaa6a2d8b8c344948e912788dc4862ebb53"
+    "sha256": "e1569439df488d70f823fec309b1e7f05ef9aab5b680f3ec210989888a06e6ff"
   },
   "format": 1,
   "frontend": "react",
@@ -959,7 +959,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "b9119856e45a2b23b7fbad4ffe236ee5a39cd428e2bc9ed9b5e530416f2fc49f"
+        "sha256": "6186261a9cbd9d835ca657b6b90d71e25c297b6dc46007ce97cb5c495adcbb58"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1271,7 +1271,7 @@
       },
       {
         "file": "frontend/src/sessions/GoalCheckCard.tsx",
-        "sha256": "4a893b858c56e2c6f031a3c62455c0885dac944aeaec55a0bc9bb987e6b409b4"
+        "sha256": "5fbc95199918a3289fec27195cb96c5a078ea1c504ca1044c37149a21a2556fe"
       },
       {
         "file": "frontend/src/sessions/ReasonCard.tsx",
@@ -1803,7 +1803,7 @@
       },
       {
         "file": "frontend/src/transport/refresh.ts",
-        "sha256": "9d9605fc9a2ed344cd3d0b45bb525ac280888b0a0d0c63213a0c9f0257de3b29"
+        "sha256": "f477a63a97bca39cd3024e8a9ffbbf60de2c2b108e1ad24877d6064cf5dbce81"
       },
       {
         "file": "frontend/src/transport/revision.ts",
