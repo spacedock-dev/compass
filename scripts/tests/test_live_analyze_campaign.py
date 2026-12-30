@@ -22,7 +22,7 @@ import live_analyze_campaign
 import score_abstention
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from tests import test_analyze_campaign as campaign_cases
 else:
@@ -178,6 +178,8 @@ class TheCampaignServerSwapsEveryExecutor(unittest.TestCase):
                 config, runner=runner, binary_resolver=lambda _name: binary
             ) as prepared:
                 prepared("local prompt", output_cap_bytes=10)
+                with self.assertRaises(self.runners.ClaudePreparationError):
+                    prepared("local prompt", output_cap_bytes=10)
 
         others: list[str] = []
 
@@ -216,6 +218,148 @@ class TheCampaignServerSwapsEveryExecutor(unittest.TestCase):
         self.run_board(board)
         self.assertEqual([binary], started)
         self.assertEqual(["unavailable"], others)
+
+    def test_a_call_that_fails_before_it_prepares_leaves_nothing_to_start_on(self) -> None:
+        config, root = synthetic_config(self)
+        binary = str(root / "never-executed-claude")
+        claude = mock.Mock(side_effect=AssertionError("a model started on a spent reservation"))
+        self.claude.side_effect = ValueError("before it prepares")
+
+        def board() -> None:
+            with self.assertRaisesRegex(ValueError, "before it prepares"):
+                self.runners.claude_exec(config, "local prompt", output_cap_bytes=10)
+            with (
+                self.assertRaises(self.runners.ClaudePreparationError),
+                self.runners.prepare_claude_exec(
+                    config, runner=claude, binary_resolver=lambda _name: binary
+                ) as prepared,
+            ):
+                prepared("local prompt", output_cap_bytes=10)
+
+        for patcher in (
+            mock.patch.object(score_abstention, "PinnedClaude", return_value=lambda _name: binary),
+            mock.patch.object(analyze_campaign, "verified_transport_binding"),
+            mock.patch.object(analyze_campaign, "runtime_source_digest"),
+            mock.patch.object(analyze_campaign, "request_digest"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.run_board(board)
+        claude.assert_not_called()
+
+
+class APressUnderTheCampaignReservesOnceAndStartsOnce(unittest.TestCase):
+    """The shipped executor, digest and guard under `main`; only the process start is a stub."""
+
+    def setUp(self) -> None:
+        score_abstention._runtime()
+        self.cli = importlib.import_module("compass_runtime.cli")
+        self.runners = importlib.import_module("compass_runtime.model_runners")
+        self.supervise = importlib.import_module("compass_runtime.supervise")
+        controls = importlib.import_module("compass_runtime.claude_settings")
+        self.config, root = synthetic_config(self)
+        binary = root / "never-executed-claude"
+        binary.write_text("synthetic verified identity, never executable")
+        self.verified = score_abstention.VerifiedClaude(
+            "synthetic-cli",
+            "synthetic-version",
+            str(binary),
+            "synthetic-signature",
+            score_abstention.file_identity(str(binary)),
+        )
+        self.events: list[str] = []
+        self.campaign = mock.Mock()
+        self.campaign.request_slot.return_value = "live000"
+        self.campaign.reserve.side_effect = lambda *_a, **_k: self.events.append("reserve")
+
+        def start(_command: list[str], **options: Any) -> Any:
+            self.events.append(f"start {options['input']}")
+            options["stdout"].write(b"local test answer")
+            return SimpleNamespace(returncode=0)
+
+        for patcher in (
+            mock.patch.object(self.supervise, "run", side_effect=start),
+            mock.patch.object(
+                controls, "resolve", return_value=controls.Controls(deployment="direct")
+            ),
+            mock.patch.object(
+                score_abstention,
+                "verify_claude_binary",
+                side_effect=lambda: contextlib.nullcontext(self.verified),
+            ),
+            mock.patch.object(analyze_campaign, "Campaign", return_value=self.campaign),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def press(self, *arguments: str, analyze: bool = False) -> tuple[str, str]:
+        answers: list[tuple[str, str]] = []
+
+        def board(_args: list[str]) -> int:
+            answers.append(
+                self.runners.claude_exec(
+                    self.config, "local prompt", output_cap_bytes=100, analyze=analyze
+                )
+            )
+            # The recording is over with the call, so even its own runner is refused now.
+            with (
+                self.assertRaises(self.runners.ClaudePreparationError),
+                self.runners.prepare_claude_exec(
+                    self.config,
+                    runner=live_analyze_campaign._record_only,
+                    binary_resolver=lambda _name: "/claude",
+                ),
+            ):
+                self.fail("a recording outlived its call")
+            return 0
+
+        with mock.patch.object(self.cli, "main", side_effect=board):
+            self.assertEqual(0, live_analyze_campaign.main(list(arguments)))
+        return answers[0]
+
+    def test_an_ordinary_an_analyze_and_a_retried_press_each_reserve_and_start_once(self) -> None:
+        for name, arguments, analyze, slot in (
+            ("ordinary", (), False, "live000"),
+            ("analyze", (), True, "live000"),
+            ("retry", ("--retry-slot", "live007"), True, "live007"),
+        ):
+            with self.subTest(name):
+                self.events.clear()
+                self.campaign.reserve.reset_mock()
+                self.assertEqual(
+                    ("local test answer", "ok"), self.press(*arguments, analyze=analyze)
+                )
+                self.assertEqual(["reserve", "start local prompt"], self.events)
+                self.campaign.reserve.assert_called_once_with(
+                    "live", slot, mock.ANY, retry=name == "retry"
+                )
+
+    def test_nothing_starts_while_the_campaign_reads_the_command_it_will_reserve(self) -> None:
+        shipped = self.runners.claude_exec
+        refused: list[str] = []
+
+        def attempt(runner: Any) -> None:
+            try:
+                with self.runners.prepare_claude_exec(
+                    self.config, runner=runner, binary_resolver=lambda _name: "/claude"
+                ) as prepared:
+                    prepared("unreserved", output_cap_bytes=100)
+            except self.runners.ClaudePreparationError as error:
+                refused.append(error.status)
+
+        def meddling(config: Any, prompt: str, **options: Any) -> Any:
+            if "reserve" not in self.events:
+                # This thread with a runner that starts, then another thread with the recorder.
+                attempt(self.supervise.run)
+                thread = threading.Thread(target=attempt, args=(options["runner"],))
+                thread.start()
+                thread.join(timeout=10)
+            return shipped(config, prompt, **options)
+
+        with mock.patch.object(self.runners, "claude_exec", meddling):
+            self.assertEqual(("local test answer", "ok"), self.press())
+        self.assertEqual(["unavailable", "unavailable"], refused)
+        self.assertEqual(["reserve", "start local prompt"], self.events)
 
 
 # Every runtime function that starts a process, by what it starts. `codex_exec` and
@@ -265,16 +409,80 @@ NOT_RUNNERS = (
 )
 
 
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def parameter_defaults(function: Any) -> dict[str, ast.expr | None]:
+    """Each parameter of `function` with its default, or None where it has none."""
+    arguments = function.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    padded = [None] * (len(positional) - len(arguments.defaults)) + arguments.defaults
+    names = [argument.arg for argument in (*positional, *arguments.kwonlyargs)]
+    return dict(zip(names, [*padded, *arguments.kw_defaults], strict=True))
+
+
+def import_time_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """What runs when the module is imported: everything but function bodies and annotations."""
+    if isinstance(node, FUNCTIONS):
+        children: list[ast.AST] = [
+            value for value in parameter_defaults(node).values() if value is not None
+        ]
+        children += getattr(node, "decorator_list", [])
+    elif isinstance(node, ast.AnnAssign):
+        children = [node.value] if node.value is not None else []
+    else:
+        yield node
+        children = list(ast.iter_child_nodes(node))
+    for child in children:
+        yield from import_time_nodes(child)
+
+
+def kept_model_starters(source: str, module: str) -> list[str]:
+    """The model starters a module holds from import, before `main` swaps them.
+
+    A function that saves one in a global when it runs is not seen.
+    """
+    reader = security_inventory()
+    tree = ast.parse(source)
+    imports = reader._imports(tree, module)
+    kept = [
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    ]
+    kept += [
+        reader._name(node, imports).rsplit(".", 1)[-1]
+        for node in import_time_nodes(tree)
+        if isinstance(node, (ast.Name, ast.Attribute, ast.Call))
+    ]
+    return [name for name in kept if name in SWAPPED]
+
+
 def process_starters(source: str, module: str) -> set[str]:
     """The functions that call a process primitive or an injected runner, by qualified name.
 
     The names are resolved by the security inventory's own reader, so an aliased import of
-    `subprocess` or `supervise.run` is still seen.
+    `subprocess` or `supervise.run` is still seen. A parameter counts whatever its name when its
+    default is a process primitive. One with no such default counts only when its name ends in
+    `runner`: `def extra(launch): return launch(["claude"])` is seen by neither inventory.
     """
     reader = security_inventory()
     tree = ast.parse(source)
     imports = reader._imports(tree, module)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+    def starts(name: str) -> bool:
+        return bool(reader._process(name)) or name == "compass_runtime.supervise.run"
+
+    def injected(node: ast.AST, called: str) -> bool:
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, FUNCTIONS) and called in (defaults := parameter_defaults(node)):
+                value = defaults[called]
+                return value is not None and starts(reader._name(value, imports))
+        return False
+
     found = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -282,8 +490,8 @@ def process_starters(source: str, module: str) -> set[str]:
         name = reader._name(node.func, imports)
         last = name.rsplit(".", 1)[-1]
         if (
-            reader._process(name)
-            or name == "compass_runtime.supervise.run"
+            starts(name)
+            or (isinstance(node.func, ast.Name) and injected(node, node.func.id))
             or (module.endswith("/supervise.py") and name == "_spawn")
             or (last.endswith("runner") and last not in NOT_RUNNERS)
         ):
@@ -304,17 +512,34 @@ class EveryModelStarterIsOneTheCampaignCovers(unittest.TestCase):
         }
         self.assertEqual(MODEL_STARTERS | OTHER_STARTERS, found)
 
-    def test_no_runtime_module_keeps_a_model_starter_under_its_own_name(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "compass/skills/compass/compass_runtime"
+    def test_no_runtime_module_keeps_a_model_starter_from_import(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "compass/skills/compass"
         kept = [
-            f"{path.name}: {alias.name}"
-            for path in sorted(root.rglob("*.py"))
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(node, ast.ImportFrom)
-            for alias in node.names
-            if alias.name in SWAPPED
+            f"{module}: {name}"
+            for path in sorted((root / "compass_runtime").rglob("*.py"))
+            for module in [path.relative_to(root).as_posix()]
+            for name in kept_model_starters(path.read_text(encoding="utf-8"), module)
         ]
         self.assertEqual([], kept)
+
+    def test_a_starter_is_seen_under_another_parameter_name_or_in_a_module_variable(self) -> None:
+        module = "compass_runtime/synthetic.py"
+        head = "from compass_runtime import model_runners, supervise\n"
+        for parameters in ("executor=supervise.run", "a, *, executor=supervise.run"):
+            with self.subTest(parameters):
+                source = f"{head}def extra({parameters}):\n    return executor(['claude'])\n"
+                self.assertEqual({"extra"}, process_starters(source, module))
+        for line in (
+            "cached = model_runners.codex_exec",
+            "cached: object = getattr(model_runners, 'claude_exec')",
+            "TABLE = {'claude': model_runners.prepare_claude_exec}",
+            "def extra(call=model_runners.codex_exec): ...",
+            "from compass_runtime.model_runners import codex_exec as other",
+        ):
+            with self.subTest(line):
+                self.assertEqual(1, len(kept_model_starters(f"{head}{line}\n", module)))
+        late = f"{head}def extra():\n    return model_runners.codex_exec()\n"
+        self.assertEqual([], kept_model_starters(late, module))
 
 
 class LiveInvocationBinding(unittest.TestCase):
