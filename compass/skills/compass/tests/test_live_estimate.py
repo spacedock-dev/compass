@@ -262,7 +262,15 @@ class TheLiveEstimateTest(_Replay):
     def test_no_model_is_launched_and_nothing_is_written(self) -> None:
         self.session.bash("pytest", "1 failed", is_error=True)
         self.session.save(self.path)
-        before = sorted(p.name for p in self.root.rglob("*"))
+
+        # Names alone would miss a write into a file that is already there.
+        def on_disk() -> dict[Path, tuple[bytes, int] | None]:
+            return {
+                p: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
+                for p in self.root.rglob("*")
+            }
+
+        before = on_disk()
         real_popen = subprocess.Popen
         real_run = supervise.run
 
@@ -324,7 +332,7 @@ class TheLiveEstimateTest(_Replay):
         claude.assert_not_called()
         codex.assert_not_called()
         self.assertEqual(levels.HIGH, answer["level"])
-        self.assertEqual(before, sorted(p.name for p in self.root.rglob("*")))
+        self.assertEqual(before, on_disk())
 
     def test_the_level_now_is_the_one_the_published_facts_give(self) -> None:
         # The replay's last step and `levels.live_level` over the published record agree.
