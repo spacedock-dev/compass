@@ -8,6 +8,7 @@ import importlib
 import importlib.util
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -178,7 +179,19 @@ class TheCampaignServerSwapsEveryExecutor(unittest.TestCase):
             ) as prepared:
                 prepared("local prompt", output_cap_bytes=10)
 
+        others: list[str] = []
+
+        def another_thread() -> None:
+            try:
+                prepare()
+            except self.runners.ClaudePreparationError as error:
+                others.append(error.status)
+
         def reserved(*_args: Any, **_kwargs: Any) -> tuple[str, str]:
+            # The board is threaded: a monitor tick must not start on a press's reservation.
+            thread = threading.Thread(target=another_thread)
+            thread.start()
+            thread.join(timeout=10)
             prepare()
             with self.assertRaises(self.runners.ClaudePreparationError):
                 prepare()
@@ -202,6 +215,7 @@ class TheCampaignServerSwapsEveryExecutor(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.run_board(board)
         self.assertEqual([binary], started)
+        self.assertEqual(["unavailable"], others)
 
 
 # Every runtime function that starts a process, by what it starts. `codex_exec` and
