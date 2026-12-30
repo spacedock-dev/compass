@@ -145,9 +145,10 @@ def called(command: str) -> value_scrub.MaskedValues:
     return value_scrub.joined_values([values])  # type: ignore[list-item]
 
 
-def without(values: value_scrub.MaskedValues) -> value_scrub.MaskedValues:
-    """What the filter searched for before it read these logins."""
-    return value_scrub.MaskedValues(values, values.added, values.late)
+def without(values: value_scrub.MaskedValues, login: str) -> value_scrub.MaskedValues:
+    """What was searched for before Compass read this login by itself, whichever list holds it."""
+    older = (values, values.added, values.late)
+    return value_scrub.MaskedValues(*(kept - {login} for kept in older))
 
 
 def inside_ssh(raw: str) -> str:
@@ -213,12 +214,11 @@ class NestedLoginTest(unittest.TestCase):
             make = maker(str(number))
             parts = {name: make(KEY) for name in "ABC"}
             login, held = (form.format(j=join, **parts) for form in WAYS[way])
-            both = value_scrub.joined_values(
-                (
-                    called(inside_ssh(nest.replace("{}", login))),
-                    called(HELD[kind].replace("{}", held)),
-                )
-            )
+            ran = called(inside_ssh(nest.replace("{}", login)))
+            other = called(HELD[kind].replace("{}", held))
+            older = value_scrub.MaskedValues(other, other.added, other.late)
+            known = value_scrub.joined_values((without(ran, login), older))
+            both = value_scrub.joined_values((ran, other))
             longest = max(login, held, key=len)
             if way in ("login ends in it", "login starts in it"):
                 longest = "{B}{j}{A}{j}{C}".format(j=join, **parts)
@@ -227,7 +227,7 @@ class NestedLoginTest(unittest.TestCase):
                 f"X-Auth-Key: {longest}-x",
                 f"It ran -p{longest}-x and me:{longest}@host",
             ):
-                before, after = shown_for(said, without(both)), shown_for(said, both)
+                before, after = shown_for(said, known), shown_for(said, both)
                 for surface, part in itertools.product(after, parts):
                     if visible(after[surface], parts[part]):
                         with self.subTest(kind=kind, join=join, way=way, on=surface, part=part):
@@ -294,6 +294,20 @@ class NestedLoginTest(unittest.TestCase):
                 with self.subTest(argument=argument, join=join, surface=surface):
                     self.assertFalse(visible(text, sent))
 
+    def test_a_reader_never_sees_the_rest_of_a_nested_login_that_holds_another(self) -> None:
+        for number, (join, said) in enumerate(
+            itertools.product((",-p", ":-p", "=-p", "~", "!"), ("It had {} there.", "me:{}@host"))
+        ):
+            make = maker(f"both {number}")
+            inner, rest = make(), make()
+            for login in (rest + join + inner, inner + join + rest):
+                known = value_scrub.joined_values(
+                    called(inside_ssh(NESTS[0].replace("{}", value))) for value in (inner, login)
+                )
+                text = check_results._scrubbed_tail(said.format(login), known)
+                with self.subTest(join=join, said=said, inner_first=login.startswith(inner)):
+                    self.assertFalse(visible(text, inner) or visible(text, rest))
+
     def test_a_reader_never_sees_a_nested_login_that_ran_in_a_substitution(self) -> None:
         for wrapper in ("echo $({})", "echo `{}`", "cat <({})", "echo $(echo $({}))"):
             value = maker(wrapper)()
@@ -347,9 +361,9 @@ class NestedLoginTest(unittest.TestCase):
         for word, other in itertools.product(("With", "with", "From"), ("", "Fake77x")):
             for form in ("{0}", "{0} {1}", "{1} {0}", "{1}{0}"):
                 login = form.format(word, other).strip()
-                known = value_scrub.joined_values(
-                    (called(prompt), called(inside_ssh(NESTS[0].replace("{}", login))))
-                )
+                ran = called(inside_ssh(NESTS[0].replace("{}", login)))
+                known = value_scrub.joined_values((called(prompt), ran))
+                before = value_scrub.joined_values((called(prompt), without(ran, login)))
                 for said in (
                     f"It had {login} here.",
                     f"It ran mysql -p{login} first.",
@@ -358,7 +372,7 @@ class NestedLoginTest(unittest.TestCase):
                 ):
                     for cap in (300, *range(8, 28, 3)):
                         shown = explained(said, known, cap)
-                        held = explained(said, without(known), cap)
+                        held = explained(said, before, cap)
                         with self.subTest(login=login, said=said, cap=cap):
                             # The same answer with more of it masked, and nothing put back.
                             pieces = map(re.escape, shown.split(MARK))
@@ -383,6 +397,8 @@ class NestedLoginTest(unittest.TestCase):
             ('echo "don\'t use mysql -p here" && ls', "use it here"),
             ('git commit -m "mysql -p\'s prompt is gone" && ls', "prompt is gone"),
             ('grep -e "redis-cli -a README.md" notes', "notes ready"),
+            # An escaped quote inside a password that closes its own is part of the password.
+            ('redis-cli x "redis-cli -a \'Release\\" word77\' ping" && ls', "The Release is out"),
             # Three characters are too short to search for.
             (NESTS[0].replace("{}", "abc"), "abc ready"),
         ):
