@@ -338,10 +338,11 @@ time for one output of 800,000 characters, best of two or three runs:
 | The same with a login whose quotes close | 1.87 s | 1.86 s |
 | Log lines with one nested login at the end | 0.95 s | 2.63 s |
 | One nested login on every line and nothing else | 0.19 s | 0.53 s |
-| An encoded cookie on every other line, each repeating the login | 7.26 s | 8.54 s |
+| Encoded cookies on every other line that repeat the login, and one copy of it elsewhere | 7.26 s | 16.81 s |
 
 An output that repeats a nested login costs up to about three times what it did, because the login was not
-hidden then. That is what a login with closed quotes already cost.
+hidden then. That is what a login with closed quotes already cost. The page of cookies costs more, because the
+header step reads it once without the logins and once with them.
 
 These stay readable, and did before:
 

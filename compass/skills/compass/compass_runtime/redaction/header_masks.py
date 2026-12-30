@@ -497,6 +497,9 @@ class HeaderMasks:
         logins = _mask_intervals(shown, nested)
         if again:
             logins = logins + self._below(shown, first + logins)
+        # Often this step hid them already, and a second filter then reads the same text.
+        if not _outside(logins, _union(first)):
+            return [first]
         return [first, self.beside(shown, first, logins)]
 
     def beside(
