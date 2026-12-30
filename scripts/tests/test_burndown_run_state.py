@@ -357,10 +357,12 @@ class CheckpointTest(TempDirTest):
         state["groups"] = {
             "g1": {"fix_rounds": 2, "lens_rounds": 2, "ci_red": {"abc": 2}, "tier": "full"},
             "g2": {"tier": "two-lens"},
+            "g3": {"tier": "full-adversarial"},
         }
         state["jobs"] = {
             "arb-g1": {"kind": "arbiter", "group": "g1", "verdict": "NO-GO"},
             "arb-g2": {"kind": "arbiter", "group": "g2", "verdict": "NO-GO"},
+            "arb-g3": {"kind": "arbiter", "group": "g3", "verdict": "NO-GO"},
         }
         fired = {name for name, fires, _ in checkpoint.stop_checklist(state, time.time()) if fires}
         self.assertEqual(
@@ -376,7 +378,7 @@ class CheckpointTest(TempDirTest):
         arbiter = [
             row for row in checkpoint.stop_checklist(state, time.time()) if "arbiter" in row[0]
         ]
-        self.assertEqual(arbiter[0][2], "arb-g1")
+        self.assertEqual(arbiter[0][2], "arb-g1, arb-g3")
         state["groups"]["g1"]["regression_named"] = True
         fired = {name for name, fires, _ in checkpoint.stop_checklist(state, time.time()) if fires}
         self.assertNotIn("second fix round with no named user-visible regression", fired)
