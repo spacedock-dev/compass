@@ -199,7 +199,7 @@ describe('the header pill and the card', () => {
     expect(textOf('.next-session-detail-header')).not.toContain('Slightly off course');
   });
 
-  it.each(['claude', 'pi', 'codex'])(
+  it.each(['claude', 'pi', 'omp', 'codex'])(
     'shows a cited %s departure without claiming the evidence was insufficient',
     async (harness) => {
       await open([DEPARTS, CANT_TELL], '', { harness });

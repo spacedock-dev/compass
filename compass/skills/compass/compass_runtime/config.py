@@ -840,6 +840,7 @@ def resolve_store_roots(
         "claude.teams": ordered(join(claude_home, "teams")),
         "codex.sessions": ordered(join(codex_home, "sessions")),
         "pi.sessions": ordered(pi_sessions),
+        "omp.sessions": ordered(under_home(".omp", "agent", "sessions")),
         "gemini.tmp": ordered(join(gemini_home, "tmp")),
         "antigravity.root": ordered(antigravity_home),
         "copilot.root": ordered(copilot_home),

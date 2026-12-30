@@ -58,7 +58,7 @@
       "id": "open",
       "name": "Open Session(s)",
       "question": "Which of my agents are running?",
-      "promise": "Every session on this machine, across ten harnesses, on one screen, with what is active now kept apart from what is only recent history."
+      "promise": "Every session on this machine, across eleven harnesses, on one screen, with what is active now kept apart from what is only recent history."
     },
     {
       "id": "mid",

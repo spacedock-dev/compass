@@ -75,7 +75,7 @@ _STORED_WHY = frozenset(token for token in reading_wording.WHY_TOKENS if token)
 
 
 _RESULT_SUBJECTS = frozenset({"check", "command", "ci_command"})
-_PI_CHECK_SOURCE = "Pi bash tool call"
+_BASH_CHECK_SOURCES = ("Pi bash tool call", "OMP bash tool call")
 
 
 def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as the page's has
@@ -126,7 +126,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
     if entry.read_only or (entry.subject == "check" and entry.cannot_fail):
         return False
     if not report and entry.subject != "check":
-        return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
+        return not (entry.type == "result" and entry.source.startswith(_BASH_CHECK_SOURCES))
     if entry.subject in ("pr", "skill"):
         at = drift_evidence._evidence_at(entry)  # noqa: SLF001
         return (

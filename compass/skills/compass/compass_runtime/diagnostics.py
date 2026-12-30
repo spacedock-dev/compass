@@ -34,6 +34,7 @@ _REPORT_KEY_ORDER = (
     "claude.teams",
     "codex.sessions",
     "pi.sessions",
+    "omp.sessions",
     "gemini.tmp",
     "antigravity.root",
     "copilot.root",

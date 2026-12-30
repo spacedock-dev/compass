@@ -6646,6 +6646,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("goose.db", "", "sessions.db"),
             ("opencode.data", "", "opencode.db"),
             ("pi.sessions", "project", "work.jsonl"),
+            ("omp.sessions", "project", "work.jsonl"),
         )
         for store, directory, file in stores:
             with self.subTest(store=store):
@@ -6911,6 +6912,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("goose", "goose.db", "sessions.db", "sessions.db", True),
             ("opencode", "opencode.data", "opencode.db", "opencode.db", False),
             ("pi", "pi.sessions", "work.jsonl", "work.jsonl", False),
+            ("omp", "omp.sessions", "project/work.jsonl", "project/work.jsonl", False),
         ):
             with self.subTest(store=store, replace_kind=replace_kind):
                 root = self.root / f"{store}-{replace_kind}"

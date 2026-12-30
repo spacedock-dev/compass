@@ -23,7 +23,11 @@ from yaml.constructor import ConstructorError
 
 # Explicit shipped sources; neither a directory glob nor a runtime export can
 # silently certify a newly added adapter. Host-specific probes stay separate.
-JS_ADAPTERS = {"opencode_plugin.js": "opencode", "pi_extension.js": "pi"}
+JS_ADAPTERS = {
+    "opencode_plugin.js": "opencode",
+    "pi_extension.js": "pi",
+    "omp_extension.js": "omp",
+}
 JS_ADAPTER_PROBE = r"""
 import {createServer} from "node:http";
 import {writeFileSync} from "node:fs";
@@ -43,7 +47,7 @@ try {
   const port = server.address().port;
   process.env.COMPASS_PORT = String(port);
   writeFileSync(join(process.env.COMPASS_HOME, `compass-${port}.json`),
-    JSON.stringify({capabilities: {opencode: "oracle-token", pi: "oracle-token"}}));
+    JSON.stringify({capabilities: {[process.argv[3]]: "oracle-token"}}));
   const module = await import(pathToFileURL(process.argv[2]));
   const hooks = {};
   if (process.argv[3] === "pi") {
@@ -51,6 +55,17 @@ try {
     const ctx = {sessionManager: {getSessionId: () => "12345678-1234-1234-1234-123456789abc"}};
     for (const type of ["ui_prompt_start", "ui_prompt_end"]) {
       await hooks[type]({type, reason: "ui_prompt", kind: "select"}, ctx);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  } else if (process.argv[3] === "omp") {
+    module.default({on: (name, callback) => { hooks[name] = callback; }});
+    const sessionId = "019c625b-b900-7000-8000-000000000001";
+    const ctx = {hasUI: true, mode: "tui", agent: {kind: "main"}, sessionManager: {
+      getSessionId: () => sessionId, getSessionFile: () => "/project/saved.jsonl"
+    }};
+    for (const type of ["tool_approval_requested", "tool_approval_resolved"]) {
+      await hooks[type]({type, approvalId: "approval", sessionId,
+        toolCallId: "call", toolName: "bash"}, ctx);
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   } else {
@@ -122,10 +137,21 @@ def check_js_adapters(adapter_dir: Path) -> list[str]:
         path = adapter_dir / filename
         try:
             observed = exercise_js_adapter(path)
-            expected_hooks = (
-                ["event"] if harness == "opencode" else ["ui_prompt_start", "ui_prompt_end"]
-            )
-            if observed["hooks"] != expected_hooks:
+            expected_hooks = {
+                "opencode": ["event"],
+                "pi": ["ui_prompt_start", "ui_prompt_end"],
+                "omp": [
+                    "tool_approval_requested",
+                    "tool_approval_resolved",
+                    "tool_execution_start",
+                    "tool_execution_end",
+                    "agent_end",
+                    "session_switch",
+                    "session_branch",
+                    "session_shutdown",
+                ],
+            }
+            if sorted(observed["hooks"]) != sorted(expected_hooks[harness]):
                 problems.append(f"{filename}: unexpected native callback registration")
             delivered = observed["deliveries"]
             if [r["body"].get("event") for r in delivered] != ["input_requested", "input_resolved"]:
@@ -511,6 +537,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/agy_hook.py",
     "skills/compass/opencode_plugin.js",
     "skills/compass/pi_extension.js",
+    "skills/compass/omp_extension.js",
     # The stdio MCP server. A top-level `.py` beside the other edge scripts on
     # purpose: the inventory test globs `skills/compass/*.py` non-recursively, so a
     # subdirectory would be invisible here and ship as a broken install.
@@ -780,6 +807,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/collectors/claude.py",
     "skills/compass/compass_runtime/collectors/codex.py",
     "skills/compass/compass_runtime/collectors/pi.py",
+    "skills/compass/compass_runtime/collectors/omp.py",
     "skills/compass/compass_runtime/collectors/gemini.py",
     "skills/compass/compass_runtime/collectors/antigravity.py",
     "skills/compass/compass_runtime/collectors/copilot.py",

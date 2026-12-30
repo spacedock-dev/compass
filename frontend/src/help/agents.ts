@@ -9,4 +9,5 @@ export const SUPPORTED_AGENTS = {
   goose: 'Goose',
   opencode: 'OpenCode',
   pi: 'Pi',
+  omp: 'OMP',
 } as const;

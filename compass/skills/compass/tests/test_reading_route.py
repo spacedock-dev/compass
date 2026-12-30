@@ -1255,6 +1255,7 @@ class TheDisclosureIsAShortListThatKeepsEveryFact(unittest.TestCase):
         pi = _named("pi", {"codex"})
         self.assertIn("expected outcome lines", pi["disclosure"])
         self.assertIn("work result", pi["disclosure"])
+        self.assertEqual(pi["disclosure"], _named("omp", {"codex"})["disclosure"])
         codex = _named("codex", {"codex"})
         self.assertIn("expected outcome lines", codex["disclosure"])
         self.assertIn("work result", codex["disclosure"])

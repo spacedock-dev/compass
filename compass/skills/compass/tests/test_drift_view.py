@@ -106,6 +106,16 @@ class GeneratedCasesTest(unittest.TestCase):
 
         self.assertEqual([], wrong)
 
+    def test_an_omp_session_reads_as_the_same_pi_session_does(self) -> None:
+        def as_omp(value: Any) -> Any:
+            text = json.dumps(value).replace('"pi"', '"omp"').replace("Pi bash", "OMP bash")
+            return json.loads(text)
+
+        cases = [case for case in GENERATED["cases"] if case["session"]["harness"] == "pi"]
+        self.assertTrue(cases)
+        wrong = [c["name"] for c in cases if view(as_omp(c)) != as_omp(c["expected"])]
+        self.assertEqual([], wrong)
+
 
 class RecordPageTest(unittest.TestCase):
     """A line can rest on an agent message the context's window left out; the page finds it in the

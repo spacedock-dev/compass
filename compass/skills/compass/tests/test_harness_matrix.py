@@ -37,6 +37,7 @@ NAMES = {
     "claude": "Claude Code",
     "codex": "Codex",
     "pi": "Pi",
+    "omp": "OMP",
     "gemini": "Gemini CLI",
     "antigravity": "Antigravity / AGY",
     "copilot": "Copilot",
@@ -152,7 +153,7 @@ class HarnessMatrixTest(unittest.TestCase):
     ) -> None:
         rows = matrix()
         installed = lambda name: f"/usr/bin/{name}"  # noqa: E731 - both CLIs present
-        for key in ("pi", "antigravity"):
+        for key in ("pi", "omp", "antigravity"):
             pressed = reading_route.resolve(key, binary_resolver=installed, environ={})
             unasked = reading_route.resolve(
                 key, binary_resolver=installed, environ={}, unasked=True
@@ -229,7 +230,7 @@ class HarnessMatrixTest(unittest.TestCase):
         for key, count in counts.items():
             with self.subTest(harness=key):
                 self.assertIn(f"{words[count]} events", rows[NAMES[key]]["Hooks"])
-        for key in ("pi", "copilot", "opencode", "cursor", "goose"):
+        for key in ("pi", "omp", "copilot", "opencode", "cursor", "goose"):
             with self.subTest(harness=key):
                 self.assertNotRegex(rows[NAMES[key]]["Hooks"], r"events")
 

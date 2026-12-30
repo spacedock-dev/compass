@@ -30,7 +30,7 @@ Compass can also check an annotated session against what you asked for without b
 raise a departure while you are away. Off by default, behind `--unasked-readings`, refused by
 `--no-observer-model` whatever else is set, and it is the only thing here that spends your model
 capacity with nobody watching. Claude Code reads Claude Code sessions; Codex reads Codex sessions.
-On Pi and Antigravity an unasked check prefers Claude Code. If the preferred provider is unavailable or
+On Pi, OMP and Antigravity an unasked check prefers Claude Code. If the preferred provider is unavailable or
 unqualified on this machine, the other serves. Claude Code needs no separate grant. For Codex, use “Allow Codex to
 run unasked checks” in the session's Is it on track? card; Needs you points to that toggle when saved typed
 goals are waiting for permission. A harness with no session record reader shows an explanation
@@ -158,6 +158,18 @@ adapter, disabled event lane, or expired reading leaves block state unavailable;
 restarting the dashboard does not recover a standing prompt.
 Follow [Pi setup](https://github.com/spacedock-dev/compass/blob/main/docs/how-to/08-pi-prompts.md)
 to install the adapter.
+
+### OMP
+
+Compass reads saved sessions without an extension. For live waits, start OMP with
+`omp -e "$SKILL/omp_extension.js"`, where `SKILL` is the directory that contains `server.py`.
+Use the dashboard's `COMPASS_HOME` and set `COMPASS_PORT` if the port is not 4553.
+
+Tested on OMP 19.9.0. The extension reports tool approvals and direct `ask` questions
+in saved interactive main sessions. Answer in OMP. The extension sends no prompt or answer
+and makes no approval decision. It cannot see helper dialogs, plan review or `ask` inside
+an eval cell. A suspended extension can miss a dismissal. With events off or after a
+dashboard restart, an open prompt can be missing from **Needs you**.
 
 ### Copilot
 

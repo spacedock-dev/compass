@@ -166,8 +166,8 @@ still shows the reported wait or end.
 - `Unconfirmed: ...` means someone may have answered the wait already. Check that session's terminal.
 - `Nothing is reported as waiting on you.` does not mean nothing is waiting. The last lines always
   name Gemini, Antigravity, Goose and Droid, whether or not you use them, because they cannot report
-  a wait. Codex reports waits only after you approve Compass's hooks, and OpenCode and Pi only after
-  you set them up; [the harness matrix](COMPATIBILITY.md#harness-matrix) links each guide.
+  a wait. Codex needs approved hooks. OpenCode, Pi and OMP need adapters.
+  See [the harness matrix](COMPATIBILITY.md#harness-matrix) for setup.
 
 On macOS the dashboard also shows a desktop notification when a session starts waiting on you. On
 Linux and Windows, run this command, put the count in the

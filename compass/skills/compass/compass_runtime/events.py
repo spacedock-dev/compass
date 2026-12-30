@@ -381,8 +381,10 @@ def _opencode_sid(session_id: str) -> str | None:
     return session_id if suffix.isascii() and suffix.isalnum() else None
 
 
-def _pi_sid(session_id: str) -> str | None:
+def _grouped_uuid_sid(session_id: str) -> str | None:
     # Pi 0.85.1: context id, persisted header id and collector sid matched whole.
+    # OMP 19.9.0: the context id equalled the persisted header id in a controlled
+    # session, and 300 stored main sessions all had header ids of this shape.
     # Unlike a prefix, each of the five measured UUID groups must be present.
     if _whole_uuid_sid(session_id) is None:
         return None
@@ -398,7 +400,8 @@ IDENTITY_NORMALIZERS: Final[dict[str, Any]] = {
     "antigravity": _whole_uuid_sid,
     "gemini": _whole_uuid_sid,
     "opencode": _opencode_sid,
-    "pi": _pi_sid,
+    "pi": _grouped_uuid_sid,
+    "omp": _grouped_uuid_sid,
     "droid": _whole_uuid_sid,
 }
 

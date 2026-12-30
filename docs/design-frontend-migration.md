@@ -499,7 +499,7 @@ Codex row's hint with the recorded one except where it names the last turn or th
 2026-10-30, a Codex session's checks are work. Its record now lists the checks it ran and the files it
 patched ([the amendment](design-reading-a-session.md#amended-2026-10-30-owner-dec-23-applied-to-codex)),
 so the page reads a Codex `tool_report` as work, draws the Drift level for a Codex session from a stored
-reading, and says "Compass reads work results from Claude Code, Codex and Pi only." with a line of Codex's
+reading, and now says "Compass reads work results from Claude Code, Codex, Pi and OMP only." with a line of Codex's
 own under About this record. The retired page read no Codex work and said "Claude Code and Pi only". No
 golden file is changed. `work.differential.test.ts` asks the legacy functions with the recorded `work: false`
 on a Codex check and projects its answer to `work: true`; `workList.differential.test.ts` reads the recorded

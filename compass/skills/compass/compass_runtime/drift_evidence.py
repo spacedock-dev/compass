@@ -608,7 +608,7 @@ def output_limit(payload: dict[str, Json], harness: str) -> bool:
     messages go with the words. Codex's agent messages are not sent, so only a check can carry a
     line's verdict, and only where a reading can carry the checks.
     """
-    if harness == "pi":
+    if harness in ("pi", "omp"):
         return False
     routes = payload.get("reading_routes")
     route = routes.get(harness) if _is_record(routes) else None

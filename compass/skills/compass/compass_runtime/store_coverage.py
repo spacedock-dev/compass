@@ -295,10 +295,10 @@ def _matches(
         entries.close()
 
 
-def glob_under(root: str, *pattern: str) -> list[str]:
+def glob_under(root: str, *pattern: str, tighten_permissions: bool = True) -> list[str]:
     if not tracking():
-        return runtime_io.glob_under(root, *pattern)
-    if not admit_root(root):
+        return runtime_io.glob_under(root, *pattern, tighten_permissions=tighten_permissions)
+    if not admit_root(root, tighten_permissions=tighten_permissions):
         return []
     return sorted(_matches(root, pattern, collecting_stores=True))
 

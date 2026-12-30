@@ -203,6 +203,10 @@ UNSTAMPED: dict[str, tuple[str, frozenset[str]]] = {
         ),
         frozenset({"session_copies"}),
     ),
+    "collectors/omp.py": (
+        "The transcript resolver only consults this collector for OMP, never for a frozen case.",
+        frozenset({"session_copies"}),
+    ),
     "irreversible.py": (
         (
             "The board's warning on a live command. events.py reads these to admit a hook's "
@@ -356,11 +360,17 @@ CODEX_ONLY: dict[str, tuple[str, frozenset[str]]] = {
     "settings.py": ("No file on the Claude list reads it.", frozenset()),
     "transcripts.py": (
         (
-            "The Antigravity and Pi readers, and the first message the board offers as a goal; a "
-            "case's intent is written in its spec."
+            "The Antigravity, Pi and OMP readers, and the first message the board offers as a "
+            "goal; a case's intent is written in its spec."
         ),
         frozenset(
-            {"antigravity_direction", "antigravity_transcript", "first_prompt_record", "pi_meta"}
+            {
+                "antigravity_direction",
+                "antigravity_transcript",
+                "first_prompt_record",
+                "omp_meta",
+                "pi_meta",
+            }
         ),
     ),
 }

@@ -13,7 +13,7 @@ import { fakeBackend } from '../test/storage_backends';
    path nobody scripted answers `{}`, so a request nobody meant to make cannot reach a model or a session.
    Not a story file, so Storybook lists nothing from it and the route-reason guard can import its table. */
 
-export type Harness = 'claude' | 'pi' | 'codex' | 'antigravity' | 'gemini';
+export type Harness = 'claude' | 'pi' | 'omp' | 'codex' | 'antigravity' | 'gemini';
 
 /* A route as the server publishes it (`reading_route.Route`), so a story edits only what it is about. */
 export interface RouteFields {
@@ -54,8 +54,8 @@ export function routeOf(harness: string, fields: RouteFields): Record<string, un
   };
 }
 
-/* Every harness has a reader on a healthy machine: Claude Code reads its own, Codex reads its own, and Pi and
-   Antigravity have no producer of their own, so Codex reads them. */
+/* Every harness has a reader on a healthy machine: Claude Code reads its own, Codex reads its own, and Pi, OMP
+   and Antigravity have no producer of their own, so Codex reads them. */
 export function healthyRoute(harness: Harness): Record<string, unknown> {
   if (harness === 'claude') {
     return routeOf(harness, {

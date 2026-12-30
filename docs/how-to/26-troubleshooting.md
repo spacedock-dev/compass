@@ -36,8 +36,7 @@ A collector skips a store it cannot read, so a wrong path and an idle machine lo
 
 ## No notifications
 
-A notification needs a wait to report. Gemini CLI, Antigravity, Goose and Droid report none
-([the harness matrix](../../COMPATIBILITY.md#harness-matrix)), and nothing here changes that.
+Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COMPATIBILITY.md#harness-matrix)).
 
 | Harness or setting | Why nothing arrived |
 |---|---|
@@ -47,8 +46,9 @@ A notification needs a wait to report. Gemini CLI, Antigravity, Goose and Droid 
 | Any | The hook posted to another port or `COMPASS_HOME`, or the dashboard started with `--no-events` ([ports and state](23-ports-and-state.md#check-it-worked)) |
 | Claude Code | A permission prompt with no tab open needs the `Notification` hook, which the plugin does not write ([Make the board live](05-live-board.md)) |
 | Codex | Untrusted hooks are skipped, and with approvals off no prompt opens ([Approve Codex lifecycle hooks](06-codex-hooks.md)) |
-| Pi | The adapter is missing, events are off, or Pi restarted and lost a standing prompt ([Pi](08-pi-prompts.md)) |
-| OpenCode | Only parent sessions report, from a plugin copied into each project with events on. A child's permission and question events are not read ([OpenCode](09-opencode-waits.md)) |
+| Pi | Check the [adapter](08-pi-prompts.md). A restart loses open prompts. |
+| OMP | Saved main sessions need the [extension](../../compass/skills/compass/reference/notifications.md#omp). |
+| OpenCode | Only parent sessions with the project plugin and events enabled report waits. Child permissions and questions are not read ([OpenCode](09-opencode-waits.md)) |
 | Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
 

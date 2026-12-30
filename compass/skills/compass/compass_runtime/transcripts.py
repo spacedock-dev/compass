@@ -107,6 +107,42 @@ def pi_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, 
     return first_line_meta(config, state, path, parse)
 
 
+def omp_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+    """OMP rewrites its title slot in place, even when no entry is appended."""
+    key = f"omp:{path}"
+    try:
+        stat = os.stat(path)
+        stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        with state.cache_lock:
+            cached = state.metadata_cache.get(key)
+            if cached is not None and cached["stamp"] == stamp:
+                return cached
+        with os.fdopen(runtime_io.open_harness(path, follow_links=False), "rb") as source:
+            header = records.as_dict(json.loads(source.readline(config.first_line_json_cap_bytes)))
+            title = header.get("title")
+            if header.get("type") == "title":
+                header = records.as_dict(
+                    json.loads(source.readline(config.first_line_json_cap_bytes))
+                )
+    except (ValueError, RecursionError):
+        return {}
+    sid = header.get("id")
+    if header.get("type") != "session" or not isinstance(sid, str) or not sid:
+        return {}
+    meta = {
+        "stamp": stamp,
+        "session_id": sid,
+        "cwd": header.get("cwd") if isinstance(header.get("cwd"), str) else None,
+        "title": _published_title(title),
+        "started_at": records.parse_ts(header.get("timestamp")),
+        "parent_session": header.get("parentSession"),
+        "fork_trigger": header.get("forkTrigger"),
+    }
+    with state.cache_lock:
+        runtime_state.bounded_put(state.metadata_cache, key, meta, limit=config.max_cache_entries)
+    return meta
+
+
 def _published_title(title: Any) -> str | None:
     """One analyzer's newest prompt line, redacted and then bounded.
 

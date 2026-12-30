@@ -39,6 +39,7 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         ├── event_hook.py           # posts Claude and Codex command-hook lifecycle events
         ├── opencode_plugin.js      # passive per-project OpenCode parent permission events
         ├── pi_extension.js         # Pi extension UI prompt events in persisted sessions
+        ├── omp_extension.js        # optional tool approval and ask events in saved OMP main sessions
         ├── agy_hook.py             # posts Antigravity's hook events
         ├── statusline_hook.py      # posts Antigravity's status-line state
         ├── mcp_server.py           # stdio MCP server: the one tool a session calls to ask the reader

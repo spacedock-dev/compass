@@ -122,7 +122,16 @@ POST = {
     },
     *{
         f"/api/events/{harness}"
-        for harness in ("claude", "codex", "antigravity", "gemini", "opencode", "pi", "droid")
+        for harness in (
+            "claude",
+            "codex",
+            "antigravity",
+            "gemini",
+            "opencode",
+            "pi",
+            "omp",
+            "droid",
+        )
     },
 }
 ROWS = [

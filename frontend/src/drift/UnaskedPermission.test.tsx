@@ -200,7 +200,7 @@ describe('A session without a record reader', () => {
     },
   );
 
-  it.each(['pi', 'antigravity'])(
+  it.each(['pi', 'omp', 'antigravity'])(
     'still offers a reader Codex permission for %s in Attention and Drift',
     async (harness) => {
       const page = mountDrift({

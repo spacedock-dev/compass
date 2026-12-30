@@ -617,7 +617,7 @@ class PressRoutes(http_server.RouteBase):
                 )
                 or ""
             )
-            if not transcript and row.get("harness") in {"claude", "pi"}:
+            if not transcript and row.get("harness") in {"claude", "pi", "omp"}:
                 return None, reading_wording.WITHHELD_RECORD_UNREAD, False
             press_stamp = transcript_words.transcript_stamp(transcript)
             # The window of the revision being read, not the previous reading's: a first press has

@@ -75,7 +75,11 @@ def _semantic_source_binding(
             "value": str(source_event["dispatch_artifact"]),
         }
     if work_item_kind != "workflow_item":
-        return {"source": "Pi subagent call", "value": str(source_event.get("lineage") or "")}
+        label = "OMP" if source_event.get("harness") == "omp" else "Pi"
+        return {
+            "source": f"{label} subagent call",
+            "value": str(source_event.get("lineage") or ""),
+        }
     value = (
         str(source_event.get("workflow_binding") or "unbound-workflow")
         + ":"

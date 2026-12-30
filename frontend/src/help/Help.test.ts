@@ -21,6 +21,7 @@ it('names exactly the collectors shipped with Compass', () => {
     'Gemini CLI',
     'GitHub Copilot CLI',
     'Goose',
+    'OMP',
     'OpenCode',
     'Pi',
   ]);

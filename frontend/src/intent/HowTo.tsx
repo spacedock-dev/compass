@@ -41,8 +41,9 @@ export function GoalExplanation() {
   const harness = String(session['harness'] || '');
   const labels = harnessLabels(payload);
   const label = (key: string) =>
-    labels.get(key) || ({ claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }[key] ?? key);
-  /* "Claude Code, Codex and Pi": a list of three read as one with a serial "and". */
+    labels.get(key) ||
+    ({ claude: 'Claude Code', codex: 'Codex', pi: 'Pi', omp: 'OMP' }[key] ?? key);
+  /* "Claude Code, Codex, Pi and OMP": a list read as one with a serial "and". */
   const listed = (keys: readonly string[]) => {
     const words = keys.map(label);
     return words.length > 1
@@ -86,7 +87,7 @@ export function GoalExplanation() {
         <p>3. To steer back, copy a correction.</p>
         <p
           data-next-intent-howto-limit
-        >{`Compass can read recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))} sessions. ${availability} On its own, Compass sends the agent your goal only with Goal check on.`}</p>
+        >{`Compass reads recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))}. ${availability} On its own, Compass sends the agent your goal only with Goal check on.`}</p>
         <p data-next-intent-howto-no-line>
           With no outcome line, Compass reads your goal's end state. A goal too vague to read is
           refused.

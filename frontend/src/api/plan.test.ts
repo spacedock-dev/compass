@@ -448,10 +448,10 @@ describe('Work map coverage fields', () => {
     }) as ReadyPlan;
 
   it('keeps a positive item cap and each known session store once', () => {
-    const plan = capped(200, ['codex', 'claude', 'codex']);
+    const plan = capped(200, ['codex', 'omp', 'codex']);
     expect(plan.goals[0]?.itemCap).toBe(200);
     expect(plan.sources[0]?.itemCap).toBe(200);
-    expect(plan.unreadSessionStores).toEqual(['codex', 'claude']);
+    expect(plan.unreadSessionStores).toEqual(['codex', 'omp']);
   });
 
   it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null])(

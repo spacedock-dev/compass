@@ -37,6 +37,7 @@ const ACRONYMS = new Set([
   'KB',
   'MB',
   'MCP',
+  'OMP',
   'OS',
   'PDF',
   'PM',

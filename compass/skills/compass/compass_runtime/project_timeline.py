@@ -49,7 +49,7 @@ def _session_work_evidence(  # noqa: PLR0913 - each is one keyword its caller na
     child_paths: Sequence[str] | None = None,
     codex_cache: runtime_state.ExpiringCache | None = None,
 ) -> dict[str, int]:
-    """Pi's demonstrated results and Claude Code's and Codex's checks, appended for `collect`.
+    """Pi's and OMP's results and Claude Code's and Codex's checks, appended for `collect`.
     `child_paths` are a Codex session's child rollouts (`transcript_lookup.codex_child_rollouts`).
 
     Not for the history source: `_semantic_history_source_events` calls
