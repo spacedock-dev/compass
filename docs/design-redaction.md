@@ -278,8 +278,9 @@ can read as a word and a year, and then it stays in view, as it did before.
 A page or row filter may read a covered answer again. The filter for a person's message reads headers
 in its own way. A covered answer can reach it by two paths: a person can paste one, and the goal
 check's note (`auto_steer_rule.note`) carries the saved goal, already filtered, into the session. If
-that note is recorded as a person's message, the summary reader filters it again. A value on the
-line below a cookie with no name was already readable there, and it can stay readable in the message.
+that note is recorded as a person's message, the summary reader filters it again. A value on the line
+below a cookie with no name, or in quotes after one, was already readable there, and it can stay
+readable in the message.
 
 A URL or other words after a quoted cookie with no name, on the same line, stay hidden, as in
 `curl -H 'Cookie: <key>=' https://example.org`. An older reading takes the closing quote for the start
