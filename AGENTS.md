@@ -37,6 +37,8 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         ├── server.py               # the stable launcher: calls compass_runtime.entry.main
         ├── notify_hook.py          # loopback POST forwarder for the user-installed Claude hooks
         ├── event_hook.py           # posts Claude and Codex command-hook lifecycle events
+        ├── auto_steer_hook.py      # Claude Code Stop and SessionEnd hook that hands a session its goal check
+        ├── plan_summary_hook.py    # Claude Code SessionStart hook for the opt-in Work map summary
         ├── opencode_plugin.js      # passive per-project OpenCode parent permission events
         ├── pi_extension.js         # Pi extension UI prompt events in persisted sessions
         ├── agy_hook.py             # posts Antigravity's hook events

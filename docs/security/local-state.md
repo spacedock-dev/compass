@@ -13,8 +13,8 @@ Compass cannot verify ownership there.
 Server state under `~/.compass` (relocatable with `COMPASS_HOME`, authoritative when nonblank)
 includes: `compass-<port>.json`, recording the running instance (`pid`, `port`,
 `started`, `log`, `python`, `state_format`); `compass-<port>.json.origin`, a nonsecret record tied to that
-instance's pid, port and start time; `compass-<port>.json.lock`, the persistent OS lock used to
-serialize state publication and removal; `compass-lifecycle.lock`, the persistent OS lock shared
+instance's pid, port and start time; `compass-<port>.json.lock`, the persistent OS lock that
+serializes state publication and removal; `compass-lifecycle.lock`, the persistent OS lock shared
 by store deletion and state publication; `compass-<port>.log`, where a detached (`--daemon`) instance's
 output goes; `compass-dismissals.json`, the sessions the reader marked handled, described in
 Dismissals below; `observer/<harness>_<sid>.json`, the sidecar `GET /api/observe` records when a
@@ -25,18 +25,19 @@ them, named in invariant 2 of [Scope](../../SECURITY.md#scope) and turned off by
 `declared-parents/claims.json` and its stable `claims.lock`, the
 [launcher parent claims](integrations.md#launcher-parent-declarations-and-group-labels), removed by `--forget`
 while the lock remains;
-`compass-deliveries.json`, what became of each notification this board raised, described in
+`compass-deliveries.json`, what became of each notification this board raised, in
 Delivery records below; `compass-departures.json`, what an unasked check raised, described in
 [Unasked checks](readings.md#unasked-checks) and written only with that feature switched on; `compass-ends.json`, the
-session ends this board observed, described in Session ends below; `ci-read-off`, the marker the
-Read pull request status switch in Settings leaves when it is off, described in [Pull request CI reads](readings.md#pull-request-ci-reads), which holds one line and is removed when the switch goes back on; and
+session ends this board observed, described in Session ends below; `ci-read-off`, a one-line marker the
+Read pull request status switch in Settings leaves while it is off, described in [Pull request CI reads](readings.md#pull-request-ci-reads); `auto-steer/`, the
+[goal check records](goal-checks.md#what-is-read-and-kept), which `--forget` keeps; and
 `semantic-work-history.json`, the operator-cockpit prototype's own store, described under the
 [prototype](integrations.md#operator-cockpit-prototype) and not reached by `--forget`; and `compass-typed-presses.json`, the ids of the
-typed `/compass:compass drift` commands a press from inside a session started a reading on, owner-only
+typed `/compass:compass` commands a press from inside a session used, owner-only
 and described in the drift action's row of [What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session), which `--forget`
 keeps because it guards the spend as the spend timestamps do. One forwarder also writes a file
 per conversation, in the same directory and named in invariant 2 of [Scope](../../SECURITY.md#scope):
-`statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
+`statusline_hook.py` keeps `statusline-<harness>-<session>.json`, holding a
 state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
 paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
 A crash can leave all five files. Compass masks recognized credentials in uncaught
