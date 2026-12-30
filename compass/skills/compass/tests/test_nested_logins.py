@@ -430,6 +430,19 @@ class NestedLoginTest(unittest.TestCase):
         )
         self.assertEqual(f"{MARK} opened\ntoken={MARK}\nused {MARK} and it passed", shown)
 
+    def test_a_reader_never_sees_a_nested_login_in_the_path_a_command_wrote(self) -> None:
+        value = maker("redirect")()
+        script = inside_ssh(NESTS[0].replace("{}", value))
+        for path, published in ((f"/repo/out-{value}.txt", None), ("/repo/out.txt", "out.txt")):
+            call = shell_calls._ShellCall(
+                0.0, "", {"command": f"{script} && ruff check a.py > {path}"}
+            )
+            written = {
+                call.written_path(path, at, "/repo", "/repo") for at in range(len(call.parts))
+            }
+            with self.subTest(names_the_login=published is None):
+                self.assertTrue(written == {published})
+
     def test_a_reader_never_sees_older_output_because_a_nested_login_is_hidden(self) -> None:
         # Each older character is different, so any that shows counts once.
         older = "".join(chr(0x4E00 + i) for i in range(2 * LIMIT))
