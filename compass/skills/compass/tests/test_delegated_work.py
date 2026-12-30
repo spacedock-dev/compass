@@ -26,6 +26,7 @@ from compass_runtime import (
     semantic_facts,
     shell_calls,
     tool_entries,
+    tool_tally,
 )
 from compass_runtime.redaction import words as redaction_words
 from compass_runtime.state import build_runtime_state
@@ -127,6 +128,12 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.bash("pytest tests & ", "1 passed")
         self.session.bash("API_TOKEN=hunter2hunter2 pytest", "2 passed")
         self.session.write("src/app.py")
+        opened = {"number": 4, "url": "https://github.com/example/repo/pull/4"}
+        self.session.result(
+            self.session.call("Bash", {"command": "gh pr create"}),
+            opened["url"],
+            tool_use_result={"gitOperation": {"pr": {"action": "created", **opened}}},
+        )
         self.session.save(self.path)
         unneeded: tuple[tuple[Any, str], ...] = (
             (declared_scripts, "_declared_scripts"),
@@ -153,6 +160,23 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         # The whole record needs each of them, so a count of none below means it was skipped.
         self.assertNotIn(0, calls(super().read).values())
         self.assertEqual({name: 0 for _module, name in unneeded}, calls(self.published))
+        # File writes and pull requests are skipped by the tally itself, so its own rows say so.
+        scan = super().read()[1]
+        self.assertEqual((1, 1), (scan["written_paths"], scan["pull_requests"]))
+        tally = press_checks._delegated_tally(self.config, str(self.path), [])
+        self.assertEqual(({}, {}), (tally.writes, tally.prs))
+
+    def test_a_long_command_output_is_joined_once_for_its_result_and_once_for_its_launch(
+        self,
+    ) -> None:
+        result = check_results._Result({"content": [{"text": "first"}, {"text": "second"}]}, 5)
+        results = {"call": result, tool_entries._launch_record_id("call", "parent"): result}
+        tally = tool_tally._ToolReportTally(results, str(self.cwd))
+        with mock.patch.object(
+            check_results, "_tool_result_text", wraps=check_results._tool_result_text
+        ) as joined:
+            tally.add(1, str(self.cwd), "call", "Bash", {"command": "echo test"})
+        self.assertEqual(2, joined.call_count)
 
     def summary(self) -> dict[str, Any]:
         self.session.save(self.path)

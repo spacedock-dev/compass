@@ -455,12 +455,14 @@ class _ToolReportTally:
         tool_input: dict[str, Any],
         worker: str,
         stream: str,
+        answer: tuple[_Result | None, str],
     ) -> bool:
         """Count and list what a Bash call that ran sent to the background, or say it sent nothing.
 
-        The one launch rule, for the whole record and for `_LaunchTally`.
+        The one launch rule, for the whole record and for `_LaunchTally`. `answer` is what
+        `_launch_result` gave the caller, which had to read it first.
         """
-        found, text = self._launch_result(call_id, stream)
+        found, text = answer
         never_ran = (
             found is not None
             and found.block.get("is_error") is True
@@ -497,7 +499,7 @@ class _ToolReportTally:
         found = self.results.get(call_id)
         result = found.block if found is not None else None
         text = check_results._tool_result_text(result) if result is not None else ""  # noqa: SLF001
-        launch_found, launch_text = self._launch_result(call_id, stream)
+        launch_found, launch_text = answer = self._launch_result(call_id, stream)
         launch_call = shell_calls._ShellCall(  # noqa: SLF001
             at,
             cwd,
@@ -505,7 +507,7 @@ class _ToolReportTally:
             moved=self.edges.launches and bool(_MOVED_TO_BACKGROUND_RE.match(launch_text)),
             declared=self.declared,
         )
-        if self._add_shell_launch(launch_call, at, call_id, tool_input, worker, stream):
+        if self._add_shell_launch(launch_call, at, call_id, tool_input, worker, stream, answer):
             tests, polls = launch_call.background_checks()
             self._background_tests += tests
             self._background_polls.extend(polls)
@@ -1656,7 +1658,7 @@ class _LaunchTally(_ToolReportTally):
         worker: str,
         stream: str,
     ) -> None:
-        _found, text = self._launch_result(call_id, stream)
-        moved = self.edges.launches and bool(_MOVED_TO_BACKGROUND_RE.match(text))
+        answer = self._launch_result(call_id, stream)
+        moved = self.edges.launches and bool(_MOVED_TO_BACKGROUND_RE.match(answer[1]))
         call = shell_calls._ShellLaunch(tool_input, moved=moved)  # noqa: SLF001
-        self._add_shell_launch(call, at, call_id, tool_input, worker, stream)
+        self._add_shell_launch(call, at, call_id, tool_input, worker, stream, answer)
