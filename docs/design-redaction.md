@@ -313,6 +313,30 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   `-p<key>!<rest>-x`, where the key alone had been hidden.
 - A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
   read `-p` and `@` first.
+- The value is found by its place in the command, never by searching the command for it. A password typed
+  twice, or typed in an earlier `echo`, would send a search to the wrong copy.
+- The output is cut before these values are searched for. A cut can fall inside a password of two words,
+  and the second word alone is not always searched for. So the uncut output is searched too, and what
+  that hides is hidden in the cut one. The cut does not move.
+
+An output of 800,000 characters that is nothing but such logins takes about 2.5 times the processor time
+it took before, 1.1 seconds, because none of them were hidden then. Other outputs and commands cost what
+they did, or up to a quarter more where half the logins are of this kind.
+
+These stay readable, and did before:
+
+- A few logins among commands whose quotes do not pair up. Compass reads the line with the wrong ends
+  there. [The composition check's section](#a-new-mask-never-reveals) says why counting more values was
+  rejected.
+- A password or a part of one shorter than four characters, printed by itself. No list searches for
+  so short a value, because it would hide pieces of ordinary words.
+- The end of a password in an output that was already cut when Compass read it. A plain login and one with
+  closed quotes do the same.
+- The other part of a login that holds a value from an older list. The older list takes its value first,
+  and the login no longer matches. A plain login does the same.
+- A flag in a shell's own argument, when that line is quoted once more, as in
+  `sh -c "curl --password 'VALUE" && ls` run through `ssh`. No client takes the quoted option as its own
+  there.
 
 ## Long tagged messages
 
