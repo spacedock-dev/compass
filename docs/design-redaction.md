@@ -320,6 +320,11 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   that a prompt is built from reads it again. Both can need what a login's mask takes. Whatever they would
   hide in the answer without the logins stays hidden. That can be a plain word below a cookie, which the prompt
   has always taken for the cookie's value.
+- The prompt's reading of a tail is one function, `rows.sent_tail`. The ledger builds its field with it, and the
+  header step runs it on the tail without the logins and on the tail with them. A word that only the second one
+  shows is hidden in the tail too. An earlier version copied that reader's rules. It missed two of them, so a key
+  on the line after `Cookie: VALUE;` reached the model. A name the prompt joins over a hidden character is
+  nowhere in the tail, and then the whole tail is hidden.
 - A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
   read `-p` and `@` first.
 - The value is found by its place in the command, never by searching the command for it. A password typed
@@ -359,6 +364,9 @@ These stay readable, and did before:
 - A flag in a shell's own argument, when that line is quoted once more, as in
   `sh -c "curl --password 'VALUE" && ls` run through `ssh`. No client takes the quoted option as its own
   there.
+- A login after a line break inside the option, when another quote follows on the line, through `ssh` or
+  `sh -c`: `redis-cli x "`, then `redis-cli -a 'VALUE" && echo 'hi'` on the next line. With no later quote it
+  is hidden.
 
 ## Long tagged messages
 
