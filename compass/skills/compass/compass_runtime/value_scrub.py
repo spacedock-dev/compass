@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
 
 from .redaction import rows
 from .redaction.patterns import _MASK_AUTH_WORDS, _SECRET_MARKER
+from .redaction.spans import _mask_intervals, _write_marked
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -44,20 +45,24 @@ _SMALL_WORDS: Final = frozenset(
 class MaskedValues(frozenset[str]):
     """The values a call or a session masked. `added` holds those of request headers, which are
     searched for after the rest, so the older search runs as if they were not here. `late` holds
-    those only the last header step knows, for the same reason."""
+    those only the last header step knows, for the same reason. `nested` holds the logins whose own
+    quote was left open, each cut where the option around it closes."""
 
     added: frozenset[str]
     late: frozenset[str]
+    nested: frozenset[str]
 
     def __new__(
         cls,
         values: Iterable[str] = (),
         added: Iterable[str] = (),
         late: Iterable[str] = (),
+        nested: Iterable[str] = (),
     ) -> Self:
         masked = super().__new__(cls, values)
         masked.added = frozenset(added)
         masked.late = frozenset(late)
+        masked.nested = frozenset(nested)
         return masked
 
 
@@ -67,6 +72,7 @@ def joined_values(groups: Iterable[frozenset[str]]) -> MaskedValues:
         chain.from_iterable(groups),
         chain.from_iterable(getattr(group, "added", ()) for group in groups),
         chain.from_iterable(getattr(group, "late", ()) for group in groups),
+        chain.from_iterable(getattr(group, "nested", ()) for group in groups),
     )
 
 
@@ -86,6 +92,7 @@ def explanation_values(values: Iterable[str]) -> MaskedValues:
         _credentials(values),
         _credentials(getattr(values, "added", ())),
         _credentials(getattr(values, "late", ())),
+        _credentials(getattr(values, "nested", ())),
     )
 
 
@@ -216,32 +223,78 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
 
-    Values that carry an `added` or a `late` list are searched for first, then each on what is
-    left. A caller that filters the answer again calls `_base_scrub`, and `finished` on its own
-    answer.
+    Values that carry an `added`, a `late` or a `nested` list are searched for first, then `added`
+    on what is left, then the last two together (`late_scrub`). A caller that filters the answer
+    again calls `_base_scrub`, and `finished` on its own answer.
     """
     found = _base_scrub(text, values, prose=prose)
-    for more in (getattr(values, "added", ()), getattr(values, "late", ())):
-        if more and found.complete:
-            found = _base_scrub(found.text, more, prose=prose)
+    if (added := getattr(values, "added", ())) and found.complete:
+        found = _base_scrub(found.text, added, prose=prose)
+    late, nested = getattr(values, "late", ()), getattr(values, "nested", ())
+    if (late or nested) and found.complete:
+        found = late_scrub(found.text, late, nested, prose=prose)
     return found
 
 
+# No other value can start inside one of these, so no pass takes only a part of it.
+_ONE_WORD: Final = re.compile(r"[A-Za-z0-9_./@+\-]*+")
+
+
+def late_scrub(
+    text: str, late: Iterable[str], nested: Iterable[str], *, prose: bool = False
+) -> Scrubbed:
+    """`text` without the last header values and without the nested logins. Each list is searched
+    for in the same text and both answers hide. In one list a login that starts with a header's
+    value could stop that value from being found
+    ([why](docs/design-redaction.md#nested-logins-have-a-list-of-their-own))."""
+    parts = [value for value in nested if not _ONE_WORD.fullmatch(value)]
+    return joined(
+        text,
+        _base_scrub(text, late, prose=prose),
+        _base_scrub(text, nested, prose=prose),
+        # A login can hold a shorter one, so the first pass can leave part of it.
+        _base_scrub(text, nested if parts else (), prose=prose, whole=True),
+    )
+
+
+def joined(text: str, *answers: Scrubbed) -> Scrubbed:
+    """What any of these scrubs of `text` hides, hidden."""
+    if not all(answer.complete for answer in answers):
+        return _SCRUB_WITHHELD
+    shown = dict.fromkeys(answer.text for answer in answers if answer.text != text)
+    if len(shown) < 2:
+        return Scrubbed(next(iter(shown), text), complete=True)
+    masks = [mask for answer in shown for mask in _mask_intervals(text, answer)]
+    return Scrubbed(_write_marked(text, masks), complete=True)
+
+
 def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
-    """`shown`, which every older filter has read, with the header values covered: those in the
-    `added` and `late` lists of `values`, and those `source` names a header for."""
+    """`shown`, which every older filter has read, with what the last step hides covered: the
+    `added`, `late` and `nested` lists of `values`, and the values `source` names a header for."""
     echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
     late = _base_scrub(shown, getattr(values, "late", ()), prose=prose)
-    if not (echoed.complete and late.complete):
+    # Apart, because a login's mask can take what the header step finds a value by.
+    nested = late_scrub(shown, (), getattr(values, "nested", ()), prose=prose)
+    if not (echoed.complete and late.complete and nested.complete):
         return _SCRUB_WITHHELD
-    covered = rows.HEADERS.cover(shown, source, echoed=echoed.text, late=late.text)
+    covered = rows.HEADERS.cover(
+        shown, source, echoed=echoed.text, late=late.text, nested=nested.text
+    )
     return Scrubbed(covered, complete=True)
 
 
 def _base_scrub(
-    text: str, values: Iterable[str], *, prose: bool = False, skip: frozenset[str] = frozenset()
+    text: str,
+    values: Iterable[str],
+    *,
+    prose: bool = False,
+    skip: frozenset[str] = frozenset(),
+    whole: bool = False,
 ) -> Scrubbed:
-    """`scrub` without the `added` list.
+    """`scrub` of one list, without those that come after it.
+
+    With `whole`, each value is only looked for as it stands. The other passes take a short value
+    after `-p` or before `@` first, and a longer one around it then no longer matches.
 
     A word in `skip` is not searched for on its own. That can show more than the word: a passphrase
     typed without its spaces is found as a run of its words, and the run breaks where one is
@@ -250,10 +303,10 @@ def _base_scrub(
     spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))
     if not spellings:
         return Scrubbed(text, complete=True)
-    if sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX:
-        return _SCRUB_WITHHELD
-    patterns = _scrub_patterns(tuple(sorted(spellings)), prose)
-    if patterns is None:
+    if (
+        sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX
+        or (patterns := _scrub_patterns(tuple(sorted(spellings)), prose)) is None
+    ):
         return _SCRUB_WITHHELD
     free = itertools.islice(
         (char for char in _SCRUB_STAND_INS if char not in text and char not in patterns.chars), 2
@@ -262,12 +315,20 @@ def _base_scrub(
     if len(stand_ins) < 2:
         return _SCRUB_WITHHELD
     hold, separator = stand_ins
+    # Every pass starts from a spelling, and nothing before them adds one. After the checks above,
+    # so a text they withhold is still withheld.
+    if len(spellings) <= _LOOKED_FOR_FIRST and not any(word in text for word in spellings):
+        return Scrubbed(text, complete=True)
     if not patterns.reads_marker:
         text = text.replace(_SECRET_MARKER, hold)
     if ("\x1b" in text or "\x9b" in text) and not patterns.chars & {"\x1b", "\x9b"}:
         text = _separate_escapes(text, patterns.bind(text)[0], patterns.longest, separator)
     for _ in range(_SCRUB_PASSES):
-        scrubbed = _scrub_pass(text, patterns, hold)
+        scrubbed = (
+            _mask_singles(text, patterns.single_starts, patterns.bind(text)[1], hold)
+            if whole
+            else _scrub_pass(text, patterns, hold)
+        )
         if scrubbed == text:
             return Scrubbed(
                 text.replace(hold, _SECRET_MARKER).replace(separator, ""), complete=True
@@ -275,6 +336,10 @@ def _base_scrub(
         text = scrubbed
     return _SCRUB_WITHHELD
 
+
+# Looking for this many takes up to half as long as the passes do, in text that nearly matches them.
+# When one is found that time is lost.
+_LOOKED_FOR_FIRST: Final = 64
 
 # A masked value is held as one character while the passes run, so the marker's last letter makes
 # no value after it part of a longer word, and one more character separates a terminal escape from

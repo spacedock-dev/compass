@@ -717,6 +717,20 @@ def redact_tail(text: str, limit: int) -> str:
     return HEADERS.cover_tail(shown, limit, text, shown)
 
 
+# What a prompt keeps of one check's output tail.
+SENT_TAIL_CHARS: Final = 400
+
+
+def sent_tail(tail: str, neutral: Callable[[str], str] = str) -> str:
+    """A finished output tail as a prompt sends it: its lines joined, read twice, then covered.
+
+    The ledger builds its field with this, and `cover_tail` asks it what the prompt would hide, so
+    the two cannot drift apart. `neutral` takes the menu's own marks out after each reading."""
+    shown = neutral(_base_text(tail, SENT_TAIL_CHARS))
+    shown = neutral(_base_text(shown, SENT_TAIL_CHARS)).strip()
+    return HEADERS.cover(shown, tail)
+
+
 def redact_label_secrets(text: str) -> str:
     """`redact_secrets` for a folder's name, which joins its words with dashes and is no header
     line: only a service's header is read in it."""

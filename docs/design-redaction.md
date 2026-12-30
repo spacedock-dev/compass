@@ -293,6 +293,81 @@ the next name once it is dropped. A cut can land inside a wrapped value and leav
 
 All of these values were visible before this module too.
 
+## Nested logins have a list of their own
+
+A login can stand inside another command's quoted option with its own quote left open, as in
+`redis-cli x "redis-cli -a 'VALUE" && ls`. Compass then reads the password with everything after it,
+and a command's output repeats the password alone. So the part before the option's closing quote is
+searched for as well.
+
+That shorter value is a danger to every longer one that holds it. Once the short one is masked, the
+long one no longer matches and the rest of it shows. Two earlier designs put it in the older list and
+in the header list, and each one showed part of a value `main` hides, as in `CREDS='S,-pVALUE'` and
+`X-Honeycomb-Team: S:-pVALUE`.
+
+- The values are a fourth list, searched for in the text the older lists have finished. A session keeps
+  them under a bound of their own.
+- They are searched for apart from the last header list, in the same text, and what either search finds
+  is hidden. One shared list was tried. The search after `-p` takes the longest run of values and gives
+  up when a word goes on after it. A login that starts with a header's key then hid neither in
+  `-p<key>!<rest>-x`, where the key alone had been hidden.
+- The header step finds some values by what an earlier mask leaves beside them. A key on the line after a
+  covered cookie is found by the cookie's `=`, for instance, and a login that ends in that `=` hides it too.
+  So the header step finishes its answer without the logins first, and keeps all of it when it adds them.
+  Reading the next line both without and with the late masks was tried. It still showed the key when the
+  cookie's value was one only the last header list knew, and it did nothing for a cut output.
+- A cut can turn `x-Authorization:` into `Authorization:`, so a cut output is read once more, and the ledger
+  that a prompt is built from reads it again. Both can need what a login's mask takes. Whatever they would
+  hide in the answer without the logins stays hidden. That can be a plain word below a cookie, which the prompt
+  has always taken for the cookie's value.
+- The prompt's reading of a tail is one function, `rows.sent_tail`. The ledger builds its field with it, and the
+  header step runs it on the tail without the logins and on the tail with them. A word that only the second one
+  shows is hidden in the tail too. An earlier version copied that reader's rules. It missed two of them, so a key
+  on the line after `Cookie: VALUE;` reached the model. A name the prompt joins over a hidden character is
+  nowhere in the tail, and then the whole tail is hidden.
+- A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
+  read `-p` and `@` first.
+- The value is found by its place in the command, never by searching the command for it. A password typed
+  twice, or typed in an earlier `echo`, would send a search to the wrong copy.
+- The output is cut before these values are searched for. A cut can fall inside a password of two words,
+  and the second word alone is not always searched for. So the uncut output is searched too, and what
+  that hides is hidden in the cut one. The cut does not move.
+
+A scrub stops early when none of its values, nor a word of one, is in the text, after the checks that can
+withhold the text. It does so for a list of up to 64 spellings, which is about 32 plain passwords. Processor
+time for one output of 800,000 characters, best of two or three runs:
+
+| Output | Before | Now |
+|---|---|---|
+| Repeats no login: words, colours, JSON or log lines | 0.18 to 0.95 s | 0.10 to 0.87 s |
+| Plain sentences with one nested login at the end | 0.63 s | 1.81 s |
+| The same with a login whose quotes close | 1.87 s | 1.86 s |
+| Log lines with one nested login at the end | 0.95 s | 2.63 s |
+| One nested login on every line and nothing else | 0.19 s | 0.53 s |
+| Encoded cookies on every other line that repeat the login, and one copy of it elsewhere | 7.26 s | 16.81 s |
+
+An output that repeats a nested login costs up to about three times what it did, because the login was not
+hidden then. That is what a login with closed quotes already cost. The page of cookies costs more, because the
+header step reads it once without the logins and once with them.
+
+These stay readable, and did before:
+
+- A few logins among commands whose quotes do not pair up. Compass reads the line with the wrong ends
+  there. [The composition check's section](#a-new-mask-never-reveals) says why counting more values was
+  rejected.
+- A password or a part of one shorter than four characters, printed by itself. No list searches for
+  so short a value, because it would hide pieces of ordinary words.
+- The end of a password in an output that was already cut when Compass read it. A plain login and one with
+  closed quotes do the same.
+- The other part of a login that holds a value from an older list. The older list takes its value first,
+  and the login no longer matches. A plain login does the same.
+- A flag in a shell's own argument, when that line is quoted once more, as in
+  `sh -c "curl --password 'VALUE" && ls` run through `ssh`. No client takes the quoted option as its own
+  there.
+- A login after a line break inside the option, when another quote follows on the line, through `ssh` or
+  `sh -c`: `redis-cli x "`, then `redis-cli -a 'VALUE" && echo 'hi'` on the next line. With no later quote it
+  is hidden.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.
