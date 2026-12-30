@@ -79,7 +79,7 @@ def load_team_members(config: RuntimeConfig) -> dict[str, list[dict[str, Any]]]:
             with runtime_io.open_harness_text(fp) as f:
                 registry = json.load(f)
             registered = os.stat(fp).st_mtime
-        except (OSError, ValueError):  # ValueError covers UnicodeDecodeError
+        except (OSError, ValueError, RecursionError):  # ValueError covers UnicodeDecodeError
             continue
         if not isinstance(registry, dict):
             continue
@@ -173,7 +173,7 @@ def load_tasks(
             with runtime_io.open_harness_text(fp) as f:
                 task = json.load(f)
             st = os.stat(fp)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if not isinstance(task, dict):
             continue
@@ -747,12 +747,7 @@ def session_groups(
         return None
 
     def is_root(copy: TranscriptCopy) -> bool:
-        try:
-            role = identity(copy)
-        except RecursionError:
-            # This header is only read to settle coverage, outside the visible row scan.
-            store_coverage.mark_unread()
-            return False
+        role = identity(copy)
         return role is not None and not role[1]
 
     def find_parent(copy: TranscriptCopy, prefix: str) -> TranscriptCopy | None:

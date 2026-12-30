@@ -19,7 +19,6 @@ apart. Each state is a record in it, and where none settles the question the sta
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 from dataclasses import dataclass, field, replace
@@ -334,7 +333,7 @@ def _advance(source: BinaryIO, log: HelperLog, end: int, budget: runtime_io.Read
         log.offset += len(raw)
         log.scanned = log.offset
         try:
-            record = json.loads(raw)
+            record = records.decode_line(raw)
         except ValueError:
             continue
         if isinstance(record, dict):

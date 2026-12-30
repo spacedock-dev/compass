@@ -112,6 +112,20 @@ def cut_text(value: str, cap: int, whole: int) -> tuple[str, bool]:
     return head.rstrip() + CUT_MARK, True
 
 
+def decode_line(raw: str | bytes) -> Any:
+    """The value on one log line, or `JSONDecodeError` for a line that cannot be read.
+
+    `json.loads` raises `RecursionError` on JSON nested too deeply, and that is not a `ValueError`,
+    so it passed every reader's handler and one such line in a helper's log took every Claude Code
+    session off the board. Raised here as the error a malformed line already raises, so each reader
+    does with it what it does with any other bad line.
+    """
+    try:
+        return json.loads(raw)
+    except RecursionError:
+        raise json.JSONDecodeError("nested too deeply", "", 0) from None
+
+
 def iso_epoch(value: Any) -> float | None:
     """One ISO-8601 string as epoch seconds, or nothing. **The repo-wide rule.**
 
