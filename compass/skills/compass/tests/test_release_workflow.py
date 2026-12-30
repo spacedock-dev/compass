@@ -9,6 +9,7 @@ or a package script shares a job with the key.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import shlex
@@ -78,7 +79,7 @@ def serialized(value: Any) -> str:
 
 class JobGraphTest(unittest.TestCase):
     def test_a_completed_release_skips_verification_and_build_before_they_start(self) -> None:
-        for name in ("verify-frontend", "verify-tree", "build-cli"):
+        for name in ("verify-frontend", "verify-tree", "verify-tree-2", "build-cli"):
             with self.subTest(job=name):
                 self.assertEqual(
                     "needs.resolve.outputs.mode == 'fresh' || needs.resolve.outputs.mode == 'resume'",
@@ -94,6 +95,7 @@ class JobGraphTest(unittest.TestCase):
                 "resolve",
                 "verify-frontend",
                 "verify-tree",
+                "verify-tree-2",
                 "build-cli",
                 "attest-cli",
                 "release",
@@ -111,9 +113,17 @@ class JobGraphTest(unittest.TestCase):
         self.assertEqual({"resolve", "attach-cli"}, set(jobs()["homebrew"]["needs"]))
         self.assertEqual("resolve", jobs()["verify-frontend"]["needs"])
         self.assertEqual("resolve", jobs()["verify-tree"]["needs"])
+        self.assertEqual("resolve", jobs()["verify-tree-2"]["needs"])
         self.assertEqual("resolve", jobs()["build-cli"]["needs"])
         self.assertEqual(
-            {"resolve", "verify-frontend", "verify-tree", "build-cli", "attest-cli"},
+            {
+                "resolve",
+                "verify-frontend",
+                "verify-tree",
+                "verify-tree-2",
+                "build-cli",
+                "attest-cli",
+            },
             set(jobs()["release"]["needs"]),
         )
         self.assertEqual(
@@ -150,6 +160,93 @@ class JobGraphTest(unittest.TestCase):
 
     def test_workflow_default_token_is_read_only(self) -> None:
         self.assertEqual({"contents": "read"}, load(RELEASE)["permissions"])
+
+
+TREE_JOBS = ("verify-tree", "verify-tree-2")
+
+
+def dashboard_commands(release_jobs: dict[str, Any]) -> list[str]:
+    """Each dashboard suite command of the release, in job order."""
+    return [
+        line.strip()
+        for job in release_jobs.values()
+        for step in job["steps"]
+        for line in code(step.get("run", "")).splitlines()
+        if "scripts/run_tests.py" in line
+    ]
+
+
+def unproven(release_jobs: dict[str, Any]) -> set[str]:
+    """The verifier jobs `release` could publish without: not waited for, or not compared."""
+    release = release_jobs["release"]
+    asserted = " ".join(
+        code(step["run"]) for step in release["steps"] if "assert-checkout" in step.get("run", "")
+    )
+    missing = set()
+    for name in release_jobs:
+        if not name.startswith("verify-"):
+            continue
+        output = f"${{{{ needs.{name}.outputs.verified }}}}"
+        compared = [
+            variable
+            for variable, value in release["env"].items()
+            if value == output and f'--verified "${variable}"' in asserted
+        ]
+        if name not in release["needs"] or not compared:
+            missing.add(name)
+    return missing
+
+
+class EveryReleaseVerifierIsRequiredTest(unittest.TestCase):
+    def test_a_release_cannot_start_without_every_verifier_and_its_commit(self) -> None:
+        self.assertEqual(set(), unproven(jobs()))
+        # A condition of its own would let `release` run after a failed or skipped need.
+        self.assertNotIn("if", jobs()["release"])
+
+    def test_dropping_a_part_from_what_release_needs_is_caught(self) -> None:
+        for name in ("verify-frontend", *TREE_JOBS):
+            with self.subTest(job=name):
+                changed = jobs()
+                changed["release"]["needs"].remove(name)
+                self.assertEqual({name}, unproven(changed))
+
+    def test_a_part_whose_commit_is_not_compared_is_caught(self) -> None:
+        changed = jobs()
+        # One part's output answering for both, as a matrix's single output would.
+        changed["release"]["env"]["VERIFIED_TREE_2"] = changed["release"]["env"]["VERIFIED_TREE"]
+        self.assertEqual({"verify-tree-2"}, unproven(changed))
+        changed = jobs()
+        for step in changed["release"]["steps"]:
+            if "assert-checkout" in step.get("run", ""):
+                step["run"] = step["run"].replace('--verified "$VERIFIED_TREE_2"', "")
+        self.assertEqual({"verify-tree-2"}, unproven(changed))
+
+    def test_the_parts_together_run_every_dashboard_test_once(self) -> None:
+        shards = []
+        for command in dashboard_commands(jobs()):
+            words = shlex.split(command)
+            index, count = words[words.index("--shard") + 1].split("/")
+            shards.append((int(index), int(count)))
+        # A clean interpreter, as the release runs it: discovery imports every test module.
+        script = (
+            "import json, sys; sys.path.insert(0, 'scripts'); import run_tests\n"
+            "def ids(shard):\n"
+            "    units = run_tests.discover('compass/skills/compass/tests', '.', 'test*.py', shard)\n"
+            "    return [test.id() for tests in units.values() for test in tests]\n"
+            f"print(json.dumps([ids(shard) for shard in [None, *{shards}]]))\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+        whole, *parts = json.loads(done.stdout.splitlines()[-1])
+        self.assertGreater(len(whole), 10_000)
+        self.assertEqual(2, len(parts))
+        self.assertEqual(sorted(whole), sorted(test for part in parts for test in part))
 
 
 class CiLimitsTest(unittest.TestCase):
@@ -361,6 +458,13 @@ echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 """.strip(): "The tree verifier hands its proven SHA to the publisher.",
         "python3 -m pip install --disable-pip-version-check --only-binary=:all: "
         "--require-hashes --requirement requirements-release.txt": "Validate installs the same hashed requirements and wheels with equivalent pip flags.",
+        **{
+            f"python3 scripts/run_tests.py --shard {shard}/2 -s compass/skills/compass/tests -t .": (
+                "The gate's runtime-floor runs this shard through its matrix variable; "
+                "test_the_release_runs_the_dashboard_suite_the_way_pull_requests_do holds them equal."
+            )
+            for shard in (1, 2)
+        },
     }
 
     @staticmethod
@@ -392,7 +496,7 @@ echo "sha=$SHA" >> "$GITHUB_OUTPUT"
             if "\n" not in rule
             for command in step_commands({"run": rule})
         }
-        for name in ("verify-frontend", "verify-tree"):
+        for name in ("verify-frontend", *TREE_JOBS):
             for step in release_jobs[name]["steps"]:
                 run = "\n".join(self.run_lines(step.get("run", "")))
                 if run in self.RELEASE_ONLY:
@@ -943,6 +1047,7 @@ class CredentialBoundaryTest(unittest.TestCase):
             "resolve",
             "verify-frontend",
             "verify-tree",
+            "verify-tree-2",
             "build-cli",
             "attest-cli",
             "attach-cli",
@@ -962,7 +1067,7 @@ class CredentialBoundaryTest(unittest.TestCase):
         self.assertEqual(checkout, steps("release")[0], "nothing may run before the checkout")
 
     def test_only_the_publishing_job_can_push(self) -> None:
-        for name in ("resolve", "verify-frontend", "verify-tree", "build-cli"):
+        for name in ("resolve", "verify-frontend", *TREE_JOBS, "build-cli"):
             for command in commands(name):
                 with self.subTest(job=name):
                     self.assertNotRegex(command, r"git\s+(-\S+\s+)*push|gh\s+(release|api)")
@@ -1000,7 +1105,8 @@ class PublishingJobRunsNoFrontendCodeTest(unittest.TestCase):
             self.assertNotRegex(
                 command, r"validate_plugins\.py(?!\s+--(public-text|runtime-files))", command
             )
-        self.assertTrue(any("scripts/run_tests.py" in c for c in commands("verify-tree")))
+        for name in TREE_JOBS:
+            self.assertTrue(any("scripts/run_tests.py" in c for c in commands(name)), name)
         self.assertTrue(any("validate_plugins.py" in c for c in commands("verify-tree")))
 
     def test_the_python_entry_points_it_keeps_never_start_node(self) -> None:
@@ -1060,7 +1166,7 @@ class VerificationJobTest(unittest.TestCase):
                 self.assertIs(expected, privileged(workflow, job))
 
     def test_it_checks_out_exactly_the_resolved_target(self) -> None:
-        for name in ("verify-frontend", "verify-tree"):
+        for name in ("verify-frontend", *TREE_JOBS):
             (checkout,) = uses(name, "actions/checkout")
             self.assertEqual("${{ needs.resolve.outputs.target }}", checkout["with"]["ref"], name)
             self.assertNotIn("ref: main", serialized(checkout))
@@ -1109,13 +1215,17 @@ class VerificationJobTest(unittest.TestCase):
         dirty = [c for c in commands("verify-frontend") if "git status --porcelain" in c]
         self.assertTrue(dirty, "a verification that rewrote the tree verified a different tree")
 
-    def test_the_tree_job_records_its_commit_the_same_way(self) -> None:
-        self.assertEqual(
-            "${{ steps.verified.outputs.sha }}", jobs()["verify-tree"]["outputs"]["verified"]
-        )
-        recording = [s for s in steps("verify-tree") if s.get("id") == "verified"]
-        self.assertEqual(1, len(recording))
-        self.assertIn("git rev-parse HEAD", recording[0]["run"])
+    def test_each_tree_job_records_its_own_commit_the_same_way(self) -> None:
+        for name in TREE_JOBS:
+            with self.subTest(job=name):
+                self.assertEqual(
+                    "${{ steps.verified.outputs.sha }}", jobs()[name]["outputs"]["verified"]
+                )
+                (recording,) = [s for s in steps(name) if s.get("id") == "verified"]
+                self.assertIn("git rev-parse HEAD", recording["run"])
+                self.assertIn('[ "$SHA" != "$TARGET" ]', recording["run"])
+                self.assertIn("assert-head", commands(name)[0])
+                self.assertEqual(recording, steps(name)[-1], "the commit is read after the run")
 
     def test_it_asserts_it_is_looking_at_the_target_before_building_anything(self) -> None:
         run = commands("verify-frontend")
@@ -1180,6 +1290,8 @@ class PublishingOrderTest(unittest.TestCase):
         self.assertEqual("${{ needs.resolve.outputs.target }}", env["TARGET"])
         self.assertEqual("${{ needs.verify-frontend.outputs.verified }}", env["VERIFIED_FRONTEND"])
         self.assertEqual("${{ needs.verify-tree.outputs.verified }}", env["VERIFIED_TREE"])
+        self.assertIn('--verified "$VERIFIED_TREE_2"', text)
+        self.assertEqual("${{ needs.verify-tree-2.outputs.verified }}", env["VERIFIED_TREE_2"])
         self.assertEqual("${{ needs.resolve.outputs.mode }}", env["MODE"])
 
     def test_the_archive_proof_checks_the_final_commit_against_the_target(self) -> None:
@@ -1243,9 +1355,10 @@ class KeyJobWiringTest(unittest.TestCase):
         for channel in ("actions/cache", "download-artifact", "upload-artifact", "setup-"):
             self.assertNotIn(channel, text)
 
-    def test_the_environment_is_exactly_the_six_resolved_values(self) -> None:
+    def test_the_environment_is_exactly_the_seven_resolved_values(self) -> None:
+        verified = {"VERIFIED_FRONTEND", "VERIFIED_TREE", "VERIFIED_TREE_2"}
         self.assertEqual(
-            {"TAG", "MODE", "VERSION", "TARGET", "VERIFIED_FRONTEND", "VERIFIED_TREE"},
+            {"TAG", "MODE", "VERSION", "TARGET", *verified},
             set(jobs()["release"]["env"]),
         )
         for step in self.release_steps():
@@ -2016,52 +2129,67 @@ class GateParityTest(unittest.TestCase):
         python = next(s for s in steps("verify-frontend") if s.get("id") == "python")
         self.assertEqual("3.12", python["with"]["python-version"])
 
-    def test_the_tree_verifier_installs_before_it_validates_on_the_same_python(self) -> None:
-        listed = steps("verify-tree")
-        names = [s.get("name") or s.get("uses") for s in listed]
-        install = next(i for i, s in enumerate(listed) if "pip install" in s.get("run", ""))
-        setup = next(i for i, s in enumerate(listed) if "setup-python" in s.get("uses", ""))
-        suite = next(i for i, s in enumerate(listed) if "scripts/run_tests.py" in s.get("run", ""))
-        self.assertLess(setup, install, names)
-        self.assertLess(install, suite, names)
-        self.assertEqual("3.12", listed[setup]["with"]["python-version"])
-        text = listed[install]["run"]
-        # The hashed copy of requirements-validation.txt, installed as the release job installs it.
-        self.assertIn(
-            "--only-binary=:all: --require-hashes --requirement requirements-release.txt", text
-        )
-        run = listed[suite]["run"]
+    def test_each_tree_verifier_installs_before_it_validates_on_the_same_python(self) -> None:
+        for name in TREE_JOBS:
+            with self.subTest(job=name):
+                listed = steps(name)
+                names = [s.get("name") or s.get("uses") for s in listed]
+                install = next(i for i, s in enumerate(listed) if "pip install" in s.get("run", ""))
+                setup = next(i for i, s in enumerate(listed) if "setup-python" in s.get("uses", ""))
+                suite = next(
+                    i for i, s in enumerate(listed) if "scripts/run_tests.py" in s.get("run", "")
+                )
+                self.assertLess(setup, install, names)
+                self.assertLess(install, suite, names)
+                self.assertEqual("3.12", listed[setup]["with"]["python-version"])
+                # The hashed copy of requirements-validation.txt, installed as the release job
+                # installs it.
+                self.assertIn(
+                    "--only-binary=:all: --require-hashes --requirement requirements-release.txt",
+                    listed[install]["run"],
+                )
+                for step in listed:
+                    self.assertNotIn("continue-on-error", step)
+
+    def test_the_validator_and_its_two_test_files_run_once(self) -> None:
+        everything = "\n".join(c for name in jobs() if name != "release" for c in commands(name))
         for command in (
             "python3 scripts/validate_plugins.py",
             "python3 -m unittest scripts/tests/test_validate_plugins.py",
             "python3 -m unittest scripts/tests/test_bump_version.py",
-            "python3 scripts/run_tests.py -s compass/skills/compass/tests -t .",
         ):
-            self.assertIn(command, run)
-        self.assertNotIn("continue-on-error", listed[suite])
+            with self.subTest(command=command):
+                self.assertEqual(1, everything.splitlines().count(command))
+                self.assertIn(command, "\n".join(commands("verify-tree")).splitlines())
 
     def test_the_release_runs_the_dashboard_suite_the_way_pull_requests_do(self) -> None:
         # v3.6.0 was stopped twice by a flake every gate run had passed on its retry, because the
         # release alone ran plain `unittest discover`. The same runner gives the same verdict.
-        run = next(
-            s["run"] for s in steps("verify-tree") if "scripts/run_tests.py" in s.get("run", "")
-        )
-        self.assertNotIn("unittest discover", run)
-        validate = load(WORKFLOWS / "validate.yml")
-        pr_runs = "\n".join(
-            step.get("run", "")
-            for job in validate["jobs"].values()
-            for step in job.get("steps", [])
-        )
-        self.assertIn("python3 scripts/run_tests.py -s compass/skills/compass/tests -t .", pr_runs)
+        legs = load(GATE)["jobs"]["runtime-floor"]
+        (gate,) = [
+            step["run"]
+            for step in legs["steps"]
+            if step.get("name") == "Run dashboard test discovery on the floor"
+        ]
+        matrix = legs["strategy"]["matrix"]
+        excluded = {e["shard"] for e in matrix["exclude"] if e["suite"] == "dashboard"}
+        expected = [
+            gate.replace("python ", "python3 ", 1)
+            .replace("--slowest 10 ", "")
+            .replace('"$DASHBOARD_SHARD/2"', f"{shard}/2")
+            for shard in matrix["shard"]
+            if shard not in excluded
+        ]
+        self.assertEqual(expected, dashboard_commands(jobs()))
 
     def test_the_tree_is_validated_on_a_resume_as_well(self) -> None:
         # A resumed release publishes a commit this run did not build, so its tree is
         # validated again rather than trusted from the run that first pushed it.
-        for step in steps("verify-tree"):
-            with self.subTest(step=step.get("name") or step.get("uses")):
-                self.assertNotIn("if", step)
-        self.assertNotIn("MODE", jobs()["verify-tree"].get("env", {}))
+        for name in TREE_JOBS:
+            for step in steps(name):
+                with self.subTest(job=name, step=step.get("name") or step.get("uses")):
+                    self.assertNotIn("if", step)
+            self.assertNotIn("MODE", jobs()[name].get("env", {}))
 
     def test_resolve_hands_only_validated_values_to_later_jobs(self) -> None:
         resolve = next(s for s in steps("resolve") if s.get("id") == "resolve")

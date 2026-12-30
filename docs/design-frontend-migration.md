@@ -26,6 +26,13 @@ The [route stories](../frontend/stories/PlanRoute.stories.tsx) and
 
 ## Held to recorded answers
 
+Departure (2026-12-30, first read): the recorded page counted zero before any board, and this page
+then said only that nothing had arrived. While the first read runs, and nothing has failed, the
+header on every page now says "Reading your sessions". The views that wait for the board also say
+"Compass is reading your sessions. The first time after a start can take a minute." Help and Settings
+do not need the board, so they show only the header line. No recording holds the earlier words, so
+no comparison changed. A first read that failed keeps the words it had.
+
 Departure (2026-12-28, change counts): the recorded page wrote "1 changed entries". The board now
 says "1 change" and "3 changes". `frontend/test/entry_departure.ts` reads the recorded words that
 way, and every other word is still held to the recording. The session page's "Worth a look" card is
@@ -1296,9 +1303,10 @@ is never read by the page.
 Absences are stated. Before the first payload the page says it is waiting, a refresh failure shows
 nothing at one failure and a notice naming the retry interval at two consecutive failures, a newer
 server build asks for a reload, and no view prints a count it has not measured. Two deliberate
-differences from the legacy page: the header says "Waiting for the first board." before the first
-payload, where legacy printed zeros that read as a measured empty board, and Retry uses
-`aria-disabled` instead of `disabled` so keyboard focus survives its own removal.
+differences from the legacy page: the header says "Reading your sessions" before the first
+payload, or "Waiting for the first board." once that read has failed, where legacy printed zeros
+that read as a measured empty board, and Retry uses `aria-disabled` instead of `disabled` so
+keyboard focus survives its own removal.
 
 A POST refused because a loopback tunnel's local port differs from the listening port shows the
 fixed same-port instruction in a shell notice. It survives refresh and route changes; the

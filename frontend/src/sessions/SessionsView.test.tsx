@@ -7,6 +7,8 @@ import liveBoard from '../../test/fixtures/client-contract/data-live-row.json';
 import { observe, sessionTile } from '../observed';
 import { GLOSSARY } from '../language/glossary';
 
+const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
+
 const NOW = 5000;
 const board = (sessions: unknown[], extra: Record<string, unknown> = {}) => ({
   generated: NOW,
@@ -94,9 +96,9 @@ it('explains what disappears from session history when annotations are off', asy
 });
 
 describe('what the screen says when it has nothing to draw', () => {
-  it('says the first payload has not arrived rather than drawing an empty board', async () => {
+  it('says Compass is reading the sessions rather than drawing an empty board', async () => {
     mountSessions({ data: board([]), strict: false });
-    expect(screen.getByText('The first payload has not arrived yet.')).toBeInTheDocument();
+    expect(screen.getByText(READING)).toBeInTheDocument();
     expect(document.querySelector('[data-next-operation-group]')).toBeNull();
   });
 

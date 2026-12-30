@@ -8,6 +8,7 @@ import { useFocusKey } from '../controls/useFocusKey';
 import { cn } from '../lib/utils';
 import { SHOWN } from '../language/glossary';
 import { sessionHome, type Route, type TopLevelView } from '../router/grammar';
+import { selectDataStatus, type DataStatus } from '../store/selectors';
 import { RouteLink } from './RouteLink';
 import { useDisplayed, useShell } from './context';
 
@@ -85,16 +86,18 @@ function NeedsBadge({ count }: { readonly count: number }) {
 
 function WorkingPill({
   count,
-  unread,
+  status,
 }: {
   readonly count: number | undefined;
-  readonly unread: boolean;
+  readonly status: DataStatus;
 }) {
   const label =
     count === undefined
-      ? unread
-        ? SHOWN.waitingForBoard
-        : SHOWN.sessionDataNotPublished
+      ? status === 'unread'
+        ? SHOWN.readingSessionsShort
+        : status === 'unavailable'
+          ? SHOWN.waitingForBoard
+          : SHOWN.sessionDataNotPublished
       : count === 0
         ? SHOWN.nothingWorking
         : (count === 1 ? SHOWN.workingCountOne : SHOWN.workingCountMany).replace(
@@ -124,7 +127,7 @@ function WorkingPill({
 export function Header({ route }: { readonly route: Route }) {
   const selection = useDisplayed(selectAttentionSelection);
   const counts = selection?.counts;
-  const unread = useDisplayed((snapshot) => snapshot.data === null);
+  const status = useDisplayed(selectDataStatus);
   const { router } = useShell();
   const menu = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -196,7 +199,7 @@ export function Header({ route }: { readonly route: Route }) {
         open={open}
       />
       <div className="next-board-working">
-        <WorkingPill count={counts?.working} unread={unread} />
+        <WorkingPill count={counts?.working} status={status} />
       </div>
       <AttentionAnnouncer />
     </header>

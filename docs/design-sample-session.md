@@ -700,7 +700,9 @@ On 2026-12-30 the page grew by 1,168 bytes to 2,726,995 bytes compared with main
 
 On 2026-12-30 the page grew by 204 bytes to 2,727,199 bytes compared with main at a624db6bd, so its lines about your goal say when Compass sends it to the agent on its own.
 
-The packaged page may be at most **2,727,199 bytes**.
+On 2026-12-30 the page grew by 1,724 bytes to 2,728,923 bytes compared with main at 81853ea63, so it says Compass is reading your sessions while the first read runs, and the Goal check card says to start Compass again when resuming AI use would not help.
+
+The packaged page may be at most **2,728,923 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

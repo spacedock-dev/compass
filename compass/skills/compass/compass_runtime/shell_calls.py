@@ -692,7 +692,30 @@ def _removed_targets(words: list[str]) -> list[tuple[str, str]]:
     ]
 
 
-class _ShellCall:
+class _ShellLaunch:
+    """What one Bash call sent to the background, and nothing about its checks or its values."""
+
+    def __init__(self, tool_input: dict[str, Any], *, moved: bool = False) -> None:
+        command = tool_input.get("command")
+        # The command as written, which `_quiet_setup` reads for a heredoc script's prints: the
+        # parser keeps no heredoc body.
+        self.text = command if isinstance(command, str) else ""
+        self.all_background = tool_input.get("run_in_background") is True or moved
+        # Unbalanced quoting is a syntax error, so the call is not run: nothing
+        # of it is listed or published, and it still counts as a change, since
+        # bash runs the complete lines before it (owner, 2026-09-25).
+        self.unbalanced = False
+        try:
+            self.parts = list(shell_checks._call_parts_once(self.text))  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - any parser fault fails closed, as unbalanced does
+            self.unbalanced, self.parts = True, []
+
+    def launches(self) -> int:
+        """Background launches: the call, or each `&`-ended list in it."""
+        return 1 if self.all_background else sum(part.launches for part in self.parts)
+
+
+class _ShellCall(_ShellLaunch):
     """One Bash call, split into segments, with the facts every rule reads."""
 
     def __init__(
@@ -704,22 +727,8 @@ class _ShellCall:
         moved: bool = False,
         declared: project_scripts.Declarations | None = None,
     ) -> None:
-        command = tool_input.get("command")
+        super().__init__(tool_input, moved=moved)
         self.at = at
-        # The command as written, which `_quiet_setup` reads for a heredoc script's prints: the
-        # parser keeps no heredoc body.
-        self.text = command if isinstance(command, str) else ""
-        self.all_background = tool_input.get("run_in_background") is True or moved
-        # Unbalanced quoting is a syntax error, so the call is not run: nothing
-        # of it is listed or published, and it still counts as a change, since
-        # bash runs the complete lines before it (owner, 2026-09-25).
-        self.unbalanced = False
-        try:
-            self.parts = list(
-                shell_checks._call_parts_once(command if isinstance(command, str) else "")  # noqa: SLF001
-            )
-        except Exception:  # noqa: BLE001 - any parser fault fails closed, as unbalanced does
-            self.unbalanced, self.parts = True, []
         self.words: list[tuple[list[str], bool]] = [(p.words, p.rtk) for p in self.parts]
         self.printing_directories: set[int] = set()
         self._titles: dict[str, list[str]] = {}
@@ -1156,10 +1165,6 @@ class _ShellCall:
             if self.placed[index] and not self.directory_decided_before(index)
             else ""
         )
-
-    def launches(self) -> int:
-        """Background launches: the call, or each `&`-ended list in it."""
-        return 1 if self.all_background else sum(part.launches for part in self.parts)
 
 
 class _CiBinding:

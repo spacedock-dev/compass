@@ -221,7 +221,9 @@ def local_helpers(
 def _delegated_tally(
     config: RuntimeConfig, transcript_path: str, paths: Sequence[str]
 ) -> tool_tally._ToolReportTally:
-    scan = claude_checks._live_check_scan(config, transcript_path, child_paths=paths)  # noqa: SLF001
+    scan = claude_checks._live_check_scan(  # noqa: SLF001
+        config, transcript_path, child_paths=paths, launches_only=True
+    )
     session_id = os.path.basename(transcript_path).removesuffix(".jsonl")
     # Calls, acknowledgements, completion pairing and turn boundaries must all
     # share the parent's native identity before they can earn a Stop exception.
@@ -230,7 +232,7 @@ def _delegated_tally(
         for row in scan.parent
         if row.get("sessionId") == session_id and row.get("isSidechain") is not True
     ]
-    return claude_checks._tally_from_scan(scan._replace(parent=parent))  # noqa: SLF001
+    return claude_checks._tally_from_scan(scan._replace(parent=parent), launches_only=True)  # noqa: SLF001
 
 
 def delegated_work_status(

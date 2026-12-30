@@ -67,6 +67,7 @@ type Scenario =
   | 'later-error'
   | 'empty'
   | 'pending'
+  | 'board-failed'
   | 'damaged'
   | 'published';
 
@@ -108,6 +109,8 @@ function Example({
         if (init?.method === 'POST') requests.push(url);
         if (url.startsWith('/api/data')) {
           if (scenario === 'pending') return new Promise<Response>(() => undefined);
+          if (scenario === 'board-failed')
+            return Promise.resolve(new Response('', { status: 503 }));
           revision += 1;
           return Promise.resolve(
             new Response(
@@ -372,9 +375,20 @@ export const EmptyHistory: Story = {
     await expect(canvas.queryByRole('heading', { name: 'Older sessions' })).toBeNull();
     await expect(
       canvas.queryByText(
-        /Waiting for the first board\.|Loading saved goals\.|could not read your saved goals/,
+        /reading your sessions|Waiting for the first board\.|Loading saved goals\.|could not read your saved goals/i,
       ),
     ).toBeNull();
+  },
+};
+
+export const FirstBoardFailed: Story = {
+  args: { scenario: 'board-failed' },
+  play: async ({ canvasElement }) => {
+    const view = within(
+      canvasElement.querySelector('[data-next-view-body="intent"]') as HTMLElement,
+    );
+    await expect(await view.findByText('Waiting for the first board.')).toBeVisible();
+    await expect(view.queryByText(/reading your sessions/i)).toBeNull();
   },
 };
 
@@ -384,10 +398,14 @@ export const FirstBoardPending: Story = {
     const view = within(
       canvasElement.querySelector('[data-next-view-body="intent"]') as HTMLElement,
     );
-    await expect(await view.findByText('Waiting for the first board.')).toBeVisible();
+    await expect(
+      await view.findByText(
+        'Compass is reading your sessions. The first time after a start can take a minute.',
+      ),
+    ).toBeVisible();
     await expect(
       view.queryByText(
-        /No goals or sessions to show\.|Loading saved goals\.|could not read your saved goals/,
+        /Waiting for the first board\.|No goals or sessions to show\.|Loading saved goals\.|could not read your saved goals/,
       ),
     ).toBeNull();
   },
