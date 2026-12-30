@@ -195,15 +195,6 @@ export function lineRequestFloors(
   return floors;
 }
 
-const BASH_CHECK_SOURCES = ['Pi bash tool call', 'OMP bash tool call'];
-
-function subjectlessBashCheck(entry: WorkEntry): boolean {
-  return (
-    String(entry.type || '') === 'result' &&
-    BASH_CHECK_SOURCES.some((source) => String(entry.source || '').startsWith(source))
-  );
-}
-
 /* `reading_rules.check_supports`, spelt for the entries the page holds: a check, on any harness, carries a verdict
    only as a run whose result arrived in the window, failed for a departure, passed, not before the last
    change and with no changing command after it for a consistent. A written path shows a write and no
@@ -267,7 +258,9 @@ export function checkSupports(
     );
   }
   if (entry.readOnly || (entry.subject === 'check' && entry.cannotFail)) return false;
-  if (!report && entry.subject !== 'check') return !subjectlessBashCheck(entry);
+  if (!report && entry.subject !== 'check') {
+    return entry.type !== 'result' || !/^(Pi|OMP) bash tool call/.test(entry.source);
+  }
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a
        consistent inside the window and nothing else

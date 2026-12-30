@@ -7,6 +7,7 @@ import {
   STEER_HARNESSES,
   WORK_HARNESSES,
 } from '../drift/sentences';
+import { SUPPORTED_AGENTS } from '../help/agents';
 import { EXPLANATIONS } from '../language/glossary';
 import { nextNumber } from '../api/bootstrap';
 import { endedAt } from '../observed';
@@ -41,14 +42,11 @@ export function GoalExplanation() {
   const harness = String(session['harness'] || '');
   const labels = harnessLabels(payload);
   const label = (key: string) =>
-    labels.get(key) ||
-    ({ claude: 'Claude Code', codex: 'Codex', pi: 'Pi', omp: 'OMP' }[key] ?? key);
-  /* "Claude Code, Codex, Pi and OMP": a list read as one with a serial "and". */
+    labels.get(key) || SUPPORTED_AGENTS[key as keyof typeof SUPPORTED_AGENTS];
   const listed = (keys: readonly string[]) => {
     const words = keys.map(label);
-    return words.length > 1
-      ? `${words.slice(0, -1).join(', ')} and ${String(words.at(-1))}`
-      : words.join('');
+    const last = words.pop();
+    return `${words.join(', ')} and ${last}`;
   };
   const route = readingRoute(payload, session);
   const reader = route?.['provider']

@@ -24,6 +24,7 @@ LABELS = {
     "claude": "Claude Code",
     "codex": "Codex",
     "pi": "Pi",
+    "omp": "OMP",
     "opencode": "OpenCode",
     "cursor": "Cursor",
     "copilot": "Copilot",
