@@ -728,7 +728,13 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
             logins = value_scrub.joined(whole, logins, uncut._replace(text=shown))
         if echoed.complete and last.complete and logins.complete:
             tail = redaction_rows.HEADERS.cover_tail(
-                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text, logins.text
+                whole,
+                TOOL_REPORT_TAIL_CHARS,
+                text,
+                echoed.text,
+                last.text,
+                logins.text,
+                read=redaction_rows.sent_tail,
             )
     _scrubbed_tails.put(key, tail)
     return tail

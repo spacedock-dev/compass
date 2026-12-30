@@ -116,6 +116,7 @@ FILTERS: Final = frozenset(
         "_unfinished_goal_words",
         "redact_label_end",
         "safe_lines",
+        "sent_tail",
     ]
 )
 # An answer without header masks. Whoever takes one has to cover it, or hand it on.
@@ -203,8 +204,8 @@ REVIEWED: Final = {
     ),
     "board_rows.py:_redact_in_place": ("redact_label_secrets redact_secrets", EITHER),
     "check_results.py:_scrubbed_tail": (
-        "cover_tail late_scrub*2 redact_output scrub*3",
-        "`cover_tail` finishes the older tail. Each added list masks `whole` on its own, or the uncut.",
+        "cover_tail late_scrub*2 redact_output scrub*3 sent_tail",
+        "`cover_tail` finishes the older tail and reads it as a prompt does. Added lists stand alone.",
     ),
     "claude_data.py:input_summary": ("safe_text*2", EITHER),
     "claude_data.py:session_title": ("prompt_title safe_text", EITHER),
@@ -341,7 +342,6 @@ REVIEWED: Final = {
     "reading.py:adopted_prompt": ("safe_text*2", FIELDS),
     "reading_ledger.py:_field_text": ("_base_field cover", COVERED),
     "reading_ledger.py:_tool_report_summary": ("safe_text*2", EITHER),
-    "reading_ledger.py:_tail_field": ("_base_field _base_text cover", COVERED),
     "reading_ledger.py:build_ledger": ("safe_text*5", FIELDS),
     "reading_ledger.py:_add_agent_words": ("_base_field _base_text cover", COVERED),
     "reading_ledger.py:_base_field": (
@@ -379,6 +379,7 @@ REVIEWED: Final = {
     ),
     "redaction/rows.py:redact_secrets": ("_base_secrets cover", COVERED),
     "redaction/rows.py:redact_tail": ("_base_secrets cover_tail", COVERED),
+    "redaction/rows.py:sent_tail": ("_base_text*2 cover", COVERED),
     "redaction/rows.py:redact_label_secrets": ("_base_secrets cover_label", COVERED),
     "redaction/rows.py:redact_clip": ("_base_clip cover", COVERED),
     "redaction/rows.py:safe_text": ("_base_text cover", COVERED),

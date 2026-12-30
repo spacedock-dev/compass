@@ -10,13 +10,14 @@ import random
 import re
 import shlex
 import unittest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
     check_results,
     reading_ledger,
     reading_maps,
+    reading_prompt,
     reading_records,
     reading_verdict,
     reading_wording,
@@ -189,6 +190,13 @@ def shown_for(said: str, known: value_scrub.MaskedValues) -> dict[str, str]:
         "verdict": explained(said, known),
         "steps": reading_maps._detail(said, known, scrub_partial=False)[0],
     }
+
+
+def prompt_row(said: str, known: value_scrub.MaskedValues) -> str:
+    """The row a model is sent for a check that printed `said`."""
+    tail = reading_ledger._tail_field(check_results._scrubbed_tail(said, known))
+    row: Any = {**ledger_entry(), "tail": tail}
+    return reading_prompt._menu_row(1, row)
 
 
 class NestedLoginTest(unittest.TestCase):
@@ -417,6 +425,78 @@ class NestedLoginTest(unittest.TestCase):
                 with self.subTest(label=label, held=values is known):
                     self.assertFalse(visible(sent, "ready"))
                     self.assertIn("to ship", sent)
+
+    def test_a_model_is_never_sent_the_key_below_a_cookie_that_ends_in_a_mark(self) -> None:
+        # The prompt joins the lines, reads them twice and takes the key for part of the cookie.
+        for label, end in (("Cookie: ", ";"), ("Cookie%3A ", "=")):
+            make = maker("ends in a mark " + label)
+            for _ in range(20):
+                login, key = make(12) + end, make(20)
+                said = f"{label}{login}\n{key}\n"
+                known = called(inside_ssh(NESTS[0].replace("{}", login)))
+                for values in (without(known, login), known):
+                    with self.subTest(label=label, held=values is known):
+                        self.assertFalse(visible(prompt_row(said, values), key))
+
+    def test_a_model_is_sent_no_more_of_an_output_because_a_login_is_hidden(self) -> None:
+        labels = (
+            "Cookie: ",
+            "Cookie%3A ",
+            "Set-Cookie%3A ",
+            "Authorization%3A ",
+            "X-Vault-Token: ",
+        )
+        ends = ("=", ";", ",", "%3D", "==", "")
+        breaks = ("\n", "\r\n", "\n\n", "\n ", " ", " \u00b7 ", "\u2028", "\x1b[0m\n")
+        hidden = 0
+        for label, end, split, (first, second) in itertools.product(
+            labels, ends, breaks, ((12, 20), (20, 12))
+        ):
+            make = maker(f"grid {label}{end}{split}{first}")
+            value, key = make(first), make(second)
+            said = f"ok line\n{label}{value}{end}{split}{key}\nready to ship"
+            for login in (value + end, value):
+                known = called(inside_ssh(NESTS[0].replace("{}", login)))
+                before, after = (prompt_row(said, v) for v in (without(known, login), known))
+                hidden += not visible(before, key)
+                with self.subTest(label=label, end=end, split=split, login=login == value):
+                    # With `==` an older rule takes one `=`, so the login is not found whole.
+                    for part in (key, value):
+                        self.assertFalse(visible(after, part) and not visible(before, part))
+                    self.assertIn("to ship", after)
+        self.assertGreater(hidden, 200)
+
+    def test_a_model_is_sent_none_of_an_output_when_the_prompt_joins_a_word_it_has_to_hide(
+        self,
+    ) -> None:
+        # The prompt drops the hidden character, so the name it hides is nowhere in the tail.
+        make = maker("joined")
+        login, key = make(12) + "=", make(20)
+        said = f"ok line\nCookie%3A {login}\npri\x07mary_key={key} and done"
+        known = called(inside_ssh(NESTS[0].replace("{}", login)))
+        before, after = (prompt_row(said, v) for v in (without(known, login), known))
+        self.assertFalse(visible(before, "primary_key") or visible(before, key))
+        self.assertFalse(visible(after, "primary_key") or visible(after, key))
+        self.assertEqual(MARK, check_results._scrubbed_tail(said, known))
+
+    def test_a_reader_still_sees_the_words_around_the_one_a_prompt_hides(self) -> None:
+        # `sent` stands in for the prompt: it hides `ready` only while the older answer is whole.
+        def sent(tail: str) -> str:
+            return re.sub(r"\bready\b", MARK, tail) if "older" in tail else tail
+
+        for said, nested, held in (
+            (
+                "older k=ready already readying",
+                "{} k=ready already readying",
+                "{} k={} already readying",
+            ),
+            ("older ready!", "{}ready!", "{}{}!"),
+        ):
+            shown = rows.HEADERS.cover_tail(
+                said, LIMIT, said, said, nested=nested.replace("{}", MARK), read=sent
+            )
+            with self.subTest(said=said):
+                self.assertEqual(held.replace("{}", MARK), shown)
 
     def test_a_stored_answer_read_again_never_shows_the_value_beside_a_login(self) -> None:
         # The login is the first word after the header's name, and the value goes with that word.

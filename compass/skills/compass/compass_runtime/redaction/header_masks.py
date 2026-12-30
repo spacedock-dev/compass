@@ -108,6 +108,8 @@ _FIELD = re.compile(
 _MARK = re.compile(re.escape(_SECRET_MARKER))
 # From the first word to the last, without the spaces around them.
 _WORDS = re.compile(r"\w(?:.*\w)?", re.DOTALL)
+_WORD = re.compile(r"\w+")
+_RUN_OF_WORDS = re.compile(r"\w(?:\S*\w)?")
 # What can stand after a value and is left out when the output prints it again.
 _PADDING = re.compile(r"(?:[.)=]|%3[Dd])+\Z")
 _NEXT_COOKIE = re.compile("[;,]")
@@ -595,9 +597,12 @@ class HeaderMasks:
         echoed: str,
         late: str | None = None,
         nested: str | None = None,
+        *,
+        read: Callable[[str], str] | None = None,
     ) -> str:
         """The last `limit` characters of `whole`, covered. The cut stays where it was, and can
-        land inside a value whose header it left out. The other texts are as in `cover`."""
+        land inside a value whose header it left out. The other texts are as in `cover`, and `read`
+        is how whoever takes the tail reads it again."""
         cut = max(0, len(whole) - limit)
         end = whole[cut:]
 
@@ -618,10 +623,11 @@ class HeaderMasks:
         ]
         if len(answers) == 1:
             return answers[0]
-        # That last read can lose a cue to a login's mask as well, and whoever takes the tail reads
-        # it again. So both are held to the answer without the logins.
+        # That last read can lose a cue to a login's mask as well, and so can whoever reads the tail
+        # again. So both are held to the answer without the logins.
         first, more = (_mask_intervals(end, text) if text != end else [] for text in answers)
-        return _write_marked(end, self.beside(end, first, more))
+        shown = _write_marked(end, self.beside(end, first, more))
+        return _held(answers[0], shown, read) if read else shown
 
     def cover_label(self, shown: str) -> str:
         """A folder's name with the values of service headers covered. A dash or a break joins
@@ -650,6 +656,37 @@ class HeaderMasks:
         line = " ".join(words)
         values = {line[a:b] for a, b in self._find(line, split=True, late=True).spans}
         return values | {_PADDING.sub("", value) for value in values}
+
+
+def _held(first: str, shown: str, read: Callable[[str], str]) -> str:
+    """`shown`, which is `first` with more masks, without the words that only `read(shown)` shows.
+
+    It asks the reader itself, so no rule of that reader has to be repeated here."""
+    known = read(first)
+    for _ in range(_PASSES):
+        parts = read(shown).split(_SECRET_MARKER)
+        lost = {_unknown(run, known) for part in parts for run in _RUN_OF_WORDS.findall(part)}
+        lost.discard("")
+        if not lost:
+            return shown
+        # The longest first, or a short one could take the start of it.
+        words = "|".join(map(re.escape, sorted(lost, key=len, reverse=True)))
+        # A mark ends in a letter, and a word can stand straight after one.
+        found = re.finditer(rf"(?:(?<!\w)|(?<={_MARK.pattern}))(?:{words})(?!\w)", shown)
+        spans = [_secret_span(*word.span(), _SECRET_MARKER) for word in found]
+        shown = _write_marked(shown, spans)
+    # A word the reader puts together itself is nowhere in `shown`.
+    return _SECRET_MARKER
+
+
+def _unknown(run: str, known: str) -> str:
+    """`run` without what `known` shows of it at either end, such as the name before a value."""
+    if run in known:
+        return ""
+    words = [word.span() for word in _WORD.finditer(run)]
+    first = max(first for first, _last in words if run[:first] in known)
+    last = min(last for _first, last in words if run[last:] in known)
+    return run[first:last] if first < last else run
 
 
 def _as_written(text: str, name: str, header: _Header) -> Iterator[tuple[int, int]]:
