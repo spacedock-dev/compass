@@ -172,9 +172,10 @@ Taken together, a word only the page's reading hid counted as hidden in the row 
 `Cookie: <key>=` followed by an ordinary line needs one more rule. Read as one line, the first word of that
 line looks like the cookie's value, so a row hides it and a page shows it. The mask leaves the `=` in view,
 and the module takes `Cookie: …REDACTED=` as the name it covers. A row made from the page then hides the same
-word a row made from the text does, and the page can keep it. After a closing quote it hides all the words up
-to the next one, other headers included. Letting through any word that looks ordinary was tried first and
-rejected: the summary of a Codex answer then showed a word it had hidden before.
+word a row made from the text does, and the page can keep it. A word there that looks like a key is hidden on
+the page too. After a closing quote it hides all the words up to the next one, other headers included. Letting
+through any word that looks ordinary was tried first and rejected: the summary of a Codex answer then showed a
+word it had hidden before.
 
 An older mask can stand where the value ends, as in `` `Cookie: <key>=` `` with the closing backtick
 masked. `Cookie: <name>=<value>` looks the same by then, so the source has to show that nothing

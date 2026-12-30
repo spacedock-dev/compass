@@ -243,6 +243,13 @@ class HeaderShapeTest(HeaderCase):
                     self.assertFalse(below in rows.safe_text(page, 4096))
                     self.assertFalse(below in result[0]["summary"])
 
+    def test_a_reader_never_sees_a_bare_key_on_the_line_below_a_cookie(self) -> None:
+        for form in ("Cookie: {}=\n{} ok", "Cookie: {}=\r\n {}", "Set-Cookie: {}=\n{}"):
+            value = key()
+            raw = form.format(key(), value)
+            self.private(raw, value, surfaces="page clip row model output", form=form)
+            self.assertFalse(compositions.visible(codex_answer(raw) or "", value))
+
     def test_a_reader_never_sees_what_a_row_hid_further_after_a_cookie(self) -> None:
         # On one line the quote that closes the cookie opens a value, and other headers are in it.
         # Without a quote, the row reads less in the joined line than the page's own reading does.

@@ -479,6 +479,12 @@ class HeaderMasks:
             more += project(self._beyond(covered))
         if late is not None and late != shown:
             more = more + _mask_intervals(shown, late)
+        if again and more:
+            # A plain word on the line below a covered cookie stays, and a word like a key does not.
+            covered, project, _source = _marked_view(shown, added + more)
+            line = _BREAK.sub(" ", covered)
+            below = [(s, line[s.body_first : s.body_last]) for s in self._beyond(line)]
+            more = more + project([s for s, word in below if " " not in word and self._key(word)])
         return self.beside(shown, added, more) if more else added
 
     def beside(
