@@ -32,10 +32,10 @@ required `quality-gate` does not aggregate.
 A release is pushed by a deploy key that bypasses the branch and tag rulesets, so the workflow keeps
 that key away from dependency code. The release target is fixed once, before anything is built. The
 frontend is then installed, rebuilt and tested in jobs that have a read-only token, a checkout
-without persisted credentials and no secrets; the repository validation suite runs in a second such
-job, because it starts `node` whenever it is on the path. The one job that holds the key and the
+without persisted credentials and no secrets; the repository validation suite runs in two more, split
+between them, because it starts `node` whenever it is on the path. The one job that holds the key and the
 write token installs and runs no Node, pnpm, npm or frontend dependency, refuses to continue unless
-its checkout is the exact commit both verifiers saw, and proves the archive of the release commit
+its checkout is the exact commit every verifier saw, and proves the archive of the release commit
 before it pushes, moves the tag or advances `stable`. The Python in that job installs from wheels
 only, into an environment it calls by path, and runs no build script.
 

@@ -751,20 +751,28 @@ class CommandLineTest(unittest.TestCase):
 
     def test_every_verifier_must_have_seen_the_target(self) -> None:
         git(self.fx.work, "checkout", "-q", "--detach", self.tip)
-        result = self.cli(
-            "assert-checkout",
-            "--mode",
-            "fresh",
-            "--target",
-            self.tip,
-            "--tag",
-            "v0.2.0",
-            "--verified",
-            self.tip,
-            "--verified",
-            "0" * 40,
-        )
-        self.assertEqual(1, result.returncode)
+
+        def checkout(*seen: str) -> int:
+            words = [word for sha in seen for word in ("--verified", sha)]
+            return self.cli(
+                "assert-checkout",
+                "--mode",
+                "fresh",
+                "--target",
+                self.tip,
+                "--tag",
+                "v0.2.0",
+                *words,
+            ).returncode
+
+        self.assertEqual(0, checkout(self.tip, self.tip, self.tip))
+        # Each place the workflow's three verifiers fill: another commit, or no output at all.
+        for place in range(3):
+            for other in ("0" * 40, ""):
+                with self.subTest(place=place, other=other):
+                    seen = [self.tip] * 3
+                    seen[place] = other
+                    self.assertEqual(1, checkout(*seen))
 
     def test_the_rehearsal_driver_refuses_a_remote_that_is_not_a_local_path(self) -> None:
         git(self.fx.work, "remote", "set-url", "origin", "https://example.invalid/compass.git")
