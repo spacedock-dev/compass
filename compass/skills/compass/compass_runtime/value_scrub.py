@@ -43,13 +43,21 @@ _SMALL_WORDS: Final = frozenset(
 
 class MaskedValues(frozenset[str]):
     """The values a call or a session masked. `added` holds those of request headers, which are
-    searched for after the rest, so the older search runs as if they were not here."""
+    searched for after the rest, so the older search runs as if they were not here. `late` holds
+    those only the last header step knows, for the same reason."""
 
     added: frozenset[str]
+    late: frozenset[str]
 
-    def __new__(cls, values: Iterable[str] = (), added: Iterable[str] = ()) -> Self:
+    def __new__(
+        cls,
+        values: Iterable[str] = (),
+        added: Iterable[str] = (),
+        late: Iterable[str] = (),
+    ) -> Self:
         masked = super().__new__(cls, values)
         masked.added = frozenset(added)
+        masked.late = frozenset(late)
         return masked
 
 
@@ -58,6 +66,7 @@ def joined_values(groups: Iterable[frozenset[str]]) -> MaskedValues:
     return MaskedValues(
         chain.from_iterable(groups),
         chain.from_iterable(getattr(group, "added", ()) for group in groups),
+        chain.from_iterable(getattr(group, "late", ()) for group in groups),
     )
 
 
@@ -73,7 +82,11 @@ def explanation_values(values: Iterable[str]) -> MaskedValues:
     The accepted loss is a lowercase-letters-only password, which the check
     line still masks and the output tail still scrubs.
     """
-    return MaskedValues(_credentials(values), _credentials(getattr(values, "added", ())))
+    return MaskedValues(
+        _credentials(values),
+        _credentials(getattr(values, "added", ())),
+        _credentials(getattr(values, "late", ())),
+    )
 
 
 def _credentials(values: Iterable[str]) -> set[str]:
@@ -203,21 +216,26 @@ def scrub(text: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     a text that still changes on the last of `_SCRUB_PASSES` is not searched or not finished, and
     the result is the bare marker marked incomplete, never the text half scrubbed.
 
-    Values that carry an `added` list are searched for first, then that list on what is left. A
-    caller that filters the answer again calls `_base_scrub`, and `finished` on its own answer.
+    Values that carry an `added` or a `late` list are searched for first, then each on what is
+    left. A caller that filters the answer again calls `_base_scrub`, and `finished` on its own
+    answer.
     """
-    first = _base_scrub(text, values, prose=prose)
-    added = getattr(values, "added", ())
-    return _base_scrub(first.text, added, prose=prose) if added and first.complete else first
+    found = _base_scrub(text, values, prose=prose)
+    for more in (getattr(values, "added", ()), getattr(values, "late", ())):
+        if more and found.complete:
+            found = _base_scrub(found.text, more, prose=prose)
+    return found
 
 
 def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = False) -> Scrubbed:
     """`shown`, which every older filter has read, with the header values covered: those in the
-    `added` list of `values`, and those `source` names a header for."""
+    `added` and `late` lists of `values`, and those `source` names a header for."""
     echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
-    if not echoed.complete:
-        return echoed
-    return Scrubbed(rows.HEADERS.cover(shown, source, echoed=echoed.text), complete=True)
+    late = _base_scrub(shown, getattr(values, "late", ()), prose=prose)
+    if not (echoed.complete and late.complete):
+        return _SCRUB_WITHHELD
+    covered = rows.HEADERS.cover(shown, source, echoed=echoed.text, late=late.text)
+    return Scrubbed(covered, complete=True)
 
 
 def _base_scrub(

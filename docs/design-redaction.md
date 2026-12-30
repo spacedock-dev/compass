@@ -154,6 +154,19 @@ module covers header values still in view, in the answer itself and wherever the
 that an older mask took. Every mask already there stays. A page or row filter may read the covered
 answer again, because the module runs that reading itself and adds what would be lost.
 
+The module has a last step of its own, for shapes that step one leaves in view:
+
+- a cookie with no name, as in `Cookie: <key>=`
+- a key where the scheme word belongs, with a setting after it, as in `Authorization: <key> region=west`
+- a field of a Digest header, or of one with no scheme word
+- `X-Vault-Token`
+
+This step reads the answer once everything above is finished, and it can only add masks. It has a
+header pattern of its own, so no value the first step reads ends sooner. A new mask here can still
+take a cue that a second reading of the answer needs. So the module compares that second reading with
+and without the new masks, and hides the words that would be lost. It leaves header names and
+existing masks alone, because a second reading can take the name of the next header for a value.
+
 It says nothing about any other filter that reads the covered answer. A new mask can cover a tag, the
 start of a link, or the first half of a value a command holds. The filter that needed it then leaves
 the rest in view. The published functions each did this correctly, and callers that ran two of them
@@ -190,9 +203,25 @@ every later change to each of them.
   module reads the answer again without the new masks and adds what would be lost.
 - Values from these headers are searched for in command output after the older list, and a session
   keeps them under a bound of their own. A run of headers then never pushes an older value out.
+- Values that only the last step knows are a third list, also with a bound of its own. Such a value
+  can be the start of a longer one in an older list, and hiding the short one first would leave the
+  rest of the long one in view. The second and third lists are each searched for in the same text,
+  and what either finds is hidden.
 - A mask changes the length of a text. A title, a prompt and an output tail are cut first and covered
   afterwards, so nothing from outside the cut comes in. A folder's name cut to its last two parts
   keeps the cut `main` makes, and takes the masks of the whole name with it.
+
+### An answer that keeps its line breaks
+
+A Codex session's last answer is shown with its lines. Compass used to filter each line alone, so a key on
+the line below its header stayed in view, and so did the body of a private key. `rows.safe_lines`
+reads the answer as one text too. Neither reading is enough by itself: a mask on one line can take
+the cue the next line needs. Each reading therefore starts from the answer as it was written, and
+what any of them hides stays hidden.
+
+Every value is found before the cut, which could otherwise leave the first half of one. The cut
+itself stays where the lines alone put it, so a longer mask brings in no words from past the limit.
+An answer with too many tags to read is withheld whole, as it is on a page.
 
 ### What it reads
 
@@ -216,6 +245,13 @@ that the first masking took is gone by then, as in `Authorization: Bearer X-Auth
 title, a whole message, the goal menu and the summary all show that key. So is the line break that set
 a key of letters alone apart from the words after it. The goal menu, the summary and a wider message
 show those values. A reader that still has the raw lines, such as a title, hides the second kind.
+
+A value the last step hides must read as a key. A random value of letters with digits only at its end
+can read as a word and a year, and then it stays in view, as it did before.
+
+A page or row filter may read a covered answer again. The filter for a person's message reads headers
+in its own way. Compass never gives it a covered answer, but a person can paste one. A value on the
+line below a cookie with no name was already readable there, and it can stay readable in the message.
 
 Three smaller cases stay visible for the same reason, that the answer no longer has what sets the
 value apart. A link shortened to its host can take a header's name with it, and a value made of plain

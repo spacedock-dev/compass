@@ -678,6 +678,7 @@ class _CallValues(set[str]):
         super().__init__()
         self.earlier: set[str] = set()
         self.added: set[str] = set()
+        self.late: set[str] = set()
 
 
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
@@ -695,9 +696,12 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         else aliases
     )
     added = sorted(getattr(values, "added", ()))
+    late = sorted(getattr(values, "late", ()))
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256(repr((aliases, earlier, added)).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(
+            repr((aliases, earlier, added, late)).encode("utf-8", "surrogatepass")
+        ).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
@@ -709,12 +713,14 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         whole = redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )
-        echoed = (
-            value_scrub.scrub(whole, added) if added else value_scrub.Scrubbed(whole, complete=True)
+        # Each list reads the same text, so neither can take a part of the other's values.
+        echoed, last = (
+            value_scrub.scrub(whole, more) if more else value_scrub.Scrubbed(whole, complete=True)
+            for more in (added, late)
         )
-        if echoed.complete:
+        if echoed.complete and last.complete:
             tail = redaction_rows.HEADERS.cover_tail(
-                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text
+                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text
             )
     _scrubbed_tails.put(key, tail)
     return tail
