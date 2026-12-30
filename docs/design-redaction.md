@@ -318,7 +318,8 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   cookie's value was one only the last header list knew, and it did nothing for a cut output.
 - A cut can turn `x-Authorization:` into `Authorization:`, so a cut output is read once more, and the ledger
   that a prompt is built from reads it again. Both can need what a login's mask takes. Whatever they would
-  hide in the answer without the logins stays hidden.
+  hide in the answer without the logins stays hidden. That can be a plain word below a cookie, which the prompt
+  has always taken for the cookie's value.
 - A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
   read `-p` and `@` first.
 - The value is found by its place in the command, never by searching the command for it. A password typed

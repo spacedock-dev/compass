@@ -23,7 +23,7 @@ from compass_runtime import (
     shell_calls,
     value_scrub,
 )
-from compass_runtime.redaction import patterns
+from compass_runtime.redaction import patterns, rows
 from compass_runtime.redaction.words import EchoValues, mask_words, masked_values
 
 from .redaction_compositions import visible
@@ -403,6 +403,32 @@ class NestedLoginTest(unittest.TestCase):
                 self.assertFalse(visible(after, login))
                 self.assertFalse(visible(after, rest) and not visible(before, rest))
         self.assertLess(shown, 24)
+
+    def test_a_model_is_never_sent_the_word_below_a_cookie_because_a_login_repeats_the_cookie(
+        self,
+    ) -> None:
+        # The prompt reads the lines as one, and takes the word for the cookie's value.
+        for label in ENCODED_COOKIES:
+            cookie = maker("word " + label)(43) + "="
+            known = called(inside_ssh(NESTS[0].replace("{}", cookie)))
+            said = f"ok line\n{label}{cookie}\nready to ship"
+            for values in (without(known, cookie), known):
+                sent = reading_ledger._tail_field(check_results._scrubbed_tail(said, values))
+                with self.subTest(label=label, held=values is known):
+                    self.assertFalse(visible(sent, "ready"))
+                    self.assertIn("to ship", sent)
+
+    def test_a_stored_answer_read_again_never_shows_the_value_beside_a_login(self) -> None:
+        # The login is the first word after the header's name, and the value goes with that word.
+        for end in ("", ","):
+            make = maker("stored" + end)
+            login, rest = make(12), make(20)
+            known = called(inside_ssh(NESTS[0].replace("{}", login + end)))
+            said = f"It ran Authorization%3A {login} {rest} to ship"
+            for values in (without(known, login + end), known):
+                stored = value_scrub.finished(said, said, values).text
+                with self.subTest(end=end, held=values is known):
+                    self.assertFalse(visible(rows.safe_text(stored, 800), rest))
 
     def test_a_reader_never_sees_the_key_after_a_cookie_only_a_login_hides(self) -> None:
         for label in ("Cookie: ", *ENCODED_COOKIES):
