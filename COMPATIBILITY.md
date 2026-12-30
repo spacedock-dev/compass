@@ -70,6 +70,10 @@ Antigravity's actions were not measured. Codex 0.166.0 and Antigravity 1.5.1 loa
 `allowed-tools` key and ignore it. Codex readings have no level, and when a correction is ready the output
 points to the session page.
 
+The `auto-steer` actions, [goal checks](docs/security/goal-checks.md), work in Claude Code only, and every other
+agent is refused. The plugin's `Stop` hook delivers a check, so a session with only the skill installed, or
+a dashboard started with `--no-events`, gets none.
+
 For `drift`, `CODEX_THREAD_ID` alone names the Codex session. With both it and `CLAUDE_CODE_SESSION_ID`
 set, the command refuses unless `--session` names the target: Codex started inside Claude Code can inherit
 the outer session's id. Another harness, or a shell started under Claude Code, has no such marker and reads
@@ -312,7 +316,8 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled bc4a4b1db..63a674df0 across the service header masks, small words in explanations,
-     the uncommitted-work row and the reason a session needs you, goal refusals, the frontend
-     dependency updates and release 3.11.1. -->
-<!-- docs-synced-through: 63a674df0 (2026-12-29) -->
+<!-- Reconciled 63a674df0..969cf33fc across goal checks, the Sonnet 5.6 default, what each Claude Code
+     helper is doing, the project brief on a busy board, the first read after a start, uncommitted
+     work after a restart, more header and nested login masks, the release's two suite parts and
+     releases 3.12.0 to 3.14.0. -->
+<!-- docs-synced-through: 969cf33fc (2026-12-30) -->
