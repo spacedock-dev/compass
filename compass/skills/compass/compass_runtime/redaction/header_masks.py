@@ -13,7 +13,6 @@ from itertools import accumulate
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .flags import _DIGEST_ASSIGNMENT_ONLY
-from .headers import _wrapped_values
 from .patterns import _BREAK_CHARS, _MASK_AUTH_WORDS, _SECRET_MARKER, _alternatives, _pattern
 from .recognition import _recognize
 from .recognizers import _code_scalar
@@ -443,8 +442,7 @@ class HeaderMasks:
         page = read.bodies() + added + self._beyond(text)
         if (line := _BREAK.sub(" ", text)) == text:
             return page, page
-        wrapped = [_secret_span(a, b, _SECRET_MARKER) for a, b in _wrapped_values(text)]
-        row = _recognize(line).core + read.display + read.additional + wrapped + added
+        row = _recognize(line).core + read.display + read.additional + added
         return page, row + self._added(line, line) + self._beyond(line)
 
     def _beyond(self, text: str) -> list[_SecretSpan]:
