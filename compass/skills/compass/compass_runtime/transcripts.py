@@ -552,7 +552,7 @@ def _scan_first_prompt(
                     break
                 remaining -= len(raw)
                 try:
-                    record = json.loads(raw)
+                    record = records.decode_line(raw)
                 except ValueError:
                     continue
                 if not isinstance(record, dict):

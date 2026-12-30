@@ -261,7 +261,7 @@ def _latest_turn_context(
         if not raw.startswith(b"{"):
             continue
         try:
-            decoded = json.loads(raw)
+            decoded = records.decode_line(raw)
         except ValueError:
             continue
         if not isinstance(decoded, dict):
@@ -488,7 +488,7 @@ def scan_turns(
             if not raw.startswith(b"{"):
                 continue
             try:
-                d = json.loads(raw)
+                d = records.decode_line(raw)
             except json.JSONDecodeError:
                 st["tail_unknown"] = True
                 continue

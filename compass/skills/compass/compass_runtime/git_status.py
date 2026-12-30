@@ -50,6 +50,7 @@ are kept for the reader, masked and bounded by `_shown_name`; no other pathname 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
@@ -194,6 +195,18 @@ class GitStatus:
 
     def published(self) -> dict[str, Any]:
         return {"read_at": self.read_at, "state": self.state}
+
+
+def checkout_digest(checkout: Checkout | None) -> str:
+    """A one-way name for a checkout, so a stored end can be matched to it and hold no path.
+
+    Of its identity too, because a worktree's path is used again. Cut to 12 digits so that 512
+    stored ends with one each fit `end_read_cap_bytes`.
+    """
+    if checkout is None:
+        return ""
+    named = "\0".join(str(part) for part in (checkout.root, *checkout.identity))
+    return hashlib.sha256(os.fsencode(named)).hexdigest()[:12]
 
 
 def checkout_of(folder: str) -> Checkout | None:

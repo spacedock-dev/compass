@@ -22,6 +22,7 @@ import threading
 import time
 import unittest
 from collections import deque
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -166,6 +167,85 @@ class TheEndSurvivesARestartTest(unittest.TestCase):
         ends.record(self.config, harness="claude", sid=PREFIX, at=100.0, diagnostic_sink=self.quiet)
         self.assertTrue(ends.forget(self.config))
         self.assertFalse(os.path.exists(ends.store_path(self.config)))
+
+
+class TheStoreFitsItsOwnReaderTest(unittest.TestCase):
+    """The count and the byte limit together: a file `load` refuses loses every end in it."""
+
+    MARK = "a" * 12
+    # The longest name a harness that sends ends has, and a session id of the longest shape.
+    LONGEST = ("antigravity", "ffffffff-3456-7890-abcd-{:012x}")
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.config = _config(Path(self.temp.name))
+
+    def fill(self, sid: str = LONGEST[1], **entry: Any) -> list[ends.End]:
+        return [
+            {"harness": self.LONGEST[0], "sid": sid.format(i), "at": 1_800_000_000.123456 + i}
+            | entry  # type: ignore[misc]
+            for i in range(self.config.end_max_entries)
+        ]
+
+    def size(self) -> int:
+        return os.path.getsize(ends.store_path(self.config))
+
+    def test_a_full_store_with_a_mark_on_every_end_is_read_back_whole(self) -> None:
+        self.assertTrue(ends.save(self.config, self.fill(left=self.MARK)))
+        self.assertLessEqual(self.size(), self.config.end_read_cap_bytes)
+        self.assertEqual(self.config.end_max_entries, len(ends.work_left(ends.load(self.config))))
+
+    def test_one_more_mark_on_a_full_store_costs_the_oldest_mark_and_no_end(self) -> None:
+        entries = self.fill("{:045d}", left=self.MARK)
+        newest = entries[-1]
+        del newest["left"]
+        ends.save(self.config, entries)
+        before = ends.load(self.config)
+        self.assertEqual(self.config.end_max_entries, len(before))
+        self.assertLess(0, len(ends.work_left(before)))
+        self.assertTrue(
+            ends.note_left(
+                self.config,
+                harness=newest["harness"],
+                sid=newest["sid"],
+                at=newest["at"],
+                left=self.MARK,
+            )
+        )
+        self.assertLessEqual(self.size(), self.config.end_read_cap_bytes)
+        after = ends.load(self.config)
+        self.assertEqual(ends.restored(before), ends.restored(after))
+        marked = [entry["at"] for entry in after if "left" in entry]
+        self.assertEqual(newest["at"], marked[-1])
+        # The marks kept are those of the newest ends.
+        self.assertEqual([entry["at"] for entry in after][-len(marked) :], marked)
+
+    def test_ends_too_long_to_fit_together_cost_the_oldest_ones(self) -> None:
+        entries = self.fill("{:0200d}")
+        ends.save(self.config, entries)
+        kept = ends.load(self.config)
+        self.assertLessEqual(self.size(), self.config.end_read_cap_bytes)
+        self.assertGreater(len(kept), 200)
+        self.assertEqual(entries[-len(kept) :], list(kept))
+
+    def test_the_text_written_is_what_the_plain_encoding_would_be(self) -> None:
+        for entries in ((), tuple(self.fill(left=self.MARK)[:3])):
+            plain = json.dumps({"v": ends.SCHEMA_VERSION, "entries": list(entries)})
+            self.assertEqual(plain, ends._text(entries, 10_000))
+            # At the limit exactly, nothing is dropped.
+            self.assertEqual(plain, ends._text(entries, len(plain)))
+
+    def test_a_mark_goes_only_on_the_end_that_was_read_and_is_written_once(self) -> None:
+        ends.record(self.config, harness="claude", sid=PREFIX, at=100.0)
+        note = partial(ends.note_left, self.config, harness="claude", sid=PREFIX, left=self.MARK)
+        self.assertFalse(note(at=90.0))
+        self.assertEqual({}, ends.work_left(ends.load(self.config)))
+        self.assertTrue(note(at=100.0))
+        with mock.patch.object(ends, "save") as save:
+            self.assertFalse(note(at=100.0))
+        save.assert_not_called()
+        self.assertEqual({("claude", PREFIX): self.MARK}, ends.work_left(ends.load(self.config)))
 
 
 class AStoreCarryingNoEndIsNotReadAsOneTest(unittest.TestCase):
@@ -460,6 +540,9 @@ class ColdSource:
 
     def reread_git(self, harness: str, sid: str) -> None:
         del harness, sid
+
+    def read_restored_end(self, *_: object) -> None:
+        return
 
     def git_for(self, harness: str, sid: str) -> None:
         del harness, sid
