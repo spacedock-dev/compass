@@ -118,6 +118,16 @@ WAYS = {
     "login ends in it": ("{B}{j}{A}", "{A}{j}{C}"),
     "login starts in it": ("{A}{j}{C}", "{B}{j}{A}"),
 }
+# A cookie whose label is encoded, which only the last header step reads.
+ENCODED_COOKIES = ("Cookie%3A ", "Cookie%253A ", "Cookie&#58; ", "Cookie\\u003a ")
+# The login, and what the output prints after the label. {K} is a key no list holds.
+BESIDE_A_COOKIE = {
+    "the cookie and its =": ("{A}=", "{A}=\n{K}"),
+    "the cookie and an encoded =": ("{A}%3D", "{A}%3D\n{K}"),
+    "the cookie and its comma": ("{A},", "{A}, {B}= {K}"),
+    # The output tail shows this key without the login as well.
+    "the second cookie": ("{A}=", "{B};\n{A}=\n{K}"),
+}
 # Eleven shares no factor with any axis, so the cases taken hold every pair of kind, join and way.
 CROSSED = list(itertools.product(NESTS, HELD, JOINS, WAYS))[::11]
 
@@ -332,6 +342,63 @@ class NestedLoginTest(unittest.TestCase):
                     pieces = {value[i : i + 2] for i in range(len(value) - left, len(value) - 1)}
                     self.assertFalse(any(p in shown for p in pieces if " " not in p))
                     self.assertTrue(shown.endswith(rest[-200:]))
+
+    def test_a_reader_never_sees_the_key_after_a_cookie_because_a_login_repeats_the_cookie(
+        self,
+    ) -> None:
+        # The header step finds the key by the `=` after the cookie it hid, and a mask of the
+        # login takes that `=` as well.
+        for label, (shape, (login, printed)) in itertools.product(
+            ENCODED_COOKIES, BESIDE_A_COOKIE.items()
+        ):
+            make = maker(label + shape)
+            parts = {"A": make(43), "B": make(20), "K": make(32)}
+            ran = called(inside_ssh(NESTS[0].replace("{}", login.format(**parts))))
+            for lead in ("ok line\n", "ok line\n" * 40):
+                shown = shown_for(lead + label + printed.format(**parts), ran)
+                del shown["echo"]  # Only the command's own values are taken out there.
+                if shape == "the second cookie":
+                    del shown["tail"]
+                for surface, text in shown.items():
+                    with self.subTest(label=label, shape=shape, surface=surface):
+                        self.assertFalse(visible(text, parts["K"]))
+                        self.assertFalse(visible(text, parts["A"]))
+
+    def test_a_reader_never_sees_the_key_after_a_header_value_because_a_login_repeats_the_value(
+        self,
+    ) -> None:
+        # No header rule reads `!` in a cookie, so only the list the command filled hides it there.
+        for label, pad in itertools.product(("Cookie: ", *ENCODED_COOKIES), ("=", "%3D")):
+            make = maker(label + pad)
+            value, key = make(12) + "!" + make(KEY), make(32)
+            known = called(
+                f"curl -H 'Proxy-Authorization: Digest nc=1, response=\"{value}\"' example.org; "
+                + inside_ssh(NESTS[0].replace("{}", value + pad))
+            )
+            self.assertTrue(value in known.late and value + pad in known.nested)
+            text = check_results._scrubbed_tail(f"ok line\n{label}{value}{pad}\n{key}", known)
+            with self.subTest(label=label, pad=pad):
+                self.assertFalse(visible(text, key) or visible(text, value))
+
+    def test_a_reader_never_sees_the_key_after_a_cookie_only_a_login_hides(self) -> None:
+        for label in ("Cookie: ", *ENCODED_COOKIES):
+            make = maker("only " + label)
+            login, key = make(12) + "!" + make(12), make(32)
+            known = called(inside_ssh(NESTS[0].replace("{}", login)))
+            text = check_results._scrubbed_tail(f"ok line\n{label}{login}=\n{key}", known)
+            with self.subTest(label=label):
+                self.assertFalse(visible(text, key) or visible(text, login))
+
+    def test_a_reader_never_sees_the_rest_of_a_cookie_the_output_cut_stands_before(self) -> None:
+        # The cut makes a name of `xxCookie:`, so the cookie is found only once the output is cut.
+        make = maker("named by the cut")
+        login, rest = make(12), make(12)
+        end = f"Cookie: {login}~{rest}=\n" + "ok " * LIMIT
+        text = check_results._scrubbed_tail(
+            "ok " * 90 + "xx" + end[:LIMIT], called(inside_ssh(NESTS[0].replace("{}", login)))
+        )
+        self.assertFalse(visible(text, rest) or visible(text, login))
+        self.assertTrue(text.endswith(end[:LIMIT][-90:]))
 
     def test_a_reader_never_sees_older_output_because_a_nested_login_is_hidden(self) -> None:
         # Each older character is different, so any that shows counts once.

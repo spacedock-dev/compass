@@ -471,7 +471,7 @@ REVIEWED: Final = {
         "Each pass reads the same text, and what any of them hides stays hidden.",
     ),
     "value_scrub.py:finished": (
-        "_base_scrub cover late_scrub",
+        "_base_scrub*2 cover late_scrub",
         "The last step of a caller's answer: each added list on its own, then one cover.",
     ),
     "work_evidence.py:_task_assignment": ("_semantic_line*2", EITHER),

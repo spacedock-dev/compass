@@ -272,12 +272,14 @@ def finished(shown: str, source: str, values: Iterable[str], *, prose: bool = Fa
     """`shown`, which every older filter has read, with what the last step hides covered: the
     `added`, `late` and `nested` lists of `values`, and the values `source` names a header for."""
     echoed = _base_scrub(shown, getattr(values, "added", ()), prose=prose)
-    late = late_scrub(
-        shown, getattr(values, "late", ()), getattr(values, "nested", ()), prose=prose
-    )
-    if not (echoed.complete and late.complete):
+    late = _base_scrub(shown, getattr(values, "late", ()), prose=prose)
+    # Apart, because a login's mask can take what the header step finds a value by.
+    nested = late_scrub(shown, (), getattr(values, "nested", ()), prose=prose)
+    if not (echoed.complete and late.complete and nested.complete):
         return _SCRUB_WITHHELD
-    covered = rows.HEADERS.cover(shown, source, echoed=echoed.text, late=late.text)
+    covered = rows.HEADERS.cover(
+        shown, source, echoed=echoed.text, late=late.text, nested=nested.text
+    )
     return Scrubbed(covered, complete=True)
 
 

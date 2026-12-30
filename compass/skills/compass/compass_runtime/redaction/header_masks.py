@@ -461,15 +461,27 @@ class HeaderMasks:
             added = added + _mask_intervals(shown, echoed)
         return self._kept(shown, added) if added else added
 
+    def _below(self, shown: str, masks: list[_SecretSpan]) -> list[_SecretSpan]:
+        # A plain word on the line below a covered cookie stays, and a word like a key does not.
+        covered, project, _source = _marked_view(shown, masks)
+        line = _BREAK.sub(" ", covered)
+        below = [(s, line[s.body_first : s.body_last]) for s in self._beyond(line)]
+        return project([s for s, word in below if " " not in word and self._key(word)])
+
     def _masks(
         self,
         shown: str,
         source: str | Sequence[str],
         added: list[_SecretSpan],
-        late: str | None,
+        late: str | None = None,
+        nested: str | None = None,
         *,
         again: bool = True,
-    ) -> list[_SecretSpan]:
+    ) -> list[list[_SecretSpan]]:
+        """The masks of the answer without the nested logins, then with them if they add any.
+
+        A login can hold the `=` after a cookie, or a header's name, and its mask then takes the cue
+        this step needs. So the answer without them is finished first, and all of it is kept."""
         # `added` is the older answer, whole. What follows reads it and can only add.
         covered, project, _source = _marked_view(shown, added)
         more = project(self._sought(covered, source, late=True))
@@ -478,17 +490,21 @@ class HeaderMasks:
         if late is not None and late != shown:
             more = more + _mask_intervals(shown, late)
         if again and more:
-            # A plain word on the line below a covered cookie stays, and a word like a key does not.
-            covered, project, _source = _marked_view(shown, added + more)
-            line = _BREAK.sub(" ", covered)
-            below = [(s, line[s.body_first : s.body_last]) for s in self._beyond(line)]
-            more = more + project([s for s, word in below if " " not in word and self._key(word)])
-        return self.beside(shown, added, more) if more else added
+            more = more + self._below(shown, added + more)
+        steps = [more] if more else []
+        if nested is not None and nested != shown:
+            logins = _mask_intervals(shown, nested)
+            if again:
+                logins = logins + self._below(shown, added + more + logins)
+            steps.append(logins)
+        answers = self.beside(shown, added, *steps) if steps else []
+        return answers if more else [added, *answers]
 
     def beside(
-        self, text: str, older: list[_SecretSpan], more: list[_SecretSpan]
-    ) -> list[_SecretSpan]:
-        """`older` and `more`, and what a second filter hides beside the older masks alone.
+        self, text: str, older: list[_SecretSpan], *steps: list[_SecretSpan]
+    ) -> list[list[_SecretSpan]]:
+        """`older` with each of `steps` in turn, and what a second filter hides beside the older
+        masks alone. One answer for each step, and each holds the one before it.
 
         That filter can take a header's name for a value, so a name and a mask stay as they are."""
         covered, project, _source = _marked_view(text, older)
@@ -498,20 +514,24 @@ class HeaderMasks:
         if any(c in text for c in "%&\\"):
             view = _cue_view(text, tags=False)
             free += [view.interval(*name.span()) for name in _ANY_NAME.finditer(view.text)]
-        added = older + more
-        hidden = _union(added, free)
-        lost = [gap for due in owed for gap in _gaps(text, due, hidden)]
-        for _ in range(_PASSES if lost else 0):
-            covered, project, _source = _marked_view(text, added)
-            lost = [
-                gap
-                for due, found in zip(owed, self._again(covered), strict=True)
-                for gap in _gaps(text, due, _union(added + project(found), free))
-            ]
-            if not lost:
-                break
-            added += lost
-        return added
+        answers = []
+        added = older
+        for more in steps:
+            added = added + more
+            hidden = _union(added, free)
+            lost = [gap for due in owed for gap in _gaps(text, due, hidden)]
+            for _ in range(_PASSES if lost else 0):
+                covered, project, _source = _marked_view(text, added)
+                lost = [
+                    gap
+                    for due, found in zip(owed, self._again(covered), strict=True)
+                    for gap in _gaps(text, due, _union(added + project(found), free))
+                ]
+                if not lost:
+                    break
+                added = added + lost
+            answers.append(added)
+        return answers
 
     def cover(
         self,
@@ -520,31 +540,33 @@ class HeaderMasks:
         *,
         echoed: str | None = None,
         late: str | None = None,
+        nested: str | None = None,
     ) -> str:
         """`shown` with every header value of `source`, a text or a command's words, covered.
 
         `shown` is a finished answer. A caller that filters it again asks for the older answers,
         which have no mask of this module, and covers its own once
         ([why](docs/design-redaction.md#header-masks-go-on-last)). `echoed` is `shown` without the
-        header values a command held, and `late` is `shown` without those of the last list."""
+        header values a command held, `late` is `shown` without those of the last list, and `nested`
+        is `shown` without the nested logins."""
         # Every search below stops at a text with no colon. The Work map summary asks about 55,000
         # words of a log one at a time, within its hook's two seconds.
         if (
             isinstance(source, str)
-            and echoed is late is None
+            and echoed is late is nested is None
             and _COLON.search(shown) is None
             and (shown == source or _COLON.search(source) is None)
         ):
             return shown
         return _write_marked(
-            shown, self._masks(shown, source, self._older(shown, source, echoed), late)
+            shown, self._masks(shown, source, self._older(shown, source, echoed), late, nested)[-1]
         )
 
     def cover_rest(self, shown: str, source: str) -> str:
         """`cover` for a caller's own answer that has masks of this module and is not finished, so
         what a second filter would hide beside them is not looked for yet."""
         older = self._older(shown, source)
-        return _write_marked(shown, self._masks(shown, source, older, None, again=False))
+        return _write_marked(shown, self._masks(shown, source, older, again=False)[-1])
 
     def cover_older(self, shown: str, source: str | Sequence[str]) -> str:
         """`cover` without its last step. A caller that searches its own covered text again starts
@@ -569,10 +591,16 @@ class HeaderMasks:
         return [_write_marked(word, spans.get(i, [])) for i, word in enumerate(shown)]
 
     def cover_tail(
-        self, whole: str, limit: int, source: str, echoed: str, late: str | None = None
+        self,
+        whole: str,
+        limit: int,
+        source: str,
+        echoed: str,
+        late: str | None = None,
+        nested: str | None = None,
     ) -> str:
         """The last `limit` characters of `whole`, covered. The cut stays where it was, and can
-        land inside a value whose header it left out. `echoed` and `late` are as in `cover`."""
+        land inside a value whose header it left out. The other texts are as in `cover`."""
         cut = max(0, len(whole) - limit)
         end = whole[cut:]
 
@@ -585,11 +613,18 @@ class HeaderMasks:
 
         # The older masks are finished on the tail by themselves, then joined with the rest.
         older = self._older(whole, source, echoed)
-        found = tail(self._masks(whole, source, older, late))
         alone = self.cover_older(_write_marked(end, tail(older)), source)
-        if alone != end:
-            found += _mask_intervals(end, alone)
-        return self.cover_rest(_write_marked(end, found), source)
+        beside = _mask_intervals(end, alone) if alone != end else []
+        # The tail is read once more, and there too a login's mask can take a cue.
+        shown = [
+            self.cover_rest(_write_marked(end, tail(masks) + beside), source)
+            for masks in self._masks(whole, source, older, late, nested)
+        ]
+        if len(shown) == 1:
+            return shown[0]
+        return _write_marked(
+            end, [mask for text in shown if text != end for mask in _mask_intervals(end, text)]
+        )
 
     def cover_label(self, shown: str) -> str:
         """A folder's name with the values of service headers covered. A dash or a break joins

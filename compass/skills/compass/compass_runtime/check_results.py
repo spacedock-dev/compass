@@ -716,18 +716,19 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         whole = redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )
-        # Each list reads the same text, so neither can take a part of the other's values.
-        echoed = value_scrub.Scrubbed(whole, complete=True)
-        if added:
-            echoed = value_scrub.scrub(whole, added)
-        last = value_scrub.late_scrub(whole, late, nested)
+        # Each list reads the same text, so none can take a part of another's values.
+        echoed, last = (
+            value_scrub.scrub(whole, more) if more else value_scrub.Scrubbed(whole, complete=True)
+            for more in (added, late)
+        )
+        logins = value_scrub.late_scrub(whole, (), nested)
         if nested and whole.startswith(_SECRET_MARKER):
             uncut = value_scrub.late_scrub(text, (), nested)
             shown = redaction_output.before_cut(text, whole, uncut.text)
-            last = value_scrub.joined(whole, last, uncut._replace(text=shown))
-        if echoed.complete and last.complete:
+            logins = value_scrub.joined(whole, logins, uncut._replace(text=shown))
+        if echoed.complete and last.complete and logins.complete:
             tail = redaction_rows.HEADERS.cover_tail(
-                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text
+                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text, logins.text
             )
     _scrubbed_tails.put(key, tail)
     return tail
