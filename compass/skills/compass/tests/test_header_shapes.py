@@ -308,6 +308,8 @@ class HeaderShapeTest(HeaderCase):
             ("Cookie: {}=\n--verbose", "--verbose"),
             ("cookie: {}=\nhost: example.org", "host: example.org"),
             ("curl -H 'Cookie: {}='\nNext: open the request", "Next: open the request"),
+            ('{{"Cookie": "{}="}} ok\nCookie: b=maple\nretry the call"', "retry the call"),
+            ("Cookie: {}=\"\nsay 'maple' and\nretry the call\"", "retry the call"),
             *(
                 (f"Cookie: {{}}=\n{name}{made()}", name)
                 for name in ("X-Auth-Key: ", "Cookie: id=", "X-Vault-Token%3A%20")
@@ -462,6 +464,15 @@ class CodexAnswerTest(unittest.TestCase):
             with self.subTest(char=ascii(char), form=form):
                 self.assertFalse(compositions.visible(shown, value))
                 self.assertTrue(shown.startswith("Ready.\n") and shown.endswith("\nall fine"))
+                shown = codex_answer(f"Sent {form.format(char, value)}") or ""
+                self.assertTrue(shown.startswith("Sent "))
+
+    def test_a_reader_still_sees_the_name_after_a_quoted_cookie(self) -> None:
+        # The answer is covered twice, and the first time it is not finished.
+        cookie, value = key(), key()
+        shown = codex_answer(f'Cookie%3A%20{cookie}%3D"\u2028password={value}"') or ""
+        self.assertFalse(compositions.visible(shown, cookie) or compositions.visible(shown, value))
+        self.assertTrue("password=" in shown)
 
     def test_a_reader_loses_only_the_line_that_does_not_line_up(self) -> None:
         value = key()
