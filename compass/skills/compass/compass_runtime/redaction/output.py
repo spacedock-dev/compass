@@ -129,6 +129,18 @@ def _merge_tails(text: str, prior: str, shown: str, tail_limit: int | None) -> s
     return _write_marked(text, _mask_intervals(text, prior) + _mask_intervals(text, shown))
 
 
+def before_cut(text: str, whole: str, uncut: str) -> str:
+    """`whole`, a cut answer made from `text`, with what `uncut` hides of `text` hidden too. The cut
+    can fall inside a value, and what is left of one is not a value anything searches for."""
+    if text in (whole, uncut):
+        return whole
+    both = _write_marked(text, [*_mask_intervals(text, whole), *_mask_intervals(text, uncut)])
+    # A label can be spelled its own way in `whole`. Its masks then have no place in the text.
+    if both == _SECRET_MARKER:
+        return whole
+    return _write_marked(whole, _mask_intervals(whole, both))
+
+
 def _source_tail(
     text: str, results: Redactions, expanded: bool, shown: str, prior: str, tail_limit: int
 ) -> str:

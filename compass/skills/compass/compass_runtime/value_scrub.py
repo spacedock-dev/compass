@@ -248,7 +248,7 @@ def late_scrub(
     value could stop that value from being found
     ([why](docs/design-redaction.md#nested-logins-have-a-list-of-their-own))."""
     parts = [value for value in nested if not _ONE_WORD.fullmatch(value)]
-    return _joined(
+    return joined(
         text,
         _base_scrub(text, late, prose=prose),
         _base_scrub(text, nested, prose=prose),
@@ -257,7 +257,7 @@ def late_scrub(
     )
 
 
-def _joined(text: str, *answers: Scrubbed) -> Scrubbed:
+def joined(text: str, *answers: Scrubbed) -> Scrubbed:
     """What any of these scrubs of `text` hides, hidden."""
     if not all(answer.complete for answer in answers):
         return _SCRUB_WITHHELD

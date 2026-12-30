@@ -14,6 +14,7 @@ from . import record_text, records, shell_checks, value_scrub
 from .redaction import output as redaction_output
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
+from .redaction.patterns import _SECRET_MARKER
 from .shell_lexer import _PYTHON_RE, _REDIRECT_RE
 
 if TYPE_CHECKING:
@@ -720,6 +721,10 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         if added:
             echoed = value_scrub.scrub(whole, added)
         last = value_scrub.late_scrub(whole, late, nested)
+        if nested and whole.startswith(_SECRET_MARKER):
+            uncut = value_scrub.late_scrub(text, (), nested)
+            shown = redaction_output.before_cut(text, whole, uncut.text)
+            last = value_scrub.joined(whole, last, uncut._replace(text=shown))
         if echoed.complete and last.complete:
             tail = redaction_rows.HEADERS.cover_tail(
                 whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text
