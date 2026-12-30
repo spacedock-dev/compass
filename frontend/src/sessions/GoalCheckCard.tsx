@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type Ref } from 'react';
+import { RUN_DISABLED } from './goalCheck';
 import { GLOSSARY } from '../language/glossary';
 import { cn } from '../lib/utils';
 import { Alert } from '../ui/alert';
@@ -47,7 +48,9 @@ export type Situation =
   | { readonly kind: 'words-changed' }
   | { readonly kind: 'session-limit'; readonly limit: number }
   | { readonly kind: 'computer-limit'; readonly until: string }
-  | { readonly kind: 'ai-paused' };
+  | { readonly kind: 'ai-paused' }
+  /** Started with AI use off: resuming does nothing, so the line names the option instead. */
+  | { readonly kind: 'run-disabled' };
 
 /** A press that was not saved: which control it was, and the line to show under it. */
 export interface Failure {
@@ -252,6 +255,15 @@ function SavingLine({ busy }: { readonly busy: boolean }) {
   );
 }
 
+/** The card's own line on a Compass started with AI use off, whether the check is on or off. */
+function StartAgain() {
+  return (
+    <p role="status" className="m-0 text-body">
+      {RUN_DISABLED}
+    </p>
+  );
+}
+
 function Now(props: GoalCheckProps) {
   const { situation, setting, onCheckNow, onCopy, onSwitch } = props;
   const saving = props.saving?.now;
@@ -366,6 +378,8 @@ function Now(props: GoalCheckProps) {
           All AI use is paused, so Compass sends nothing.
         </p>
       );
+    case 'run-disabled':
+      return <StartAgain />;
     default:
       return (
         <>
@@ -447,7 +461,12 @@ export function GoalCheckCard({
               ))}
             </ol>
           ) : null}
-          {ended ? null : (
+          {ended ? null : !on && props.situation?.kind === 'run-disabled' ? (
+            // A refused press says the same words under the switch, so they are not said twice.
+            failedAt('switch') === RUN_DISABLED ? null : (
+              <StartAgain />
+            )
+          ) : (
             <p className={MUTED}>
               {on
                 ? props.situation?.kind === 'words-changed'

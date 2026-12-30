@@ -9,6 +9,7 @@ import { selectObserved } from '../observed/select';
 import { asPayload, sessionKey } from '../observed/values';
 import { RouteAnchor } from '../sessions/RouteAnchor';
 import { useDisplayed, useShell } from '../shell/context';
+import { selectDataStatus } from '../store/selectors';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icons';
 import { intentLogFor, useIntentLogState } from './logContext';
@@ -153,6 +154,7 @@ export function IntentLog() {
   const log = intentLogFor(shell);
   const logged = useIntentLogState(log);
   const data = useDisplayed((snapshot) => snapshot.data);
+  const reading = useDisplayed(selectDataStatus) === 'unread';
   const observed = useDisplayed(selectObserved);
   const [search, setSearch] = useState('');
   const wanted = logged.state === 'unread' || logged.state === 'error';
@@ -209,7 +211,9 @@ export function IntentLog() {
         </div>
       </header>
       {!data || view.notice ? (
-        <p className="m-0 text-muted-foreground">{data ? view.notice : SHOWN.waitingForBoard}</p>
+        <p className="m-0 text-muted-foreground">
+          {data ? view.notice : reading ? SHOWN.readingSessions : SHOWN.waitingForBoard}
+        </p>
       ) : null}
       {data &&
       query &&

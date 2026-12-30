@@ -441,7 +441,54 @@ export const ApproveTheNewWords: Story = {
 export const AiUsePaused: Story = {
   args: { situation: { kind: 'ai-paused' } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/All AI use is paused/)).toBeVisible();
+    await expect(
+      within(canvasElement).getByText('All AI use is paused, so Compass sends nothing.'),
+    ).toBeVisible();
+    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
+  },
+};
+
+const RESTART =
+  'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.';
+export const StartedWithAiUseOff: Story = {
+  args: { situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(RESTART)).toBeVisible();
+    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  },
+};
+
+const INVITATION = /Turning this on approves these exact words/;
+export const OffWhenStartedWithAiUseOff: Story = {
+  args: { on: false, situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await expect(canvas.getByText(RESTART)).toBeVisible();
+    await expect(canvas.queryByRole('alert')).toBeNull();
+    await expect(canvas.queryByText(INVITATION)).toBeNull();
+    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+  },
+};
+
+export const SwitchedOffWhenStartedWithAiUseOff: Story = {
+  args: { situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement, args }) => {
+    await expect(toggle(canvasElement)).toBeChecked();
+    await userEvent.click(toggle(canvasElement));
+    await expect(args.onSwitch).toHaveBeenLastCalledWith(false);
+    await expect(toggle(canvasElement)).not.toBeChecked();
+  },
+};
+
+export const OffWhileAiUseIsPaused: Story = {
+  args: { on: false, situation: { kind: 'ai-paused' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(INVITATION)).toBeVisible();
+    await expect(canvas.queryByText(/--no-observer-model|AI use is paused/)).toBeNull();
   },
 };
 
@@ -483,6 +530,22 @@ export const TurnedOnWhileAiUseIsPaused: Story = {
   play: async ({ canvasElement }) => {
     await expect(toggle(canvasElement)).not.toBeChecked();
     await lineUnder(canvasElement, PAUSED, toggle(canvasElement));
+    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
+  },
+};
+
+export const TurnedOnWhenStartedWithAiUseOff: Story = {
+  args: {
+    on: false,
+    situation: { kind: 'run-disabled' },
+    failure: { at: 'switch', text: RESTART },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await lineUnder(canvasElement, RESTART, toggle(canvasElement));
+    await expect(within(canvasElement).getAllByText(RESTART)).toHaveLength(1);
+    await expect(within(canvasElement).queryByText(INVITATION)).toBeNull();
+    await expect(within(canvasElement).queryByText(/AI use is paused|resume/i)).toBeNull();
   },
 };
 

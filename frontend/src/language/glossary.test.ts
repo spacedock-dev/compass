@@ -224,7 +224,7 @@ describe('the labels the shell shows today', () => {
     mountShell({ hash: '#n=session:alpha%2Fapp:claude:missing' });
     const crumb = within(screen.getByRole('navigation', { name: GLOSSARY.breadcrumb.shown }));
     expect(crumb.getByText(GLOSSARY.session.shown).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByText(GLOSSARY.waitingForBoard.shown)).toBeVisible();
+    expect(screen.getByText(GLOSSARY.readingSessionsShort.shown)).toBeVisible();
     expect(document.title).toBe(['missing', 'alpha/app', GLOSSARY.compass.shown].join(' — '));
   });
 
@@ -245,11 +245,11 @@ describe('the labels the shell shows today', () => {
       course: 'Test direction changes',
       decisions: 'Test decisions',
       console: 'Test terminal',
-      waitingForBoard: 'Test board waiting',
+      readingSessionsShort: 'Test board reading',
     };
     Object.assign(SHOWN, labels);
     const page = mountShell({ data: BOARD });
-    expect(screen.getByText(labels.waitingForBoard)).toBeVisible();
+    expect(screen.getByText(labels.readingSessionsShort)).toBeVisible();
     await page.settle();
     expect(screen.getByText(labels.compass, { exact: true })).toBeVisible();
     const navigation = within(screen.getByRole('navigation', { name: labels.primary }));
@@ -282,7 +282,7 @@ describe('the labels the shell shows today', () => {
   it('uses the absent-sessions label after a board arrives without the collection', async () => {
     const page = mountShell({ data: { generated: 1 } });
     const header = within(screen.getByRole('banner'));
-    expect(header.getByText(GLOSSARY.waitingForBoard.shown)).toBeVisible();
+    expect(header.getByText(GLOSSARY.readingSessionsShort.shown)).toBeVisible();
     await page.settle();
     expect(header.getByText(GLOSSARY.sessionDataNotPublished.shown)).toBeVisible();
 

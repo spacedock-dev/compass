@@ -4,6 +4,8 @@ import { attentionBoard } from '../../test/attention_boards';
 import { projectStatusBoard } from '../../test/project_boards';
 import { mountShell } from '../shell/testing';
 
+const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
+
 /* The Attention screen's own behaviour in the real shell: what it says before and without a board, what
    stays the reader's across a revision, what it keeps of the evidence a higher subject outranks, and what
    it does and does not do on its own. The comparison with the legacy page is `view.differential.test`. */
@@ -35,10 +37,10 @@ async function revise(page: Awaited<ReturnType<typeof open>>, data: unknown) {
 }
 
 describe('before a board, and without one', () => {
-  it('says the first payload has not arrived, and draws no queue and no zero', () => {
+  it('says Compass is reading the sessions, and draws no queue and no zero', () => {
     mountShell({ hash: '#n=attention', data: attentionBoard() });
     expect(screen.getByRole('heading', { level: 1, name: 'Needs you' })).toBeInTheDocument();
-    expect(screen.getByText('The first payload has not arrived yet.')).toBeInTheDocument();
+    expect(screen.getByText(READING)).toBeInTheDocument();
     expect(document.querySelector('[data-next-attention-section]')).toBeNull();
     expect(document.body.textContent).not.toMatch(/\b0 of 0\b/);
   });

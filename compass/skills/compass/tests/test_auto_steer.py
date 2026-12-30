@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import io
 import json
@@ -443,10 +444,50 @@ class PermissionAndCount(AutoSteerCase):
             self.assertEqual(("", "paused"), self.speak())
             self.assertEqual("paused", self.switch(port)["reason"])
 
+    def test_a_person_is_told_to_restart_when_resuming_would_not_help(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            note_id = self.offer()
+        allowed = self.config
+        for paused in (False, True):
+            if paused:
+                reading_policy.pause(allowed, now=self.now)
+            self.config = dataclasses.replace(allowed, model_calls_disabled=True)
+            with self.subTest(paused=paused), self.board() as port:
+                state = self.state_of(port)
+                self.assertEqual((True, "run-disabled"), (state["paused"], state["paused_by"]))
+                self.assertEqual("run-disabled", self.switch(port)["reason"])
+                self.assertEqual("run-disabled", self.press(port)["reason"])
+                self.assertEqual(("", "run-disabled"), self.speak())
+                self.assertEqual(("", "off"), self.claim(note_id))
+                # Turning checks down or off is still the person's to do.
+                self.assertTrue(self.switch(port, on=False)["ok"])
+                self.assertEqual("run-disabled", self.switch(port)["reason"])
+            self.config = allowed
+            auto_steer_store.Store(allowed.state_home, SID).switch(on=True, now=self.now)
+
+    def test_a_person_s_own_pause_is_never_blamed_on_how_compass_was_started(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            state = self.state_of(port)
+            self.assertEqual((False, ""), (state["paused"], state["paused_by"]))
+            reading_policy.pause(self.config, now=self.now)
+            state = self.state_of(port)
+            self.assertEqual((True, "paused"), (state["paused"], state["paused_by"]))
+            self.assertEqual("paused", self.press(port)["reason"])
+
+    def test_a_permission_record_that_cannot_be_read_still_counts_as_a_pause(self) -> None:
+        with self.board() as port:
+            self.switch(port)
+            unread = reading_policy._answer(reason="store-unavailable")
+            with mock.patch.object(reading_policy, "status", return_value=unread):
+                self.assertEqual("paused", self.state_of(port)["paused_by"])
+                self.assertEqual("paused", self.switch(port)["reason"])
+
     def test_a_pause_that_lands_while_compass_is_deciding_still_stops_the_note(self) -> None:
         with self.board() as port:
             self.switch(port)
-            with mock.patch.object(auto_steer, "_paused", side_effect=[False, True]):
+            with mock.patch.object(auto_steer, "_paused", side_effect=["", "paused"]):
                 self.assertEqual(("", "off"), self.claim(self.offer()))
 
     def test_a_person_who_writes_again_still_gets_the_note_without_being_quoted(self) -> None:
@@ -1870,6 +1911,22 @@ class TheTerminal(AutoSteerCase):
             self.assertEqual((0, True), (code, "started with --no-events" in out))
             self.assertIn(LINE, out)
             self.assertNotIn("Waiting", out)
+
+    def test_a_terminal_names_the_option_when_only_a_restart_helps(self) -> None:
+        restart = (
+            "Compass was started with --no-observer-model, so it sends nothing. "
+            "Start Compass again without it.\n"
+        )
+        resume = "AI use is paused, so Compass sends nothing. Resume AI use on the board first.\n"
+        reading_policy.pause(self.config, now=self.now)
+        with self.board() as self.port:
+            self.assertEqual((1, resume), self.terminal(session=f"claude:{SID}")[::2])
+        self.config = dataclasses.replace(self.config, model_calls_disabled=True)
+        with self.board() as self.port:
+            for choice in (None, "keep", "now"):
+                with self.subTest(choice=choice):
+                    code, _, err = self.terminal(session=f"claude:{SID}", choice=choice)
+                    self.assertEqual((1, restart), (code, err))
 
     def test_a_person_sees_the_words_first_and_only_a_yes_approves_them(self) -> None:
         with self.board() as self.port:

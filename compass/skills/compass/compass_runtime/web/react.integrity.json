@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2727199,
+    "bytes": 2728923,
     "file": "react.html",
-    "sha256": "d4ac140eb1d12efb724fac6216cfb3f8135d8a0a968993fa2dfd376c6a1b9c4f"
+    "sha256": "e1569439df488d70f823fec309b1e7f05ef9aab5b680f3ec210989888a06e6ff"
   },
   "format": 1,
   "frontend": "react",
@@ -279,7 +279,7 @@
       },
       {
         "file": "frontend/src/attention/AttentionView.tsx",
-        "sha256": "ff941bdf8d6ec8839616964dbadc87833199f41fe3c30ebdddd8fce3165dee21"
+        "sha256": "2a76e014624c350229cd7a975a54cd8247df8eef192b902e283ffb48cdc34113"
       },
       {
         "file": "frontend/src/attention/Coverage.tsx",
@@ -847,7 +847,7 @@
       },
       {
         "file": "frontend/src/intent/IntentLog.tsx",
-        "sha256": "d949e84e4cd6c60d06d2bbe2541dc5706a58b3bc94e436f21e3ed1b41aaa0981"
+        "sha256": "3ba0ca99b39a25638c2c46135edb49091e30963824babb306508e43a382a0266"
       },
       {
         "file": "frontend/src/intent/IntentPanel.tsx",
@@ -959,7 +959,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "456c2ac7ce7bec79f57cf24552fa4a695246ec7d4bc68771048ed425f2f69a8c"
+        "sha256": "6186261a9cbd9d835ca657b6b90d71e25c297b6dc46007ce97cb5c495adcbb58"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1271,7 +1271,7 @@
       },
       {
         "file": "frontend/src/sessions/GoalCheckCard.tsx",
-        "sha256": "547de25e3f543e4ef02c218b7013dccfb98b260bcaa52ba044a81d767bcf00f5"
+        "sha256": "5fbc95199918a3289fec27195cb96c5a078ea1c504ca1044c37149a21a2556fe"
       },
       {
         "file": "frontend/src/sessions/ReasonCard.tsx",
@@ -1355,7 +1355,7 @@
       },
       {
         "file": "frontend/src/sessions/goalCheck.ts",
-        "sha256": "2bcb9d1127b69273c6af740c09c5ee5721a442d2acecb88be5c4d3e6f6180a18"
+        "sha256": "cb1fffff035446d2f49d0538f9268462cad2a47acb699050f705f1286dc0d9e9"
       },
       {
         "file": "frontend/src/sessions/heldState.ts",
@@ -1471,7 +1471,7 @@
       },
       {
         "file": "frontend/src/shell/Header.tsx",
-        "sha256": "76f82d8d55937e435ec26ab43ce5244f6a67fbb18bd3a1ffe751ecb9d0e925a2"
+        "sha256": "a47524a95586d1f974a3cd2797de0b5d1c8f685f391d152254086765e1e472a7"
       },
       {
         "file": "frontend/src/shell/LiveRegions.tsx",
@@ -1543,7 +1543,7 @@
       },
       {
         "file": "frontend/src/shell/views.tsx",
-        "sha256": "de67fb109394aacf7d7aa5e7a37a8c7ba6c63dff69bc530baa0751af3d511d9c"
+        "sha256": "dae5535b6c0b7c87db08606a9c8e0aadf23467c052f63375c47c3779287fb806"
       },
       {
         "file": "frontend/src/steering/ProjectDecisions.tsx",

@@ -107,7 +107,7 @@ function QueueSection({
 function Absence({ unread }: { readonly unread: boolean }) {
   return (
     <p className="next-absence">
-      {unread ? 'The first payload has not arrived yet.' : 'No data has been received in this tab.'}
+      {unread ? SHOWN.readingSessions : 'No data has been received in this tab.'}
     </p>
   );
 }

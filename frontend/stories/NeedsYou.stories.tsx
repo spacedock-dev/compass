@@ -181,6 +181,7 @@ function Example({
   canDismiss = true,
   onRefresh,
   waitingForBoard = false,
+  firstReadFails = false,
   writeFails = false,
   persisted = true,
   collection = 'loaded',
@@ -202,6 +203,8 @@ function Example({
   readonly asks?: readonly object[];
   readonly missingClock?: boolean;
   readonly waitingForBoard?: boolean;
+  /** The first read fails, so no board ever arrives. */
+  readonly firstReadFails?: boolean;
   readonly writeFails?: boolean;
   readonly persisted?: boolean | ((undo: boolean) => boolean);
   readonly collection?:
@@ -320,6 +323,8 @@ function Example({
           return beforeWrite().then(
             () => new Response(JSON.stringify({ ok: true, persisted: saved })),
           );
+        if (url.startsWith('/api/data') && firstReadFails)
+          return Promise.resolve(new Response('', { status: 503 }));
         return url.startsWith('/api/data') && waitingForBoard
           ? new Promise<Response>(() => undefined)
           : Promise.resolve(
@@ -374,11 +379,33 @@ export const FirstBoardPending: Story = {
   args: { waitingForBoard: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText('The first payload has not arrived yet.')).toBeVisible();
+    await expect(
+      await canvas.findByText(
+        'Compass is reading your sessions. The first time after a start can take a minute.',
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByRole('status', { name: 'Working sessions' })).toHaveTextContent(
+      /^Reading your sessions$/,
+    );
     await expect(canvas.getByRole('link', { name: 'Needs you' })).toBeVisible();
+    await expect(
+      canvas.queryByText(/No data has been received|first payload|Waiting for the first board/),
+    ).toBeNull();
     await expect(
       canvas.queryByRole('heading', { name: /Waiting on you|Worth a look|Ready to wrap up/ }),
     ).toBeNull();
+  },
+};
+
+export const FirstBoardFailed: Story = {
+  args: { firstReadFails: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText('No data has been received in this tab.')).toBeVisible();
+    await expect(canvas.getByRole('status', { name: 'Working sessions' })).toHaveTextContent(
+      /^Waiting for the first board\.$/,
+    );
+    await expect(canvas.queryByText(/reading your sessions/i)).toBeNull();
   },
 };
 
@@ -753,7 +780,7 @@ export const HeaderTracksTheCurrentPageAndBoard: Story = {
     const canvas = within(canvasElement);
     const primary = within(canvas.getByRole('navigation', { name: SHOWN.primary }));
     const pill = canvas.getByRole('status', { name: SHOWN.workingSessions });
-    await expect(pill).toHaveTextContent(SHOWN.waitingForBoard);
+    await expect(pill).toHaveTextContent(SHOWN.readingSessionsShort);
     await expect(primary.getByRole('link', { name: SHOWN.attention })).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Publish the first board' }));
     const count = SHOWN.workingCountMany.replace('{count}', '2');
