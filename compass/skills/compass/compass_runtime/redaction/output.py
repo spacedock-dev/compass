@@ -134,11 +134,15 @@ def before_cut(text: str, whole: str, uncut: str) -> str:
     can fall inside a value, and what is left of one is not a value anything searches for."""
     if text in (whole, uncut):
         return whole
-    both = _write_marked(text, [*_mask_intervals(text, whole), *_mask_intervals(text, uncut)])
-    # A label can be spelled its own way in `whole`. Its masks then have no place in the text.
-    if both == _SECRET_MARKER:
-        return whole
-    return _write_marked(whole, _mask_intervals(whole, both))
+    masks = []
+    for shown in (whole, uncut):
+        found = _mask_intervals(text, shown)
+        # A label can be spelled its own way in `whole`. Its masks then have no place in the text,
+        # and one mask over all of it stands for them.
+        if shown != _SECRET_MARKER and found == [_secret_span(0, len(text), _SECRET_MARKER)]:
+            return whole
+        masks += found
+    return _write_marked(whole, _mask_intervals(whole, _write_marked(text, masks)))
 
 
 def _source_tail(

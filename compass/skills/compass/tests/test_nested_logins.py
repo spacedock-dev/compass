@@ -400,6 +400,36 @@ class NestedLoginTest(unittest.TestCase):
         self.assertFalse(visible(text, rest) or visible(text, login))
         self.assertTrue(text.endswith(end[:LIMIT][-90:]))
 
+    def test_a_reader_never_sees_the_end_of_a_long_nested_login_the_output_ends_at(self) -> None:
+        for sizes, lead, after in itertools.product(
+            ((9, LIMIT + 1), (9, LIMIT + 15), (9, 900), (LIMIT + 5, LIMIT + 5), (LIMIT + 5, 900)),
+            ("", "ok " * 80),
+            ("", "\n", " ok"),
+        ):
+            make = maker(f"long {sizes}")
+            value = " ".join(make(size) for size in sizes)
+            script = inside_ssh(NESTS[0].replace("{}", value))
+            # A call's own values cut the output before the logins are searched for.
+            for whose, known in (
+                ("call", shell_calls._ShellCall(0.0, "", {"command": script}).masked_values),
+                ("session", called(script)),
+            ):
+                shown = check_results._scrubbed_tail(lead + value + after, known)
+                with self.subTest(sizes=sizes, lead=bool(lead), after=after, whose=whose):
+                    self.assertFalse(any(visible(shown, word) for word in value.split()))
+                    self.assertTrue(shown.endswith(MARK + after))
+
+    def test_a_reader_still_sees_output_whose_label_compass_spells_its_own_way(self) -> None:
+        # `toke<b>n=` is written `token=`, so the answer's masks have no place in the output. The
+        # output is not cut, and starts with a mark because it repeats text Compass wrote.
+        make = maker("label")
+        key, login = make(32), make()
+        known = called(inside_ssh(NESTS[0].replace("{}", login)))
+        shown = check_results._scrubbed_tail(
+            f"{MARK} opened\ntoke<b>n={key}\nused {login} and it passed", known
+        )
+        self.assertEqual(f"{MARK} opened\ntoken={MARK}\nused {MARK} and it passed", shown)
+
     def test_a_reader_never_sees_older_output_because_a_nested_login_is_hidden(self) -> None:
         # Each older character is different, so any that shows counts once.
         older = "".join(chr(0x4E00 + i) for i in range(2 * LIMIT))
