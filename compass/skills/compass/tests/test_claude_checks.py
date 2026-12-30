@@ -1945,7 +1945,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertTrue(press.masked_values_partial)
 
     def test_a_login_with_an_open_quote_reaches_the_press_and_so_does_dropping_one(self) -> None:
-        nested = "redis-cli x \"redis-cli -a 'FakeLogin{}x\" && ls"
+        nested = 'redis-cli x "redis-cli -a \'FakeLogin{}x" && ls'
         with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 2):
             for index in range(1, 4):
                 self.session.bash("ssh h " + shlex.quote(nested.format(index)), "ok")

@@ -293,6 +293,27 @@ the next name once it is dropped. A cut can land inside a wrapped value and leav
 
 All of these values were visible before this module too.
 
+## Nested logins have a list of their own
+
+A login can stand inside another command's quoted option with its own quote left open, as in
+`redis-cli x "redis-cli -a 'VALUE" && ls`. Compass then reads the password with everything after it,
+and a command's output repeats the password alone. So the part before the option's closing quote is
+searched for as well.
+
+That shorter value is a danger to every longer one that holds it. Once the short one is masked, the
+long one no longer matches and the rest of it shows. Two earlier designs put it in the older list and
+in the header list, and each one showed part of a value `main` hides, as in `CREDS='S,-pVALUE'` and
+`X-Honeycomb-Team: S:-pVALUE`.
+
+- The values are a fourth list, searched for in the text the older lists have finished. A session keeps
+  them under a bound of their own.
+- They are searched for apart from the last header list, in the same text, and what either search finds
+  is hidden. One shared list was tried. The search after `-p` takes the longest run of values and gives
+  up when a word goes on after it. A login that starts with a header's key then hid neither in
+  `-p<key>!<rest>-x`, where the key alone had been hidden.
+- A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
+  read `-p` and `@` first.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.

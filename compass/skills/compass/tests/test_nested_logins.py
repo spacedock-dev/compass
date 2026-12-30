@@ -250,6 +250,34 @@ class NestedLoginTest(unittest.TestCase):
                 with self.subTest(kind=kind, join=join, way=way, surface=surface):
                     self.assertFalse(visible(text, parts["A"]))
 
+    def test_a_reader_never_sees_what_the_header_list_hid_because_logins_are_searched_for_too(
+        self,
+    ) -> None:
+        choose = random.Random(2033)
+        make = maker("lists")
+        glue = ("-p", ",-p", ":", "-", "~", "@", "!", " ", "'", "/", ".", "\\n", "\x1b[1m")
+        for number in range(1500):
+            pieces = [make(7) for _ in range(4)]
+            for at in (1, 2, 3):
+                pieces[at] = choose.choice(glue) + pieces[at]
+
+            def part(pieces: list[str] = pieces) -> str:
+                first = choose.randrange(4)
+                return "".join(pieces[first : choose.randrange(first, 4) + 1])
+
+            late, nested = {part()}, {part(), part()}
+            said = "".join(
+                choose.choice(("", " ", "-p", "me:", "x", "(")) + part() + choose.choice(glue)
+                for _ in range(3)
+            )
+            for prose in (False, True):
+                before = value_scrub._base_scrub(said, late, prose=prose).text
+                after = value_scrub.late_scrub(said, late, nested, prose=prose).text
+                for piece in pieces:
+                    if visible(after, piece[-7:]):
+                        with self.subTest(number=number, prose=prose):
+                            self.assertTrue(visible(before, piece[-7:]))
+
     def test_a_reader_never_sees_a_header_value_again_because_a_login_starts_with_it(self) -> None:
         # Searched for in one list, the longer value after `-p` ends inside a word, matches nothing,
         # and takes the header's value with it.

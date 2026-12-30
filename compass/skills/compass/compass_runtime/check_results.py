@@ -679,6 +679,7 @@ class _CallValues(set[str]):
         self.earlier: set[str] = set()
         self.added: set[str] = set()
         self.late: set[str] = set()
+        self.nested: set[str] = set()
 
 
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
@@ -697,10 +698,11 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     )
     added = sorted(getattr(values, "added", ()))
     late = sorted(getattr(values, "late", ()))
+    nested = sorted(getattr(values, "nested", ()))
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
         hashlib.sha256(
-            repr((aliases, earlier, added, late)).encode("utf-8", "surrogatepass")
+            repr((aliases, earlier, added, late, nested)).encode("utf-8", "surrogatepass")
         ).digest(),
     )
     held = _scrubbed_tails.get(key)
@@ -714,10 +716,8 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )
         # Each list reads the same text, so neither can take a part of the other's values.
-        echoed, last = (
-            value_scrub.scrub(whole, more) if more else value_scrub.Scrubbed(whole, complete=True)
-            for more in (added, late)
-        )
+        echoed = value_scrub.scrub(whole, added)
+        last = value_scrub.late_scrub(whole, late, nested)
         if echoed.complete and last.complete:
             tail = redaction_rows.HEADERS.cover_tail(
                 whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text, last.text

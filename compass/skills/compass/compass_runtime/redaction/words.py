@@ -741,6 +741,8 @@ class EchoValues(list[str]):
     added: frozenset[str] = frozenset()
     # Those only the last header step knows, in a list searched for apart from both.
     late: frozenset[str] = frozenset()
+    # Logins cut where the option around them closes, in one of their own.
+    nested: frozenset[str] = frozenset()
 
     def __init__(self, values: list[str], earlier: list[str]) -> None:
         super().__init__(values)

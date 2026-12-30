@@ -84,6 +84,7 @@ FILTERS: Final = frozenset(
         "scrub_values",
         "finished",
         "_base_scrub",
+        "late_scrub",
         "hosts_only",
         "_hosts",
         "_PROMPT_TAG_RE",
@@ -202,7 +203,7 @@ REVIEWED: Final = {
     ),
     "board_rows.py:_redact_in_place": ("redact_label_secrets redact_secrets", EITHER),
     "check_results.py:_scrubbed_tail": (
-        "cover_tail redact_output scrub*3",
+        "cover_tail late_scrub redact_output scrub*3",
         "`cover_tail` finishes the older tail. Each added list is scrubbed from `whole` on its own.",
     ),
     "claude_data.py:input_summary": ("safe_text*2", EITHER),
@@ -462,11 +463,15 @@ REVIEWED: Final = {
     "transcripts.py:_preview_cut": ("_PROMPT_TAG_RE _base_secrets cover prompt_title", COVERED),
     "transcripts.py:_scan_first_prompt": ("bounded_title safe_text", FIELDS),
     "value_scrub.py:scrub": (
-        "_base_scrub*2",
+        "_base_scrub*2 late_scrub",
         "The older values, then the added ones, for an answer nothing filters again.",
     ),
+    "value_scrub.py:late_scrub": (
+        "_base_scrub*3",
+        "Each pass reads the same text, and what any of them hides stays hidden.",
+    ),
     "value_scrub.py:finished": (
-        "_base_scrub*2 cover",
+        "_base_scrub cover late_scrub",
         "The last step of a caller's answer: each added list on its own, then one cover.",
     ),
     "work_evidence.py:_task_assignment": ("_semantic_line*2", EITHER),
