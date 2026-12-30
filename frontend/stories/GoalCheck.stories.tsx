@@ -460,6 +460,38 @@ export const StartedWithAiUseOff: Story = {
   },
 };
 
+const INVITATION = /Turning this on approves these exact words/;
+export const OffWhenStartedWithAiUseOff: Story = {
+  args: { on: false, situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await expect(canvas.getByText(RESTART)).toBeVisible();
+    await expect(canvas.queryByRole('alert')).toBeNull();
+    await expect(canvas.queryByText(INVITATION)).toBeNull();
+    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+  },
+};
+
+export const SwitchedOffWhenStartedWithAiUseOff: Story = {
+  args: { situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement, args }) => {
+    await expect(toggle(canvasElement)).toBeChecked();
+    await userEvent.click(toggle(canvasElement));
+    await expect(args.onSwitch).toHaveBeenLastCalledWith(false);
+    await expect(toggle(canvasElement)).not.toBeChecked();
+  },
+};
+
+export const OffWhileAiUseIsPaused: Story = {
+  args: { on: false, situation: { kind: 'ai-paused' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(INVITATION)).toBeVisible();
+    await expect(canvas.queryByText(/--no-observer-model|AI use is paused/)).toBeNull();
+  },
+};
+
 const NOT_SAVED = "Compass couldn't save that. Try again.";
 const lineUnder = async (canvas: HTMLElement, text: string, control: HTMLElement) => {
   const line = within(canvas).getByRole('alert');
@@ -503,10 +535,16 @@ export const TurnedOnWhileAiUseIsPaused: Story = {
 };
 
 export const TurnedOnWhenStartedWithAiUseOff: Story = {
-  args: { on: false, failure: { at: 'switch', text: RESTART } },
+  args: {
+    on: false,
+    situation: { kind: 'run-disabled' },
+    failure: { at: 'switch', text: RESTART },
+  },
   play: async ({ canvasElement }) => {
     await expect(toggle(canvasElement)).not.toBeChecked();
     await lineUnder(canvasElement, RESTART, toggle(canvasElement));
+    await expect(within(canvasElement).getAllByText(RESTART)).toHaveLength(1);
+    await expect(within(canvasElement).queryByText(INVITATION)).toBeNull();
     await expect(within(canvasElement).queryByText(/AI use is paused|resume/i)).toBeNull();
   },
 };

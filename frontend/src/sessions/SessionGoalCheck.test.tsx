@@ -468,8 +468,12 @@ describe('a press that is not saved', () => {
     const off = { paused: true, paused_by: 'run-disabled' };
     const check = script({ on: false, ...off }, () => ({ reason: 'run-disabled' }));
     const { region } = await open(check);
+    // Before any press, in place of the invitation to turn it on.
+    expect(region.getByText(RESTART)).toBeVisible();
+    expect(region.queryByText(/Turning this on/)).toBeNull();
     await press(region.getByRole('switch'));
     expect(said(region)).toBe(RESTART);
+    expect(region.getAllByText(RESTART)).toHaveLength(1);
     expect(checked(region.getByRole('switch'))).toBe('false');
     expect(region.queryByText(/resume|All AI use is paused/i)).toBeNull();
     const on = parseGoalCheck(goalCheckState(off));
@@ -487,6 +491,16 @@ describe('a press that is not saved', () => {
     ).toBeVisible();
     expect(region.queryByText(/All AI use is paused/)).toBeNull();
     expect(region.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  });
+
+  it('can still be switched off when it was started with AI use off, and then says so', async () => {
+    const off = { paused: true, paused_by: 'run-disabled' };
+    const check = script(off, (asked) => ({ state: { ...off, on: asked['on'] === true } }));
+    const { region } = await open(check);
+    await press(region.getByRole('switch'));
+    expect(checked(region.getByRole('switch'))).toBe('false');
+    expect(region.getByText(/Start Compass again without it/)).toBeVisible();
+    expect(region.queryByText(/Turning this on/)).toBeNull();
   });
 
   it('adds no line when the card itself now says why', async () => {

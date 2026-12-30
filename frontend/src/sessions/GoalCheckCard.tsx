@@ -255,6 +255,15 @@ function SavingLine({ busy }: { readonly busy: boolean }) {
   );
 }
 
+/** The card's own line on a Compass started with AI use off, whether the check is on or off. */
+function StartAgain() {
+  return (
+    <p role="status" className="m-0 text-body">
+      {RUN_DISABLED}
+    </p>
+  );
+}
+
 function Now(props: GoalCheckProps) {
   const { situation, setting, onCheckNow, onCopy, onSwitch } = props;
   const saving = props.saving?.now;
@@ -370,11 +379,7 @@ function Now(props: GoalCheckProps) {
         </p>
       );
     case 'run-disabled':
-      return (
-        <p role="status" className="m-0 text-body">
-          {RUN_DISABLED}
-        </p>
-      );
+      return <StartAgain />;
     default:
       return (
         <>
@@ -456,7 +461,12 @@ export function GoalCheckCard({
               ))}
             </ol>
           ) : null}
-          {ended ? null : (
+          {ended ? null : !on && props.situation?.kind === 'run-disabled' ? (
+            // A refused press says the same words under the switch, so they are not said twice.
+            failedAt('switch') === RUN_DISABLED ? null : (
+              <StartAgain />
+            )
+          ) : (
             <p className={MUTED}>
               {on
                 ? props.situation?.kind === 'words-changed'
