@@ -16,8 +16,9 @@ from compass_runtime.redaction.patterns import _SECRET_MARKER
 from compass_runtime.redaction.spans import _secret_span, _SecretSpan
 
 # Each value is found by the older readings only while the one before it is still in view, so
-# every new mask costs the next value its cue.
-CHAIN = ("first-value", "second-value", "third-value", "fourth-value")
+# every new mask costs the next value its cue. The first has a colon because a text with none holds
+# no header and is never searched.
+CHAIN = ("first:value", "second-value", "third-value", "fourth-value")
 
 
 def cued_by_the_one_before(text: str) -> list[_SecretSpan]:
