@@ -178,8 +178,8 @@ Two are on by default. The rest depends on what you configure or use.
 | Release lookup | On by default; after server start and at most once per UTC day per Compass home | Only a `compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers to spacedock.md, with no query string. The route counts the lookup itself from its headers. The site counts checks in PostHog without an IP and in Plausible with the caller's IP and user agent; CI-marked checks are not counted. Plausible stores neither and derives approximate location from the address. No identifier or session content. | Switch off Look for new versions once a day in Settings, or run with `--no-update-check` |
 | Reach nudges | Only after you set an endpoint URL | Counts only, such as how many sessions are waiting on you, to the endpoint you set | Leave the URL unset, or `--no-reach` |
 
-A [goal check](security/goal-checks.md), off until you turn it on, puts your goal in a session, which
-sends it to its own provider.
+A [goal check](how-to/28-goal-check.md), off by default, puts your goal in a session, which
+[sends it to its provider](security/goal-checks.md).
 
 [SECURITY.md](../SECURITY.md#scope) describes them all, and its
 [model-call policy](../SECURITY.md#observer-model-calls) says exactly what each model call sends and

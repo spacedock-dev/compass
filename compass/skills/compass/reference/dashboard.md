@@ -327,7 +327,8 @@ MCP tools appear under the service being called rather than their wire name, for
 A live Claude Code session's page has a **Goal check** card, under Is it on track?. Compass asks the
 agent to go through your saved goal, finish what it can and tell you what is still open. It is off until
 you turn it on, which approves the exact words shown. If they change, nothing is sent until you press
-**Approve these words**.
+**Approve these words**. [A guide](https://github.com/spacedock-dev/compass/blob/main/docs/how-to/28-goal-check.md)
+has a worked example.
 
 The session needs the Compass plugin, because its hook is what hands the agent a check. A session started
 before the plugin was installed or brought up to date can't receive one, and the card says so once the agent has paused. The

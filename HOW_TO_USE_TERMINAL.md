@@ -409,7 +409,8 @@ so use the preview to read the text.
 
 In Claude Code, type an action after `/compass:compass`: `sessions`, `sessions waiting`, `project`,
 `goal`, `drift`, `drift again`, `summary`, `summary update`, `summary again`, `summaries off`,
-`monitor on`, `monitor off` or `pause`. With no action it starts the dashboard and opens the board.
+`monitor on`, `monitor off`, `pause` or [`auto-steer`](docs/how-to/28-goal-check.md). Alone, it
+starts and opens the board.
 [What each prints](docs/how-to/03-ask-from-a-session.md).
 
 - If Claude Code asks permission, do not choose "Yes, and don't ask again". That option offers
@@ -430,8 +431,7 @@ If that happens, run the command in your own terminal, and add `--session codex:
 
 ## What only the board does
 
-Each command prints once and exits, and it sees only saved state. The board updates itself. Use the
-board to do these things:
+Each command prints once and exits, and it sees only saved state. The board updates itself. Use it to:
 
 - answer a session's question, or mark a session handled
 - bring a session's terminal to the front
