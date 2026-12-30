@@ -303,10 +303,10 @@ def _base_scrub(
     spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))
     if not spellings:
         return Scrubbed(text, complete=True)
-    if sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX:
-        return _SCRUB_WITHHELD
-    patterns = _scrub_patterns(tuple(sorted(spellings)), prose)
-    if patterns is None:
+    if (
+        sum(map(len, spellings)) > SCRUB_SPELLING_MASS_MAX
+        or (patterns := _scrub_patterns(tuple(sorted(spellings)), prose)) is None
+    ):
         return _SCRUB_WITHHELD
     free = itertools.islice(
         (char for char in _SCRUB_STAND_INS if char not in text and char not in patterns.chars), 2
@@ -315,6 +315,10 @@ def _base_scrub(
     if len(stand_ins) < 2:
         return _SCRUB_WITHHELD
     hold, separator = stand_ins
+    # Every pass starts from a spelling, and nothing before them adds one. After the checks above,
+    # so a text they withhold is still withheld.
+    if len(spellings) <= _LOOKED_FOR_FIRST and not any(word in text for word in spellings):
+        return Scrubbed(text, complete=True)
     if not patterns.reads_marker:
         text = text.replace(_SECRET_MARKER, hold)
     if ("\x1b" in text or "\x9b" in text) and not patterns.chars & {"\x1b", "\x9b"}:
@@ -332,6 +336,10 @@ def _base_scrub(
         text = scrubbed
     return _SCRUB_WITHHELD
 
+
+# Looking for this many takes up to half as long as the passes do, in text that nearly matches them.
+# When one is found that time is lost.
+_LOOKED_FOR_FIRST: Final = 64
 
 # A masked value is held as one character while the passes run, so the marker's last letter makes
 # no value after it part of a longer word, and one more character separates a terminal escape from

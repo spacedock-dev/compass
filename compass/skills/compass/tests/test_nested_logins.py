@@ -443,6 +443,35 @@ class NestedLoginTest(unittest.TestCase):
             with self.subTest(names_the_login=published is None):
                 self.assertTrue(written == {published})
 
+    def test_a_reader_gets_the_same_output_when_a_scrub_with_nothing_to_find_stops_early(
+        self,
+    ) -> None:
+        choose = random.Random(4)
+        make = maker("early")
+        letters = "abXY12'\"\\ -_./@+!:,\x1b[1m\x9b" + MARK[0]
+        every_stand_in = "".join(value_scrub._SCRUB_STAND_INS)
+        heavy = "x" * (value_scrub.SCRUB_SPELLING_MASS_MAX // 2)
+
+        def word() -> str:
+            return "".join(choose.choices(letters, k=choose.randrange(3, 9)))
+
+        stopped = withheld = 0
+        for number in range(1200):
+            values = [" ".join(word() for _ in range(choose.randrange(1, 4))) for _ in range(2)]
+            values += [MARK[:5]] * (number % 40 == 0) + [heavy] * (number % 300 == 1)
+            pieces = [choose.choice((*values, word(), make(), MARK))[:40] for _ in range(4)]
+            text = choose.choice(("", " ", "-p", "me:", "\x1b[1m")).join(pieces)
+            text += every_stand_in * (number % 60 == 2)
+            for prose, whole in itertools.product((False, True), repeat=2):
+                early = value_scrub._base_scrub(text, values, prose=prose, whole=whole)
+                with mock.patch.object(value_scrub, "_LOOKED_FOR_FIRST", -1):
+                    full = value_scrub._base_scrub(text, values, prose=prose, whole=whole)
+                stopped += early.text == text
+                withheld += not early.complete
+                with self.subTest(number=number, prose=prose, whole=whole):
+                    self.assertTrue(early == full)
+        self.assertGreater(min(stopped, withheld), 0)
+
     def test_a_reader_never_sees_older_output_because_a_nested_login_is_hidden(self) -> None:
         # Each older character is different, so any that shows counts once.
         older = "".join(chr(0x4E00 + i) for i in range(2 * LIMIT))
