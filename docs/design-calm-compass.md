@@ -1138,6 +1138,10 @@ Added after review on 2026-12-30, and **waiting for the owner's approval of the 
 * **A check that can't arrive is never called waiting.** The card says it did not go in and gives the
   message to copy. A session whose hook was never heard from, and a board started with `--no-events`, each
   get a line saying why.
+* **A Compass started with `--no-observer-model` says to start it again.** "Compass was started with
+  --no-observer-model, so it sends nothing. Start Compass again without it." stands on the card, under a
+  refused switch and in the terminal. Resuming does nothing there, so it wins over the words for a
+  person's own pause, which stay as approved.
 * **One quiet line for the last pause.** Under When Compass checks, and only for a reason the reader can
   use. Never a list of pauses.
 * **"Sent" is the hook's word.** Without it, the check says "Compass could not tell whether this went in."

@@ -441,7 +441,22 @@ export const ApproveTheNewWords: Story = {
 export const AiUsePaused: Story = {
   args: { situation: { kind: 'ai-paused' } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/All AI use is paused/)).toBeVisible();
+    await expect(
+      within(canvasElement).getByText('All AI use is paused, so Compass sends nothing.'),
+    ).toBeVisible();
+    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
+  },
+};
+
+const RESTART =
+  'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.';
+export const StartedWithAiUseOff: Story = {
+  args: { situation: { kind: 'run-disabled' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(RESTART)).toBeVisible();
+    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
   },
 };
 
@@ -483,6 +498,16 @@ export const TurnedOnWhileAiUseIsPaused: Story = {
   play: async ({ canvasElement }) => {
     await expect(toggle(canvasElement)).not.toBeChecked();
     await lineUnder(canvasElement, PAUSED, toggle(canvasElement));
+    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
+  },
+};
+
+export const TurnedOnWhenStartedWithAiUseOff: Story = {
+  args: { on: false, failure: { at: 'switch', text: RESTART } },
+  play: async ({ canvasElement }) => {
+    await expect(toggle(canvasElement)).not.toBeChecked();
+    await lineUnder(canvasElement, RESTART, toggle(canvasElement));
+    await expect(within(canvasElement).queryByText(/AI use is paused|resume/i)).toBeNull();
   },
 };
 

@@ -71,10 +71,16 @@ def _saved_words(revision: Mapping[str, Any]) -> tuple[str, list[str]]:
     return str(revision.get("goal") or ""), [text for text in lines if text.strip()]
 
 
-def _paused(application: Any) -> bool:
-    """Whether AI use is paused, or cannot be read: an unreadable pause is honoured as one."""
+def _paused(application: Any) -> str:
+    """Why nothing may be sent, or "". An unreadable pause is honoured as one.
+
+    `run-disabled` is a Compass started with `--no-observer-model`. It wins over a person's own
+    pause, because resuming would not help there.
+    """
     answer = reading_policy.status(application.config, now=application.clock())
-    return bool(answer["off"] or answer["reason"] in ("store-unavailable", "run-disabled"))
+    if answer["reason"] == "run-disabled":
+        return "run-disabled"
+    return "paused" if answer["off"] or answer["reason"] == "store-unavailable" else ""
 
 
 def _words(application: Any, sid: str) -> str:
@@ -216,6 +222,7 @@ def published(
         and 0 <= now - (row.get("turn_end_at") or 0.0) < HOOK_SEC
     )
     unreachable = _unreachable(pause, events=events) if on else ""
+    paused_by = _paused(application)
     out_of_time = stopped(row) and not deciding
     if press and shown_press:
         if not (out_of_time or unreachable):
@@ -233,7 +240,9 @@ def published(
         "words_changed": on and _approved(record) != words,
         "approved_at": approved.get("at"),
         "approved_from": approved.get("from"),
-        "paused": _paused(application),
+        "paused": bool(paused_by),
+        # Only a restart ends `run-disabled`, so the page must not say to resume.
+        "paused_by": paused_by,
         # Why no automatic check can go in now, for as long as that lasts.
         "limit": limit,
         "machine_full_until": _next_free(_machine(application) or [], now),
@@ -347,8 +356,8 @@ def switch(  # noqa: PLR0911 - one exit per refusal
         return "" if lowered else "not-saved"
     if row.get("ended_at"):
         return "ended"
-    if _paused(application):
-        return "paused"
+    if barred := _paused(application):
+        return barred
     revision, goal, lines = _goal(application, str(row["sid"]))
     if not revision:
         return "goal-needed"
@@ -379,8 +388,8 @@ def press(  # noqa: C901, PLR0911, PLR0912 - one exit per refusal
         return "unavailable"
     if row.get("ended_at"):
         return "ended"
-    if _paused(application):
-        return "paused"
+    if barred := _paused(application):
+        return barred
     store, now = Store(application.config.state_home, session_id), application.clock()
     if store.read().get("on") is not True:
         return "off"
@@ -585,8 +594,8 @@ def offer(  # noqa: C901, PLR0911 - one exit per reason to stay quiet
     record, now = store.read(), application.clock()
     if record.get("on") is not True:
         return "", "off"
-    if _paused(application):
-        return "", "paused"
+    if barred := _paused(application):
+        return "", barred
     sid = session_id[:8]
     revision, goal, lines = _goal(application, sid)
     if not revision:

@@ -32,6 +32,10 @@ REFUSALS = {
         "without it."
     ),
     "paused": "AI use is paused, so Compass sends nothing. Resume AI use on the board first.",
+    "run-disabled": (
+        "Compass was started with --no-observer-model, so it sends nothing. Start Compass again "
+        "without it."
+    ),
     "not-saved": "Compass could not save this. Run it again to check.",
     "words-changed": "The saved goal changed. Turn goal checks on again to see and approve it.",
     "off": "Goal checks are off for this session. Turn them on first with --auto-steer.",

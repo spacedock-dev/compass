@@ -462,6 +462,33 @@ describe('a press that is not saved', () => {
     expect(refusalLine(turnOn, { ok: false, reason: 'paused' }, on)).toBeNull();
   });
 
+  it('says to start Compass again, never to resume, when it was started with AI use off', async () => {
+    const RESTART =
+      'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.';
+    const off = { paused: true, paused_by: 'run-disabled' };
+    const check = script({ on: false, ...off }, () => ({ reason: 'run-disabled' }));
+    const { region } = await open(check);
+    await press(region.getByRole('switch'));
+    expect(said(region)).toBe(RESTART);
+    expect(checked(region.getByRole('switch'))).toBe('false');
+    expect(region.queryByText(/resume|All AI use is paused/i)).toBeNull();
+    const on = parseGoalCheck(goalCheckState(off));
+    const refused = { ok: false, reason: 'run-disabled' };
+    expect(refusalLine({ on: true, words: 'w' }, refused, on)).toBeNull();
+    expect(refusalLine({ check: true }, refused, on)).toBeNull();
+  });
+
+  it('says only a restart helps on a card that is on, whoever else paused it', async () => {
+    const { region } = await open(script({ paused: true, paused_by: 'run-disabled' }));
+    expect(
+      region.getByText(
+        'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.',
+      ),
+    ).toBeVisible();
+    expect(region.queryByText(/All AI use is paused/)).toBeNull();
+    expect(region.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+  });
+
   it('adds no line when the card itself now says why', async () => {
     const check = script({}, () => ({ reason: 'paused', state: { paused: true } }));
     const { region } = await open(check);
@@ -549,6 +576,8 @@ describe('which one thing it is waiting on', () => {
     limit: 'session-limit',
   };
   it('names what stops the most first', () => {
+    expect(kind({ ...everything, paused_by: 'run-disabled' })).toBe('run-disabled');
+    expect(kind({ ...everything, paused_by: 'paused' })).toBe('ai-paused');
     expect(kind(everything)).toBe('ai-paused');
     expect(kind({ ...everything, paused: false })).toBe('words-changed');
     const approved = { ...everything, paused: false, words_changed: false };

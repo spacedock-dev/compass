@@ -333,6 +333,10 @@ The session needs the Compass plugin, because its hook is what hands the agent a
 before the plugin was installed or brought up to date can't receive one, and the card says so once the agent has paused. The
 same goes for a Compass started with `--no-events`. You can still copy the message and send it yourself.
 
+While you have paused all AI use, the card says so and Compass sends nothing until you resume it. A Compass
+started with `--no-observer-model` sends nothing either, and resuming does not help there: the card names the
+option, and you start Compass again without it.
+
 - **Check the goal now** waits for the agent's next pause, for up to 12 hours. **Cancel** drops it.
 - If the agent has already stopped, the card gives you a message to send it, and says so if a check you
   asked for did not go in. That check has ended, so it will not arrive later as well. The answer is then in the session, not on the card.

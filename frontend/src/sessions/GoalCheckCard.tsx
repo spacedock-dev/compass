@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type Ref } from 'react';
+import { RUN_DISABLED } from './goalCheck';
 import { GLOSSARY } from '../language/glossary';
 import { cn } from '../lib/utils';
 import { Alert } from '../ui/alert';
@@ -47,7 +48,9 @@ export type Situation =
   | { readonly kind: 'words-changed' }
   | { readonly kind: 'session-limit'; readonly limit: number }
   | { readonly kind: 'computer-limit'; readonly until: string }
-  | { readonly kind: 'ai-paused' };
+  | { readonly kind: 'ai-paused' }
+  /** Started with AI use off: resuming does nothing, so the line names the option instead. */
+  | { readonly kind: 'run-disabled' };
 
 /** A press that was not saved: which control it was, and the line to show under it. */
 export interface Failure {
@@ -364,6 +367,12 @@ function Now(props: GoalCheckProps) {
       return (
         <p role="status" className="m-0 text-body">
           All AI use is paused, so Compass sends nothing.
+        </p>
+      );
+    case 'run-disabled':
+      return (
+        <p role="status" className="m-0 text-body">
+          {RUN_DISABLED}
         </p>
       );
     default:
