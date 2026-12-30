@@ -2345,6 +2345,10 @@ class ScrubManyValuesTest(unittest.TestCase):
     def test_a_scrub_stays_linear_on_a_hundred_thousand_characters(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
+        # No text here holds the one value, and the early stop would leave nothing to time.
+        early = mock.patch.object(value_scrub, "_LOOKED_FOR_FIRST", 0)
+        early.start()
+        self.addCleanup(early.stop)
         for text in ("a" * 100_000, "a:" * 50_000, "http://" + "a" * 100_000):
             for values in (["FakePass99xyz"], [f"FakePass{i:03d}xyz" for i in range(200)]):
                 for prose in (False, True):
