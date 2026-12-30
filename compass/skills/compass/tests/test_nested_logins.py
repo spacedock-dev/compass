@@ -327,15 +327,12 @@ class NestedLoginTest(unittest.TestCase):
         for number, command in enumerate((*commands, *SCRAMBLED)):
             make = maker(f"older {number}")
             for size, script in itertools.product((4, 5, 8, 20), (True, False)):
-                raw = "".join(
-                    part + make(size) if at else part
-                    for at, part in enumerate(re.split(r"\{\}", command)[::-1])
-                )
-                known = value_scrub.joined_values(
-                    [masked_values(words_of(raw, script=script))]  # type: ignore[list-item]
-                )
-                before = without(known)
-                found += known != before or len(getattr(known, "nested", ()))
+                first, *rest = command.split("{}")
+                raw = first + "".join(make(size) + part for part in rest)
+                known = masked_values(words_of(raw, script=script))
+                before = EchoValues(list(known), known.earlier)
+                before.added, before.late = known.added, known.late
+                found += len(known.nested)
                 for pad in (0, 29, 58):
                     output = older + raw + "\n" + "x" * pad
                     shown = set(check_results._scrubbed_tail(output, known))

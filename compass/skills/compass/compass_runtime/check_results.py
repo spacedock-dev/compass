@@ -716,7 +716,9 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )
         # Each list reads the same text, so neither can take a part of the other's values.
-        echoed = value_scrub.scrub(whole, added)
+        echoed = value_scrub.Scrubbed(whole, complete=True)
+        if added:
+            echoed = value_scrub.scrub(whole, added)
         last = value_scrub.late_scrub(whole, late, nested)
         if echoed.complete and last.complete:
             tail = redaction_rows.HEADERS.cover_tail(

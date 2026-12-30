@@ -57,7 +57,7 @@ from .headers import (
     _wrapped_value_is_secret,
     _wrapped_values,
 )
-from .logins import _LOGIN_START, _pasted_logins
+from .logins import _LOGIN_START, _open_quote_logins
 from .patterns import (
     _CODE_VALUE_RE,
     _ENCODED_HEADER,
@@ -180,7 +180,7 @@ def _command_masks(
             and words[:3] == ["grep", "redis-cli", "-a"]
             and re.fullmatch(r"[A-Z]{2,12}\.[a-z]{1,4}", words[3])
         ):
-            additional.extend(_pasted_logins(result.text, split=True, launched=result.launched))
+            additional.extend(result.split)
         if additional:
             _project_words(result.text, words, masked, inner, additional)
         _add_word_masks(words, masked, inner)
@@ -751,9 +751,13 @@ class EchoValues(list[str]):
 
 
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
+    results = results or Redactions()
     values = _base_values(words, results=results)
     values.added = frozenset(HEADERS.values(words).difference(values))
     values.late = frozenset(HEADERS.late_values(words).difference(values, values.added))
+    result = results.read(" ".join(words))
+    nested = set(_open_quote_logins(result.text, [*result.additional, *result.split]))
+    values.nested = frozenset(nested.difference(values, values.added, values.late))
     return values
 
 

@@ -25,7 +25,7 @@ from .lexer import (
     _lex,
     _view_logins,
 )
-from .logins import _LOGIN_START
+from .logins import _LOGIN_START, _pasted_logins
 from .patterns import (
     _AUTH_BASIC,
     _AUTH_NAME,
@@ -579,6 +579,11 @@ class _Recognition:
     @cached_property
     def additional(self) -> list[_SecretSpan]:
         return list(_additional_matches(self.text, launched=self.launched))
+
+    @cached_property
+    def split(self) -> list[_SecretSpan]:
+        """The logins only a flattened argument vector shows."""
+        return list(_pasted_logins(self.text, split=True, launched=self.launched))
 
     @cached_property
     def counted(self) -> _Recognition:
