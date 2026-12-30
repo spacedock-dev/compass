@@ -77,6 +77,8 @@ FILTERS: Final = frozenset(
         "cover",
         "cover_words",
         "cover_tail",
+        "cover_older",
+        "cover_rest",
         "cover_label",
         "scrub",
         "scrub_values",
@@ -112,6 +114,7 @@ FILTERS: Final = frozenset(
         "unfinished_words",
         "_unfinished_goal_words",
         "redact_label_end",
+        "safe_lines",
     ]
 )
 # An answer without header masks. Whoever takes one has to cover it, or hand it on.
@@ -200,7 +203,7 @@ REVIEWED: Final = {
     "board_rows.py:_redact_in_place": ("redact_label_secrets redact_secrets", EITHER),
     "check_results.py:_scrubbed_tail": (
         "cover_tail redact_output scrub*3",
-        "`cover_tail` finishes the older tail, and takes the added values from `echoed`.",
+        "`cover_tail` finishes the older tail. Each added list is scrubbed from `whole` on its own.",
     ),
     "claude_data.py:input_summary": ("safe_text*2", EITHER),
     "claude_data.py:session_title": ("prompt_title safe_text", EITHER),
@@ -365,6 +368,10 @@ REVIEWED: Final = {
         "A step of the older direction reading.",
     ),
     "redaction/prose.py:mask_prose": ("_base_prose cover", COVERED),
+    "redaction/header_masks.py:HeaderMasks.cover_tail": (
+        "cover_older cover_rest",
+        "The older masks finish on the tail alone, then join the rest for one cover.",
+    ),
     "redaction/rows.py:redact_project_label": (
         "_base_label cover_label settled",
         "A label settles, so its own answer reads back unchanged.",
@@ -374,6 +381,10 @@ REVIEWED: Final = {
     "redaction/rows.py:redact_label_secrets": ("_base_secrets cover_label", COVERED),
     "redaction/rows.py:redact_clip": ("_base_clip cover", COVERED),
     "redaction/rows.py:safe_text": ("_base_text cover", COVERED),
+    "redaction/rows.py:safe_lines": (
+        "_base_text cover cover_older cover_rest redact_secrets",
+        "Each reading starts from the older lines or the text as written. Their masks are united.",
+    ),
     "redaction/rows.py:_later_spans": ("_base_text", "A step of the older row reading."),
     "redaction/rows.py:redact_label_end": (
         "_base_label*2 redact_project_label*2",
@@ -455,8 +466,8 @@ REVIEWED: Final = {
         "The older values, then the added ones, for an answer nothing filters again.",
     ),
     "value_scrub.py:finished": (
-        "_base_scrub cover",
-        "The last step of a caller's answer: the added values, then one cover.",
+        "_base_scrub*2 cover",
+        "The last step of a caller's answer: each added list on its own, then one cover.",
     ),
     "work_evidence.py:_task_assignment": ("_semantic_line*2", EITHER),
     "work_evidence.py:_result_text": ("safe_text*2", EITHER),
@@ -514,7 +525,7 @@ def seen(shown: str | None, value: str) -> bool:
 
 def held(command: str) -> value_scrub.MaskedValues:
     values = shell_calls._ShellCall(0.0, "", {"command": command}).masked_values
-    return value_scrub.MaskedValues(values, values.added)
+    return value_scrub.MaskedValues(values, values.added, values.late)
 
 
 def record(text: str) -> dict[str, Any]:

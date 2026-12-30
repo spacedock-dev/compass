@@ -129,6 +129,11 @@ _ROWS: Final = {
         ("service-link-end", "X-Functions-Key: https://hooks.example.org/maple742815,{}"),
         ("service-link-path", "-X-Api-Key: https://hooks.example.org/maple742815/{}"),
         ("service-tag-command", "X-Auth-Key: <b>maple742815</b> then sshpass -p {} ssh me@host"),
+        # Only the last header step reads these. No older pattern knows the shape.
+        ("auth-setting", "Authorization: {} region=west"),
+        ("vault-token", "X-Vault-Token: {}"),
+        ("digest-second", 'Proxy-Authorization: Digest nc=1, response="{}"'),
+        ("auth-field", "--Set-Cookie:: --X-Auth-Key:\n-Proxy-Authorization:id={}"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),
@@ -140,6 +145,7 @@ _ROWS: Final = {
         ("cookie-dashed", "-Cookie: id={}"),
         ("cookie-folded", "Cookie:\n id={}"),
         ("cookie-map", 'cookies: {"theme": null, "id": "{}"}'),
+        ("cookie-nameless", "Cookie: {}="),
     ),
     "flag": (
         ("flag", "--password {}"),

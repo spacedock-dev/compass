@@ -3331,6 +3331,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The last step over a finished answer, so it may ask the older readings and none may ask it.
         # `rows` hands it the test for a name's words and shares it with every published function.
         "compass_runtime.redaction.header_masks": {
+            "compass_runtime.redaction.flags",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
