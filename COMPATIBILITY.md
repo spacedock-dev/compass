@@ -316,8 +316,8 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled 63a674df0..f52258eae across goal checks, the Sonnet 5.6 default, what each Claude Code
+<!-- Reconciled 63a674df0..969cf33fc across goal checks, the Sonnet 5.6 default, what each Claude Code
      helper is doing, the project brief on a busy board, the first read after a start, uncommitted
      work after a restart, more header and nested login masks, the release's two suite parts and
      releases 3.12.0 to 3.14.0. -->
-<!-- docs-synced-through: f52258eae (2026-12-30) -->
+<!-- docs-synced-through: 969cf33fc (2026-12-30) -->
