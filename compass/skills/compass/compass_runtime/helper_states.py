@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, BinaryIO, Final
 
-from compass_runtime import claude_checks, records, tool_entries
+from compass_runtime import claude_checks, claude_data, records, tool_entries
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import state as runtime_state
@@ -402,6 +402,75 @@ def read_log(
     return None if log.behind or log.unreadable else log
 
 
+def note_stop(config: RuntimeConfig, state: RuntimeState, helper: str, at: float) -> None:
+    """Keep the stop a helper's own hook reported, for the next reading of its log."""
+    with state.cache_lock:
+        newest = max(at, state.helper_stops.get(helper, 0.0))
+        runtime_state.bounded_put(
+            state.helper_stops, helper, newest, limit=config.max_cache_entries
+        )
+
+
+def reported_stop(state: RuntimeState, path: str, log: HelperLog | None) -> bool:
+    """Whether the helper's stop hook fired after everything its log records.
+
+    The hook names a helper as its transcript does. A record newer than the stop is the helper at
+    work again, as when a hook refused the stop.
+    """
+    helper = os.path.basename(path).removesuffix(".jsonl").removeprefix("agent-")
+    with state.cache_lock:
+        at = state.helper_stops.get(helper)
+    return at is not None and log is not None and (log.last_at is None or at >= log.last_at)
+
+
+def lease_until(state: RuntimeState, leases: dict[str, float]) -> float | None:
+    """When the last of a session's `work_leases` stops counting, or None with none standing."""
+    with state.cache_lock:
+        logs = {path: state.helper_log_cache.get(path) for path in leases}
+    return max(
+        (until for path, until in leases.items() if not reported_stop(state, path, logs[path])),
+        default=None,
+    )
+
+
+def settle_lease(state: RuntimeState, session: runtime_sessions.Session) -> None:
+    """Drop from a collected row the helpers that reported their stop since their logs were read."""
+    leases = state.work_leases.get(str(session["sid"])) if session["harness"] == "claude" else None
+    if leases is not None:
+        session["work_in_flight_until"] = lease_until(state, leases)
+
+
+def read_helper(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    now: float,
+    budget: runtime_io.ReadBudget | None,
+    *,
+    active: bool,
+    teammate: bool = False,
+    left: bool = False,
+) -> tuple[tuple[str | None, float | None], float | None]:
+    """What one helper is doing, and when the command it runs stops keeping its session Working.
+
+    The second is None for a helper with no command open. It is `_state`'s own answer over the
+    calls that run something, so the bound on a helper killed mid-command is the one that turns
+    its state to ``quiet``. A question waits for the person, so it runs nothing.
+    """
+    log = read_log(config, state, path, budget)
+    left = left or reported_stop(state, path, log)
+    doing = helper_state(config, log, now, active=active, teammate=teammate, left=left)
+    if log is None:
+        return doing, None
+    commands = {k: c for k, c in log.calls.items() if c.name not in claude_data.INPUT_TOOLS}
+    running, since = _state(
+        config, replace(log, calls=commands), now, active=active, teammate=teammate, left=left
+    )
+    if running != TOOL or since is None:
+        return doing, None
+    return doing, since + config.claude_tool_in_flight_max_sec
+
+
 def helper_state(
     config: RuntimeConfig,
     log: HelperLog | None,
@@ -413,8 +482,9 @@ def helper_state(
 ) -> tuple[str | None, float | None]:
     """The state a log supports and the time it dates from, or ``(None, None)`` for an unread one.
 
-    ``left`` is a teammate its team marks inactive: nothing is running its open call. A time after
-    ``now`` is not published: it cannot say how long ago anything was.
+    ``left`` is a teammate its team marks inactive, or a helper that reported its stop: nothing is
+    running its open call. A time after ``now`` is not published: it cannot say how long ago
+    anything was.
     """
     if log is None:
         return None, None

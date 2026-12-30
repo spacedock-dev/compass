@@ -23,6 +23,7 @@ from . import (
     departures,
     dismissals,
     harness_registry,
+    helper_states,
     notifications,
     quota,
     reach,
@@ -897,6 +898,7 @@ class Application:
         On any collection but a passive one, a hook event's included. `reread_git` decides which
         readings are due.
         """
+        work_left = fields.pop("work_left", {})
         published = {(row["harness"], row["sid"]) for row in out_sessions}
         named = [
             entry
@@ -911,8 +913,12 @@ class Application:
             harness, sid = str(session["harness"]), str(session["sid"])
             if session["git_reading"] is not None:
                 self.overlays.reread_git(harness, sid)
-            elif session["ended_at"] and (folder := sessions.collected_folder(session)):
-                self.overlays.read_restored_end(harness, sid, session["ended_at"], folder)
+            elif (
+                session["ended_at"]
+                and (left := work_left.get((harness, sid)))
+                and (folder := sessions.collected_folder(session))
+            ):
+                self.overlays.read_restored_end(harness, sid, session["ended_at"], left, folder)
 
     def _attach_command_reports(self, out_sessions: list[Session]) -> dict[str, Any]:
         enabled = self.config.irreversible_enabled and self.overlays is not None
@@ -964,7 +970,8 @@ class Application:
             return self._history_fields(out_sessions, now=now)
         # Once per collection, like the delivery record, and after the branch
         # above so --no-events never opens the file.
-        stored_ends = runtime_ends.restored(runtime_ends.load(self.config))
+        stored = runtime_ends.load(self.config)
+        stored_ends = runtime_ends.restored(stored)
         named: list[dict[str, Any]] = []
         for session in out_sessions:
             harness, sid = str(session["harness"]), str(session["sid"])
@@ -981,6 +988,7 @@ class Application:
             # untrusted event may write, and the focus contract forbids echoing
             # a target through any of it.
             session["focusable"] = source.focusable(harness, sid)
+            helper_states.settle_lease(self.state, session)
             if overlays or finished_at or ended_at or git is not None:
                 patch = runtime_events.reduce_overlays(
                     overlays,
@@ -1044,7 +1052,8 @@ class Application:
             for key in [k for k in self.state.dispute_episodes if k not in collected]:
                 del self.state.dispute_episodes[key]
         history = self._history_fields(out_sessions, now=now)
-        return {**history, "checkout_files": named} if named else history
+        # Both are taken out again by `_settle_checkouts`.
+        return {**history, "checkout_files": named, "work_left": runtime_ends.work_left(stored)}
 
     def _restored_end(self, activity: float, stored: float) -> float:
         """A session end an earlier run of this board observed, or 0.0.

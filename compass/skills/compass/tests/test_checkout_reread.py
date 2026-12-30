@@ -140,6 +140,10 @@ class CheckoutCase(unittest.TestCase):
         for name in names:
             Path(self.worktree, name).write_text("left\n", encoding="utf-8")
 
+    def commit(self) -> None:
+        _git(self.worktree, "add", ".")
+        _git(self.worktree, "commit", "-q", "-m", "kept")
+
     def replace_worktree(self) -> None:
         """Remove the worktree and put another repository at its path.
 

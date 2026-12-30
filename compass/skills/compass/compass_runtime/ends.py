@@ -73,14 +73,15 @@ _WRITE_LOCK: Final = threading.Lock()
 
 # `End.left` for a folder read clean. Any other value is the digest of the checkout that was not.
 CLEAN: Final = "clean"
-_LEFT: Final = re.compile(rf"{CLEAN}|[0-9a-f]{{64}}")
+_LEFT: Final = re.compile(rf"{CLEAN}|[0-9a-f]{{12}}")
 
 
 class End(TypedDict):
     """One observed session end: which id, when the harness said so, and what its folder held.
 
-    `left` is what lets the next run read the folder again without blaming a session that ended
-    clean for files made since. It is absent until the folder is read, and never holds a path.
+    `left` is the evidence the next run needs before it reads the folder again: without the digest
+    of the checkout that held work, nothing says the files there now are this session's. It is
+    absent until the folder is read, and never holds a path.
     """
 
     harness: str
@@ -157,6 +158,28 @@ def load(config: RuntimeConfig) -> tuple[End, ...]:
     return _bounded(parsed, config.end_max_entries)
 
 
+def _text(entries: tuple[End, ...], cap: int) -> str:
+    """The file's text, held to what `load` accepts, because a longer file is read as no ends.
+
+    The oldest marks go first and an end goes only when no mark is left: a lost mark costs one
+    session its warning, and a lost end costs it every final reading.
+    """
+    rows = [json.dumps(entry) for entry in entries]
+    head, tail = f'{{"v": {SCHEMA_VERSION}, "entries": [', "]}"
+    size = len(head + ", ".join(rows) + tail)
+    for index, entry in enumerate(entries):
+        if size <= cap:
+            break
+        bare = json.dumps({key: value for key, value in entry.items() if key != "left"})
+        size -= len(rows[index]) - len(bare)
+        rows[index] = bare
+    first = 0
+    while size > cap and first < len(rows):
+        size -= len(rows[first]) + 2
+        first += 1
+    return head + ", ".join(rows[first:]) + tail
+
+
 def save(
     config: RuntimeConfig,
     entries: Iterable[End],
@@ -164,13 +187,10 @@ def save(
     diagnostic_sink: Callable[[str], None] = print,
 ) -> bool:
     """Write the store, reporting whether it reached disk."""
-    payload = {
-        "v": SCHEMA_VERSION,
-        "entries": [dict(entry) for entry in _bounded(entries, config.end_max_entries)],
-    }
     target = store_path(config)
     try:
-        runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=str(config.state_home))
+        text = _text(_bounded(entries, config.end_max_entries), config.end_read_cap_bytes)
+        runtime_io.atomic_write_owner_only(target, text, root=str(config.state_home))
     except (OSError, ValueError, TypeError, RecursionError):
         runtime_io.diag(
             f"Compass: could not write the session-end record {runtime_io.value(target)}; "
@@ -246,6 +266,15 @@ def lift(
 def restored(entries: Iterable[End]) -> dict[tuple[str, str], float]:
     """The stored ends by session key, as `aggregate` reads them back onto rows."""
     return {(entry["harness"], entry["sid"]): entry["at"] for entry in entries}
+
+
+def work_left(entries: Iterable[End]) -> dict[tuple[str, str], str]:
+    """The digest of the checkout each stored end left work in, for the ends that say they did."""
+    return {
+        (entry["harness"], entry["sid"]): entry["left"]
+        for entry in entries
+        if entry.get("left", CLEAN) != CLEAN
+    }
 
 
 def forget(config: RuntimeConfig) -> bool:

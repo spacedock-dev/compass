@@ -1109,6 +1109,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # arrangement that left nine harnesses notifying nobody. `notifications`
         # imports no module that imports aggregate, so this stays inward.
         "compass_runtime.aggregate": {
+            # A helper's stop that arrived after the collection read its log.
+            "compass_runtime.helper_states",
             # A kept board can report an end after the reader closes the session page.
             "compass_runtime.git_status",
             "compass_runtime.session_outline",
@@ -2785,6 +2787,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
         # server that carries it.
         "compass_runtime.observation": {
+            # Where a helper's own stop hook is kept for the collector.
+            "compass_runtime.helper_states",
             "compass_runtime.declared_parent_store",
             "compass_runtime.irreversible",
             "compass_runtime.aggregate",
@@ -2859,6 +2863,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # One notice's fields, and the wordings of a call moved to the background.
             "compass_runtime.claude_checks",
             "compass_runtime.tool_entries",
+            # The tools that wait for the person.
+            "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",

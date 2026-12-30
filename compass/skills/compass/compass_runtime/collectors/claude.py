@@ -26,6 +26,7 @@ from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import spacedock as runtime_spacedock
+from compass_runtime import state as runtime_state
 from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
 from compass_runtime.redaction import rows as redaction_rows
@@ -478,6 +479,11 @@ def load_subagents(  # noqa: PLR0913 - one call site passes what the collection 
         member = own_member(meta, started_at, members or [])
         left = member is not None and member["active"] is False
         live = live and not left
+        doing, command_until = (
+            ((None, None), None)
+            if state is None
+            else helper_states.read_helper(config, state, fp, now, budget, active=live, left=left)
+        )
         agents.append(
             {
                 "member": member["agent_id"] if member else None,
@@ -487,15 +493,9 @@ def load_subagents(  # noqa: PLR0913 - one call site passes what the collection 
                 "model": (models or {}).get(fp),
                 "started_at": started_at,
                 "active": live,
-                "doing": (None, None)
-                if state is None
-                else helper_states.helper_state(
-                    config,
-                    helper_states.read_log(config, state, fp, budget),
-                    now,
-                    active=live,
-                    left=left,
-                ),
+                "path": fp,
+                "doing": doing,
+                "command_until": command_until,
             }
         )
     agents.sort(key=lambda a: -a["mtime"])
@@ -560,22 +560,6 @@ def in_flight_work(
             f"waiting on {waiting_count} background task{'s' if waiting_count != 1 else ''}",
         )
     return None, None
-
-
-def helper_lease(
-    config: RuntimeConfig, now: float, busy: list[dict[str, Any]], until: float | None
-) -> float | None:
-    """How long a stopped session stays Working for its helpers' open calls, or ``until``.
-
-    ``busy`` is the published helpers `helper_states` reads as in a call, so the session and its
-    helper list cannot disagree. What bounds a helper that died mid-call is that rule's own limit,
-    `claude_tool_in_flight_max_sec` from the call: past it the helper reads quiet and leaves
-    ``busy``.
-    """
-    # A call dated just ahead of this clock is published without its time.
-    calls = [now if agent["state_at"] is None else agent["state_at"] for agent in busy]
-    leases = [at + config.claude_tool_in_flight_max_sec for at in calls]
-    return max([*leases, *([until] if until else [])], default=None)
 
 
 def transcript_turn_end(
@@ -1212,8 +1196,23 @@ def collect(
             )
             for a in own_agents
         ]
+        # A helper writes nothing while its command runs, so its log goes stale long before the
+        # command ends. `subagents` stays the fresh ones.
+        commands = {a["path"]: a["command_until"] for a in own_agents if a["command_until"]}
         for c in children:
             name = c.name
+            doing, until = helper_states.read_helper(
+                config,
+                state,
+                c.transcript.path,
+                now,
+                helper_budget,
+                active=child_is_live[c.transcript.path],
+                teammate=True,
+                left=member_flags.get(name) is False,
+            )
+            if until:
+                commands[c.transcript.path] = until
             roster.append(
                 published_agent(
                     c.name or "subagent",
@@ -1221,14 +1220,7 @@ def collect(
                     started_at=child_started[c.transcript.path],
                     active=child_is_live[c.transcript.path],
                     parent=c.parent,
-                    doing=helper_states.helper_state(
-                        config,
-                        helper_states.read_log(config, state, c.transcript.path, helper_budget),
-                        now,
-                        active=child_is_live[c.transcript.path],
-                        teammate=True,
-                        left=member_flags.get(name) is False,
-                    ),
+                    doing=doing,
                 )
             )
             # A teammate's own subagents, flattened onto the roster rather than
@@ -1242,6 +1234,11 @@ def collect(
                 if not runtime_sessions.is_fresh(config, now, gm, window_hours * 3600):
                     continue
                 live = runtime_sessions.is_fresh(config, now, gm, config.working_threshold_sec)
+                doing, until = helper_states.read_helper(
+                    config, state, gp, now, helper_budget, active=live
+                )
+                if until:
+                    commands[gp] = until
                 roster.append(
                     published_agent(
                         agent_label(gp),
@@ -1251,12 +1248,7 @@ def collect(
                         started_at=claude_data.transcript_started_at(config, gp, state=state),
                         active=live,
                         parent=name or None,
-                        doing=helper_states.helper_state(
-                            config,
-                            helper_states.read_log(config, state, gp, helper_budget),
-                            now,
-                            active=live,
-                        ),
+                        doing=doing,
                     )
                 )
         roster += [
@@ -1325,10 +1317,12 @@ def collect(
             # Only headless parents may wait past Stop for their background tasks.
             newest_unpaired if entrypoint.get("headless") is True else None,
         )
-        # A helper writes nothing while its command runs, so its log goes stale long before the
-        # command ends. `subagents` stays the fresh ones; this is the published state instead.
-        busy_helpers = [agent for agent in roster if agent["state"] == helper_states.TOOL]
-        work_in_flight_until = helper_lease(config, now, busy_helpers, work_in_flight_until)
+        leases = {**commands, **({"": work_in_flight_until} if work_in_flight_until else {})}
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.work_leases, prefix, leases, limit=config.max_cache_entries
+            )
+        work_in_flight_until = helper_states.lease_until(state, leases)
 
         # A conversation record can distinguish real work from Claude's
         # post-turn transcript writes (DRC-4770). Task and worker writes still
@@ -1440,13 +1434,13 @@ def collect(
             now,
             runtime_sessions.newest_plausible(config, now, last_event_sources),
             config.working_threshold_sec,
-        ) or ((subagents or busy_helpers) and not actionable_prompt):
+        ) or ((subagents or commands) and not actionable_prompt):
             session_state = "working"
             in_prog = next((t for t in tasks if t["status"] == "in_progress"), None)
             if in_prog:
                 state_detail = (in_prog["activeForm"] or in_prog["subject"]) + "…"
             else:
-                state_detail = runtime_sessions.working_detail(info, subagents or busy_helpers)
+                state_detail = runtime_sessions.working_detail(info, subagents or list(commands))
         elif hook:
             session_state = "needs_input"
             blocked_since = hook["ts"]

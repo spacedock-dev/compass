@@ -8,7 +8,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import terminal_project, terminal_sessions
+from compass_runtime import (
+    aggregate,
+    claude_data,
+    observation,
+    terminal_project,
+    terminal_sessions,
+)
 from compass_runtime.collectors import claude as claude_collector
 
 from .support import runtime, store_patch
@@ -124,6 +130,81 @@ class BusyHelperTest(ClaudeActivityCase):
     def test_a_command_dated_just_ahead_of_this_clock_still_keeps_the_session_busy(self) -> None:
         self.helper("a", self.running(201))
         self.assert_working()
+
+    def test_a_helper_that_reported_its_stop_does_not_keep_the_session_busy(self) -> None:
+        self.helper("a", self.running(2))
+        self.report_stop("a", 4)
+        self.assert_idle()
+        self.assertEqual("quiet", self.stopped()["subagents"][0]["state"])
+        # Work it is seen doing since, as when a hook refused the stop.
+        self.helper("a", self.running(5))
+        self.assert_working()
+
+    def test_a_stop_from_one_helper_leaves_another_ones_command_counting(self) -> None:
+        self.helper("a", self.running(2))
+        self.helper("b", self.running(2))
+        self.report_stop("a", 4)
+        self.assert_working()
+
+    def test_an_older_stop_delivered_late_does_not_undo_the_newest(self) -> None:
+        self.helper("a", self.running(5))
+        self.report_stop("a", 6)
+        self.report_stop("a", 4)
+        self.assert_idle()
+
+    def test_a_teammates_helper_that_reported_its_stop_does_not_count_either(self) -> None:
+        self.teammate(self.running(2), *self.finished(4))
+        self.helper("b", self.running(5), folder=MATE)
+        self.report_stop("b", 6, session=MATE)
+        self.assert_idle()
+
+    def test_a_helpers_stop_that_arrives_after_its_log_was_read_still_counts(self) -> None:
+        self.helper("a", self.running(2))
+        row = self.stopped()
+        self.assertEqual("working", row["state"])
+        self.report_stop("a", 4)
+        self.assertEqual("idle", self.overlay_row(row, age=200, stop_at=STOP)["state"])
+        self.assertIsNone(row["work_in_flight_until"])
+
+    def report_stop(self, helper: str, at: float, *, session: str = TURN_SID) -> None:
+        """The helper's own stop hook, delivered to the board that then collects."""
+        config, state = runtime()
+        app = aggregate.Application(
+            config,
+            state,
+            (),
+            native_notifier=lambda _config: "",
+            popup_notifier=lambda _title, _body: None,
+            diagnostic_sink=lambda _line: None,
+        )
+        coordinator = observation.Observation(
+            app, clock=lambda: self.START + at, diagnostic_sink=lambda _line: None
+        )
+        payload = {
+            "v": 1,
+            "event": "subagent_stopped",
+            "session_id": session,
+            "subagent_id": helper,
+        }
+        self.assertEqual("accepted", coordinator.submit("claude", payload))
+
+    def test_a_helper_waiting_for_an_answer_is_not_running_a_command(self) -> None:
+        for name in sorted(claude_data.INPUT_TOOLS):
+            with self.subTest(name):
+                asking = {**self.call(name=name, call_id="ask", message_id="m"), "timestamp": 2}
+                self.helper("a", asking)
+                self.assert_idle()
+                self.assertEqual("tool", self.stopped()["subagents"][0]["state"])
+                # A command beside the question is still running.
+                beside = {**self.call(name="Bash", message_id="m"), "timestamp": 2}
+                self.helper("a", asking, beside)
+                self.assert_working()
+
+    def test_a_background_task_outlasts_an_older_helpers_command(self) -> None:
+        # Its launch is newer than the helper's call, so its own limit is the later one.
+        self.helper("a", self.running(-100))
+        row = self.row(self.background(), age=200)
+        self.assertEqual(self.START + 900, row["work_in_flight_until"])
 
     def test_the_newest_open_command_of_several_helpers_is_the_one_that_counts(self) -> None:
         self.helper("a", self.running(2))

@@ -223,9 +223,9 @@ through a temp file and `os.replace`, and a collection reads it back onto a row 
 coordinator never saw end.
 
 A record holds a harness key, a session id, the harness's own stamp for the end and, once its folder
-is read, `clean` or a SHA-256 digest of the checkout path. Nothing else: no title, prompt, readable
-path or reason. One record per session id, the later stamp winning, and at most 512 of them, as in
-the coordinator's memory. Nothing sends it anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
+is read, `clean` or 12 digits of a SHA-256 of the checkout's paths and file numbers. Nothing else: no
+title, prompt or readable path. One record per session id, the later stamp winning, at most 512, in at
+most 64 KiB: the oldest marks go first. Nothing sends it anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
 exactly as it did before this store existed; one malformed entry is dropped on its own without
 discarding the rest.
 

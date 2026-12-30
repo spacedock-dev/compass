@@ -174,11 +174,11 @@ is said about the changes).
 
 A session that ended with uncommitted work is read again when the board is collected (a passive
 read starts nothing), at most once a minute per session and four at once, off the request. A later
-clean or `gone` does not stop it: a stash can be popped. One whose end read clean never is, except
-at once, when that answer took over 0.1 seconds or a newer end overtook it.
+clean or `gone` does not stop it: a stash can be popped. An end that read clean is read once more,
+at once, if that took over 0.1 seconds. A probe makes at most four reads.
 
-After a restart, a stored end not known to be clean is read once in the folder the session's log
-names, unless the work was left in another checkout.
+After a restart, an end stored as leaving work is read once, only if the folder the session's log
+names is still that checkout.
 
 File status is compared before and after. The same command and environment run at the first
 repository's root only while that repository is there. `gone` means its folder is missing or
@@ -209,7 +209,7 @@ The only readings are on the `session_ended` edge and those above, never on a tu
 One edge per session does not bound how many probes run at once: the event budget still allowed 240
 live probes per harness, 960 across the four event sources. So a session already being probed is refused a second probe, with at most 32 in flight across every harness.
 
-One refused because its own probe is running keeps that reading if it saw work. A session refused by the ceiling publishes no reading at all until another eligible end or a restart.
+One refused because its own probe is running has its folder read next, and the older answer is dropped. A session refused by the ceiling publishes no reading at all until another eligible end.
 Measured with the ceiling at 2 and four ends, the two probed sessions read `dirty=True, changed=5`
 and the refused ones null; redelivering `session_ended` for one probed it. Retaining refusal is recorded in
 [N-9's rejected list](../design-needs-input.md#n-9-idle-was-two-situations-and-only-an-event-can-separate-them).

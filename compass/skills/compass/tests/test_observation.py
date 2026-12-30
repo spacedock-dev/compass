@@ -3186,20 +3186,12 @@ class GitProbeConcurrencyTest(ObservationTestCase):
         )
         self.assertEqual(self.config.git_probe_max_inflight + 1, len(dispatched))
 
-    def test_the_refusal_keeps_the_reading_the_first_probe_produces(self) -> None:
-        # R13, reproduced before the gate existed: two overlapping ends for ONE
-        # key, a slow probe answering 111 and a fast one answering 222. The board
-        # published 222 and then 111 as each returned, and nothing counted it.
-        #
-        # Last completion wins is the right rule for a reading whose freshness IS
-        # its completion time — an arrival-order guard, of the kind `_finished`
-        # and `_remember` use for event-carried values, would let the LATER
-        # arrival win, which here is the seq-2 event whose fast probe finished
-        # first and so read the tree earlier. So the fix is not a guard on the
-        # write: it is that the second probe never runs.
-        # Keyed on cwd, not on call order: which probe answers which number must
-        # not depend on the order the probes are RUN in, or the reproduction reads
-        # backwards, which it did once here.
+    def test_a_refused_ends_folder_is_read_by_the_probe_already_running(self) -> None:
+        # R13: two overlapping ends for ONE key, a slow probe answering 111 and a fast one
+        # answering 222. Run side by side they published 222 and then 111, the older tree last.
+        # So the second probe never runs, and the first drops its own answer and reads the
+        # newer end's folder. It published 111 until 2026-12-30, which could be another
+        # checkout's work.
         answers = {"/repo/slow": 111, "/repo/fast": 222}
         coordinator = self.build()
         coordinator._git_prober = lambda cwd: git_status.GitStatus(dirty=True, changed=answers[cwd])
@@ -3209,7 +3201,7 @@ class GitProbeConcurrencyTest(ObservationTestCase):
         self.assertEqual(1, len(dispatched), "the overlapping probe was dispatched")
         dispatched[0]()
         published = coordinator.git_for("claude", PREFIX)
-        self.assertEqual(git_status.GitStatus(dirty=True, changed=111), published)
+        self.assertEqual(git_status.GitStatus(dirty=True, changed=222), published)
         self.assertEqual(1, coordinator.counters["git.inflight"])
 
     def test_only_the_session_end_edge_dispatches_a_probe(self) -> None:
