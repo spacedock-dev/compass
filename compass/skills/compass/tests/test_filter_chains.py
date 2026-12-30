@@ -203,8 +203,8 @@ REVIEWED: Final = {
     ),
     "board_rows.py:_redact_in_place": ("redact_label_secrets redact_secrets", EITHER),
     "check_results.py:_scrubbed_tail": (
-        "cover_tail late_scrub redact_output scrub*3",
-        "`cover_tail` finishes the older tail. Each added list is scrubbed from `whole` on its own.",
+        "cover_tail late_scrub*2 redact_output scrub*3",
+        "`cover_tail` finishes the older tail. Each added list masks `whole` on its own, or the uncut.",
     ),
     "claude_data.py:input_summary": ("safe_text*2", EITHER),
     "claude_data.py:session_title": ("prompt_title safe_text", EITHER),
