@@ -47,7 +47,7 @@ does not defend against a hostile reviewed commit. The release publishes the tre
 never a newer `main`, and a `stable` that has already moved forward is not moved back. A re-run
 resumes only onto a release commit with one parent, committed by the release bot and changing
 nothing but the manifests' version values, because a pull request can carry the release title and
-version too; both verification jobs run on it again, and an older release published after a newer
+version too; every verification job runs on it again, and an older release published after a newer
 one is not marked latest. Only a real run can show that the ruleset bypass, `actions/checkout`'s key
 handling and the runner image behave as described.
 
