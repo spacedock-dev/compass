@@ -157,7 +157,7 @@ def stop_checklist(state: dict[str, Any], now: float) -> list[tuple[str, bool, s
         for j, job in state.get("jobs", {}).items()
         if job.get("kind") == "arbiter"
         and job.get("verdict") == "NO-GO"
-        and groups.get(job.get("group") or "", {}).get("tier") == "full"
+        and groups.get(job.get("group") or "", {}).get("tier") in ("full", "full-adversarial")
     ]
     rows.append(("full-adversarial arbiter said NO-GO", bool(nogo), ", ".join(nogo) or "none"))
     history = state.get("scope", {}).get("history", [])

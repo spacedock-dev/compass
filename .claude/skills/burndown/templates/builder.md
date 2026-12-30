@@ -56,7 +56,9 @@ Report what you checked for each class in the hand-back.
    that goes red when the rule is removed. A row worse than the base means not finished.
 2. **What the base hid stays hidden.** If you change masking, put each new kind of value inside every
    other kind of hidden value, and each of those inside it. List the kinds and the callers from the
-   code. Compare base and head at each caller's finished output, not at the engine.
+   code. Compare base and head at each caller's finished output, not at the engine. Then search
+   for every later step that filters or trims that output again, the text sent to a model included,
+   and compare there too.
 3. **Every surface agrees.** The terminal, the board (including its TypeScript twin of a Python rule),
    older saved data, JSON output and model text must give the same answer for the same input.
 4. **Every spelling and entry point.** Launchers, wrappers, `--` terminators, absolute paths, short

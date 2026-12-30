@@ -709,3 +709,16 @@ redaction groups used 53% of the delegate minutes.
   delegate slots free for about 83 of them.
 - One change made a nightly-only check 2.2 times slower. It passed its limit on the first nightly after
   the merge, because no pull request or queue run includes that check.
+
+## [Stops](SKILL.md#stop-and-ask) and [model text](templates/builder.md), 2026-12-30
+
+A 15-issue run closed 13 issues in 8.8 hours of work against an estimate of 7.
+
+- An arbiter said NO-GO on both full-adversarial groups and neither stop showed. `checkpoint.py` looked
+  for the tier `full`, the run recorded `full-adversarial`, and the test used the same wrong name as
+  the code. Both names count now.
+- A second fix round, 42 minutes, went to a key that `main` hides and the branch sent to a model, in 88
+  of 588 shapes. Every comparison had stopped at the board's answers, and the prompt filters those once
+  more. The templates already asked that model text agree; they now say to search for later filters.
+- The profile said a missing parser stamp turns only merge groups red. The pull request was red too, and
+  that hid whether the same run had other failures.

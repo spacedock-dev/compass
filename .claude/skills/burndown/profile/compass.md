@@ -11,7 +11,7 @@ Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
   `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
   fingerprint". The coordinator stamps each affected head after final rebase only.
-  The stamp alone affects only merge groups.
+  Unstamped PRs fail `test_codex_case_sources`: read the other failures.
 - **macOS-sensitive** (`python3 scripts/ci_scope.py --paths <files>` prints `platform=true`): test
   on this Mac first. Don't wait for macOS CI.
 
