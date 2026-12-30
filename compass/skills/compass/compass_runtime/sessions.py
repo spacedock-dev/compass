@@ -740,8 +740,9 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # reads `last_activity` as before; never 0, which would read as a
         # measured "nothing wrote" and keep every stop forever.
         "work_activity": None,
-        # Claude's current-turn background-subagent expiry, never a foreground
-        # call's. Lets Stop yield without letting background work clear a prompt.
+        # When Claude's background tasks or helpers' open calls stop counting,
+        # never the session's own foreground call. Lets Stop yield without letting
+        # background work clear a prompt.
         "work_in_flight_until": None,
         "declared_parent": None,
         "declared_parent_state": None,

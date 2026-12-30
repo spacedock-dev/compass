@@ -562,6 +562,22 @@ def in_flight_work(
     return None, None
 
 
+def helper_lease(
+    config: RuntimeConfig, now: float, busy: list[dict[str, Any]], until: float | None
+) -> float | None:
+    """How long a stopped session stays Working for its helpers' open calls, or ``until``.
+
+    ``busy`` is the published helpers `helper_states` reads as in a call, so the session and its
+    helper list cannot disagree. What bounds a helper that died mid-call is that rule's own limit,
+    `claude_tool_in_flight_max_sec` from the call: past it the helper reads quiet and leaves
+    ``busy``.
+    """
+    # A call dated just ahead of this clock is published without its time.
+    calls = [now if agent["state_at"] is None else agent["state_at"] for agent in busy]
+    leases = [at + config.claude_tool_in_flight_max_sec for at in calls]
+    return max([*leases, *([until] if until else [])], default=None)
+
+
 def transcript_turn_end(
     config: RuntimeConfig,
     info: dict[str, Any] | None,
@@ -1309,6 +1325,10 @@ def collect(
             # Only headless parents may wait past Stop for their background tasks.
             newest_unpaired if entrypoint.get("headless") is True else None,
         )
+        # A helper writes nothing while its command runs, so its log goes stale long before the
+        # command ends. `subagents` stays the fresh ones; this is the published state instead.
+        busy_helpers = [agent for agent in roster if agent["state"] == helper_states.TOOL]
+        work_in_flight_until = helper_lease(config, now, busy_helpers, work_in_flight_until)
 
         # A conversation record can distinguish real work from Claude's
         # post-turn transcript writes (DRC-4770). Task and worker writes still
@@ -1420,13 +1440,13 @@ def collect(
             now,
             runtime_sessions.newest_plausible(config, now, last_event_sources),
             config.working_threshold_sec,
-        ) or (subagents and not actionable_prompt):
+        ) or ((subagents or busy_helpers) and not actionable_prompt):
             session_state = "working"
             in_prog = next((t for t in tasks if t["status"] == "in_progress"), None)
             if in_prog:
                 state_detail = (in_prog["activeForm"] or in_prog["subject"]) + "…"
             else:
-                state_detail = runtime_sessions.working_detail(info, subagents)
+                state_detail = runtime_sessions.working_detail(info, subagents or busy_helpers)
         elif hook:
             session_state = "needs_input"
             blocked_since = hook["ts"]
