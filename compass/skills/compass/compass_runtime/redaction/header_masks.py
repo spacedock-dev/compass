@@ -491,20 +491,18 @@ class HeaderMasks:
             more = more + _mask_intervals(shown, late)
         if again and more:
             more = more + self._below(shown, added + more)
-        steps = [more] if more else []
-        if nested is not None and nested != shown:
-            logins = _mask_intervals(shown, nested)
-            if again:
-                logins = logins + self._below(shown, added + more + logins)
-            steps.append(logins)
-        answers = self.beside(shown, added, *steps) if steps else []
-        return answers if more else [added, *answers]
+        first = self.beside(shown, added, more) if more else added
+        if nested is None or nested == shown:
+            return [first]
+        logins = _mask_intervals(shown, nested)
+        if again:
+            logins = logins + self._below(shown, first + logins)
+        return [first, self.beside(shown, first, logins)]
 
     def beside(
-        self, text: str, older: list[_SecretSpan], *steps: list[_SecretSpan]
-    ) -> list[list[_SecretSpan]]:
-        """`older` with each of `steps` in turn, and what a second filter hides beside the older
-        masks alone. One answer for each step, and each holds the one before it.
+        self, text: str, older: list[_SecretSpan], more: list[_SecretSpan]
+    ) -> list[_SecretSpan]:
+        """`older` and `more`, and what a second filter hides beside the older masks alone.
 
         That filter can take a header's name for a value, so a name and a mask stay as they are."""
         covered, project, _source = _marked_view(text, older)
@@ -514,24 +512,20 @@ class HeaderMasks:
         if any(c in text for c in "%&\\"):
             view = _cue_view(text, tags=False)
             free += [view.interval(*name.span()) for name in _ANY_NAME.finditer(view.text)]
-        answers = []
-        added = older
-        for more in steps:
-            added = added + more
-            hidden = _union(added, free)
-            lost = [gap for due in owed for gap in _gaps(text, due, hidden)]
-            for _ in range(_PASSES if lost else 0):
-                covered, project, _source = _marked_view(text, added)
-                lost = [
-                    gap
-                    for due, found in zip(owed, self._again(covered), strict=True)
-                    for gap in _gaps(text, due, _union(added + project(found), free))
-                ]
-                if not lost:
-                    break
-                added = added + lost
-            answers.append(added)
-        return answers
+        added = older + more
+        hidden = _union(added, free)
+        lost = [gap for due in owed for gap in _gaps(text, due, hidden)]
+        for _ in range(_PASSES if lost else 0):
+            covered, project, _source = _marked_view(text, added)
+            lost = [
+                gap
+                for due, found in zip(owed, self._again(covered), strict=True)
+                for gap in _gaps(text, due, _union(added + project(found), free))
+            ]
+            if not lost:
+                break
+            added += lost
+        return added
 
     def cover(
         self,
@@ -615,16 +609,16 @@ class HeaderMasks:
         older = self._older(whole, source, echoed)
         alone = self.cover_older(_write_marked(end, tail(older)), source)
         beside = _mask_intervals(end, alone) if alone != end else []
-        # The tail is read once more, and there too a login's mask can take a cue.
-        shown = [
+        answers = [
             self.cover_rest(_write_marked(end, tail(masks) + beside), source)
             for masks in self._masks(whole, source, older, late, nested)
         ]
-        if len(shown) == 1:
-            return shown[0]
-        return _write_marked(
-            end, [mask for text in shown if text != end for mask in _mask_intervals(end, text)]
-        )
+        if len(answers) == 1:
+            return answers[0]
+        # That last read can lose a cue to a login's mask as well, and whoever takes the tail reads
+        # it again. So both are held to the answer without the logins.
+        first, more = (_mask_intervals(end, text) if text != end else [] for text in answers)
+        return _write_marked(end, self.beside(end, first, more))
 
     def cover_label(self, shown: str) -> str:
         """A folder's name with the values of service headers covered. A dash or a break joins

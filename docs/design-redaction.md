@@ -313,10 +313,12 @@ in the header list, and each one showed part of a value `main` hides, as in `CRE
   `-p<key>!<rest>-x`, where the key alone had been hidden.
 - The header step finds some values by what an earlier mask leaves beside them. A key on the line after a
   covered cookie is found by the cookie's `=`, for instance, and a login that ends in that `=` hides it too.
-  So the header step finishes its answer without the logins first, and all of that answer is kept. The
-  logins are then added to it, and the same holds for the last read of a cut output. Reading the next line
-  both without and with the late masks was tried. It still showed the key when the cookie's value was one
-  only the last header list knew, and it did nothing for the cut output.
+  So the header step finishes its answer without the logins first, and keeps all of it when it adds them.
+  Reading the next line both without and with the late masks was tried. It still showed the key when the
+  cookie's value was one only the last header list knew, and it did nothing for a cut output.
+- A cut can turn `x-Authorization:` into `Authorization:`, so a cut output is read once more, and the ledger
+  that a prompt is built from reads it again. Both can need what a login's mask takes. Whatever they would
+  hide in the answer without the logins stays hidden.
 - A login can hold a shorter login. Each value is also looked for as it stands, without the passes that
   read `-p` and `@` first.
 - The value is found by its place in the command, never by searching the command for it. A password typed

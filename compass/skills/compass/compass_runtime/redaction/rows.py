@@ -1044,7 +1044,7 @@ def safe_lines(text: str, limit: int) -> str:
     more = _line_masks(plain, HEADERS.cover(alone, alone))
     more += _line_masks(plain, lines(redact_secrets(text)))
     # Every value is found before the cut, which could leave the first half of one.
-    masks = HEADERS.beside(plain, older, more)[-1] if more else older
+    masks = HEADERS.beside(plain, older, more) if more else older
     kept = [mask for mask in masks if mask.body_first < cut]
     return HEADERS.cover_rest(_write_marked(plain[:cut], kept), text)[:limit]
 

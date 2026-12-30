@@ -15,6 +15,7 @@ from unittest import mock
 
 from compass_runtime import (
     check_results,
+    reading_ledger,
     reading_maps,
     reading_records,
     reading_verdict,
@@ -379,6 +380,29 @@ class NestedLoginTest(unittest.TestCase):
             text = check_results._scrubbed_tail(f"ok line\n{label}{value}{pad}\n{key}", known)
             with self.subTest(label=label, pad=pad):
                 self.assertFalse(visible(text, key) or visible(text, value))
+
+    def test_a_model_is_never_sent_the_rest_of_a_value_a_cut_output_names_beside_a_login(
+        self,
+    ) -> None:
+        # The tail shows `Authorization: <login> <rest>`, and the prompt hides the rest as its value.
+        shown = 0
+        for glue, name, join in itertools.product(
+            ("x-", "x_"), ("Authorization: ", "Basic ", "Cookie: "), (" ", ",", "~", "=")
+        ):
+            make = maker(glue + name + join)
+            login, rest = make(12), make(20)
+            known = called(inside_ssh(NESTS[0].replace("{}", login)))
+            end = (f"{name}{login}{join}{rest}\n" + "ok " * LIMIT)[:LIMIT]
+            said = "ok " * 90 + glue + end
+            before, after = (
+                reading_ledger._tail_field(check_results._scrubbed_tail(said, values))
+                for values in (without(known, login), known)
+            )
+            shown += visible(before, rest)
+            with self.subTest(glue=glue, name=name, join=join):
+                self.assertFalse(visible(after, login))
+                self.assertFalse(visible(after, rest) and not visible(before, rest))
+        self.assertLess(shown, 24)
 
     def test_a_reader_never_sees_the_key_after_a_cookie_only_a_login_hides(self) -> None:
         for label in ("Cookie: ", *ENCODED_COOKIES):
