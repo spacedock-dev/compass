@@ -189,6 +189,9 @@ the new prompt capture retains those values, never titles or answers. Its
 | Pi 0.85.1 persisted extension prompts, macOS | [Shapes, identity verdicts and controls](pi/ui-prompts-0.85.1-macos.jsonl) |
 | Kilo Code 7.11.3 session store, macOS | [Paths, table columns, JSON shapes and the unchanged OpenCode read](kilo/store-shapes-7.11.3-macos.jsonl) |
 | Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
+| Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes and seven approved, refused, interrupted, parallel and killed prompts](qwen/hook-waits-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 session files, macOS | [Record and side-file shapes, and where each field is read](qwen/store-shapes-0.35.1-macos.jsonl) |
+| Kimi Code 2.11.1 session file, macOS | [Record shapes, and requests answered, refused, left open and killed](kimi/wire-waits-2.11.1-macos.jsonl) |
 
 Kilo Code keeps OpenCode's 1.x layout. Kilo Desktop 1.0.3 and the VS Code extension 7.11.3 had the
 same `~/.local/share/kilo/kilo.db` open, and the CLI names that path by default, or the one in
@@ -205,6 +208,20 @@ that asks twice has `approval` but no `output` during the second request, and a 
 shows only `approval`. A custom tool that never asks keeps the open shape for its whole run. A helper
 killed while waiting keeps it after its parent is resumed. The reply `always`, a prompt in
 Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
+
+Qwen Code waits for its `PermissionRequest` hook before it shows the prompt, so a slow hook delays
+the person. `Notification` with `permission_prompt` fires as the prompt opens, for questions too, and
+is the one to use. It names the session but no call. A hook that printed nothing left the prompt in
+place. A refusal or an interrupt is followed by `idle_prompt`, and an approval by `PostToolUse`, but
+only when the tool has finished: nothing marks the approval itself, so a long command that was
+approved looks like an open prompt until it ends. A helper's prompt carries the parent's session and
+an `agent_id`. A killed process sends nothing.
+
+Kimi Code writes each request to `wire.jsonl` as `interaction.request` within 40 ms and closes it with
+`interaction.resolved`, so its waits can be read from the file alone. A helper's request is in the
+helper's own file. A request left open by a killed process is never resolved, but a later
+`turn.prompt` follows it once the session is resumed. The terminal app raised the kinds `approval` and
+`question`; `user_tool` is unmeasured. Kimi ran against a scripted model on loopback.
 
 | File | Provenance |
 |---|---|
