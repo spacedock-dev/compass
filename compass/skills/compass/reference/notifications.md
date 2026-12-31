@@ -282,6 +282,8 @@ A helper's request also clears on something later above it:
 - A background helper's clears only on a prompt you type, a `/undo` or a fork, because Kimi prompts
   the session itself when another helper finishes while this one may still be asking. A helper moved
   to the background with Ctrl+B counts as one, and so does every helper a background helper started.
+  One that Kimi calls lost when the session is reopened is no longer shown as running, but its
+  request stays until then.
 
 A message you queued while the session was working starts by itself, so it says nothing about a
 background helper's request. Compass takes a prompt that starts within a second of the log's
@@ -308,11 +310,12 @@ approval; an approval open while a background helper finished; an approved, then
 question still open on Kimi's Submit step, then answered; a plan approval; a foreground helper's
 request on its parent; a session killed at its own request and resumed with nothing typed; one
 killed at a foreground helper's request, resumed and given a new prompt; an interrupted command, not
-called finished; and a fork with no copied request. It also saw what Kimi writes for a queued
-message, Ctrl+B, `/undo` and a killed helper that still read as running. Compass was changed for
-those four afterwards, tested against those records and not walked again. Not tried: a nested
-helper, a background question, swarm members, a message queued behind compaction, other Kimi
-clients, Linux and Windows.
+called finished; and a fork with no copied request. A second walk, after changes, saw each of these
+once: a request still showing after a message queued behind a `!` command started; one from a helper
+moved with Ctrl+B, showing after a later prompt; `/undo` clearing a killed helper's request; a lost
+helper no longer running; and a request still showing with the session open in a second terminal.
+Not tried: a nested helper, a background question, swarm members, a message queued behind
+compaction, other Kimi clients, Linux and Windows.
 
 ### Antigravity
 

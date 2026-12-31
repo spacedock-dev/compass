@@ -69,6 +69,9 @@ class Spawn(NamedTuple):
     name: str | None
     background: bool
     at: float
+    task: str = ""
+    # When Kimi said, on reopening the session, that this helper had died with the process.
+    lost_at: float = 0.0
 
 
 # What is taken of a helper whose `subagent.spawned` is not in reach: a background one,
@@ -148,7 +151,12 @@ def _folder(value: Any) -> str:
 def _prompted(wire: Wire, record: dict[str, Any], at: float) -> None:
     wire.turn, wire.turn_start = "open", at
     wire.prompted_at = at or wire.prompted_at
-    if records.as_dict(record.get("origin")).get("kind") == "user":
+    origin = records.as_dict(record.get("origin"))
+    if origin.get("status") == "lost" and (task := origin.get("taskId")):
+        for agent, spawn in wire.spawned.items():
+            if spawn.task == task:
+                wire.spawned[agent] = spawn._replace(lost_at=at or spawn.lost_at)
+    if origin.get("kind") == "user":
         wire.user_prompted_at = at or wire.user_prompted_at
         if at - wire.previous_at > _QUEUED_WITHIN_SEC:
             wire.typed_at = at
@@ -237,7 +245,10 @@ def _task_started(wire: Wire, record: dict[str, Any], _at: float) -> None:
     info = records.as_dict(record.get("info"))
     agent = info.get("agentId")
     if info.get("detached") is True and isinstance(agent, str) and agent in wire.spawned:
-        wire.spawned[agent] = wire.spawned[agent]._replace(background=True)
+        task = info.get("taskId")
+        wire.spawned[agent] = wire.spawned[agent]._replace(
+            background=True, task=task if isinstance(task, str) else ""
+        )
 
 
 def _spawned(wire: Wire, record: dict[str, Any], at: float) -> None:
@@ -250,10 +261,10 @@ def _spawned(wire: Wire, record: dict[str, Any], at: float) -> None:
         record.get("subagentName"), _NAME_CAP_CHARS
     )
     background = record.get("runInBackground")
-    wire.spawned[agent] = Spawn(
-        name or known.name,
-        background if isinstance(background, bool) else known.background,
-        at or known.at,
+    wire.spawned[agent] = known._replace(
+        name=name or known.name,
+        background=background if isinstance(background, bool) else known.background,
+        at=at or known.at,
     )
 
 
@@ -471,28 +482,31 @@ def _cutoffs(
     parents: dict[str, str],
     spawns: dict[str, Spawn],
     agent: str,
-) -> tuple[float, float]:
-    """For a helper: the time it must have written since to still be running, and the time
-    before which its requests are dead.
+) -> tuple[float, float, float]:
+    """For a helper: the time it must have written since to still be running, the time before
+    which its requests are dead, and when Kimi last said it was lost.
 
     A killed helper's request is never resolved, and a later prompt, fork or undo anywhere
     above it says so. From the first background link up, only a prompt the reader typed
     does: on 2.11.1 Kimi prompted the parent itself (origin `task`) when one background
-    helper finished, while another's approval was still open on screen.
+    helper finished, while another's approval was still open on screen. A lost helper is not
+    running, but its request stays until the reader types: a second terminal on the same
+    session could be the one that says it, with the first still asking.
     """
     over = main.forked_at  # a log a fork copied and nothing wrote since is not running
-    dead = 0.0
+    dead = lost = 0.0
     background = False
     while agent != MAIN:
         above = parents[agent]
         background = background or spawns[agent].background
+        lost = max(lost, spawns[agent].lost_at)
         if wire := wires.get(above):
             ended = max(wire.forked_at, wire.undone_at)
             dead = max(dead, ended, wire.typed_at if background else wire.prompted_at)
             if not background:
                 over = max(over, ended, wire.prompted_at)
         agent = above
-    return over, dead
+    return over, dead, lost
 
 
 def _helpers(
@@ -541,13 +555,15 @@ def _helpers(
         stamp = sessions.newest_plausible(config, now, (wire.last_event_ts,))
         stamp = stamp or sessions.newest_plausible(config, now, (logs[agent][1],))
         newest = max(newest, stamp)
-        over_before, dead_before = _cutoffs(main, wires, parents, spawns, agent)
+        over_before, dead_before, lost_at = _cutoffs(main, wires, parents, spawns, agent)
         over = stamp < over_before
         row = {
             "name": names[agent],
             "model": wire.model,
             "started_at": spawn.at or wire.first_ts or None,
-            "active": not over and _reading(config, wire, now, stamp)[0] == "working",
+            "active": not over
+            and stamp >= lost_at
+            and _reading(config, wire, now, stamp)[0] == "working",
             "parent": names.get(parent),
             "parent_name": names.get(parent),
             "depth": depth,

@@ -76,8 +76,16 @@ def task_started(at: float, agent: str, *, parent: str = "main", detached: bool 
         "kind": "agent",
         "parentToolCallId": "call-9",
         "status": "running",
+        "taskId": f"task-{agent}",
     }
     return _record("task.started", at, parent, info=info)
+
+
+def lost(at: float, agent: str) -> Record:
+    """What Kimi appends to the parent's log on reopening a session whose helper died with the
+    process (keys seen on 2.11.1; not in the capture)."""
+    said = prompt(at, origin="task")
+    return {**said, "origin": {"kind": "task", "taskId": f"task-{agent}", "status": "lost"}}
 
 
 def message(at: float, text: str = "", *, agent: str = "main") -> Record:

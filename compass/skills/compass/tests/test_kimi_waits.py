@@ -329,6 +329,38 @@ class KimiHelperTest(KimiCase):
         self.moved_to_the_background(detached=False)
         self.assertIsNone(self.row()["blocked_since"])
 
+    def reopened(self, *after: records.Record, wrote: tuple[records.Record, ...] = ()) -> Row:
+        """A background helper killed at work, and the session opened again."""
+        self.started(
+            records.spawned(NOW - 60, "agent-0", background=True),
+            records.task_started(NOW - 59.9, "agent-0"),
+            records.ended(NOW - 50),
+            records.lost(NOW - 20, "agent-0"),
+            records.ended(NOW - 19.9),
+            *after,
+            helpers={
+                "agent-0": [
+                    records.tool_call(NOW - 41, agent="agent-0"),
+                    records.approval(NOW - 40, agent="agent-0"),
+                    *wrote,
+                ]
+            },
+        )
+        return self.row()
+
+    def test_a_background_helper_kimi_calls_lost_is_not_shown_running(self) -> None:
+        row = self.reopened(records.prompt(NOW - 10), records.ended(NOW - 5))
+        self.assertEqual([False], [helper["active"] for helper in row["subagents"]])
+        self.assertEqual(("idle", NOW - 5), (row["state"], row["turn_end_at"]))
+
+    def test_a_lost_helpers_request_stays_until_the_reader_types(self) -> None:
+        row = self.reopened()
+        self.assertEqual(("needs_input", NOW - 40), (row["state"], row["blocked_since"]))
+
+    def test_a_helper_that_writes_after_it_was_called_lost_is_running(self) -> None:
+        row = self.reopened(wrote=(records.tool_call(NOW - 3, agent="agent-0"),))
+        self.assertEqual([True], [helper["active"] for helper in row["subagents"]])
+
     def left_by_a_kill(self, *after: records.Record) -> Row:
         """A foreground helper and its own, killed with a command open and an approval asked."""
         self.started(
