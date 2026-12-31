@@ -257,7 +257,8 @@ of these once: approve, refuse, dismiss, Ctrl+C in the parent while a helper was
 shell request and its age, a helper's request, a helper moved to the background with its request
 still open, a session killed and resumed, and `edit` asking
 ([the store records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/kilo/walk-7.11.3-macos.jsonl)).
-Permission requests and questions in the desktop app and the VS Code extension are untested.
+One shell request was approved in the desktop app and one in the VS Code extension: each showed and then
+cleared. Questions and other requests there are untested.
 
 ### Antigravity
 
