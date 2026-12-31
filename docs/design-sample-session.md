@@ -702,7 +702,9 @@ On 2026-12-30 the page grew by 204 bytes to 2,727,199 bytes compared with main a
 
 On 2026-12-30 the page grew by 1,724 bytes to 2,728,923 bytes compared with main at 81853ea63, so it says Compass is reading your sessions while the first read runs, and the Goal check card says to start Compass again when resuming AI use would not help.
 
-The packaged page may be at most **2,728,923 bytes**.
+On 2026-12-31 the page grew by 124 bytes to 2,728,947 bytes compared with main at d7d90e8ad, so its help, source warnings and Work map can name Kilo Code.
+
+The packaged page may be at most **2,728,947 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
