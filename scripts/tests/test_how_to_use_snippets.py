@@ -47,6 +47,8 @@ GUIDES = (
     "docs/how-to/23-ports-and-state.md",
     "docs/how-to/24-stop-dashboard.md",
     "docs/how-to/25-turn-off.md",
+    # Never part of that page, but its commands run a chosen copy too.
+    "docs/how-to/29-qwen-code.md",
 )
 NEST_GUIDE = "docs/how-to/11-nest-a-run.md"
 # A fence may sit inside a numbered step, so it is indented; textwrap.dedent in skill_snippets()
@@ -78,7 +80,7 @@ class GuidesKeepTheirSnippetsTest(unittest.TestCase):
     def test_a_reader_is_taught_to_choose_the_copy_before_the_first_snippet_runs(self) -> None:
         self.assertEqual("docs/how-to/26-troubleshooting.md", GUIDES[0])
         self.assertIn("unset SKILL", skill_snippets()[0])
-        self.assertEqual(18, len(skill_snippets()), "Every snippet moved with its guide")
+        self.assertEqual(22, len(skill_snippets()), "Every snippet moved with its guide")
 
     def test_every_guide_that_runs_a_skill_snippet_links_the_section_that_sets_it(self) -> None:
         for guide in GUIDES[1:]:
@@ -266,11 +268,11 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 # Each example gets the same validated selection, never a real launcher.
                 # Guide 05 sets PORT once on its own line, so a reader's shell has it by the
-                # time the check commands run.
+                # time the check commands run. Guide 29 sets PY and ID the same way.
                 script = (
                     snippets[0]
                     if snippet == snippets[0]
-                    else snippets[0] + "\nPORT=4553\n" + snippet
+                    else snippets[0] + '\nPORT=4553\nPY="$(command -v python3)"\n' + snippet
                 )
                 result = self.run_snippet(script, str(chosen) + "\n")
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -304,7 +306,13 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
                         self.assertEqual(str(chosen / "event_hook.py"), call[1])
                         self.assertIn(
                             call[2:],
-                            [["claude"], ["codex"], ["claude", "4871"], ["claude", "4553"]],
+                            [
+                                ["claude"],
+                                ["codex"],
+                                ["claude", "4871"],
+                                ["claude", "4553"],
+                                ["qwen", "4553"],
+                            ],
                         )
                     elif len(call) > 1 and Path(call[1]).name == "notify_hook.py":
                         # Guide 05's Notification check names the board by URL, not by port.
@@ -318,6 +326,7 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
                             [
                                 ["--diagnose"],
                                 ["--sessions", "waiting"],
+                                ["--sessions", "--port", "4553"],
                                 ["--port", "4601", "--status"],
                                 ["--port", "4553", "--stop"],
                                 [
