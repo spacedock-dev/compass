@@ -93,6 +93,7 @@ class KiloRequestTest(WaitTestCase):
         row = self.assert_waiting("permission request")
 
         self.assertIsNone(row["turn"])
+        self.assertEqual([], row["source_gaps"], "a readable store leaves nothing unread")
 
     def test_a_reader_sees_a_kilo_question_in_needs_you(self) -> None:
         self.seed(kilo_fixture.tool_data("question", "running", started=ASKED))
