@@ -207,8 +207,11 @@ the open shape. A tool allowed by a rule can pass through it too, for at most 25
 that ran for five seconds, a read, two searches and a to-do write. Three cases need care. A shell command
 that asks twice has `approval` but no `output` during the second request, and a write that asks twice
 shows only `approval`. A custom tool that never asks keeps the open shape for its whole run. A helper
-killed while waiting keeps it after its parent is resumed. The reply `always`, a prompt in
-Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
+killed while waiting keeps it after its parent is resumed. A shell command approved once in
+Kilo Desktop 1.0.3 (engine 7.8.40) and once in the VS Code extension (7.11.3) kept the same shape for
+15 and 12 seconds, showed on the board as waiting, and closed on the approval. One that Kilo Desktop
+ran in auto mode showed no wait. Other prompts there, the reply `always`, the `<channel>` file names
+and JetBrains are unmeasured.
 
 The walk file holds the changes to the store's tool parts while these were done by hand on the
 command line, once each: approving, refusing and dismissing, Ctrl+C in the parent while a helper was
