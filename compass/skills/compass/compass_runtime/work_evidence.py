@@ -311,6 +311,14 @@ _OMP_STOPPED_RE = re.compile(
 )
 
 
+# What OMP 19.9.1 writes for a call it never ran: denied, blocked by a policy or an extension,
+# or aborted while its approval prompt was open.
+_OMP_NEVER_RAN_RE = re.compile(
+    r"Tool call denied\b|Tool \"[^\"\n]*\" is blocked by |Tool execution was blocked by "
+    r"|Aborted(?::[^\n]*)?\s*\Z"
+)
+
+
 def _omp_body(text: str) -> str:
     """The command's own output, without the notices OMP appends to it."""
     while True:
@@ -328,9 +336,7 @@ def _omp_interrupted(message: dict[str, Any], text: str) -> bool:
         return True
     # OMP 19.9.1 can return just partial output and empty details on abort.
     # A refusal can also have empty details, but the command never ran.
-    return message.get("details") == {} and not text.startswith(
-        ("Tool call denied", "Tool call blocked")
-    )
+    return message.get("details") == {} and _OMP_NEVER_RAN_RE.match(text) is None
 
 
 def _omp_status(message: dict[str, Any]) -> dict[str, Any]:

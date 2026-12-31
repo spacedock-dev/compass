@@ -607,6 +607,19 @@ class AnOmpCallIsReadFromItsOwnDetails(PiRecord):
         self.omp("Tool call denied by user: bash", is_error=True, details={})
         self.assertEqual("passed", self.one()["result"])
 
+    def test_a_call_that_never_ran_leaves_the_older_pass_alone(self) -> None:
+        for text in (
+            "Aborted: Cancelled",
+            "Tool call denied by user: bash",
+            'Tool "bash" is blocked by user policy.\nTo allow: remove it from config.',
+            "Tool execution was blocked by an extension",
+        ):
+            with self.subTest(text=text):
+                self.records.clear()
+                self.omp("5 passed in 1s", details={"wallTimeMs": 900})
+                self.omp(text, is_error=True, details={})
+                self.assertEqual("passed", self.one()["result"])
+
     def test_omps_notices_do_not_hide_the_last_summary_line(self) -> None:
         notices = (
             "\n\n\n[took 3.1s]\n[next call: cwd → /work]\n\n[Some lines truncated to 1024 bytes]"
