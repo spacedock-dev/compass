@@ -285,6 +285,12 @@ class EndsSource:
     def __init__(self, ended: float, overlays: list[events.Overlay]) -> None:
         self.ended, self.listed = ended, overlays
 
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
+
     def overlays_for(self, *_: str) -> list[events.Overlay]:
         return self.listed
 

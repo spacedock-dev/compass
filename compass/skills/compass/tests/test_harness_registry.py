@@ -496,7 +496,8 @@ class AdapterGateDerivationReachTest(unittest.TestCase):
         # Droid ships lifecycle hooks only and does not map an input gate.
         self.assertNotIn("droid", _adapter_gate_harnesses(ADAPTER_DIR))
         self.assertEqual(
-            {"claude", "codex", "opencode", "pi", "omp"}, _adapter_gate_harnesses(ADAPTER_DIR)
+            {"claude", "codex", "opencode", "pi", "omp", "qwen"},
+            _adapter_gate_harnesses(ADAPTER_DIR),
         )
 
 
@@ -517,7 +518,18 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         # without teaching its collector to emit `needs_input` would publish a
         # promise the board cannot keep, which is strictly worse than the gap.
         self.assertEqual(
-            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp", "kilo", "kimi"},
+            {
+                "claude",
+                "codex",
+                "copilot",
+                "cursor",
+                "opencode",
+                "pi",
+                "omp",
+                "kilo",
+                "kimi",
+                "qwen",
+            },
             {spec.key for spec in REGISTRY if spec.reports_needs_input},
         )
 
@@ -646,6 +658,8 @@ class HarnessGateCoverageTest(RuntimeTestCase):
                 "omp": "tool approvals and questions in saved main sessions with the OMP extension "
                 "and events enabled; restart loses standing waits",
                 "opencode": "for parent sessions where the project adapter is installed and events are enabled",
+                "qwen": "for questions, with the Qwen Code hooks installed and events enabled; "
+                "permission prompts are not reported; restart loses standing waits",
             },
             {
                 spec.key: spec.reports_needs_input_when

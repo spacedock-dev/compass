@@ -235,11 +235,33 @@ DROID_EVENTS = {
     "SessionEnd": "session_ended",
 }
 
+# Qwen Code. Measured on 0.35.1: `docs/captures/qwen/`. `qwen_event` narrows these.
+#
+# `PermissionRequest` is absent although it is the obvious name for a question. It fires for a
+# command too, and a permission wait has no event that ends it before the command does, so a
+# command approved at once would read as waiting for as long as it ran.
+QWEN_EVENTS = {
+    "SessionStart": "session_started",
+    "SessionEnd": "session_ended",
+    "UserPromptSubmit": "turn_started",
+    "Stop": "turn_stopped",
+    "Notification": "input_requested",
+    "PostToolUse": "input_resolved",
+}
+QWEN_QUESTION_TOOL = "ask_user_question"
+# The whole message, compared here and never sent. Qwen's notification names the tool nowhere else.
+QWEN_QUESTION_MESSAGE = "Qwen Code needs your permission to use " + QWEN_QUESTION_TOOL
+QWEN_TIME_PATTERN = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})"
+# Qwen waits for most of its hooks, a prompt's and a stop's included, so a dashboard that does not
+# answer would hold up the turn. The event is already with the dashboard by then.
+QWEN_TIMEOUT_SEC = 0.25
+
 EVENTS_BY_HARNESS = {
     "claude": CLAUDE_EVENTS,
     "codex": CODEX_EVENTS,
     "gemini": GEMINI_EVENTS,
     "droid": DROID_EVENTS,
+    "qwen": QWEN_EVENTS,
 }
 
 # The two terminal-identity fields, and the grammars that decide whether either
@@ -540,6 +562,35 @@ def irreversible_report(payload: dict[str, Any], harness: str) -> dict[str, Any]
     }
 
 
+def qwen_event(payload: dict[str, Any], name: str | None) -> str | None:
+    """What a Qwen Code hook means for its session, or None for nothing.
+
+    A helper's hooks carry the main session's id, so its prompt, its tools and its end would be
+    read as the session's own.
+    """
+    if payload.get("agent_id") not in (None, ""):
+        return None
+    if name == "session_started" and payload.get("source") == "compact":
+        return None  # Qwen shortened its own history. Nothing opened, and a question stays open.
+    if name == "input_resolved" and payload.get("tool_name") != QWEN_QUESTION_TOOL:
+        return None
+    if name == "input_requested":
+        kind = payload.get("notification_type")
+        if kind == "idle_prompt":
+            return "input_closed"
+        if kind != "permission_prompt" or payload.get("message") != QWEN_QUESTION_MESSAGE:
+            return None
+    return name
+
+
+def qwen_time(payload: dict[str, Any]) -> dict[str, str]:
+    """When the hook fired. Qwen does not wait for a notification, so two can arrive swapped."""
+    fired = payload.get("timestamp")
+    if isinstance(fired, str) and re.fullmatch(QWEN_TIME_PATTERN, fired, re.ASCII):
+        return {"timestamp": fired}
+    return {}
+
+
 def envelope(
     payload: dict[str, Any],
     harness: str = "claude",
@@ -560,6 +611,8 @@ def envelope(
         return None
     native = payload.get("hook_event_name")
     name = names.get(native) if isinstance(native, str) else None
+    if harness == "qwen":
+        name = qwen_event(payload, name)
     if name is None:
         return None
     session_id = payload.get("session_id")
@@ -578,6 +631,8 @@ def envelope(
         value = payload.get(source)
         if isinstance(value, str) and value.strip():
             event[field] = value.strip()
+    if harness == "qwen":
+        event.update(qwen_time(payload))
     if name == IDENTITY_EVENT:
         parent = declared_parent(os.environ if environ is None else environ)
         if parent is not None:
@@ -638,6 +693,7 @@ def main(argv: list[str]) -> int:
             f"http://127.0.0.1:{port}/api/events/{harness}",
             json.dumps(event, separators=(",", ":")).encode(),
             headers={"X-Compass-Capability": token},
+            **({"timeout": QWEN_TIMEOUT_SEC} if harness == "qwen" else {}),
         )
     with contextlib.suppress(Exception):
         report_token = capability(port, harness, irreversible=True)

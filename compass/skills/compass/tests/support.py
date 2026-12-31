@@ -312,6 +312,7 @@ STORE_KEYS: dict[str, str] = {
     "FACTORY_PROJECTS": "droid.projects",
     "KILO_DB": "kilo.db",
     "KIMI_SESSIONS_DIR": "kimi.sessions",
+    "QWEN_PROJECTS_DIR": "qwen.projects",
 }
 assert set(STORE_KEYS) == set(STORE_CONSTANTS), "store name map drifted from the fixtures"
 

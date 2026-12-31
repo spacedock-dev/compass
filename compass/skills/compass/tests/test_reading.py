@@ -1622,8 +1622,8 @@ class WhetherAPressCouldReadIsSaidBeforeThePress(unittest.TestCase):
         table = []
         # "antigravity" is outside `TURN_STOP_HARNESSES`: a press on it is still refused, so the
         # table reaches the idle and turn-stop tokens that Claude Code and Codex no longer do.
-        # "kimi" is the one that reaches `no-record-reader`.
-        for harness in ("claude", "codex", "antigravity", "kimi"):
+        # "kimi" and "qwen" are the ones that reach `no-record-reader`.
+        for harness in ("claude", "codex", "antigravity", "kimi", "qwen"):
             for state in ("idle", "working", "needs_input"):
                 for ended in (None, self.END, self.END + 57.0):
                     for finished in (None, self.END, self.END + 57.0):

@@ -502,6 +502,17 @@ def format_reset(now: float, epoch: float) -> str:
     return then.strftime("%b %d")
 
 
+def usable_folder(value: object) -> str:
+    """A store's folder as a path, or "": a NUL or a lone surrogate raises where it is looked up."""
+    if not isinstance(value, str) or "\x00" in value:
+        return ""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return ""
+    return value
+
+
 def newest_plausible(config: RuntimeConfig, now: float, timestamps: Iterable[float]) -> float:
     """Newest timestamp that is not implausibly ahead of ``now``; 0 if none.
 
@@ -764,7 +775,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # thing that separates the two situations Idle covers: a turn that ended
         # and nobody read, and a session still waiting on a reply that never came
         # (DRC-4035). None means "no stop observed" and never "did not finish" —
-        # only the four harnesses in events.IDENTITY_NORMALIZERS can supply one,
+        # only a harness in events.IDENTITY_NORMALIZERS can supply one,
         # and no collector may infer it, for the reason `model` above may not: a
         # guessed completion renders identically to a measured one. A row that
         # cannot ever carry it says so through `acquisition` below, and the page
@@ -791,7 +802,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # landed on this row; `events.ACQUISITION_EVENT` means one has;
         # `events.ACQUISITION_SCAN` means no event can ever reach it, because the
         # harness is absent from `events.IDENTITY_NORMALIZERS`. That third value
-        # is stamped by `Application._mark_unreachable_by_events`, not here.
+        # is stamped by `Application._mark_unreachable_by_events`, not here, and on
+        # a Qwen Code row it stands until that session's first hook arrives.
         #
         # Declared here at None for the same reason `provider` and `model` are:
         # it arrives for six of the ten harnesses, and a key present on only some

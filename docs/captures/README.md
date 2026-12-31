@@ -191,6 +191,8 @@ the new prompt capture retains those values, never titles or answers. Its
 | Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
 | Kilo Code 7.11.3 tool parts through a longer walk, macOS | [Each change of status and `state.metadata` keys, with times](kilo/walk-7.11.3-macos.jsonl) |
 | Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes, and prompts approved, refused, interrupted, answered in parallel, killed and met by a slow hook](qwen/hook-waits-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 hook timing and a rewound turn, macOS | [How long each hook is waited for, commands beside a question, and the records a rewind leaves](qwen/hook-timing-and-rewind-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 hook order and a branched session, macOS | [When each hook fired and arrived, one session in two terminals, and the records `/branch` copies](qwen/hook-order-and-branch-0.35.1-macos.jsonl) |
 | Qwen Code 0.35.1 session files, macOS | [Record and side-file shapes, and where each field is read](qwen/store-shapes-0.35.1-macos.jsonl) |
 | Kimi Code 2.11.1 session file, macOS | [Record shapes, and requests answered, refused, left open and killed](kimi/wire-waits-2.11.1-macos.jsonl) |
 
@@ -229,6 +231,13 @@ place. A refusal or an interrupt is followed by `idle_prompt`, and an approval b
 only when the tool has finished: none of the 13 registered hooks marks the approval itself, so a long command that was
 approved looks like an open prompt until it ends. A helper's prompt carries the parent's session and
 an `agent_id`. A killed process sends nothing.
+
+On 2026-12-31 a signed-in Qwen Code 0.35.1 was walked once on macOS beside a running board, with guide 29's
+hooks in a project's settings file and approved in Qwen's dialog. The question, permission, kill, frozen
+board, second terminal, helper and restart cases behaved as these files predict.
+[The notification reference](../../compass/skills/compass/reference/notifications.md#qwen-code) lists each.
+The walk is not in a file here. Not tried: an API error, compaction, a helper's own question, two questions
+in one reply, `/branch` and Linux.
 
 Kimi Code writes each request to `wire.jsonl` as `interaction.request`, readable within 40 ms of the record's own time, and closes it with
 `interaction.resolved`, so its waits can be read from the file alone. A helper's request is in the

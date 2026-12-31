@@ -26,9 +26,8 @@ A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPA
 port in the wrong home does nothing. [Check it worked](#check-it-worked) shows how to tell.
 
 The per-harness store variables `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
-`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `KIMI_CODE_HOME` point Compass at a store somewhere other
-than its default. Set one and confirm with `--diagnose` that the store line moved, rather than
-assuming it did.
+`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `KIMI_CODE_HOME`, `QWEN_HOME` and `QWEN_RUNTIME_DIR` point Compass at a store somewhere other
+than its default. Set one and confirm with `--diagnose` that the store line moved.
 
 `--host` moves the bind address, and it is the one flag here that changes who can read the board
 rather than where you read it from. It takes two values: `127.0.0.1`, the default, and `0.0.0.0`,

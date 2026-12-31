@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2729647,
+    "bytes": 2729847,
     "file": "react.html",
-    "sha256": "565681ed30a3c506ddedb8d4bc3553ad24b84d16d4fd25913ced715fc10f72df"
+    "sha256": "4bc210f251e47ecf0bf4de9c45ea29a40ded0c549f8a38777e42bf201a5bd095"
   },
   "format": 1,
   "frontend": "react",
@@ -247,7 +247,7 @@
       },
       {
         "file": "frontend/src/api/plan.ts",
-        "sha256": "94a6a725d36906be210106fc576b649808aad57fa1b33e47ece6793ee6be0cef"
+        "sha256": "2e8891c05861b5f435e5fa8484121b9258c0ce4c54b8dce71943da40da60daff"
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
@@ -799,7 +799,7 @@
       },
       {
         "file": "frontend/src/help/agents.ts",
-        "sha256": "3a69033aad44719c708f7c9bd238e36a70baa763d6d2076cc58ed8748c466ea6"
+        "sha256": "df0534a4ac57daf8801c5dab0c3dbac635f60b6256e68cf65aafc1e939be2eab"
       },
       {
         "file": "frontend/src/help/docUrl.ts",
@@ -1007,7 +1007,7 @@
       },
       {
         "file": "frontend/src/observed/landing.ts",
-        "sha256": "9c46ee2dc500cc7301b1e3e15f34c989139fa99ba634fc08392dab37e22d0e74"
+        "sha256": "62754d68d20f6eac946ff7928bfd169b4d555ce4dc41c784df48c495a26fb9ef"
       },
       {
         "file": "frontend/src/observed/location.ts",
@@ -1939,7 +1939,7 @@
       },
       {
         "file": "frontend/src/workmap/model.ts",
-        "sha256": "204ceeb6e2971316301d07403664dc6a33a8aefa5a33c5361534a6253229f48a"
+        "sha256": "02acdbf6e74578f97c659d4c2e48a57c068b8f7f9b746a531c59169ba8f37c6d"
       },
       {
         "file": "frontend/src/workstream/ChangesPanel.tsx",

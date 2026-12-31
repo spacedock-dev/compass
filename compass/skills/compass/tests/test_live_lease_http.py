@@ -52,6 +52,12 @@ class _EndedSource:
     def __init__(self, *, ended: bool) -> None:
         self.ended = ended
 
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
+
     def overlays_for(self, harness: str, sid: str) -> list[Any]:
         del harness, sid
         return []

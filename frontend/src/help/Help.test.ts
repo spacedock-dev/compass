@@ -26,5 +26,6 @@ it('names exactly the collectors shipped with Compass', () => {
     'OMP',
     'OpenCode',
     'Pi',
+    'Qwen Code',
   ]);
 });

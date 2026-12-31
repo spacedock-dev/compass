@@ -137,17 +137,6 @@ def _words(value: Any, limit: int) -> str:
     return rows.redact_clip(records.extract_text(value), limit) if isinstance(value, str) else ""
 
 
-def _folder(value: Any) -> str:
-    """`cwd` as a path, or "": a NUL or a lone surrogate raises where the folder is looked up."""
-    if not isinstance(value, str) or "\x00" in value:
-        return ""
-    try:
-        value.encode()
-    except UnicodeEncodeError:
-        return ""
-    return value
-
-
 def _prompted(wire: Wire, record: dict[str, Any], at: float) -> None:
     wire.turn, wire.turn_start = "open", at
     wire.prompted_at = at or wire.prompted_at
@@ -398,7 +387,7 @@ def _state_file(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[s
         "stamp": stamp,
         "title": _words(fields.get("title"), harness_prompts.PROMPT_TITLE_CAP_CHARS) or None,
         "last_prompt": _words(fields.get("lastPrompt"), harness_prompts.LAST_PROMPT_CAP_CHARS),
-        "cwd": _folder(fields.get("cwd")),
+        "cwd": sessions.usable_folder(fields.get("cwd")),
         "started_at": _at(fields.get("createdAt")) or None,
         "archived": fields.get("archived") is True,
         # Only the link between agents. An entry's `homedir` is a path Compass never follows.

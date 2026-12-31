@@ -20,6 +20,8 @@ from compass_runtime import spacedock as runtime_spacedock
 from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.sessions import Session
     from compass_runtime.state import RuntimeState
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
 # sibling branches cannot report tools and tokens the agent abandoned.
 
 _PI_NO_NAME = object()
+
+type Project = Callable[[Any], dict[str, Any] | None]
 
 
 def _text(value: Any) -> str | None:
@@ -150,7 +154,7 @@ def _complete_end(config: RuntimeConfig, path: str, size: int) -> int:
     return 0
 
 
-def _latest_name(config: RuntimeConfig, path: str, end_pos: int) -> Any:
+def _latest_name(config: RuntimeConfig, path: str, end_pos: int, project: Project) -> Any:
     """The newest global Pi session name, including an explicit clear."""
     for raw in runtime_io.reverse_lines(
         config,
@@ -161,7 +165,7 @@ def _latest_name(config: RuntimeConfig, path: str, end_pos: int) -> Any:
         if not raw.startswith(b"{") or b'"session_info"' not in raw:
             continue
         try:
-            projection = _projection(json.loads(raw))
+            projection = project(json.loads(raw))
         except ValueError:
             continue
         if projection is not None and projection["name"] is not _PI_NO_NAME:
@@ -174,13 +178,14 @@ def _scan_state(
     path_entries: list[dict[str, Any]],
     path: str,
     end_pos: int,
+    project: Project,
 ) -> dict[str, Any]:
     """Build cache state only for a branch whose ancestry reaches root."""
     return {
         "pos": end_pos,
         "path": path_entries,
         "ids": {entry["id"]: index for index, entry in enumerate(path_entries)},
-        "name": _latest_name(config, path, end_pos),
+        "name": _latest_name(config, path, end_pos, project),
     }
 
 
@@ -188,6 +193,7 @@ def _last_complete_branch(
     config: RuntimeConfig,
     path: str,
     end_pos: int,
+    project: Project,
 ) -> list[dict[str, Any]]:
     """Find the newest root-connected path after the latest candidate breaks."""
     entries: dict[str, dict[str, Any]] = {}
@@ -196,7 +202,7 @@ def _last_complete_branch(
         if not raw.startswith(b"{"):
             continue
         try:
-            projection = _projection(json.loads(raw))
+            projection = project(json.loads(raw))
         except ValueError:
             continue
         if projection is None or projection["kind"] == "session":
@@ -223,7 +229,7 @@ def _last_complete_branch(
     return []
 
 
-def _rebuild(config: RuntimeConfig, path: str, end_pos: int) -> dict[str, Any]:
+def _rebuild(config: RuntimeConfig, path: str, end_pos: int, project: Project) -> dict[str, Any]:
     """Reconstruct the live Pi branch newest-first without retaining payloads."""
     reverse_path: list[dict[str, Any]] = []
     wanted: str | None = None
@@ -231,7 +237,7 @@ def _rebuild(config: RuntimeConfig, path: str, end_pos: int) -> dict[str, Any]:
         if not raw.startswith(b"{"):
             continue
         try:
-            projection = _projection(json.loads(raw))
+            projection = project(json.loads(raw))
         except ValueError:
             continue
         if projection is None or projection["kind"] == "session":
@@ -247,8 +253,9 @@ def _rebuild(config: RuntimeConfig, path: str, end_pos: int) -> dict[str, Any]:
         if wanted is None:
             break
     if wanted is None and reverse_path:
-        return _scan_state(config, list(reversed(reverse_path)), path, end_pos)
-    return _scan_state(config, _last_complete_branch(config, path, end_pos), path, end_pos)
+        return _scan_state(config, list(reversed(reverse_path)), path, end_pos, project)
+    branch = _last_complete_branch(config, path, end_pos, project)
+    return _scan_state(config, branch, path, end_pos, project)
 
 
 def _extend(scan: dict[str, Any], entry: dict[str, Any]) -> bool:
@@ -415,8 +422,13 @@ def scan_pi_session(
     path: str,
     *,
     omp_stamp: tuple[int, int, int, int] | None = None,
+    project: Project = _projection,
 ) -> dict[str, Any] | None:
-    """Scan the live Pi or OMP branch incrementally, retaining only compact entries."""
+    """Scan the live branch incrementally, retaining only compact entries.
+
+    ``project`` turns one record into the shape `_projection` returns, for a tool that writes the
+    same kind of tree under other names. ``omp_stamp`` is that file's stamp, for any tool.
+    """
     try:
         size = omp_stamp[2] if omp_stamp else os.path.getsize(path)
     except OSError:
@@ -429,7 +441,7 @@ def scan_pi_session(
         if scan is None or scan["pos"] > size:
             if len(state.pi_scan) >= config.max_cache_entries:
                 state.pi_scan.pop(next(iter(state.pi_scan)))
-            scan = _rebuild(config, path, _complete_end(config, path, size))
+            scan = _rebuild(config, path, _complete_end(config, path, size), project)
             scan["stamp"] = omp_stamp
             state.pi_scan[key] = scan
             return _info(config, scan)
@@ -450,11 +462,11 @@ def scan_pi_session(
             if not raw.startswith(b"{"):
                 continue
             try:
-                projection = _projection(json.loads(raw))
+                projection = project(json.loads(raw))
             except ValueError:
                 continue
             if projection is not None and not _extend(scan, projection):
-                scan = _rebuild(config, path, new_pos)
+                scan = _rebuild(config, path, new_pos, project)
                 scan["stamp"] = omp_stamp
                 state.pi_scan[key] = scan
                 return _info(config, scan)

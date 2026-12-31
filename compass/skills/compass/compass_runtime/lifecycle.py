@@ -29,6 +29,7 @@ from compass_runtime import (
     held_directories,
     http_api,
     http_server,
+    process_facts,
     reading_jobs,
     reading_long_recovery,
     summary_jobs,
@@ -690,43 +691,7 @@ def pid_exists(pid: int) -> bool:
     return True
 
 
-def _recovery_process_exists(pid: int) -> bool | None:
-    """Independent read-only death proof; unexpected probe failures are unknown."""
-    if type(pid) is not int or pid <= 0:
-        return None
-    if sys.platform == "win32":
-        # Windows os.kill(pid, 0) may terminate the process: use only waitable
-        # native handles. Missing/inaccessible handles supply no absence proof.
-        try:
-            kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
-            kernel.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-            kernel.OpenProcess.restype = ctypes.c_void_p
-            kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-            kernel.WaitForSingleObject.restype = ctypes.c_uint32
-            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-            kernel.CloseHandle.restype = ctypes.c_int
-            handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE, no mutation rights.
-            if not handle:
-                return None
-            try:
-                waited = kernel.WaitForSingleObject(handle, 0)
-            finally:
-                closed = kernel.CloseHandle(handle)
-        except (OSError, AttributeError, TypeError, ValueError, OverflowError):
-            return None
-        else:
-            if not closed:
-                return None
-            return False if waited == 0 else True if waited == 0x102 else None
-    try:
-        os.kill(pid, 0)
-    except OSError as exc:
-        if exc.errno == errno.ESRCH:
-            return False
-        return True if exc.errno == errno.EPERM else None
-    except (ValueError, OverflowError):
-        return None
-    return True
+_recovery_process_exists = process_facts.process_exists
 
 
 def _recover_long_jobs(

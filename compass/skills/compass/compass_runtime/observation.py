@@ -224,6 +224,9 @@ class Observation:
         self._budget: dict[str, tuple[float, float]] = {}
         self._overlays: dict[SessionKey, dict[OverlayKey, runtime_events.Overlay]] = {}
         self._command_reports = irreversible.Ledger()
+        # Qwen Code sessions that have sent this run an event. A row without one says that no turn
+        # end can be observed, which is true until its hooks are installed.
+        self._heard: dict[SessionKey, runtime_events.Heard] = {}
         # (harness, sid) -> the stamp of the last stop observed for it. Outside
         # `_overlays` on purpose: `session_ended` pops that ledger whole, and for
         # `claude -p` the stop and the exit arrive back to back, so a mark held
@@ -453,14 +456,18 @@ class Observation:
     def _record(self, event: runtime_events.Event) -> str:
         key: SessionKey = (event.harness, event.sid)
         now = self.clock()
-        probe_cwd: str | None = None
         with self._lock:
             # Mint at acceptance: parsing on another handler may finish first.
             # The sequence and lifecycle transitions must share one order.
             self._arrival_seq += 1
             event = dataclasses.replace(event, arrival_seq=self._arrival_seq)
             overlay = runtime_events.overlay_for(event, config=self.config)
+            arrived = self.monotonic()
+            if runtime_events.arrived_late(event, self._heard.get(key), arrived=arrived):
+                self._bump("event.late")
+                return "late"
             self._bump(f"event.{event.event}")
+            self._hear(key, event, now, arrived)
             if event.pattern_id is not None and event.tool_name is not None:
                 self._command_reports.add(
                     irreversible.Report(
@@ -473,11 +480,7 @@ class Observation:
                     ),
                     now=now,
                 )
-            if runtime_events.retires_overlays(event):
-                probe_cwd = self._retire(key, event)
-            elif overlay is not None:
-                self._remember(key, overlay)
-                self._mark_finished(key, overlay)
+            probe_cwd = self._settle(key, event, overlay)
             if runtime_events.requires_reconcile(event):
                 # Force the next pass to be a real collection rather than one the
                 # probe may skip: a rewritten transcript is not repaired by
@@ -532,6 +535,19 @@ class Observation:
                     self._bump("git.failed")
         return "accepted"
 
+    def _settle(
+        self, key: SessionKey, event: runtime_events.Event, overlay: runtime_events.Overlay | None
+    ) -> str | None:
+        """Apply one event to the ledger, under `_lock`. Returns `_retire`'s directory."""
+        if runtime_events.retires_overlays(event):
+            return self._retire(key, event)
+        if overlay is not None:
+            self._remember(key, overlay)
+            self._mark_finished(key, overlay)
+        elif runtime_events.closes_wait(event):
+            self._overlays.get(key, {}).pop((runtime_events.OVERLAY_NEEDS_INPUT, None), None)
+        return None
+
     def _retire(self, key: SessionKey, event: runtime_events.Event) -> str | None:
         """`session_ended`, under `_lock`: pop the ledger, take the end mark, claim the probe.
 
@@ -571,6 +587,43 @@ class Observation:
         if key in self._git_inflight:
             self._git_overtaken[key] = event.cwd
         return None
+
+    def _hear(
+        self, key: SessionKey, event: runtime_events.Event, now: float, arrived: float
+    ) -> None:
+        if event.harness != "qwen":
+            return
+        heard = self._heard.get(key)
+        if heard is None and len(self._heard) >= self.config.event_overlay_max_sessions:
+            self._bump("heard.refused")
+            return
+        self._heard[key] = runtime_events.hear(event, heard, now=now, arrived=arrived)
+
+    def _prune_heard(self, keys: set[SessionKey], now: float) -> None:
+        # Kept a while without a row: the first events of a session can come before its file.
+        for key in [
+            k
+            for k, heard in self._heard.items()
+            if k not in keys
+            and k not in self._overlays
+            and now - heard.at >= self.config.event_pending_ttl_sec
+        ]:
+            del self._heard[key]
+
+    def heard(self, harness: str, sid: str) -> runtime_events.Heard | None:
+        """What this run was told about a Qwen Code session, or None if nothing was."""
+        with self._lock:
+            return self._heard.get((harness, sid))
+
+    def close_question(self, harness: str, sid: str, arrival_seq: int) -> None:
+        """Forget a question whose process is gone, unless a newer one has taken its place."""
+        slot: OverlayKey = (runtime_events.OVERLAY_NEEDS_INPUT, None)
+        with self._lock:
+            ledger = self._overlays.get((harness, sid), {})
+            wait = ledger.get(slot)
+            if wait is not None and wait.arrival_seq == arrival_seq:
+                del ledger[slot]
+                self._bump("question.abandoned")
 
     def _remember(self, key: SessionKey, overlay: runtime_events.Overlay) -> None:
         """Record an overlay, bounded by kind rather than by an eviction queue."""
@@ -1327,6 +1380,7 @@ class Observation:
                 del self._git[key]
             for key in [k for k in self._git_restored if k not in keys]:
                 del self._git_restored[key]
+            self._prune_heard(keys, now)
             # NOT the rule above, and the difference is the point. `session_ended`
             # pops this session's overlays, so straight after an end the key is in
             # neither the collected set nor the ledger — exactly the two

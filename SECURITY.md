@@ -80,13 +80,17 @@ The dashboard embeds three subsets of one variable Inter face. Loading the page 
 to a font provider. Four small forwarders ship beside it,
 each wired into a harness's own configuration by the user or by the plugin: `notify_hook.py` POSTs
 a Claude `Notification` payload to the dashboard, `event_hook.py` posts command-hook lifecycle
-events for Claude and Codex, `agy_hook.py` posts Antigravity's hook events, and
+events for Claude, Codex, Gemini, Droid and Qwen Code, `agy_hook.py` posts Antigravity's hook events, and
 `statusline_hook.py` posts Antigravity's status-line state. All four share one transport, so the
 loopback check, the proxy suppression and the redirect refusal have a single implementation.
 They accept only literal IPv4 `127.0.0.1` with a port from 1 through 65535. An omitted
-port defaults to 80; an explicit port zero is refused. One monotonic two-second budget covers connect,
+port defaults to 80; an explicit port zero is refused. One monotonic budget of two seconds (0.25 for Qwen Code) covers connect,
 send, response headers and bounded body reads, so a peer making slow progress cannot extend a
 hook's wait. Transport failures still produce no hook output and exit zero.
+You [add the Qwen Code hooks](docs/how-to/29-qwen-code.md). They run in Qwen Code before each prompt, at each
+question, permission prompt (sending nothing), return to the prompt, stop, session start and end. They send the
+event's name and time, the session id, folder and transcript path, and at a start its tmux socket, pane and
+server number and a declared parent.
 The terminal client (`terminal_client.py`, what a short command such as `--version` and the later
 terminal operations use) is not one of the four and shares no code with them: it connects with
 `http.client` to the literal `127.0.0.1` on an integer port, so it consults no proxy variable and
@@ -163,9 +167,7 @@ The posture rests on two invariants:
    the MCP server and the terminal client refuse to reach anywhere but loopback, ignore proxy environment variables, and
    do not follow redirects. `--host` is the one way that first clause moves, it is an explicit
    argument nothing sets for you, and what it costs is under Known and accepted.
-   Six kinds of outbound request are implemented, and they are named apart rather than counted
-   together because they are not the same
-   exposure. The quota poll carries a vendor token out and quota numbers back, and no session
+   Six kinds of outbound request are implemented. The quota poll carries a vendor token out and quota numbers back, and no session
    content whatever. The pull request and merge request CI read
    starts your own `gh` when you press Check progress and sends GitHub a repository and a pull request number
    or a pushed branch name. For GitLab, `glab` sends the project and merge request number to the host you
@@ -189,7 +191,7 @@ The posture rests on two invariants:
    Nothing else Compass does reaches the network. One further pathway is written down and reaches
    no network on Compass's own account: the hand-off request in Hand-off requests below writes one
    line to a socket on this machine, and what travels afterwards travels on the receiving session's
-   own connection, which is why it is named here rather than counted above.
+   own connection.
 2. Read-only against harness stores. They are opened read-only and never written. The mutating
    endpoints change Compass's own state. These mutate only in memory: `POST /api/notify` updates needs-input state, and
    `POST /api/usage` stores a quota figure a harness published to its own status-line command, and
@@ -204,14 +206,13 @@ The posture rests on two invariants:
    `POST /api/lane`, which records that a dashboard tab has a working notification lane in it: one
    timestamp for the whole board, never written to disk, and a body that names a session is refused
    rather than stripped. Delivery records below is where that refusal is stated. The long
-   poll that delivers an answer, `GET /api/ask/<id>`, drops that question from memory once it has,
-   which is the delivery completing rather than a change a caller asked for. Other endpoints write to disk.
+   poll that delivers an answer, `GET /api/ask/<id>`, drops that question from memory once it has. Other endpoints write to disk.
    `POST /api/dismiss` writes the sessions you marked handled,
    `POST /api/annotate` writes a local group label, the goal you typed or explicitly adopted and the expected outcome lines you typed against a session, including a line you added from a later direction you gave and the settlement of those directions, and
    `POST /api/reading` writes a model's reading of that session back into the same annotation
    entry. A press that produces nothing still writes, because the reason and the spend count are
    recorded too. These three routes write Compass's own state under `~/.compass` and never a harness
-   store, so the read-only rule above stands unchanged. What the first holds and how to clear it is
+   store. What the first holds and how to clear it is
    in Dismissals; the other two share one file,
    `compass-annotations.json`, bounded by a session count and a revision count rather than by age,
    and by a 16 MiB read limit that every write trims to, dropping the least recently written
@@ -384,8 +385,7 @@ The posture rests on two invariants:
    One forwarder writes too: `statusline_hook.py`'s deduplication memo under
    the same directory, which holds a normalized state name and a timestamp and nothing about the
    session's content.
-   Two `POST`s store nothing of their own and are named here for what they return rather than for
-   the count above: `POST /api/direction` hands back the whole text of one later direction you
+   Two `POST`s store nothing of their own: `POST /api/direction` hands back the whole text of one later direction you
    gave, which the page asks for on its own, with no press, for every open direction (up to 64)
    when it draws the question that quotes them, so you read the words before you choose what to do
    with them, and `POST /api/correction` hands back Steer
@@ -434,17 +434,15 @@ The posture rests on two invariants:
    projection, with no observation history or unused row fields. It removes server-only message
    words and has the same loopback, same-origin and document-navigation guards as `/api/session`.
    It reads one published snapshot, makes no model call and never requests a usage fetch.
-   One `GET` reads wider than the rest, and is named here for that reason rather than for the
-   count above. `GET /api/annotations` serves the prose you composed, for every session you have
-   annotated, including sessions no longer on the board. That is a wider scope than `/api/data`
-   ever had, which serves only what is live. It also serves what unasked checks raised against
-   those words, read from the departure store in the same pass, so Goal history can show a raise
-   on a session the board no longer carries. Each raised row adds eleven fields, and they are
-   named here rather than summarised as one sentence: the harness and session id, when the check
+   One `GET` reads wider than `/api/data`, which serves only what is live:
+   `GET /api/annotations` serves the prose you composed, for every session you have
+   annotated, including sessions no longer on the board. It also serves what unasked checks raised against
+   those words, read from the departure store, so Goal history can show a raise
+   on a session off the board. Each raised row adds eleven fields: the harness and session id, when the check
    ran, the constraint it concerned, the clause QUOTED FROM YOUR WORDS, the model's own sentence
    about it, the evidence labels it cited, the annotation revision and the moment it read, the
    producer's own account of what it read, and one sentence this build derives about what a later
-   check found. Two of those are prose about a departed session and one of them is yours.
+   check found.
    It is same-origin only, refuses a cross-site
    navigation, answers 503 under `--no-annotations`, and reads the annotation store and the
    departure store rather than session history. Discarding a session's annotation withdraws from
@@ -573,6 +571,7 @@ longer resolves.
 | The bounded HTTPS transport | `https_transport` carries the vendor quota poll, the daily release lookup and the Reach nudge. It refuses a URL that is not HTTPS before resolving anything and holds DNS, connect, headers and every body read to one deadline. All three callers open it through `reach`'s opener, which reads no proxy setting from the environment or the system and follows no redirect. The quota poll also refuses any URL but the two endpoints named in [Usage quota reads](docs/security/outbound-lookups.md#usage-quota-reads-the-quota-fetcher). | `--no-usage` for the vendor quota poll; `--no-update-check` or switch off Look for new versions once a day in Settings for the daily release lookup; `--no-reach` for the Reach nudge | `test_quota.VendorTransportTest.test_a_redirect_is_refused_without_a_second_request`; `test_quota.VendorTransportTest.test_ambient_proxies_are_never_consulted`; `test_quota.VendorTransportTest.test_a_non_https_endpoint_is_refused_before_any_connection`; `test_quota.VendorTransportTest.test_a_dripping_response_ends_at_the_deadline_and_clears_the_inflight_mark`; `test_update_check.ExchangeDeadlineTest.test_continuously_dripping_headers_and_body_cannot_extend_the_exchange`; `test_reach.ReachDeadlineTest.test_a_webhook_dripping_headers_is_abandoned_within_the_exchange_deadline`; `test_reach.ReachHTTPSSettingTest` |
 | The terminal client's dashboard launch | `terminal_client` starts this installation's launcher with `--daemon` and the selected port when an operation that can spend finds no dashboard. A read starts nothing. No switches from an earlier dashboard are carried over. Nothing leaves the machine from the launch itself. | A read-only operation, an existing dashboard, or not invoking the operation | `test_terminal_client.MissingDashboardTest.test_a_read_with_no_dashboard_says_so_once_and_names_the_start_command`; `test_terminal_client.MissingDashboardTest.test_the_start_command_runs_the_launcher_with_daemon_on_the_port`; `test_terminal_client.MissingDashboardTest.test_a_spend_against_another_version_sends_nothing_and_refuses` |
 | The terminal Live monitor holder | `terminal_monitor` starts one detached copy of this installation to hold the session's lease. On POSIX it uses fixed `/bin/ps` queries for the parent id, start time and executable of the session's harness and its ancestors. The holder sends lease requests only to the loopback dashboard; the Live monitor check above owns model traffic. | Not starting `--monitor`, `--monitor --off`, the session's harness exiting, lease end, dashboard restart, or the failure and idle bounds in [the Live monitor](docs/security/readings.md#the-live-monitor) | `test_terminal_monitor.SpawnTest.test_a_person_s_source_and_frozen_holders_detach_without_inherited_pipes`; `test_terminal_monitor.AncestorTest.test_a_person_s_nearest_claude_ancestor_is_bound_to_its_start_time`; `test_terminal_monitor_process.ProcessTest.test_two_people_starting_at_once_share_one_sidecar_and_off_preserves_the_browser`; `test_terminal_monitor_process.ProcessTest.test_a_person_s_hard_killed_harness_leaves_no_detached_holder` |
+| The Qwen Code process check | While a Qwen Code hook has reported an open question, each collection by the dashboard checks that the session's process exists and runs `/bin/ps` for its parent id, start time and executable. Nothing leaves the machine. | Not adding the hooks, removing them, or `--no-events` | `test_qwen_hooks.QwenAbandonedQuestionTest.test_an_open_question_is_the_only_one_that_costs_a_process_lookup` |
 | A press for a reading that reads a pull request's CI checks | Your own `gh`, started as a supervised child on a press only, to read one pull request your goal or the session's own records name. GitHub is sent the repository and the pull request number, or, where a pushed branch bound it, the repository and that branch's name, under your own login. For a merge request your goal names by URL, your own `glab` reads it the same way, and the host is sent the project and the merge request number under the login `glab` stored for that host; the checks that come back go to the reading model with the rest of the entries. [Pull request CI reads](docs/security/readings.md#pull-request-ci-reads) owns the bounds. | `--no-ci-read`, switching off Read pull request status in Settings, and the refusals every press meets first (`--no-observer-model`, Pause all AI use, the rolling cap) | `test_ci_read.NoCommandRunsWithoutAPressABindingAndTheSwitchOn.test_no_binding_no_launch`, `test_ci_read.NoCommandRunsWithoutAPressABindingAndTheSwitchOn.test_the_flag_no_launch_and_the_page_cannot_lift_it`, `test_ci_read.NoCommandRunsWithoutAPressABindingAndTheSwitchOn.test_the_page_setting_off_no_launch` and `test_ci_read.NoCommandRunsWithoutAPressABindingAndTheSwitchOn.test_no_observer_model_no_launch` patch the process starters to raise, as do `test_ci_read_gitlab.TheLaunchKeepsEverySafeguard.test_a_host_glab_does_not_name_launches_nothing` and `test_ci_read_gitlab.APressOnAnUnconfiguredHostStartsNothing.test_a_goal_url_on_a_host_not_in_glabs_configuration_launches_nothing` for a goal URL on a host glab does not name |
 | The git probe, and the committed-file read of a project's check scripts | One `git` command per session end, repeated each minute for a listed row, and four read-only ones (`rev-parse`, `rev-list`, `ls-tree`, `cat-file`) against the commit a session began on, in a repository you chose; and two more fixed `git` commands (`rev-parse HEAD` and `config --get remote.origin.url`), plus `merge-base --is-ancestor` for a merged pull request, inside an admitted progress check that reads a pull request's checks and, at collection and in the Live monitor's estimate, only when a recorded `gh pr checks` or `gh run view --exit-status` poll needs binding, in the session folder and in a directory such a poll ran in. Nothing leaves the machine from any of them, though GitHub is later sent the repository the last one names. | `--no-git` | `test_observation.GitProbeDispatchTest.test_no_git_stops_the_probe_running_at_all`; `test_project_script_checks.ADeclaredScriptReadsAsACheck.test_no_git_stops_the_read_so_the_script_is_a_command_again` and `test_ci_read.ThePressTimeIdentityReadsTheFolder.test_no_git_launches_nothing` and `test_command_tiers.ACiPollReadsTheSessionFoldersRepository.test_no_git_launches_nothing_for_a_session_holding_a_poll` |
 | The native long-source Git identity probes | `reading_source_collect` supplies the subprocess runner to the existing `ci_read.probe_session` / `git_status.identity` owner: fixed `rev-parse --verify --quiet HEAD` and `config --get remote.origin.url`, with hooks/fsmonitor disabled and optional locks off, in at most four admitted native directories. Each keeps the configured Git timeout (10 seconds by default); the full pair must fit remaining preparation time, with live checkpoints before and after each call. Elapsed work and retained inputs share the source account; Git I/O is not counted as native transcript bytes. Nothing leaves the machine from these probes. | `--no-git`, source cancellation/currentness and preparation/graph limits. Network CI acquisition remains separately governed by `--no-ci-read`. | `test_launch_and_send_pins.TheNativeLongGitIdentityTest.test_native_ci_probe_uses_only_fixed_git_identity_argv`; `test_reading_source_ci.FrozenCiBindingTest.test_current_probe_caps_disabled_missing_identity_and_default_are_explicit`; `test_reading_source_ci.FrozenCiBindingTest.test_current_probe_requires_remaining_timeout_and_checks_cancel_between_git_calls`; `test_reading_source_ci.FrozenCiBindingTest.test_current_input_graph_and_elapsed_probe_work_remain_in_original_allowance` |
@@ -616,7 +615,7 @@ binds this compatibility behavior. Pause all AI use and `--no-observer-model` st
 | Put in composer in the Compass plugin for Paseo | When you press, the plugin registers the correction with the board as Copy does, and only after the board confirms it adds the correction to the chosen agent's composer draft on this device. Only you can send it. For Codex the registration starts the same message hold as Copy. | Leave the draft out by skipping the press. You can edit or discard it after insertion. | The [Paseo measurements](docs/design-paseo-plugin.md#what-the-spikes-measured) cover insertion without sending. The board's tests do not exercise the host composer. |
 | Keystrokes into a terminal | None. The optional terminal is read-only, and `control` and `input` always refuse. | The terminal's own two flags, which leave it off | `test_interaction_prototype.InteractionPrototypeHTTPTest.test_stale_unregistered_spoofed_and_keyboard_paths_are_refused` |
 | The answer to an ask | The option you chose, returned to the session that asked, which wrote the options. This and a goal check are the only paths by which what you do in Compass reaches a running session. | `--no-ask` | `test_http_api.AskEndpointTest.test_the_rollback_switch_answers_503_on_all_four_routes`; an answer outside the asker's options is refused: `test_asks.AskRegistryTest.test_answer_refuses_an_out_of_range_index` |
-| The hand-off request | Not built. [Hand-off requests](docs/security/reaching-sessions.md#hand-off-requests-one-verb-into-a-session) states the one shape it may take. | Not applicable | None for the verb itself, because no code sends it. `test_launch_and_send_pins.ThePostRoutesAreTheListedOnesTest` pins the exact set of POST routes, so adding one fails a test and sends its author here. The journey test above adds a check for a Unix-domain socket connection, the path a hand-off would take, on the routes it calls only. |
+| The hand-off request | Not built. [Hand-off requests](docs/security/reaching-sessions.md#hand-off-requests-one-verb-into-a-session) states the one shape it may take. | Not applicable | None for the verb itself, because no code sends it. `test_launch_and_send_pins.ThePostRoutesAreTheListedOnesTest` pins the exact set of POST routes. The journey test above adds a check for a Unix-domain socket connection, the path a hand-off would take, on the routes it calls only. |
 
 The same output disclosure applies when an agent runs `--project --session codex:SESSION_ID`
 as a shell tool call. The brief becomes part of the invoking session's context and can reach

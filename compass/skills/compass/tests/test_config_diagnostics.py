@@ -914,6 +914,28 @@ class StoreRootsTest(unittest.TestCase):
         self.assertEqual(["/home/u/.pi/agent/sessions"], roots["pi.sessions"])
         self.assertEqual(["/home/u/.omp/agent/sessions"], roots["omp.sessions"])
 
+    def test_qwen_sessions_are_read_from_both_folders_qwen_can_be_told_to_use(self) -> None:
+        own = "/home/u/.qwen/projects"
+        for env, expected in (
+            ({}, [own]),
+            ({"QWEN_HOME": "/opt/q"}, ["/opt/q/projects"]),
+            ({"QWEN_HOME": "~/q"}, ["/home/u/q/projects"]),
+            ({"QWEN_RUNTIME_DIR": "/run/q"}, ["/run/q/projects", own]),
+            (
+                {"QWEN_HOME": "/opt/q", "QWEN_RUNTIME_DIR": "~"},
+                ["/home/u/projects", "/opt/q/projects"],
+            ),
+            # Qwen reads these from the folder it was started in, which Compass is not told.
+            ({"QWEN_HOME": "q", "QWEN_RUNTIME_DIR": "../run"}, [own]),
+            ({"QWEN_HOME": " ", "QWEN_RUNTIME_DIR": "~someone/q"}, [own]),
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(
+                    expected, self.resolve("linux", env, self.POSIX_HOME)["qwen.projects"]
+                )
+        windows = self.resolve("win32", {"QWEN_HOME": "~\\q"}, self.WIN_HOME)
+        self.assertEqual([self.WIN_HOME + r"\q\projects"], windows["qwen.projects"])
+
     def test_pi_session_environment_override_is_authoritative(self) -> None:
         # A user may relocate sessions independently of Pi's configuration;
         # searching the configured or default directory as well risks stale

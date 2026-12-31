@@ -287,6 +287,7 @@ class TheSwitchIsTheWholeGateTest(unittest.TestCase):
             "droid",
             "kilo",
             "kimi",
+            "qwen",
             "pi",
             "antigravity",
         )

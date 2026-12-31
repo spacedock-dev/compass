@@ -462,6 +462,10 @@ describe('Work map coverage fields', () => {
     expect(capped(200, ['kimi']).unreadSessionStores).toEqual(['kimi']);
   });
 
+  it('keeps Qwen Code among the session stores it says went unread', () => {
+    expect(capped(200, ['qwen']).unreadSessionStores).toEqual(['qwen']);
+  });
+
   it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null])(
     'omits a malformed cap (%j) and refuses unknown session store tokens',
     (itemCap) => {

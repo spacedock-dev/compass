@@ -386,6 +386,7 @@ OTHER_STARTERS = {
     ("compass_runtime/model_runners.py", "CheckedRunner.__call__"),
     ("compass_runtime/notifications.py", "notify_mac"),
     ("compass_runtime/plan/tracker_cli.py", "TrackerCLI._capture"),
+    ("compass_runtime/process_facts.py", "process_identity"),
     ("compass_runtime/project_context.py", "_run_project_workflow_discovery"),
     ("compass_runtime/quota.py", "_keychain_secret"),
     ("compass_runtime/reading_ci_acquire.py", "_Read.invoke"),
@@ -394,7 +395,6 @@ OTHER_STARTERS = {
     ("compass_runtime/supervise.py", "_spawn"),
     ("compass_runtime/supervise.py", "run"),
     ("compass_runtime/terminal_client.py", "start_daemon"),
-    ("compass_runtime/terminal_monitor.py", "process_identity"),
     ("compass_runtime/terminal_monitor.py", "spawn"),
 }
 # A model starter reached only through another name. Holding one of these from before `main`

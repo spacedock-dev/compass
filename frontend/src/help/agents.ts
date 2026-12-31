@@ -12,4 +12,5 @@ export const SUPPORTED_AGENTS = {
   opencode: 'OpenCode',
   pi: 'Pi',
   omp: 'OMP',
+  qwen: 'Qwen Code',
 } as const;

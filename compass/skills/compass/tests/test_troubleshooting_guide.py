@@ -30,6 +30,7 @@ LABELS = {
     "copilot": "Copilot",
     "kilo": "Kilo Code",
     "kimi": "Kimi Code",
+    "qwen": "Qwen Code",
 }
 GUIDE_URL = "https://github.com/spacedock-dev/compass/blob/main/docs/how-to/26-troubleshooting.md"
 

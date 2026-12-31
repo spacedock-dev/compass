@@ -173,16 +173,16 @@ storage and leaves the check setting as it was.
 
 ## Interpretation notes (share with the user if asked)
 
-- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi, OMP, Kilo Code and Kimi Code can
+- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi, OMP, Kilo Code, Kimi Code and Qwen Code can
   report waits within their stated coverage. Needs you names missing coverage and collector errors rather than turning them into
   zero. A question registered through `ask_operator` is separate and can belong to any harness.
 - **Age** on a task is creation to now, or creation to last update when complete. Claude task files
   expose timestamps; Codex plan steps do not, so Codex task rows show no borrowed age.
 - **Output rate** is output tokens over the last ten minutes, not billed input or cache tokens.
-  Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, Goose, and Kimi Code expose usable generation totals (Kimi's leaves out
+  Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, Goose, Kimi Code, and Qwen Code expose usable generation totals (Kimi's leaves out
   its helpers). Missing harnesses make aggregates a floor, never a measured zero.
 - **Model and consumption** come only from records a harness writes. Claude, Codex, Pi, OMP,
-  Antigravity, Copilot, Cursor, Kilo Code, and Kimi Code can report a model. Copilot alone provides per-session AI Units;
+  Antigravity, Copilot, Cursor, Kilo Code, Kimi Code, and Qwen Code can report a model. Copilot alone provides per-session AI Units;
   those units are not converted to dollars or summed across harnesses.
 - **Headless** comes from a session's own records. Claude Code reports `headless: true` for
   `entrypoint: sdk-cli`, `false` for `entrypoint: cli`, and `null` when no measured entrypoint was
@@ -298,4 +298,4 @@ Delete daemon logs, observation history, recorded session ends, launcher parent 
 
 ### COMPASS_PARENT_SESSION in full
 
-Launcher declaration on a child: `HARNESS:SESSION_ID`. Only `event_hook.py` reads it, on SessionStart. Known hook harness tokens are `claude`, `codex`, `gemini` and `droid`; Claude accepts its eight-character published key or a full UUID, the others a full UUID. Malformed values are dropped. It links only to a row on this board; no process or transcript is discovered from it. A resume without the variable preserves this run's earlier declaration. Received declarations survive restarts in bounded private storage; absent claims expire after the activity window without an event. Unavailable storage is diagnosed and new claims may last only in memory. `--no-events` neither loads nor saves them; `--forget` removes them. Events never received cannot be recovered.
+Launcher declaration on a child: `HARNESS:SESSION_ID`. Only `event_hook.py` reads it, on SessionStart. Known hook harness tokens are `claude`, `codex`, `gemini`, `droid` and `qwen`; Claude accepts its eight-character published key or a full UUID, the others a full UUID. Malformed values are dropped. It links only to a row on this board; no process or transcript is discovered from it. A resume without the variable preserves this run's earlier declaration. Received declarations survive restarts in bounded private storage; absent claims expire after the activity window without an event. Unavailable storage is diagnosed and new claims may last only in memory. `--no-events` neither loads nor saves them; `--forget` removes them. Events never received cannot be recovered.

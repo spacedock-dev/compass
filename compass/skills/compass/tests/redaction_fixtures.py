@@ -12,7 +12,14 @@ from unittest import mock
 from compass_runtime import sessions
 from compass_runtime.collectors import antigravity, cursor, opencode
 
-from . import fixtures, kilo_fixture, kimi_records, test_copilot, test_gemini_antigravity
+from . import (
+    fixtures,
+    kilo_fixture,
+    kimi_records,
+    qwen_records,
+    test_copilot,
+    test_gemini_antigravity,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,7 +36,7 @@ INPUT = "inspect " + SLOT
 OUTPUT = "result " + SLOT
 TASK = "task " + SLOT
 TOOL = "tool " + SLOT
-TRANSCRIPTS = ("claude", "codex", "pi", "omp", "gemini", "copilot", "droid", "kimi")
+TRANSCRIPTS = ("claude", "codex", "pi", "omp", "gemini", "copilot", "droid", "kimi", "qwen")
 CHILD_ID = "12345678-1234-4567-abcd-123456789abc"
 
 
@@ -120,6 +127,27 @@ def _cursor(root: Path, sid: str, cwd: str, when: float) -> None:
                 meta["subagentInfo"] = {"rootParentAgentId": sid, "typeName": CHILD}
             db.execute("UPDATE meta SET value=?", (json.dumps(meta).encode().hex(),))
             db.commit()
+
+
+def _qwen(root: Path, sid: str, cwd: str, when: float) -> None:
+    call = qwen_records.answered("b", "a", when, 10)
+    call["model"] = MODEL
+    call["message"]["parts"].append(
+        {"functionCall": {"name": TOOL, "args": {"path": f"qwen input {SLOT}"}}}
+    )
+    result = qwen_records.tool_done("c", "b", when)
+    result["message"]["parts"][0]["functionResponse"].update(
+        name=TOOL, response={"output": f"qwen output {SLOT}"}
+    )
+    entries = [
+        qwen_records.said("a", None, when, TITLE),
+        call,
+        result,
+        qwen_records.said("d", "c", when, PROMPT),
+    ]
+    for entry in entries:
+        entry["cwd"] = cwd
+    qwen_records.store(root, sid, entries, when, helper=CHILD, model=MODEL)
 
 
 def _database(key: str, root: Path, sid: str, cwd: str, when: float) -> None:
@@ -411,6 +439,8 @@ def stores(home: Path, when: float) -> dict[str, str]:
                 ),
                 encoding="utf-8",
             )
+        if key == "qwen":
+            _qwen(root, sid, cwd, when)
         _database(key, root, sid, cwd, when)
         for path in root.rglob("*"):
             if path.is_file():

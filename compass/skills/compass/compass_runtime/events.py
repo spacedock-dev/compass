@@ -40,7 +40,7 @@ it has no knowledge of.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from compass_runtime import irreversible, records
@@ -69,6 +69,9 @@ EVENT_NAMES: Final = frozenset(
         "turn_stopped",
         "input_requested",
         "input_resolved",
+        # A question went away without an answer. Unlike `input_resolved` it says nothing about
+        # work, so it makes no overlay (`closes_wait`).
+        "input_closed",
         "subagent_started",
         "subagent_stopped",
         "tasks_changed",
@@ -228,6 +231,22 @@ class Event:
     pattern_id: str | None = None
     tool_name: str | None = None
     declared_parent: dict[str, str] | None = None
+    # The sender's own time for the event, or None where `timestamp` is really the arrival. Only
+    # two of these can be compared.
+    fired_at: float | None = None
+
+
+@dataclass(frozen=True)
+class Heard:
+    """What this run remembers of the events one Qwen Code session has sent."""
+
+    at: float
+    fired_at: float | None = None
+    # When the last prompt this run was told about was sent.
+    prompted_at: float = 0.0
+    # The newest event of each kind `_OVERTAKEN_BY` compares with: its own time, and when it
+    # arrived on this process's monotonic clock.
+    newest: Mapping[str, tuple[float, float]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -290,6 +309,14 @@ def _text(payload: Mapping[str, Any], key: str, *, limit: int) -> str | None:
     return value
 
 
+def _own_time(raw: str | None, *, config: RuntimeConfig, now: float) -> float | None:
+    """The sender's stamp when it is a time and a plausible one, with no fallback."""
+    stamp = None if raw is None else records.iso_epoch(raw)
+    if stamp is None or runtime_sessions.age(config, now, stamp) is None:
+        return None
+    return stamp
+
+
 def _parse_timestamp(raw: str | None, *, config: RuntimeConfig, now: float) -> float:
     """ISO-8601 to epoch seconds, falling back to arrival time.
 
@@ -304,14 +331,8 @@ def _parse_timestamp(raw: str | None, *, config: RuntimeConfig, now: float) -> f
     routing it through the shared helper is what keeps the four ISO readers from
     drifting apart again, which is how two of them came to disagree.
     """
-    if raw is None:
-        return now
-    stamp = records.iso_epoch(raw)
-    if stamp is None:
-        return now
-    if runtime_sessions.age(config, now, stamp) is None:
-        return now
-    return stamp
+    stamp = _own_time(raw, config=config, now=now)
+    return now if stamp is None else stamp
 
 
 def _claude_sid(session_id: str) -> str | None:
@@ -403,6 +424,8 @@ IDENTITY_NORMALIZERS: Final[dict[str, Any]] = {
     "pi": _grouped_uuid_sid,
     "omp": _grouped_uuid_sid,
     "droid": _whole_uuid_sid,
+    # Qwen Code 0.35.1: the hook's id equalled the transcript's filename in every captured run.
+    "qwen": _grouped_uuid_sid,
 }
 
 
@@ -529,6 +552,7 @@ def parse(
         tmux_socket=_text(payload, "tmux_socket", limit=MAX_TERMINAL_ID_LEN),
         tmux_pane=_text(payload, "tmux_pane", limit=MAX_TERMINAL_ID_LEN),
         tmux_server=_text(payload, "tmux_server", limit=MAX_TERMINAL_ID_LEN),
+        fired_at=_own_time(raw_stamp, config=config, now=now),
     )
 
 
@@ -674,6 +698,79 @@ def reopens_session(event: Event) -> bool:
     ended for the rest of the run.
     """
     return event.event == "session_started"
+
+
+# Qwen starts a notification's hook and does not wait for it, so two can arrive swapped. Captured
+# pairs fired 57 to 70 ms apart. Past this many seconds the clock was more likely set back, and
+# ignoring a question is the worse mistake.
+SWAPPED_WITHIN_SEC: Final = 10.0
+# Hooks held up by a pause of the board arrive together. An older time on an event that arrives
+# later than this after the newer one means the clock was set back. Chosen, not measured.
+ARRIVED_TOGETHER_WITHIN_SEC: Final = 2.0
+# What makes an answer, a prompt or a stop late. `input_closed` is not here, because
+# `idle_prompt` fires after `Stop` and a stop arriving after it still finished the turn. Neither are
+# a session's start and end: only a start carries the terminal and lifts a stored end.
+_OVERTAKEN_BY: Final[Mapping[str, tuple[str, ...]]] = {
+    "input_resolved": ("input_requested", "turn_stopped", "session_ended"),
+    "turn_started": ("input_requested", "turn_stopped", "session_ended"),
+    "turn_stopped": ("turn_started", "input_requested", "session_ended"),
+}
+_COMPARED: Final = frozenset(kind for kinds in _OVERTAKEN_BY.values() for kind in kinds)
+
+
+def closes_wait(event: Event) -> bool:
+    """Whether an open question is over although this event says nothing about work.
+
+    Qwen Code reports a dismissed question only by being back at its prompt, and one left by a
+    process that died only by the session opening again.
+    """
+    return event.harness == "qwen" and event.event in {"input_closed", "session_started"}
+
+
+def _fired_before(fired: float, newer: float | None) -> bool:
+    return newer is not None and 0 < newer - fired <= SWAPPED_WITHIN_SEC
+
+
+def _overtaken(fired: float, arrived: float, newest: tuple[float, float] | None) -> bool:
+    return (
+        newest is not None
+        and _fired_before(fired, newest[0])
+        and arrived - newest[1] <= ARRIVED_TOGETHER_WITHIN_SEC
+    )
+
+
+def arrived_late(event: Event, heard: Heard | None, *, arrived: float) -> bool:
+    """Whether an event fired before one already applied that it would wrongly undo.
+
+    Only Qwen Code's events are remembered, so another tool's have no `heard` and are never late.
+    `arrived` is monotonic: the wall clock goes back with Qwen's own.
+    """
+    fired = event.fired_at
+    if heard is None or fired is None:
+        return False
+    if event.event in {"input_requested", "input_closed"}:
+        return _fired_before(fired, heard.fired_at)
+    return any(
+        _overtaken(fired, arrived, heard.newest.get(kind))
+        for kind in _OVERTAKEN_BY.get(event.event, ())
+    )
+
+
+def hear(event: Event, heard: Heard | None, *, now: float, arrived: float) -> Heard:
+    """The memory after applying `event`. Its newest times follow a clock that was set back."""
+    heard = heard or Heard(now)
+    fired = event.fired_at
+    newest = dict(heard.newest)
+    if (
+        fired is not None
+        and event.event in _COMPARED
+        and not _overtaken(fired, arrived, newest.get(event.event))
+    ):
+        newest[event.event] = (fired, arrived)
+    if fired is not None and _fired_before(fired, heard.fired_at):
+        fired = heard.fired_at
+    prompted = event.timestamp if event.event == "turn_started" else heard.prompted_at
+    return Heard(now, fired, prompted, newest)
 
 
 def requires_reconcile(event: Event) -> bool:

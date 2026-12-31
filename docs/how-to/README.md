@@ -2,12 +2,11 @@
 
 Guides, most needed first. Each is one task your agent can follow.
 
-The plugin install gets you the dashboard. For Claude Code it adds the ask-lane MCP server
-and ten lifecycle events. It cannot write the rest: Claude Code's
+The plugin install cannot write everything: Claude Code's
 `Notification` hook, Codex's hook approval and MCP registration, Antigravity's status line, a
 relocated store.
 
-Every command in guides 1 to 16, 19 to 26 and 28 was run before it was written down, except
+Every command in guides 1 to 16, 19 to 26, 28 and 29 was run before it was written down, except
 guide 24's port commands. Where something could not be run, the guide says so.
 Each setup guide ends with Check it worked, and says so where it was not run.
 
@@ -67,5 +66,9 @@ No alert? [No notifications](26-troubleshooting.md#no-notifications).
 ## 9. Goal checks
 
 28. [Have an agent check its work](28-goal-check.md)
+
+## 10. Qwen Code
+
+29. [Report Qwen Code questions](29-qwen-code.md)
 
 Everything else: the README's [map](../../README.md#where-to-read-next).

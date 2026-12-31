@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from .events import Overlay
+    from .events import Heard, Overlay
     from .git_status import GitStatus
 
 
@@ -76,7 +76,14 @@ class OverlaySource(Protocol):
     `ended_at` outlives it for the stronger version of that reason: the event
     that sets it is the event that pops the ledger, so it could never have lived
     there at all.
+
+    `heard` and `close_question` answer for Qwen Code alone: whether its hooks have reached this
+    run, and a question whose process a collection found gone.
     """
+
+    def heard(self, harness: str, sid: str) -> Heard | None: ...
+
+    def close_question(self, harness: str, sid: str, arrival_seq: int) -> None: ...
 
     def overlays_for(self, harness: str, sid: str) -> list[Overlay]: ...
 

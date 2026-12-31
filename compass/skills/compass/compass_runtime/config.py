@@ -97,6 +97,8 @@ STORE_ENV_VARS = (
     "PI_CODING_AGENT_SESSION_DIR",
     "KILO_DB",
     "KIMI_CODE_HOME",
+    "QWEN_HOME",
+    "QWEN_RUNTIME_DIR",
 )
 COMPASS_HOME_ENV = "COMPASS_HOME"
 
@@ -838,6 +840,14 @@ def resolve_store_roots(
     kilo_db = env_dir("KILO_DB")
     kilo_db = None if kilo_db in (None, ":memory:") else join(kilo_data, kilo_db)
 
+    def qwen_projects(folder: str | None) -> str | None:
+        """None for a relative folder: Qwen reads one from wherever it was started."""
+        if folder is None:
+            return None
+        if folder == "~" or folder.startswith(("~/", "~\\") if windows else "~/"):
+            folder = join(home, folder[2:])
+        return join(folder, "projects") if is_absolute(folder) else None
+
     return {
         "claude.projects": ordered(join(claude_home, "projects")),
         "claude.tasks": ordered(join(claude_home, "tasks")),
@@ -852,6 +862,11 @@ def resolve_store_roots(
         # Only `sessions`: Kimi's credentials and config sit beside it.
         "kimi.sessions": ordered(
             join(env_dir("KIMI_CODE_HOME") or under_home(".kimi-code"), "sessions")
+        ),
+        # Only `projects`: Qwen's credentials and settings sit beside it.
+        "qwen.projects": ordered(
+            qwen_projects(env_dir("QWEN_RUNTIME_DIR")),
+            qwen_projects(env_dir("QWEN_HOME")) or under_home(".qwen", "projects"),
         ),
         "gemini.tmp": ordered(join(gemini_home, "tmp")),
         "antigravity.root": ordered(antigravity_home),

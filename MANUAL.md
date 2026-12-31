@@ -59,8 +59,7 @@ The [session state reference](compass/skills/compass/reference/dashboard.md#sess
 owns which records qualify and which boundaries retire them.
 
 This file is the command reference. [The how-to guides](docs/how-to/README.md) own harness configuration
-and setup procedures. The [installed skill](compass/skills/compass/SKILL.md) remains self-contained
-for agents that do not have the repository.
+and setup procedures.
 
 ## Options
 
@@ -324,6 +323,7 @@ owned by the installed harness, as explained in [Security](SECURITY.md#observer-
 | `XDG_DATA_HOME` | Base for OpenCode, Kilo Code and Goose data. Defaults to `.local/share` under your home directory. |
 | `KILO_DB` | Kilo Code database, read with the default. Relative paths start in Kilo's data folder. |
 | `KIMI_CODE_HOME` | Kimi Code root; only `sessions` below it is read. |
+| `QWEN_HOME`, `QWEN_RUNTIME_DIR` | Qwen Code roots; only `projects` below each is read. |
 | `LOCALAPPDATA`, `APPDATA` | Extra Windows candidates for OpenCode and Goose ([platform contract](COMPATIBILITY.md)). |
 
 The OpenCode plugin and the Pi and OMP extensions read `COMPASS_PORT`. The dashboard does not.

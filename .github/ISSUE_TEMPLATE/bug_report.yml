@@ -20,6 +20,7 @@ body:
         - Factory Droid
         - Kilo Code
         - Kimi Code
+        - Qwen Code
         - Dashboard itself (UI/server, no specific harness)
     validations:
       required: true

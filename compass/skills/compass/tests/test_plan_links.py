@@ -6646,6 +6646,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("goose.db", "", "sessions.db"),
             ("kilo.db", "", "kilo.db"),
             ("kimi.sessions", "workspace/work", "state.json"),
+            ("qwen.projects", "project/chats", "work.jsonl"),
             ("opencode.data", "", "opencode.db"),
             ("pi.sessions", "project", "work.jsonl"),
             ("omp.sessions", "project", "work.jsonl"),
@@ -6917,6 +6918,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("kilo", "kilo.db", "kilo.db", "kilo.db", False),
             ("kilo", "kilo.db", "kilo.db", "kilo.db", True),
             ("kimi", "kimi.sessions", "wd/work/state.json", "wd/work/state.json", False),
+            ("qwen", "qwen.projects", "p/chats/work.jsonl", "p/chats/work.jsonl", False),
             ("opencode", "opencode.data", "opencode.db", "opencode.db", False),
             ("pi", "pi.sessions", "work.jsonl", "work.jsonl", False),
             ("omp", "omp.sessions", "project/work.jsonl", "project/work.jsonl", False),
@@ -6925,9 +6927,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 root = self.root / f"{store}-{replace_kind}"
                 leaf = root / relative
                 leaf.parent.mkdir(parents=True)
-                leaf.write_text(
-                    json.dumps({"type": "session", "id": "work", "cwd": str(self.repo)}) + "\n"
-                )
+                header = {"type": "session", "id": "work", "cwd": str(self.repo)}
+                if harness == "qwen":
+                    header = {**header, "uuid": "a", "sessionId": "work"}
+                leaf.write_text(json.dumps(header) + "\n")
                 named = leaf if harness in ("goose", "kilo") else root
                 app, _ = self.store_plan_application(store, named)
                 spec = next(spec for spec in app.harnesses if spec.key == harness)
@@ -7622,6 +7625,12 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("goose", "goose.db", "sessions.db", None),
             ("kilo", "kilo.db", "kilo.db", None),
             ("kimi", "kimi.sessions", "wd/work/state.json", {"cwd": str(self.repo)}),
+            (
+                "qwen",
+                "qwen.projects",
+                "p/chats/work.jsonl",
+                {"uuid": "a", "sessionId": "work", "type": "user", "cwd": str(self.repo)},
+            ),
             ("opencode", "opencode.data", "opencode.db", None),
             (
                 "pi",

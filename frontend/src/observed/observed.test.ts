@@ -452,6 +452,21 @@ describe('a turn stop is the hook’s, or the transcript’s named as the transc
     expect(scanned('goose', [])).toEqual([true, 'unobservable']);
   });
 
+  it('says a Qwen Code hook is what is missing, not that no event can reach the row', () => {
+    const landed = (over: Record<string, unknown>) =>
+      observe(board([{ harness: 'qwen', sid: 's', project: 'p', state: 'idle', ...over }]))
+        .sessions[0]?.landing;
+    expect(landed({ acquisition: 'scan-only' })?.endText).toBe(
+      'No Qwen Code hook has reached Compass for this session, so no stop or end can be observed',
+    );
+    expect(landed({ acquisition: null })?.endKind).toBe('idle-unknown');
+    expect(landed({ acquisition: 'event', finished_at: 9 })?.endText).toBe(
+      'A turn stop was observed; no session end was',
+    );
+    // Its file records no turn end, so a value there is not one.
+    expect(sessionStop({ harness: 'qwen', turn_end_at: 9 })).toBeNull();
+  });
+
   it('does not offer a reading at a Kimi turn stop', () => {
     expect(readHint({ harness: 'kimi', state: 'idle', turn_end_at: 9 })).toBe('');
   });

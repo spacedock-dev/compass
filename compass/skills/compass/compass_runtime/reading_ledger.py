@@ -878,9 +878,9 @@ def end_kind(row: Mapping[str, Any]) -> str:
 # recorded finish, no observed end, so the record up to its last entry is all there is, and
 # refusing left a finished-looking session that could never be checked.
 IDLE_PRESS_KINDS = ("idle-unknown", "unobservable")
-# Kimi Code alone: Compass reads its prompts and titles and no work, so it is withheld for that
-# in every state. An ending's own reason would promise a reading that no ending brings.
-_NO_WORK_READER: Final = ("kimi",)
+# Kimi Code and Qwen Code: Compass reads their prompts and titles and no work, so they are withheld
+# for that in every state. An ending's own reason would promise a reading that no ending brings.
+_NO_WORK_READER: Final = ("kimi", "qwen")
 
 
 def eligibility(  # noqa: PLR0911 - one return per ending it can read

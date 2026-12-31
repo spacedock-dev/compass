@@ -764,6 +764,8 @@ class TheLaunchAndSendTableNamesRealTestsTest(unittest.TestCase):
         "loopback_transport": "The bounded loopback transport",
         "terminal_client": "The terminal client's dashboard launch",
         "terminal_monitor": "The terminal Live monitor holder",
+        # The monitor's `ps` query, in a module of its own.
+        "process_facts": "The Qwen Code process check",
         "ci_read": "A press for a reading that reads a pull request's CI checks",
         "git_status": "The git probe",
         "reading_source_collect": "The native long-source Git identity probes",

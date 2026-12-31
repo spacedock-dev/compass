@@ -262,6 +262,7 @@ ALL_STORE_KEYS = (
     "droid.projects",
     "kilo.db",
     "kimi.sessions",
+    "qwen.projects",
 )
 
 

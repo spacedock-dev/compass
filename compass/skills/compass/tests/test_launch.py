@@ -250,7 +250,7 @@ class BelowTheFloorWithoutUvTest(LauncherTest):
     def test_the_sentence_leads_stderr_for_every_harness_that_names_its_start_event_the_same(
         self,
     ) -> None:
-        for harness in ("claude", "codex", "gemini", "droid"):
+        for harness in ("claude", "codex", "gemini", "droid", "qwen"):
             with self.subTest(harness):
                 done = self.run_launcher(self.target(), harness, stdin=SESSION_START)
                 self.assertNotEqual(0, done.returncode)

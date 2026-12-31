@@ -24,11 +24,11 @@ the promise honest.
 
 ### P1. Which of my agents are running?
 
-**We promise:** every session on this machine, across thirteen harnesses, on one screen, with what is
+**We promise:** every session on this machine, across fourteen harnesses, on one screen, with what is
 active now kept apart from what is only recent history.
 
 Backed by the collectors for Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI,
-GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid, Kilo Code and Kimi Code, a one-line description of what
+GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid, Kilo Code, Kimi Code and Qwen Code, a one-line description of what
 each session is, the Projects view that groups sessions by the label their harness publishes, and
 the active-versus-recent split that shipped with the session operations board in 0.19.
 
@@ -245,11 +245,12 @@ waiting session silently: while the filters hide one, a warning under the Find s
 many and offers to open it, go to Needs you, or clear the filters. The Needs you badge counts
 sessions that are Waiting on you or Worth a look across the whole board.
 
-Where it stops: nine of the thirteen harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
-OpenCode, Pi, OMP, Kilo Code and Kimi Code. OpenCode requires its project adapter and covers parent permissions only. Pi
+Where it stops: ten of the fourteen harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
+OpenCode, Pi, OMP, Kilo Code, Kimi Code and Qwen Code. OpenCode requires its project adapter and covers parent permissions only. Pi
 requires its adapter on 0.85.1 and covers extension UI prompts in persisted sessions, excluding
 startup trust. OMP's extension reports tool approvals and `ask` questions in saved main sessions.
-All three need events enabled and lose standing observations on restart.
+Qwen Code requires six hooks you add and covers questions only, never permission prompts.
+All four need events enabled and lose standing observations on restart.
 Gemini CLI, Antigravity, Goose and Droid have no gate detection, so the
 board names that coverage gap rather than letting a quiet row read as an all clear. What each can say also
 differs: Claude names the gate, Codex says one is open without naming it, Copilot says whether a
