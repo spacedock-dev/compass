@@ -5,6 +5,7 @@
 Press **Check progress** (Analyze drift) in the session header.
 Before you press it, **What is sent** in the **Is it on track?** card shows what would go to the
 reader and where. The first check runs on your press and shows a notice about the same.
+The agent can [check itself](28-goal-check.md).
 
 ## Before you start
 
