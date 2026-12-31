@@ -1,0 +1,240 @@
+"""Kimi Code session files with the captured 2.11.1 shapes, so no test writes a shape twice.
+
+Each builder copies the `json_shape` record of that type in
+`docs/captures/kimi/wire-waits-2.11.1-macos.jsonl`, and `state` copies its
+`state_file` and `state_file_agent_entry` records. The capture holds field
+names and types, so every value here is made up.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+MODEL = "kimi-code/kimi-for-coding"
+Record = dict[str, Any]
+
+
+def ms(at: float) -> int:
+    return int(at * 1000)
+
+
+def _record(record_type: str, at: float, agent: str = "main", /, **fields: Any) -> Record:
+    return {"type": record_type, "agentId": agent, "time": ms(at), **fields}
+
+
+def metadata(at: float, version: str = "1.5") -> Record:
+    return {
+        "type": "metadata",
+        "protocol_version": version,
+        "min_protocol_version": version,
+        "created_at": ms(at),
+    }
+
+
+def profile_bind(at: float, model: str = MODEL, *, agent: str = "main") -> Record:
+    return _record("profile.bind", at, agent, modelAlias=model, profileName="default")
+
+
+def prompt(at: float, *, origin: str = "user", agent: str = "main", text: str = "go") -> Record:
+    return _record(
+        "turn.prompt",
+        at,
+        agent,
+        input=[{"type": "text", "text": text}],
+        origin={"kind": origin, "name": origin},
+        promptId="prompt-1",
+        trigger="prompt",
+        turnId=1,
+    )
+
+
+def _loop(at: float, agent: str, **event: Any) -> Record:
+    return _record("context.append_loop_event", at, agent, event=event)
+
+
+def step_begin(at: float, *, agent: str = "main") -> Record:
+    return _loop(at, agent, type="step.begin", step=1, turnId="1", uuid="step-1")
+
+
+def step_end(at: float, output: int, *, agent: str = "main") -> Record:
+    usage = {"inputOther": 1, "output": output, "inputCacheCreation": 0}
+    return _loop(at, agent, type="step.end", step=1, turnId="1", usage=usage, model=MODEL)
+
+
+def tool_call(
+    at: float, call: str = "call-1", name: str = "Bash", *, agent: str = "main", text: str = ""
+) -> Record:
+    return _loop(
+        at,
+        agent,
+        type="tool.call",
+        toolCallId=call,
+        name=name,
+        args={"command": text},
+        argsRaw=text,
+        display={"kind": "command", "command": text},
+        turnId="1",
+    )
+
+
+def tool_result(at: float, call: str = "call-1", *, agent: str = "main", text: str = "") -> Record:
+    result = {"output": text, "isError": False, "durationMs": 1.0}
+    return _loop(at, agent, type="tool.result", toolCallId=call, result=result)
+
+
+def approval(at: float, request: str = "req-1", *, agent: str = "main", text: str = "") -> Record:
+    return _record(
+        "interaction.request",
+        at,
+        agent,
+        id=request,
+        kind="approval",
+        toolCallId="call-1",
+        request={"action": text, "display": {"command": text}, "toolName": "Bash", "id": request},
+    )
+
+
+def question(at: float, request: str = "req-2", *, agent: str = "main", text: str = "") -> Record:
+    asked = {"question": text, "header": text, "options": [{"label": text}]}
+    return _record(
+        "interaction.request",
+        at,
+        agent,
+        id=request,
+        kind="question",
+        toolCallId="call-2",
+        request={"turnId": 1, "toolCallId": "call-2", "questions": [asked]},
+    )
+
+
+def resolved(
+    at: float, request: str = "req-1", decision: str = "approved", *, agent: str = "main"
+) -> Record:
+    return _record(
+        "interaction.resolved",
+        at,
+        agent,
+        id=request,
+        response={"decision": decision, "method": "k"},
+    )
+
+
+def cancel(at: float) -> Record:
+    return _record("turn.cancel", at, turnId=1, target="turn", reason="user_cancelled")
+
+
+def ended(at: float, reason: str = "completed", *, agent: str = "main") -> Record:
+    return _record("turn.ended", at, agent, turnId=1, reason=reason, durationMs=1000)
+
+
+def prompt_aborted(at: float) -> Record:
+    return _record("prompt.aborted", at, promptId="prompt-1", abortedAt="2027-01-15T00:00:00Z")
+
+
+def usage(
+    at: float, output: int, model: str = MODEL, *, scope: str = "turn", agent: str = "main"
+) -> Record:
+    spent = {"inputOther": 1, "output": output, "inputCacheCreation": 0, "inputCacheRead": 0}
+    return _record("usage.record", at, agent, model=model, usage=spent, usageScope=scope)
+
+
+def spawned(
+    at: float,
+    agent: str,
+    *,
+    parent: str = "main",
+    name: str = "explore",
+    description: str = "Look at the tests",
+    background: bool = False,
+) -> Record:
+    return {
+        "type": "subagent.spawned",
+        "time": ms(at),
+        "subagentId": agent,
+        "subagentName": name,
+        "parentAgentId": parent,
+        "callerAgentId": parent,
+        "parentToolCallId": "call-9",
+        "description": description,
+        "runInBackground": background,
+    }
+
+
+def subagent_completed(at: float, agent: str, output: int) -> Record:
+    return {
+        "type": "subagent.completed",
+        "time": ms(at),
+        "subagentId": agent,
+        "resultSummary": "done",
+        "usage": {"inputOther": 1, "output": output, "inputCacheCreation": 0},
+    }
+
+
+def _write(path: Path, records: list[Record], when: float, mode: str = "w") -> None:
+    # Not `fixtures._jsonl`: `fixtures.py` builds its Kimi store from this module.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open(mode, encoding="utf-8") as out:
+        out.writelines(json.dumps(record) + "\n" for record in records)
+    os.utime(path, (when, when))
+
+
+class KimiStore:
+    """`sessions/<workspace>/<session>/`, as Kimi Code lays it out below its data folder."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def folder(self, sid: str, workspace: str = "wd_app") -> Path:
+        return self.root / workspace / sid
+
+    def log(self, sid: str, agent: str = "main", workspace: str = "wd_app") -> Path:
+        return self.folder(sid, workspace) / "agents" / agent / "wire.jsonl"
+
+    def session(
+        self,
+        sid: str,
+        *records: Record,
+        when: float,
+        helpers: dict[str, list[Record]] | None = None,
+        workspace: str = "wd_app",
+        parents: dict[str, str] | None = None,
+        **fields: Any,
+    ) -> None:
+        """One session: its `state.json`, its main log and one log for each helper."""
+        helpers = helpers or {}
+        folder = self.folder(sid, workspace)
+        agents: dict[str, Any] = {"main": {"homedir": str(folder / "agents/main"), "type": "main"}}
+        for agent in helpers:
+            agents[agent] = {
+                "homedir": str(folder / "agents" / agent),
+                "labels": {},
+                "parentAgentId": (parents or {}).get(agent, "main"),
+                "type": "sub",
+            }
+        state = {
+            "id": sid,
+            "title": "Fix the flaky test",
+            "lastPrompt": "Run the tests again",
+            "cwd": "/work/app",
+            "createdAt": ms(when - 600),
+            "updatedAt": ms(when),
+            "archived": False,
+            "agents": agents,
+            **fields,
+        }
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "state.json"
+        path.write_text(json.dumps(state), encoding="utf-8")
+        os.utime(path, (when, when))
+        if records:
+            _write(self.log(sid, "main", workspace), list(records), when)
+        for agent, lines in helpers.items():
+            _write(self.log(sid, agent, workspace), lines, when)
+
+    def append(self, sid: str, *records: Record, when: float, agent: str = "main") -> None:
+        _write(self.log(sid, agent), list(records), when, "a")
