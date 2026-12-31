@@ -289,10 +289,13 @@ class QwenRowTest(QwenStoreTest):
     def test_reading_a_session_leaves_the_folders_permissions_as_qwen_set_them(self) -> None:
         self.write(said("a", None, NOW - 30, "Fix the menu"))
         self.root.chmod(0o755)
+        helpers = self.helper("one").parent
+        helpers.chmod(0o755)
         qwen.discover(self.config, self.state)
         self.collect()
         qwen.question_abandoned(self.config, self.state, SID, 1, NOW)
         self.assertEqual(0o755, self.root.stat().st_mode & 0o777)
+        self.assertEqual(0o755, helpers.stat().st_mode & 0o777)
 
     def test_a_locked_session_costs_only_itself_and_leaves_the_list_marked_incomplete(self) -> None:
         if sys.platform == "win32" or os.geteuid() == 0:

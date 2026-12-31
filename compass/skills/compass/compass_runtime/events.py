@@ -711,8 +711,8 @@ ARRIVED_TOGETHER_WITHIN_SEC: Final = 2.0
 # `idle_prompt` fires after `Stop` and a stop arriving after it still finished the turn. Neither are
 # a session's start and end: only a start carries the terminal and lifts a stored end.
 _OVERTAKEN_BY: Final[Mapping[str, tuple[str, ...]]] = {
-    "input_resolved": ("input_requested",),
-    "turn_started": ("input_requested", "turn_stopped"),
+    "input_resolved": ("input_requested", "turn_stopped", "session_ended"),
+    "turn_started": ("input_requested", "turn_stopped", "session_ended"),
     "turn_stopped": ("turn_started", "input_requested", "session_ended"),
 }
 _COMPARED: Final = frozenset(kind for kinds in _OVERTAKEN_BY.values() for kind in kinds)

@@ -312,6 +312,28 @@ class QwenOrderTest(QwenBoardTest):
                 ("stop", 5, 6),
             ),
             (
+                "an answer, after its own turn stopped",
+                "finished",
+                ("prompt", 0, 0),
+                ("question", 2, 2),
+                ("stop", 6, 7),
+                ("answer", 5, 7.1),
+            ),
+            (
+                "an answer, after the session ended",
+                "ended",
+                ("prompt", 0, 0),
+                ("question", 2, 2),
+                ("end", 6, 7),
+                ("answer", 5, 7.1),
+            ),
+            (
+                "a prompt, after the session ended",
+                "ended",
+                ("end", 5, 6),
+                ("prompt", 3, 6.1),
+            ),
+            (
                 "the last turn's stop, after two prompts that also swapped",
                 "working",
                 ("prompt", 3, 4),

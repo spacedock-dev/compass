@@ -63,7 +63,7 @@ Use your own settings file rather than a project's. Qwen Code ignores hooks in a
 Qwen Code waits for most of these hooks. Each gives the dashboard a quarter of a second to answer. With
 the dashboard stopped, a hook took about 60 ms on a Mac, and about 370 ms with it frozen.
 
-Repeat step 1 after a Compass update that moves the skill directory. To uninstall, remove the six entries.
+Repeat step 1 after an update moves the skill directory or your Python. To uninstall, remove the six entries.
 
 ## Check it worked
 

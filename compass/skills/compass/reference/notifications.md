@@ -366,8 +366,8 @@ Measured on Qwen Code 0.35.1 on macOS
 ([the hook records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/qwen/hook-waits-0.35.1-macos.jsonl)).
 
 One walk of a signed-in Qwen Code 0.35.1 on macOS beside a running board, with the setup guide's hooks, saw
-each of these once: a finished turn; a question answered, and one dismissed with Escape, cleared within
-three seconds; a permission prompt that never showed as a wait, nor did its approved 25-second command; a
+each of these once: a finished turn; an answered question that cleared, and one dismissed with Escape, cleared
+within three seconds; a permission prompt that never showed as a wait, nor did its approved 25-second command; a
 question left by a killed process, cleared within four seconds while the row went on reading Working,
 and not back when the session was resumed; a frozen board, with Qwen Code answering 2.4 seconds after the
 prompt and saying nothing about a hook; an answered question that stayed 18 seconds, until the command

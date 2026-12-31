@@ -87,9 +87,10 @@ They accept only literal IPv4 `127.0.0.1` with a port from 1 through 65535. An o
 port defaults to 80; an explicit port zero is refused. One monotonic budget of two seconds (0.25 for Qwen Code) covers connect,
 send, response headers and bounded body reads, so a peer making slow progress cannot extend a
 hook's wait. Transport failures still produce no hook output and exit zero.
-You [add the Qwen Code hooks](docs/how-to/29-qwen-code.md) yourself. They run inside Qwen Code before each
-prompt and at each question, stop, session start and end. They send the event's name and time, the session id, folder
-and transcript path, and at a start the tmux socket name, pane and server number and a declared parent.
+You [add the Qwen Code hooks](docs/how-to/29-qwen-code.md). They run in Qwen Code before each prompt, at each
+question, permission prompt (sending nothing), return to the prompt, stop, session start and end. They send the
+event's name and time, the session id, folder and transcript path, and at a start its tmux socket, pane and
+server number and a declared parent.
 The terminal client (`terminal_client.py`, what a short command such as `--version` and the later
 terminal operations use) is not one of the four and shares no code with them: it connects with
 `http.client` to the literal `127.0.0.1` on an integer port, so it consults no proxy variable and
@@ -433,10 +434,11 @@ The posture rests on two invariants:
    projection, with no observation history or unused row fields. It removes server-only message
    words and has the same loopback, same-origin and document-navigation guards as `/api/session`.
    It reads one published snapshot, makes no model call and never requests a usage fetch.
-   One `GET` reads wider than the rest. `GET /api/annotations` serves the prose you composed, for every session you have
+   One `GET` reads wider than `/api/data`, which serves only what is live:
+   `GET /api/annotations` serves the prose you composed, for every session you have
    annotated, including sessions no longer on the board. It also serves what unasked checks raised against
-   those words, read from the departure store in the same pass, so Goal history can show a raise
-   on a session the board no longer carries. Each raised row adds eleven fields: the harness and session id, when the check
+   those words, read from the departure store, so Goal history can show a raise
+   on a session off the board. Each raised row adds eleven fields: the harness and session id, when the check
    ran, the constraint it concerned, the clause QUOTED FROM YOUR WORDS, the model's own sentence
    about it, the evidence labels it cited, the annotation revision and the moment it read, the
    producer's own account of what it read, and one sentence this build derives about what a later
