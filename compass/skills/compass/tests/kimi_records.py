@@ -62,6 +62,24 @@ def forked(at: float, *, agent: str = "main") -> Record:
     return _record("forked", at, agent)
 
 
+def undone(at: float, *, agent: str = "main") -> Record:
+    """What `/undo` appends (keys seen on 2.11.1; not in the capture)."""
+    return _record("context.undone", at, agent, fromTurnId=1, turns=1)
+
+
+def task_started(at: float, agent: str, *, parent: str = "main", detached: bool = True) -> Record:
+    """What Kimi appends to the parent's log for a helper in the background, moved there with
+    Ctrl+B or started there (keys seen on 2.11.1; not in the capture)."""
+    info = {
+        "agentId": agent,
+        "detached": detached,
+        "kind": "agent",
+        "parentToolCallId": "call-9",
+        "status": "running",
+    }
+    return _record("task.started", at, parent, info=info)
+
+
 def message(at: float, text: str = "", *, agent: str = "main") -> Record:
     """A message added to the model's context outside a turn, as a `!` command leaves."""
     said = {
@@ -222,8 +240,17 @@ class KimiStore:
         parents: dict[str, str] | None = None,
         **fields: Any,
     ) -> None:
-        """One session: its `state.json`, its main log and one log for each helper."""
-        helpers = helpers or {}
+        """One session: its `state.json`, its main log and one log for each helper.
+
+        Every helper log in a real session opens with `metadata`, so one given without it
+        gets it here.
+        """
+        helpers = {
+            agent: lines
+            if lines[:1] and lines[0]["type"] == "metadata"
+            else [metadata(when), *lines]
+            for agent, lines in (helpers or {}).items()
+        }
         folder = self.folder(sid, workspace)
         agents: dict[str, Any] = {"main": {"homedir": str(folder / "agents/main"), "type": "main"}}
         for agent in helpers:

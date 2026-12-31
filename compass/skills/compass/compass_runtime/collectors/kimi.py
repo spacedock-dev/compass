@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, NamedTuple
@@ -37,6 +38,29 @@ _DURATIONS: Final = 50
 # Far more model calls than the rate window can hold.
 _USAGE_EVENTS: Final = 1000
 _NAME_CAP_CHARS: Final = 70
+# More output tokens than one reply can hold. JSON has no largest number, and one past a
+# float's range would raise in the rate and take every row with it.
+_TOKENS_CAP: Final = 1_000_000_000
+# A message the reader queued starts by itself. On 2.11.1 it came 6 ms after a turn's end
+# and 11 ms after a `!` command's last message; every typed one came 5 s or more after the
+# record before it.
+_QUEUED_WITHIN_SEC: Final = 1.0
+# What a first read of a long log still takes from the part it skips: what is open, what
+# closed it and who is in the background. Its tokens and turn lengths are not counted.
+_SETTLING: Final = frozenset(
+    {
+        "turn.prompt",
+        "turn.ended",
+        "interaction.request",
+        "interaction.resolved",
+        "subagent.spawned",
+        "task.started",
+        "forked",
+        "context.undone",
+    }
+)
+# Cheap enough to try on every skipped line; the line's own type is checked after it.
+_SETTLING_LINE: Final = re.compile("|".join(f'"{re.escape(k)}"' for k in _SETTLING).encode())
 
 
 class Spawn(NamedTuple):
@@ -61,10 +85,15 @@ class Wire:
     protocol: str | None = None
     first_ts: float = 0.0
     last_event_ts: float = 0.0
+    # The time of the record before the one being read, of any type. 0 when it has none.
+    previous_at: float = 0.0
     prompted_at: float = 0.0
     user_prompted_at: float = 0.0
+    # The newest of the reader's prompts that was typed, not queued.
+    typed_at: float = 0.0
     # When `kimi fork` made this log out of another one. 0 when it did not.
     forked_at: float = 0.0
+    undone_at: float = 0.0
     turn_start: float = 0.0
     ended_at: float = 0.0
     # "open", "completed", or "ended" for any other way. None before any turn record.
@@ -86,10 +115,7 @@ class Wire:
 
 
 class Helper(NamedTuple):
-    wire: Wire
-    parent: Wire
-    background: bool  # started in the background by its parent
-    detached: bool  # or below a helper that was
+    requests: list[tuple[float, str]]  # the ones the reader can still answer
     row: dict[str, Any]
 
 
@@ -108,11 +134,24 @@ def _words(value: Any, limit: int) -> str:
     return rows.redact_clip(records.extract_text(value), limit) if isinstance(value, str) else ""
 
 
+def _folder(value: Any) -> str:
+    """`cwd` as a path, or "": a NUL or a lone surrogate raises where the folder is looked up."""
+    if not isinstance(value, str) or "\x00" in value:
+        return ""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return ""
+    return value
+
+
 def _prompted(wire: Wire, record: dict[str, Any], at: float) -> None:
     wire.turn, wire.turn_start = "open", at
-    wire.prompted_at = at
+    wire.prompted_at = at or wire.prompted_at
     if records.as_dict(record.get("origin")).get("kind") == "user":
-        wire.user_prompted_at = at
+        wire.user_prompted_at = at or wire.user_prompted_at
+        if at - wire.previous_at > _QUEUED_WITHIN_SEC:
+            wire.typed_at = at
     # A killed process never closes what it asked; a later turn in the same file does.
     wire.requests.clear()
     wire.tools.clear()
@@ -160,7 +199,7 @@ def _used(wire: Wire, record: dict[str, Any], at: float) -> None:
         return
     wire.usage_model = _label(record.get("model"), sessions.MODEL_CAP_CHARS) or wire.usage_model
     output = records.as_dict(record.get("usage")).get("output")
-    if isinstance(output, int) and not isinstance(output, bool) and output >= 0:
+    if type(output) is int and 0 <= output <= _TOKENS_CAP:  # not a bool
         wire.usage_seen = True
         wire.usage_events.append((at, output))
 
@@ -174,13 +213,31 @@ def _bound(wire: Wire, record: dict[str, Any], _at: float) -> None:
 def _forked(wire: Wire, _record: dict[str, Any], at: float) -> None:
     # The copy carries what the original had open, and nothing in the fork can answer
     # or finish it. Its tokens were the original's, so they are not counted twice.
-    wire.forked_at = at
+    wire.forked_at = at or wire.forked_at
     wire.requests.clear()
     wire.tools.clear()
     wire.usage_events.clear()
     wire.turn_start = 0
     if wire.turn == "open":
         wire.turn = "ended"
+
+
+def _undone(wire: Wire, _record: dict[str, Any], at: float) -> None:
+    # While anything is asked Kimi's terminal takes the keyboard, so `/undo` means nothing
+    # is, and it writes no `interaction.resolved` for what a killed process left.
+    wire.undone_at = at or wire.undone_at
+    wire.requests.clear()
+    wire.tools.clear()
+    wire.turn, wire.turn_start = "ended", 0
+
+
+def _task_started(wire: Wire, record: dict[str, Any], _at: float) -> None:
+    # Ctrl+B writes this and no new `subagent.spawned`. The record's own `agentId` is the
+    # parent; a swarm member can have one that is not detached.
+    info = records.as_dict(record.get("info"))
+    agent = info.get("agentId")
+    if info.get("detached") is True and isinstance(agent, str) and agent in wire.spawned:
+        wire.spawned[agent] = wire.spawned[agent]._replace(background=True)
 
 
 def _spawned(wire: Wire, record: dict[str, Any], at: float) -> None:
@@ -210,38 +267,70 @@ _APPLY: Final = {
     "profile.bind": _bound,
     "subagent.spawned": _spawned,
     "forked": _forked,
+    "context.undone": _undone,
+    "task.started": _task_started,
 }
 
 
-def _apply(wire: Wire, line: bytes) -> None:
+def _record(line: bytes) -> dict[str, Any] | None:
     try:
         record = json.loads(line)
     except (ValueError, RecursionError):
+        return None
+    return record if isinstance(record, dict) and isinstance(record.get("type"), str) else None
+
+
+def _apply(wire: Wire, line: bytes, config: RuntimeConfig, now: float) -> None:
+    if (record := _record(line)) is None:
         return
-    if not isinstance(record, dict) or not isinstance(kind := record.get("type"), str):
-        return
+    kind = record["type"]
     if kind == "metadata":
         version = record.get("protocol_version")
         wire.protocol = version if isinstance(version, str) else None
         return
     at = _at(record.get("time"))
-    wire.first_ts = wire.first_ts or at
+    # A time too far ahead of the clock cuts nothing off and publishes nothing.
+    believed = sessions.newest_plausible(config, now, (at,))
+    wire.first_ts = wire.first_ts or believed
     wire.last_event_ts = max(wire.last_event_ts, at)
     if apply := _APPLY.get(kind):
-        apply(wire, record, at)
+        apply(wire, record, believed)
+    wire.previous_at = at
 
 
-def _skip_to_tail(config: RuntimeConfig, source: BinaryIO, wire: Wire, size: int) -> None:
-    """Start a first read of a very long log near its end, keeping the version it opens with."""
+def _time_of(line: bytes) -> float:
+    return _at((_record(line) or {}).get("time"))
+
+
+def _skip_to_tail(
+    config: RuntimeConfig, source: BinaryIO, wire: Wire, size: int, now: float
+) -> None:
+    """Start a first read of a very long log near its end.
+
+    It keeps the version the log opens with, and what the skipped part settled, applied
+    once and in order: without that a dead request comes back and an open one is lost.
+    """
     if size <= config.turn_scan_max_bytes:
         return
-    _apply(wire, source.readline(config.first_line_json_cap_bytes))
-    source.seek(size - config.turn_scan_max_bytes)
-    source.readline()  # the line the cut landed in
+    cut = size - config.turn_scan_max_bytes
+    _apply(wire, source.readline(config.first_line_json_cap_bytes), config, now)
+    before = b""  # the last whole record, for a queued prompt's timing
+    while source.tell() <= cut:
+        line = source.readline()
+        if not line.endswith(b"\n"):
+            source.seek(-len(line), os.SEEK_CUR)  # still being written
+            break
+        if _SETTLING_LINE.search(line) and (_record(line) or {}).get("type") in _SETTLING:
+            wire.previous_at = _time_of(before) if before else wire.previous_at
+            _apply(wire, line, config, now)
+        if line.startswith(b"{") and line.rstrip().endswith(b"}"):
+            before = line
+    wire.previous_at = _time_of(before) if before else wire.previous_at
+    wire.durations.clear()
     wire.pos = source.tell()
 
 
-def scan_wire(config: RuntimeConfig, state: RuntimeState, path: str) -> Wire | None:
+def scan_wire(config: RuntimeConfig, state: RuntimeState, path: str, now: float) -> Wire | None:
     """What one log holds, reading only the whole lines added since the last call."""
     try:
         with (
@@ -253,14 +342,14 @@ def scan_wire(config: RuntimeConfig, state: RuntimeState, path: str) -> Wire | N
             wire = state.kimi_scan.get(path)
             if wire is None or wire.identity != identity or info.st_size < wire.pos:
                 wire = Wire(identity)
-                _skip_to_tail(config, source, wire, info.st_size)
+                _skip_to_tail(config, source, wire, info.st_size, now)
                 runtime_state.bounded_put(
                     state.kimi_scan, path, wire, limit=config.max_cache_entries
                 )
             source.seek(wire.pos)
             while (line := source.readline()).endswith(b"\n"):
                 wire.pos += len(line)
-                _apply(wire, line)
+                _apply(wire, line, config, now)
             # A copy, so another read cannot change what this caller is looking at.
             return replace(
                 wire,
@@ -294,12 +383,11 @@ def _state_file(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[s
     if not isinstance(fields, dict):
         store_coverage.mark_unread()
         return None
-    cwd = fields.get("cwd")
     meta = {
         "stamp": stamp,
         "title": _words(fields.get("title"), harness_prompts.PROMPT_TITLE_CAP_CHARS) or None,
         "last_prompt": _words(fields.get("lastPrompt"), harness_prompts.LAST_PROMPT_CAP_CHARS),
-        "cwd": cwd if isinstance(cwd, str) else "",
+        "cwd": _folder(fields.get("cwd")),
         "started_at": _at(fields.get("createdAt")) or None,
         "archived": fields.get("archived") is True,
         # Only the link between agents. An entry's `homedir` is a path Compass never follows.
@@ -377,6 +465,36 @@ def _depth(agent: str, parents: dict[str, str]) -> int | None:
     return len(seen)
 
 
+def _cutoffs(
+    main: Wire,
+    wires: dict[str, Wire],
+    parents: dict[str, str],
+    spawns: dict[str, Spawn],
+    agent: str,
+) -> tuple[float, float]:
+    """For a helper: the time it must have written since to still be running, and the time
+    before which its requests are dead.
+
+    A killed helper's request is never resolved, and a later prompt, fork or undo anywhere
+    above it says so. From the first background link up, only a prompt the reader typed
+    does: on 2.11.1 Kimi prompted the parent itself (origin `task`) when one background
+    helper finished, while another's approval was still open on screen.
+    """
+    over = main.forked_at  # a log a fork copied and nothing wrote since is not running
+    dead = 0.0
+    background = False
+    while agent != MAIN:
+        above = parents[agent]
+        background = background or spawns[agent].background
+        if wire := wires.get(above):
+            ended = max(wire.forked_at, wire.undone_at)
+            dead = max(dead, ended, wire.typed_at if background else wire.prompted_at)
+            if not background:
+                over = max(over, ended, wire.prompted_at)
+        agent = above
+    return over, dead
+
+
 def _helpers(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -391,11 +509,12 @@ def _helpers(
     for agent, (path, _) in logs.items():
         if agent == MAIN:
             continue
-        wire = scan_wire(config, state, path)
-        if wire is None:
-            gaps.add(sessions.UNREAD_BLOCK)
-        else:
+        wire = scan_wire(config, state, path, now)
+        # Every real helper log opens with its version.
+        if wire is not None and wire.protocol in KNOWN_PROTOCOLS:
             wires[agent] = wire
+        else:
+            gaps.add(sessions.UNREAD_BLOCK)
     parents = {child: agent for agent, wire in wires.items() for child in wire.spawned}
     parents.update(linked)
     known = {
@@ -403,8 +522,14 @@ def _helpers(
         for agent in wires
         if agent != MAIN and (depth := _depth(agent, parents)) is not None
     }
+    # A linked helper with no readable log, or a log nothing links, could be asking.
+    if parents.keys() - wires.keys() or wires.keys() - known.keys() - {MAIN}:
+        gaps.add(sessions.UNREAD_BLOCK)
     spawns = {
-        agent: wires.get(parents[agent], main).spawned.get(agent, _UNKNOWN_SPAWN) for agent in known
+        agent: wires[parent].spawned.get(agent, _UNKNOWN_SPAWN)
+        if parent in wires
+        else _UNKNOWN_SPAWN
+        for agent, parent in parents.items()
     }
     names = {
         agent: spawns[agent].name or _label(agent, _NAME_CAP_CHARS) or "helper" for agent in known
@@ -412,25 +537,24 @@ def _helpers(
     helpers: list[Helper] = []
     newest = 0.0
     for agent, depth in known.items():
-        chain, above = [], agent
-        while above != MAIN:
-            chain.append(spawns[above].background)
-            above = parents[above]
         wire, spawn, parent = wires[agent], spawns[agent], parents[agent]
         stamp = sessions.newest_plausible(config, now, (wire.last_event_ts,))
+        stamp = stamp or sessions.newest_plausible(config, now, (logs[agent][1],))
         newest = max(newest, stamp)
+        over_before, dead_before = _cutoffs(main, wires, parents, spawns, agent)
+        over = stamp < over_before
         row = {
             "name": names[agent],
             "model": wire.model,
             "started_at": spawn.at or wire.first_ts or None,
-            # A log copied by a fork and not written since is not running in the fork.
-            "active": wire.last_event_ts >= main.forked_at
-            and _reading(config, wire, now, stamp)[0] == "working",
+            "active": not over and _reading(config, wire, now, stamp)[0] == "working",
             "parent": names.get(parent),
             "parent_name": names.get(parent),
             "depth": depth,
         }
-        helpers.append(Helper(wire, wires.get(parent, main), spawn.background, any(chain), row))
+        requests = [] if over else list(wire.requests.values())
+        requests = [asked for asked in requests if not 0 < asked[0] < dead_before]
+        helpers.append(Helper(requests, row))
     return helpers, newest
 
 
@@ -438,16 +562,7 @@ def _standing_request(main: Wire, helpers: list[Helper]) -> tuple[float, str] | 
     """The longest-standing open request of the session or of a helper."""
     found = list(main.requests.values())
     for helper in helpers:
-        # A killed helper's request is never resolved, and a later prompt above it is what
-        # says so. For a background helper only the reader's own prompt says it: on 2.11.1
-        # Kimi prompted the parent itself (origin `task`) when one background helper
-        # finished, while another's approval was still open on screen.
-        cutoff = max(
-            main.user_prompted_at if helper.detached else main.prompted_at,
-            helper.parent.user_prompted_at if helper.background else helper.parent.prompted_at,
-            main.forked_at,
-        )
-        found += [asked for asked in helper.wire.requests.values() if not 0 < asked[0] < cutoff]
+        found += helper.requests
     return min(found, key=lambda asked: (not asked[0], asked[0]), default=None)
 
 
@@ -461,7 +576,7 @@ def _row(
     logs: dict[str, tuple[str, float]],
     written: float,
 ) -> Session:
-    wire = scan_wire(config, state, logs[MAIN][0]) if MAIN in logs else None
+    wire = scan_wire(config, state, logs[MAIN][0], now) if MAIN in logs else None
     read = wire is not None and wire.protocol in KNOWN_PROTOCOLS
     gaps: set[str] = set() if read else set(_UNREAD)
     stamp = wire.last_event_ts if wire else 0
@@ -508,7 +623,7 @@ def _row(
             "started_at": meta["started_at"],
             "last_activity": activity,
             "own_activity": own,
-            "prompt_at": sessions.newest_plausible(config, now, (main.user_prompted_at,)) or None,
+            "prompt_at": main.user_prompted_at or None,
             "rate_per_min": sessions.rate_from(spent, now, config) if main.usage_seen else None,
             "turn": turns.turn_progress(turn, status, now, config),
             "turn_end_at": (main.ended_at or None) if finished else None,

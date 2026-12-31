@@ -755,7 +755,8 @@ class KimiWaitTest(KimiCase):
         self.under_a_background_helper()
         self.store.append("session-1", records.prompt(NOW - 5, origin="task"), when=NOW)
         self.assertEqual(NOW - 45, self.row()["blocked_since"])
-        self.store.append("session-1", records.prompt(NOW - 4), when=NOW)
+        # Over a second after the record before it, so the reader typed it.
+        self.store.append("session-1", records.prompt(NOW - 2), when=NOW)
         self.assertEqual(None, self.row()["blocked_since"])
 
     def test_a_request_below_a_background_helper_clears_when_that_helper_moves_on(self) -> None:
