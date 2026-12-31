@@ -1,0 +1,565 @@
+"""Qwen Code sessions on the board, from files with the shapes Qwen Code 0.35.1 wrote.
+
+The shapes are in `docs/captures/qwen/store-shapes-0.35.1-macos.jsonl`, the rewind's chain of
+records in `docs/captures/qwen/hook-timing-and-rewind-0.35.1-macos.jsonl`. Three details come from
+Qwen's 0.35.1 source and not from a session: a helper's transcript is its meta file's name with
+`.jsonl`, `pid_ns` is a number on Linux, and a tool result's `provenance` is `tool_result`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from compass_runtime import process_facts, store_coverage
+from compass_runtime.collectors import qwen
+
+from .fixtures import _iso, _jsonl
+from .redaction_fixtures import BODY, MARKER
+from .support import make_runtime
+
+NOW = 1_800_000_000.0
+SID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+OTHER = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+REWIND = Path(__file__).parents[4] / "docs/captures/qwen/hook-timing-and-rewind-0.35.1-macos.jsonl"
+PROVENANCE = {
+    "user": "real_user",
+    "assistant": "assistant_output",
+    "tool_result": "tool_result",
+    "system": "system",
+}
+
+
+def record(uuid: str, parent: str | None, kind: str, at: float, **extra: Any) -> dict[str, Any]:
+    return {
+        "uuid": uuid,
+        "parentUuid": parent,
+        "sessionId": SID,
+        "timestamp": _iso(at),
+        "type": kind,
+        "provenance": PROVENANCE[kind],
+        "cwd": "/work/app",
+        "version": "0.35.1",
+        **extra,
+    }
+
+
+def said(uuid: str, parent: str | None, at: float, text: str, **extra: Any) -> dict[str, Any]:
+    message = {"role": "user", "parts": [{"text": text}]}
+    return record(uuid, parent, "user", at, message=message, **extra)
+
+
+def answered(uuid: str, parent: str, at: float, tokens: Any, **extra: Any) -> dict[str, Any]:
+    return record(
+        uuid,
+        parent,
+        "assistant",
+        at,
+        model="qwen3-coder",
+        message={"role": "model", "parts": [{"text": "Looking", "thought": True}]},
+        usageMetadata={"candidatesTokenCount": tokens, "thoughtsTokenCount": 7},
+        **extra,
+    )
+
+
+def tool_done(uuid: str, parent: str, at: float) -> dict[str, Any]:
+    response = {"id": "call-1", "name": "run_shell_command", "response": {}}
+    message = {"role": "user", "parts": [{"functionResponse": response}]}
+    return record(uuid, parent, "tool_result", at, message=message)
+
+
+def system(uuid: str, parent: str | None, at: float, subtype: str) -> dict[str, Any]:
+    return record(uuid, parent, "system", at, subtype=subtype, systemPayload={})
+
+
+class QwenStoreTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "projects"
+        self.config, self.state = make_runtime()
+        self.config = dataclasses.replace(
+            self.config, store_roots={"qwen.projects": (str(self.root),)}
+        )
+        self.project = self.root / "-work-app"
+        self.path = self.project / "chats" / f"{SID}.jsonl"
+
+    def write(self, *entries: dict[str, Any], when: float = NOW) -> None:
+        _jsonl(self.path, list(entries), when)
+
+    def append(self, *entries: dict[str, Any], when: float = NOW) -> None:
+        with self.path.open("a", encoding="utf-8") as out:
+            out.writelines(json.dumps(entry) + "\n" for entry in entries)
+        os.utime(self.path, (when, when))
+
+    def collect(self, now: float = NOW, *, show_all: bool = False) -> list[dict[str, Any]]:
+        return qwen.collect(self.config, self.state, now, 24, show_all)
+
+    def row(self, now: float = NOW) -> dict[str, Any]:
+        (row,) = self.collect(now)
+        return row
+
+    def helper(
+        self, agent: str, *, status: str = "running", last: float = NOW - 5, **extra: Any
+    ) -> Path:
+        meta = {
+            "agentId": agent,
+            "agentType": "general-purpose",
+            "description": f"Task of {agent}",
+            "parentSessionId": SID,
+            "parentAgentId": None,
+            "createdAt": _iso(NOW - 60),
+            "status": status,
+            "lastUpdatedAt": _iso(NOW - 60),
+            "persistedCliFlags": {"model": "qwen3-small"},
+            "subagentName": "general-purpose",
+            "depth": 1,
+            **extra,
+        }
+        path = self.project / "subagents" / SID / f"agent-{agent}.meta.json"
+        _jsonl(path, [meta], NOW - 60)
+        work = record("h1", None, "user", last, message={"role": "user", "parts": [{"text": "Go"}]})
+        del work["provenance"]
+        _jsonl(path.with_name(f"agent-{agent}.jsonl"), [work], last)
+        return path
+
+
+class QwenRowTest(QwenStoreTest):
+    def test_someone_running_qwen_code_sees_the_folder_title_prompt_model_and_helper_of_a_session(
+        self,
+    ) -> None:
+        self.write(
+            said("a", None, NOW - 300, "Fix the menu"),
+            system("b", "a", NOW - 299, "file_history_snapshot"),
+            answered("c", "b", NOW - 100, 40),
+            said("d", "c", NOW - 50, "Now the footer"),
+            answered("e", "d", NOW - 40, 300),
+            tool_done("f", "e", NOW - 30),
+        )
+        self.helper("one")
+        self.assertTrue(qwen.discover(self.config, self.state))
+        row = self.row()
+        self.assertEqual(
+            ("qwen", SID, "work/app", "Fix the menu", "Now the footer", "qwen3-coder"),
+            tuple(row[k] for k in ("harness", "sid", "project", "title", "last_prompt", "model")),
+        )
+        self.assertEqual(("working", "running 1 subagent"), (row["state"], row["state_detail"]))
+        # 340 tokens over the ten-minute window.
+        self.assertEqual(34, row["rate_per_min"])
+        self.assertEqual((NOW - 300, NOW - 50), (row["started_at"], row["prompt_at"]))
+        self.assertEqual((NOW - 5, NOW - 30), (row["last_activity"], row["own_activity"]))
+        self.assertIsNotNone(row["turn"])
+        (helper,) = row["subagents"]
+        self.assertEqual(
+            {
+                "name": "Task of one",
+                "model": "qwen3-small",
+                "started_at": NOW - 60,
+                "active": True,
+                "parent": None,
+                "parent_name": None,
+                "depth": 1,
+            },
+            helper,
+        )
+
+    def test_a_tool_that_finished_is_not_shown_as_still_running(self) -> None:
+        self.write(
+            said("a", None, NOW - 9, "Fix the menu"),
+            answered("b", "a", NOW - 8, 1),
+            tool_done("c", "b", NOW - 7),
+        )
+        self.assertEqual("thinking", self.row()["state_detail"])
+        self.append(answered("d", "c", NOW - 6, 1))
+        self.assertEqual("generating…", self.row()["state_detail"])
+
+    def test_a_record_qwen_adds_to_a_parked_session_does_not_make_it_look_busy(self) -> None:
+        self.write(said("a", None, NOW - 200, "Hi"), answered("b", "a", NOW - 190, 1))
+        self.append(system("c", "b", NOW - 1, "file_history_snapshot"))
+        row = self.row()
+        self.assertEqual(("idle", NOW - 190), (row["state"], row["last_activity"]))
+
+    def test_a_session_with_no_messages_yet_is_not_shown_as_working(self) -> None:
+        self.write(system("a", None, NOW - 1, "file_history_snapshot"))
+        row = self.row()
+        self.assertEqual(("idle", "awaiting your message"), (row["state"], row["state_detail"]))
+
+    def test_a_quiet_session_is_not_shown_as_working(self) -> None:
+        self.write(said("a", None, NOW - 200, "Hi"), answered("b", "a", NOW - 190, 1))
+        self.assertEqual("idle", self.row()["state"])
+
+    def test_a_message_qwen_wrote_for_itself_is_not_shown_as_the_readers_prompt(self) -> None:
+        note = said("b", "a", NOW - 20, "Scheduled run")
+        for provenance in ("system", None, ["real_user"]):
+            with self.subTest(provenance=provenance):
+                own = {**note, "provenance": provenance}
+                if provenance is None:
+                    del own["provenance"]
+                self.write(said("a", None, NOW - 30, "Fix the menu"), own)
+                row = self.row()
+                self.assertEqual("Fix the menu", row["last_prompt"])
+                self.assertEqual(NOW - 30, row["prompt_at"])
+                self.path.unlink()
+
+    def test_a_record_type_compass_does_not_know_costs_the_reader_nothing_after_it(self) -> None:
+        unknown = system("b", "a", NOW - 20, "made_up_subtype")
+        for kind in ("system", "made_up_type", 7, ["user"]):
+            with self.subTest(kind=kind):
+                self.write(
+                    said("a", None, NOW - 30, "Fix the menu"),
+                    {**unknown, "type": kind},
+                    said("c", "b", NOW - 10, "Now the footer"),
+                )
+                row = self.row()
+                self.assertEqual("Fix the menu", row["title"])
+                self.assertEqual("Now the footer", row["last_prompt"])
+                self.path.unlink()
+
+    def test_a_record_with_a_damaged_link_does_not_cut_off_the_conversation_before_it(self) -> None:
+        self.write(
+            said("a", None, NOW - 30, "Fix the menu"),
+            {**said("b", "a", NOW - 20, "Damaged"), "parentUuid": ["a"]},
+        )
+        row = self.row()
+        self.assertEqual(("Fix the menu", "Fix the menu"), (row["title"], row["last_prompt"]))
+
+    def test_a_damaged_figure_costs_the_reader_only_that_figure(self) -> None:
+        # An unbounded JSON number would raise out of the rate and take every Qwen row with it.
+        self.write(said("a", None, NOW - 30, "Fix the menu"), answered("b", "a", NOW - 20, 100))
+        damaged: tuple[Any, ...] = (10**400, float("inf"), -900, True, "9", None, {})
+        for number, tokens in enumerate(damaged):
+            before = f"n{number - 1}" if number else "b"
+            self.append(answered(f"n{number}", before, NOW - 10, tokens))
+        self.assertEqual(10, self.row()["rate_per_min"])
+
+    def test_a_key_in_a_title_a_prompt_or_a_helpers_task_is_masked_before_it_leaves_the_reader(
+        self,
+    ) -> None:
+        self.write(said("a", None, NOW - 30, f"Rotate {MARKER} today"))
+        self.helper("one", description=f"Try {MARKER} once")
+        row = self.row()
+        self.assertNotIn(BODY[:8].lower(), json.dumps(row).lower())
+        for shown in (row["title"], row["last_prompt"], row["subagents"][0]["name"]):
+            self.assertIn("REDACTED", shown)
+
+    def test_a_first_message_too_long_to_read_as_a_header_does_not_hide_the_session(self) -> None:
+        pasted = "Fix the menu\n" + "x" * (self.config.first_line_json_cap_bytes + 10)
+        self.write(
+            said("a", None, NOW - 30, pasted), system("b", "a", NOW - 29, "file_history_snapshot")
+        )
+        self.assertTrue(qwen.discover(self.config, self.state))
+        self.assertEqual(("Fix the menu", "work/app"), (self.row()["title"], self.row()["project"]))
+
+    def test_a_file_that_is_not_a_session_neither_shows_nor_hides_one(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        chats = self.path.parent
+        _jsonl(chats / f"{OTHER}.jsonl", [said("a", None, NOW, "Another name")], NOW)
+        (chats / "bad.jsonl").write_bytes(b"\xff\n[1]\n{\n")
+        (chats / "empty.jsonl").touch()
+        self.assertEqual([SID], [row["sid"] for row in self.collect()])
+
+    def test_a_newer_copy_that_cannot_be_read_does_not_hide_the_session(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"), when=NOW - 30)
+        copy = self.root / "-work-other" / "chats" / self.path.name
+        _jsonl(copy, [{"schema": 9}], NOW)
+        self.assertEqual("Fix the menu", self.row()["title"])
+
+    def test_a_session_whose_dates_cannot_be_read_is_still_listed(self) -> None:
+        self.write({**said("a", None, NOW, "Fix the menu"), "timestamp": 12}, when=NOW - 30)
+        row = self.row()
+        self.assertEqual(("Fix the menu", NOW - 30), (row["title"], row["last_activity"]))
+
+    def test_a_session_older_than_the_window_shows_only_when_asked_for(self) -> None:
+        old = NOW - 48 * 3600
+        self.write(said("a", None, old, "Fix the menu"), when=old)
+        self.assertEqual([], self.collect())
+        self.assertEqual([SID], [row["sid"] for row in self.collect(show_all=True)])
+
+    def test_reading_a_session_leaves_the_folders_permissions_as_qwen_set_them(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        self.root.chmod(0o755)
+        qwen.discover(self.config, self.state)
+        self.collect()
+        qwen.question_abandoned(self.config, SID, NOW)
+        self.assertEqual(0o755, self.root.stat().st_mode & 0o777)
+
+    def test_a_locked_session_costs_only_itself_and_leaves_the_list_marked_incomplete(self) -> None:
+        if sys.platform == "win32" or os.geteuid() == 0:
+            self.skipTest("this account can read a file with no permissions")
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        locked = self.path.with_name(f"{OTHER}.jsonl")
+        _jsonl(locked, [{**said("a", None, NOW, "Hidden"), "sessionId": OTHER}], NOW)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        with store_coverage.capture(enabled=True) as coverage:
+            rows = self.collect()
+        self.assertEqual([SID], [row["sid"] for row in rows])
+        self.assertTrue(coverage.incomplete)
+
+
+class QwenRewindTest(QwenStoreTest):
+    def captured(self) -> list[dict[str, Any]]:
+        """The captured chain, with words and token counts added so each branch can be told apart.
+
+        The rewind capture holds only the links. Usage has the shape the store capture gives it.
+        """
+        lines = REWIND.read_text(encoding="utf-8").splitlines()
+        chain = next(r["chain"] for r in map(json.loads, lines) if r["record"] == "rewind")
+        out = []
+        for link in chain:
+            index = link["i"]
+            parent = None if link["parent"] is None else f"r{link['parent']}"
+            entry = record(f"r{index}", parent, link["type"], NOW - 100 + index)
+            entry["provenance"] = link["provenance"]
+            if link["type"] == "user":
+                entry["message"] = {"role": "user", "parts": [{"text": f"Prompt {index}"}]}
+            elif link["type"] == "assistant":
+                entry.update(
+                    model=f"m{index}", usageMetadata={"candidatesTokenCount": 10 ** (index // 3)}
+                )
+            else:
+                entry["subtype"] = link["subtype"]
+            out.append(entry)
+        return out
+
+    def assert_rewound(self, row: dict[str, Any]) -> None:
+        self.assertEqual(("Prompt 0", "Prompt 11"), (row["title"], row["last_prompt"]))
+        # Records 3 and 13 stand: 10 and 10,000 tokens. Record 6, 100 tokens, was rewound.
+        self.assertEqual((1001, "m13"), (row["rate_per_min"], row["model"]))
+        self.assertEqual(NOW - 89, row["prompt_at"])
+
+    def test_a_turn_the_reader_rewound_adds_nothing_to_the_title_prompt_or_output_rate(
+        self,
+    ) -> None:
+        self.write(*self.captured())
+        self.assert_rewound(self.row())
+
+    def test_a_rewind_made_while_the_board_is_open_drops_the_abandoned_turn(self) -> None:
+        chain = self.captured()
+        self.write(*chain[:9])
+        before = self.row()
+        self.assertEqual(("Prompt 4", 11), (before["last_prompt"], before["rate_per_min"]))
+        self.append(chain[9])
+        self.assertEqual(("Prompt 0", 1), (self.row()["last_prompt"], self.row()["rate_per_min"]))
+        self.append(*chain[10:])
+        self.assert_rewound(self.row())
+
+
+class QwenHelperTest(QwenStoreTest):
+    def test_a_helper_left_running_by_a_killed_session_is_not_shown_as_working(self) -> None:
+        self.write(said("a", None, NOW - 900, "Fix the menu"), when=NOW - 900)
+        self.helper("one", last=NOW - 800, createdAt=_iso(NOW - 850))
+        row = self.row()
+        self.assertEqual("idle", row["state"])
+        self.assertFalse(row["subagents"][0]["active"])
+        self.assertEqual(NOW - 800, row["last_activity"])
+
+    def test_a_helper_that_finished_a_moment_ago_is_not_shown_as_working(self) -> None:
+        self.write(said("a", None, NOW - 900, "Fix the menu"), when=NOW - 900)
+        for status in ("completed", "failed", None, ["running"]):
+            with self.subTest(status=status):
+                self.helper("one", status=status)  # type: ignore[arg-type]
+                self.assertFalse(self.row()["subagents"][0]["active"])
+
+    def test_a_helper_with_nothing_written_yet_is_listed_without_a_store_warning(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        meta = self.helper("one", createdAt=_iso(NOW - 600))
+        meta.with_name("agent-one.jsonl").unlink()
+        with store_coverage.capture(enabled=True) as coverage:
+            (row,) = self.collect()
+        self.assertFalse(row["subagents"][0]["active"])
+        self.assertFalse(coverage.incomplete)
+
+    def test_a_working_helper_keeps_a_quiet_session_on_the_board(self) -> None:
+        old = NOW - 30 * 3600
+        self.write(said("a", None, old, "Fix the menu"), when=old)
+        self.helper("one")
+        row = self.row()
+        self.assertEqual(("working", NOW - 5), (row["state"], row["last_activity"]))
+        self.assertIsNone(row["turn"])
+
+    def test_a_helper_of_a_helper_is_shown_under_the_one_that_started_it(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        self.helper("one")
+        self.helper("two", parentAgentId="one")
+        self.helper("loop", parentAgentId="loop")
+        roster = {agent["name"]: agent for agent in self.row()["subagents"]}
+        nested = roster["Task of two"]
+        self.assertEqual(("Task of one", 2), (nested["parent_name"], nested["depth"]))
+        self.assertEqual(1, roster["Task of loop"]["depth"])
+
+    def test_a_damaged_or_foreign_helper_file_costs_only_that_helper(self) -> None:
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        self.helper("one")
+        self.helper("foreign", parentSessionId=OTHER)
+        self.helper("bad").write_text("{", encoding="utf-8")
+        self.helper(
+            "odd",
+            description=7,
+            subagentName=None,
+            createdAt=[],
+            persistedCliFlags="x",
+            parentAgentId={},
+        )
+        self.assertEqual(
+            {("Task of one", "qwen3-small"), ("helper", None)},
+            {(agent["name"], agent["model"]) for agent in self.row()["subagents"]},
+        )
+
+
+class QwenQuestionTest(QwenStoreTest):
+    """Whether a question still on the board was left by a process that is gone."""
+
+    PID = 4242
+    HOST = "desk.local"
+
+    def setUp(self) -> None:
+        super().setUp()
+        for patch in (
+            mock.patch.object(socket, "gethostname", return_value=self.HOST),
+            mock.patch.object(qwen, "_pid_namespace", return_value=None),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def runtime_file(self, project: str = "-work-app", **changes: Any) -> Path:
+        shape = {
+            "schema_version": 1,
+            "pid": self.PID,
+            "proc_start": None,
+            "pid_ns": None,
+            "session_id": SID,
+            "work_dir": "/work/app",
+            "hostname": self.HOST,
+            "started_at": NOW - 600.5,
+            "qwen_version": "0.35.1",
+            **changes,
+        }
+        path = self.root / project / "chats" / f"{SID}.runtime.json"
+        _jsonl(path, [shape], NOW - 600)
+        return path
+
+    def abandoned(
+        self, *, exists: bool | None, started: float | None = None, asked_at: float = NOW
+    ) -> bool:
+        with (
+            mock.patch.object(process_facts, "process_exists", return_value=exists) as probe,
+            mock.patch.object(process_facts, "started_at", return_value=started),
+        ):
+            answer = qwen.question_abandoned(self.config, SID, asked_at)
+        if probe.called:
+            probe.assert_called_with(self.PID)
+        return answer
+
+    def test_a_question_left_by_a_killed_process_is_abandoned(self) -> None:
+        self.runtime_file()
+        self.assertTrue(self.abandoned(exists=False))
+
+    def test_a_question_stays_when_compass_cannot_tell_whether_the_process_is_alive(self) -> None:
+        self.assertFalse(self.abandoned(exists=False), "no process file")
+        unproven: dict[str, dict[str, Any]] = {
+            "another session": {"session_id": OTHER},
+            "another machine": {"hostname": "server"},
+            "no machine": {"hostname": None},
+            "another container": {"pid_ns": 4026531836},
+            "no pid": {"pid": None},
+            "a pid that is not a number": {"pid": "4242"},
+            "a pid that is true": {"pid": True},
+            "no start": {"started_at": None},
+            "a start that is not a number": {"started_at": float("nan")},
+            "a start past any clock": {"started_at": 10**400},
+        }
+        for name, changes in unproven.items():
+            with self.subTest(name):
+                self.runtime_file(**changes)
+                self.assertFalse(self.abandoned(exists=False))
+        for text in ("", "{", "[]", "[" * 100_000):
+            with self.subTest(text=text[:2]):
+                self.runtime_file().write_text(text, encoding="utf-8")
+                self.assertFalse(self.abandoned(exists=False))
+        self.runtime_file()
+        self.assertFalse(self.abandoned(exists=None), "the lookup failed")
+        self.assertFalse(self.abandoned(exists=True, started=None), "its start is unreadable")
+
+    def test_a_long_question_stays_while_its_process_is_alive(self) -> None:
+        self.runtime_file()
+        for started in (NOW - 602, NOW - 600, NOW - 541):
+            with self.subTest(started=started):
+                self.assertFalse(self.abandoned(exists=True, started=started))
+
+    def test_a_question_is_abandoned_when_another_program_has_taken_the_dead_process_number(
+        self,
+    ) -> None:
+        self.runtime_file()
+        self.assertTrue(self.abandoned(exists=True, started=NOW - 400))
+
+    def test_a_question_is_abandoned_once_the_session_was_reopened_after_it(self) -> None:
+        self.runtime_file()
+        reopened = NOW - 600.5
+        self.assertTrue(self.abandoned(exists=True, started=reopened, asked_at=reopened - 11))
+        self.assertFalse(self.abandoned(exists=True, started=reopened, asked_at=reopened - 9))
+        self.assertFalse(self.abandoned(exists=True, started=reopened, asked_at=0.0))
+
+    def test_a_question_stays_while_any_copy_of_the_session_may_be_alive(self) -> None:
+        self.runtime_file()
+        self.runtime_file("-work-other", hostname="server")
+        self.assertFalse(self.abandoned(exists=False))
+
+    def test_the_same_container_is_recognised_by_its_namespace(self) -> None:
+        self.runtime_file(pid_ns=4026531836)
+        with mock.patch.object(qwen, "_pid_namespace", return_value=4026531836):
+            self.assertTrue(self.abandoned(exists=False))
+
+    def test_a_real_process_is_seen_alive_and_then_gone(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("a finished child's number is reported as unknown there")
+        child = subprocess.Popen(
+            [sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+        )
+        try:
+            now = time.time()
+            self.runtime_file(pid=child.pid, started_at=now)
+            self.assertFalse(qwen.question_abandoned(self.config, SID, now))
+            started = process_facts.started_at(child.pid)
+            self.assertIsNotNone(started)
+            assert started is not None
+            self.assertAlmostEqual(now, started, delta=5)
+        finally:
+            child.kill()
+            child.communicate()
+        self.assertTrue(qwen.question_abandoned(self.config, SID, now))
+
+
+class ProcessStartTest(unittest.TestCase):
+    def started(self, printed: str) -> float | None:
+        with mock.patch.object(process_facts, "process_identity", return_value=(1, "x", printed)):
+            return process_facts.started_at(9)
+
+    def test_an_unreadable_start_is_unknown(self) -> None:
+        self.assertIsNone(self.started("jeu. 31 déc. 13:58:40 2026"))
+        with mock.patch.object(process_facts, "process_identity", return_value=None):
+            self.assertIsNone(process_facts.started_at(9))
+
+    def test_the_hour_a_clock_change_repeats_is_read_as_its_first_pass(self) -> None:
+        if not hasattr(time, "tzset"):
+            self.skipTest("no tzset here")
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ, {"TZ": "America/New_York"}):
+            time.tzset()
+            # 01:30 happened twice on this day: at 05:30 UTC, then at 06:30 UTC.
+            self.assertEqual(1793511000.0, self.started("Sun Nov  1 01:30:00 2026"))
+            self.assertEqual(1798743520.0, self.started("Thu Dec 31 13:58:40 2026"))
+
+
+if __name__ == "__main__":
+    unittest.main()
