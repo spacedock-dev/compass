@@ -411,6 +411,20 @@ describe('a turn stop is the hook’s, or the transcript’s named as the transc
       board([{ harness: 'kimi', sid: 's', project: 'p', state: 'idle', turn_end_at: 9 }]),
     ).sessions;
     expect(row?.outcomeText).toContain("Turn stop in Kimi Code's session record");
+    // Kimi is read by scanning, so the row must not also say no turn end can be observed.
+    const scanned = observe(
+      board([
+        {
+          harness: 'kimi',
+          sid: 's',
+          project: 'p',
+          state: 'idle',
+          turn_end_at: 9,
+          acquisition: 'scan-only',
+        },
+      ]),
+    ).sessions[0];
+    expect(scanned?.scanOnly).toBe(false);
     expect(row?.landing.endText).toBe(
       "Kimi Code's session record shows the last turn finished; no session end was observed",
     );
