@@ -74,6 +74,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import unquote
 
+from compass_runtime import io as runtime_io
 from compass_runtime import notifications, sessions
 
 from .fixtures import STORE_CONSTANTS
@@ -108,29 +109,30 @@ class Written:
 
 
 _LATER = "A later prompt for the damaged one"
-_watched: list[set[str]] = []
-
-
-def _note_open(event: str, args: tuple[Any, ...]) -> None:
-    if _watched and event in ("open", "sqlite3.connect"):
-        _watched[-1].add(str(args[0]))
-
-
-# A hook cannot be removed, so it does nothing outside `_names_opened`.
-sys.addaudithook(_note_open)
 
 
 @contextlib.contextmanager
 def _names_opened() -> Iterator[set[str]]:
-    """The names of the files and databases opened in the block, filled on exit."""
+    """The names of the files and databases opened in the block.
+
+    Watches the two calls every reader opens its store through. A reader that found
+    a third way would leave no name here, and fail the case that asks for one.
+    """
     names: set[str] = set()
-    _watched.append(set())
-    try:
+
+    def noting(opener: Callable[..., Any]) -> Callable[..., Any]:
+        def opened(path: str, *args: Any, **kwargs: Any) -> Any:
+            # A database arrives as a `file:` address.
+            names.add(os.path.basename(unquote(path.split("?", maxsplit=1)[0])))
+            return opener(path, *args, **kwargs)
+
+        return opened
+
+    with (
+        mock.patch.object(runtime_io, "open_harness", noting(runtime_io.open_harness)),
+        mock.patch.object(sqlite3, "connect", noting(sqlite3.connect)),
+    ):
         yield names
-    finally:
-        # Names, not paths: readers open relative to a held directory, and a
-        # database arrives as a `file:` address.
-        names.update(os.path.basename(unquote(path.split("?")[0])) for path in _watched.pop())
 
 
 # The type checker sees the assertions. unittest sees a plain class, so it never
