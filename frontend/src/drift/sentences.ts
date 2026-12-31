@@ -637,6 +637,7 @@ export const PRESS_LINES: Readonly<Record<string, string>> = {
   settling: 'Ready in a few seconds.',
   'stop-settling': 'Ready in a few seconds.',
   'revision-after-end': 'Your goal was saved after this session ended.',
+  'no-record-reader': 'Compass reads only prompts and titles here, so {control} stays off.',
 };
 export const PRESS_EVENTS = '{control} opens while this session runs or once it ends.';
 /* A refusal repeated as the card's next step, in first-layer words: the glossary retires "harness" there. */

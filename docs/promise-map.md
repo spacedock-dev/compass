@@ -24,11 +24,11 @@ the promise honest.
 
 ### P1. Which of my agents are running?
 
-**We promise:** every session on this machine, across twelve harnesses, on one screen, with what is
+**We promise:** every session on this machine, across thirteen harnesses, on one screen, with what is
 active now kept apart from what is only recent history.
 
 Backed by the collectors for Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI,
-GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid and Kilo Code, a one-line description of what
+GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid, Kilo Code and Kimi Code, a one-line description of what
 each session is, the Projects view that groups sessions by the label their harness publishes, and
 the active-versus-recent split that shipped with the session operations board in 0.19.
 
@@ -245,8 +245,8 @@ waiting session silently: while the filters hide one, a warning under the Find s
 many and offers to open it, go to Needs you, or clear the filters. The Needs you badge counts
 sessions that are Waiting on you or Worth a look across the whole board.
 
-Where it stops: eight of the twelve harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
-OpenCode, Pi, OMP and Kilo Code. OpenCode requires its project adapter and covers parent permissions only. Pi
+Where it stops: nine of the thirteen harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
+OpenCode, Pi, OMP, Kilo Code and Kimi Code. OpenCode requires its project adapter and covers parent permissions only. Pi
 requires its adapter on 0.85.1 and covers extension UI prompts in persisted sessions, excluding
 startup trust. OMP's extension reports tool approvals and `ask` questions in saved main sessions.
 All three need events enabled and lose standing observations on restart.
@@ -255,7 +255,7 @@ board names that coverage gap rather than letting a quiet row read as an all cle
 differs: Claude names the gate, Codex says one is open without naming it, Copilot says whether a
 command or a URL is being asked about, Cursor says only that a permission request is standing and
 for how long. Kilo Code says whether a permission or a question is
-open, never what was asked. OpenCode, Pi and OMP report a wait without its contents; resolving one proves neither
+open, and Kimi Code whether an approval or a question is, never what was asked. OpenCode, Pi and OMP report a wait without its contents; resolving one proves neither
 approval nor tool success. Compass offers a re-entry command only for Claude Code and Codex.
 The others offer no command rather
 than a guessed one. Raising the terminal is narrower still, and on most rows it is not offered at

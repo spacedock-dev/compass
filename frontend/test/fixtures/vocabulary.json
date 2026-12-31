@@ -292,6 +292,11 @@
     "session-goal",
     "sent-prompt"
   ],
+  "recordedStopHarnesses": [
+    "claude",
+    "codex",
+    "kimi"
+  ],
   "resultSubjects": [
     "check",
     "ci_command",

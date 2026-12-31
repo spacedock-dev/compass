@@ -260,6 +260,64 @@ still open, a session killed and resumed, and `edit` asking
 One shell request was approved in the desktop app and one in the VS Code extension: each showed and then
 cleared. Questions and other requests there are untested.
 
+### Kimi Code
+
+Kimi Code needs nothing installed, and Compass adds nothing to it. Kimi writes each request to you
+into the session's own files and writes again when it is answered. Compass shows an open one as
+Waiting on you, and the row clears on the next refresh after the answer. It says approval request or
+question and how long it has stood, never the command or the question. A helper's request shows on
+its parent's row. A command you run yourself with `!` is not a wait.
+
+Reported: the requests Kimi records as `approval` or `question`. Not reported: `user_tool`, which
+was never seen, and any kind added later.
+
+A session killed at its prompt keeps the request. The row clears on that session's next prompt or
+`/undo`, and resuming it with nothing typed leaves the wait showing. `kimi fork` copies an open
+request into the new session, and the copy shows no wait for it.
+
+A helper's request also clears on something later above it:
+
+- A foreground helper's clears on any later prompt, `/undo` or fork. A foreground helper that has
+  written nothing since is no longer shown as running either.
+- A background helper's clears only on a prompt you type, a `/undo` or a fork, because Kimi prompts
+  the session itself when another helper finishes while this one may still be asking. A helper moved
+  to the background with Ctrl+B counts as one, and so does every helper a background helper started.
+  One that Kimi calls lost when the session is reopened is no longer shown as running, but its
+  request stays until then.
+
+A message you queued while the session was working starts by itself, so it says nothing about a
+background helper's request. Compass takes a prompt that starts within a second of the log's
+previous record as queued. A typed prompt taken for a queued one only leaves a request showing
+longer. So a background helper killed while asking keeps its request until you type a new message.
+A message you send while Kimi is still answering its own note about that helper counts as queued.
+
+Any request leaves the board when its session drops out of the activity window, answered or not.
+Inside the window there is no time limit.
+
+Two cases can clear a wait that is still open. Kimi can ask a background question and carry on, so a
+later prompt may clear it; this comes from reading Kimi's source and was not observed. The session's
+own request clears on any later prompt, including one Kimi writes itself; whether Kimi does that
+while the session is asking was not observed.
+
+Measured on Kimi Code 2.11.1 on macOS, protocol 1.5
+([the records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/kimi/wire-waits-2.11.1-macos.jsonl),
+taken against a scripted model). On the board, a session written in any other protocol version is
+marked as not fully read and shows no wait; `--sessions` does not mark it. The board marks a row the
+same way when a helper's log is missing, unreadable, linked, in another or no protocol version, or
+not linked to the session, because that helper could be asking. Other waits on the row still show.
+
+One walk of Kimi Code 2.11.1 on macOS beside a running board saw each of these once: a command
+approval; an approval open while a background helper finished; an approved, then finished turn; a
+question still open on Kimi's Submit step, then answered; a plan approval; a foreground helper's
+request on its parent; a session killed at its own request and resumed with nothing typed; one
+killed at a foreground helper's request, resumed and given a new prompt; an interrupted command, not
+called finished; and a fork with no copied request. A second walk, after changes, saw each of these
+once: a request still showing after a message queued behind a `!` command started; one from a helper
+moved with Ctrl+B, showing after a later prompt; `/undo` clearing a killed helper's request; a lost
+helper no longer running; and a request still showing with the session open in a second terminal.
+Not tried: a nested helper, a background question, swarm members, a message queued behind
+compaction, other Kimi clients, Linux and Windows.
+
 ### Antigravity
 
 Antigravity has two paths, and they do different jobs.

@@ -35,6 +35,7 @@ _REPORT_KEY_ORDER = (
     "codex.sessions",
     "pi.sessions",
     "omp.sessions",
+    "kimi.sessions",
     "gemini.tmp",
     "antigravity.root",
     "copilot.root",

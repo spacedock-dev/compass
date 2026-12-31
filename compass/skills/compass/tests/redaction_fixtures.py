@@ -12,7 +12,7 @@ from unittest import mock
 from compass_runtime import sessions
 from compass_runtime.collectors import antigravity, cursor, opencode
 
-from . import fixtures, kilo_fixture, test_copilot, test_gemini_antigravity
+from . import fixtures, kilo_fixture, kimi_records, test_copilot, test_gemini_antigravity
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,7 +29,7 @@ INPUT = "inspect " + SLOT
 OUTPUT = "result " + SLOT
 TASK = "task " + SLOT
 TOOL = "tool " + SLOT
-TRANSCRIPTS = ("claude", "codex", "pi", "omp", "gemini", "copilot", "droid")
+TRANSCRIPTS = ("claude", "codex", "pi", "omp", "gemini", "copilot", "droid", "kimi")
 CHILD_ID = "12345678-1234-4567-abcd-123456789abc"
 
 
@@ -165,6 +165,21 @@ def _database(key: str, root: Path, sid: str, cwd: str, when: float) -> None:
                     (sid, role, int(when), json.dumps([{"type": "text", "text": content}])),
                 )
             db.commit()
+    elif key == "kimi":
+        kimi_records.KimiStore(root).session(
+            sid,
+            kimi_records.metadata(when),
+            kimi_records.prompt(when),
+            kimi_records.spawned(when, "agent-0", description=CHILD),
+            kimi_records.usage(when, 10, MODEL),
+            kimi_records.tool_call(when, name=TOOL, text=f"kimi input {SLOT}"),
+            kimi_records.tool_result(when, "call-x", text=f"kimi output {SLOT}"),
+            helpers={"agent-0": [kimi_records.profile_bind(when, MODEL, agent="agent-0")]},
+            when=when,
+            title=TITLE,
+            lastPrompt=PROMPT,
+            cwd=cwd,
+        )
     elif key == "kilo":
         with kilo_fixture.store(root / "kilo.db") as db:
             db.execute("UPDATE session SET directory=?, title=?", (cwd, TITLE))

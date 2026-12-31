@@ -517,7 +517,7 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         # without teaching its collector to emit `needs_input` would publish a
         # promise the board cannot keep, which is strictly worse than the gap.
         self.assertEqual(
-            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp", "kilo"},
+            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp", "kilo", "kimi"},
             {spec.key for spec in REGISTRY if spec.reports_needs_input},
         )
 

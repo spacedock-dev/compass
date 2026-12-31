@@ -180,7 +180,7 @@ const harnessPayload = (harness: string, route = unavailableRoute, allowed = fal
 });
 
 describe('A session without a record reader', () => {
-  it.each(['gemini', 'copilot', 'cursor', 'opencode', 'goose', 'droid', 'kilo'])(
+  it.each(['gemini', 'copilot', 'cursor', 'opencode', 'goose', 'droid', 'kilo', 'kimi'])(
     'tells a reader why %s cannot run unasked checks and never asks for permission',
     async (harness) => {
       const page = mountDrift({

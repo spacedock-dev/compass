@@ -238,7 +238,9 @@ _PROMPT_SOURCES: Final = (
     _PROMPT_SENT,
 )
 _GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
-_STOP_HARNESSES: Final = ("claude", "codex")
+# Whose recorded turn end is shown as a finished turn. A list for display alone: what
+# Check progress may read at a turn stop is `reading_wording.TURN_STOP_HARNESSES`.
+_STOP_HARNESSES: Final = ("claude", "codex", "kimi")
 _QUIET_LAUNCH_SEC: Final = 1800
 
 _COMMANDS: Final = {"claude": "claude --resume {}", "codex": "codex resume {}"}
@@ -470,8 +472,11 @@ def observed_quiet(source: Row) -> bool:
     return source.get("state") == "idle" and _ended_at(source) is None and _stop(source) is not None
 
 
+_STOP_RECORDS: Final = {"codex": "Codex's rollout", "kimi": "Kimi Code's session record"}
+
+
 def _stop_record(source: Row) -> str:
-    return "Codex's rollout" if source.get("harness") == "codex" else "Claude Code's transcript"
+    return _STOP_RECORDS.get(str(source.get("harness")), "Claude Code's transcript")
 
 
 # A reading older than this says when it was taken: two of the server's one-minute re-reads.
@@ -757,6 +762,15 @@ def row_state(source: Row, *, question: bool) -> str:
     return "Quiet" if observed_quiet(source) else "State not published"
 
 
+def _reads_its_own_turn_ends(source: Row) -> bool:
+    """Kimi Code is read by scanning and its log records turn ends, so a row whose log was
+    read can tell them. `message history` is `sessions.UNREAD_HISTORY`: the log was not."""
+    gaps = source.get("source_gaps")
+    return source.get("harness") == "kimi" and not (
+        isinstance(gaps, list) and "message history" in gaps
+    )
+
+
 def row_state_limit(source: Row, state: str) -> str:
     if state == "Waiting on child":
         return ""  # The relationship line supplies the state and names the child.
@@ -765,6 +779,7 @@ def row_state_limit(source: Row, state: str) -> str:
         source.get("acquisition") == "scan-only"
         and not _positive(source.get("finished_at"))
         and not recorded_stop
+        and not _reads_its_own_turn_ends(source)
     ):
         return "Read by scanning: no turn end can be observed here"
     if state == "State not published" and source.get("state") == "idle":

@@ -14,6 +14,7 @@ export {
   landingOf,
   readHint,
   READING_TURN_STOP_HARNESSES,
+  RECORDED_STOP_HARNESSES,
   sessionStop,
   type DelegatedWork,
   type EndKind,

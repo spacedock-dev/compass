@@ -150,7 +150,16 @@ class UnaskedPermissionTest(unittest.TestCase):
                     self.assertEqual(expected, route["provider"])
 
     def test_a_reader_is_not_offered_unasked_checks_without_a_session_record_reader(self) -> None:
-        for harness in ("gemini", "copilot", "cursor", "opencode", "goose", "droid", "kilo"):
+        for harness in (
+            "gemini",
+            "copilot",
+            "cursor",
+            "opencode",
+            "goose",
+            "droid",
+            "kilo",
+            "kimi",
+        ):
             for present in ({"claude", "codex"}, {"claude"}, {"codex"}, set()):
                 with self.subTest(harness=harness, present=present):
                     which = mock.Mock(
@@ -180,7 +189,16 @@ class UnaskedPermissionTest(unittest.TestCase):
                     which.assert_not_called()
 
     def test_a_reader_can_still_request_analyze_for_a_harness_without_a_record_reader(self) -> None:
-        for harness in ("gemini", "copilot", "cursor", "opencode", "goose", "droid", "kilo"):
+        for harness in (
+            "gemini",
+            "copilot",
+            "cursor",
+            "opencode",
+            "goose",
+            "droid",
+            "kilo",
+            "kimi",
+        ):
             with self.subTest(harness=harness):
                 route = reading_route.resolve(harness, binary_resolver=lambda name: f"/bin/{name}")
                 self.assertEqual("codex", route["provider"])

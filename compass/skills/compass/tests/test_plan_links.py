@@ -6645,6 +6645,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("gemini.tmp", "project/chats", "session-work.jsonl"),
             ("goose.db", "", "sessions.db"),
             ("kilo.db", "", "kilo.db"),
+            ("kimi.sessions", "workspace/work", "state.json"),
             ("opencode.data", "", "opencode.db"),
             ("pi.sessions", "project", "work.jsonl"),
             ("omp.sessions", "project", "work.jsonl"),
@@ -6915,6 +6916,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("goose", "goose.db", "sessions.db", "sessions.db", True),
             ("kilo", "kilo.db", "kilo.db", "kilo.db", False),
             ("kilo", "kilo.db", "kilo.db", "kilo.db", True),
+            ("kimi", "kimi.sessions", "wd/work/state.json", "wd/work/state.json", False),
             ("opencode", "opencode.data", "opencode.db", "opencode.db", False),
             ("pi", "pi.sessions", "work.jsonl", "work.jsonl", False),
             ("omp", "omp.sessions", "project/work.jsonl", "project/work.jsonl", False),
@@ -7619,6 +7621,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ),
             ("goose", "goose.db", "sessions.db", None),
             ("kilo", "kilo.db", "kilo.db", None),
+            ("kimi", "kimi.sessions", "wd/work/state.json", {"cwd": str(self.repo)}),
             ("opencode", "opencode.data", "opencode.db", None),
             (
                 "pi",

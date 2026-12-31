@@ -69,7 +69,7 @@ command reports the refusal too. This prevents a dashboard from using stores whi
 `--forget` on another port. If only the later origin-sidecar write fails, the dashboard reports
 that failure and may serve: its published state file still makes `--forget` refuse cleanup.
 A clean exit removes its own record; after a crash, missing provenance requires verification
-before manual state removal, as described above.
+before manual state removal.
 
 Reboot recovery assumes unique machine IDs. Two machines sharing one machine ID and one state
 folder, such as a cloned VM or image whose machine ID was not regenerated, are treated as one
@@ -104,7 +104,7 @@ store resolve against the held parent directory, including when an earlier link 
 depth. The platform's own ancestor aliases, such as
 macOS `/tmp` pointing to `/private/tmp`, remain usable.
 
-Harness discovery validates configured store roots, tightening owned roots (Kilo Code's excepted)
+Harness discovery validates configured store roots, tightening owned roots (Kilo Code's and Kimi Code's excepted)
 to `0o700` on POSIX without creating absent stores. Claude applies the directory admission check to
 `subagents/` before enumerating worker directories or workflow runs and preserves its permissions.
 Refreshes reuse completed worker listings in memory while the directory stamps agree. If a
@@ -135,6 +135,8 @@ and the server environment sets the window. OpenCode, Pi and OMP capability
 reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-file checks.
 
 Compass opens Kilo Code's `kilo.db` read-only. It reads no output rate or older VS Code store. Waits use roles, part types, tool names, statuses, times, key names and helper links; rows never carry the command or question.
+
+Under Kimi Code's `sessions/`, Compass reads only `state.json` and `agents/*/wire.jsonl`. A row can carry the title, last prompt, folder, model, tool names and model-written helper names, all masked, never a wait's command or question.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
 It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can
@@ -246,7 +248,7 @@ read as mtime one retired the stop it followed. The exposure accepted with that
 guard is stated rather than solved. A harness that writes any of those after `SessionEnd` would
 have its restored end dropped, and the row reads as it does today, no end observed, which is
 honest rather than wrong. A live end, observed by the running coordinator, takes no such guard,
-because the coordinator retires it itself the moment the id is seen in use.
+because the coordinator retires it the moment the id is seen in use.
 
 A Claude Code turn stop may also be read from the session's own transcript (owner,
 2026-10-02): its top-level `stop_hook_summary`, from the bounded tail the collector already
@@ -265,7 +267,7 @@ the only ones skipped, so a record type nobody has measured retires a stop. The 
 same local-process one, with the same worst case.
 
 The coordinator is the only writer, so two flags govern the file by construction rather than by a
-switch of their own. `--no-events` leaves it unread and unwritten, exactly as it leaves the focus
+switch of their own. `--no-events` leaves it unread and unwritten, as it leaves the focus
 command with no capability: with no coordinator there is nothing to write an end and the
 collection then reads none back. `--diagnose` builds no coordinator either, so it reads the
 harness stores and never creates or touches this one. `--forget` deletes it along with the history
@@ -281,7 +283,7 @@ is intra-process, as it is for the delivery record.
 ## Delivery records
 
 Raising a notification writes one file: `~/.compass/compass-deliveries.json`, opened `0600` with
-the mode in the `open` call and written through a temp file and `os.replace`, exactly as the
+the mode in the `open` call and written through a temp file and `os.replace`, as the
 dismissal store is.
 
 A record holds a harness key, a session id, the server's clock at the attempt, which producer raised
@@ -359,11 +361,10 @@ What is never written to it, under any circumstances and with no exception avail
 **Prompt-derived text is avoided by default and allowlisted per field when a feature needs it.**
 Until 2026-09-04 this was a fourth outright prohibition, and DEC-13 replaced it with the allowlist
 below. What did not change is that the store keeps no prompt-derived text nobody named: a carrier
-absent from the allowlist is banned exactly as firmly as tool input is, and the allowlist is a list
+absent from the allowlist is banned as firmly as tool input is, and the allowlist is a list
 of decisions rather than a category.
 
-The reason the ban became an allowlist is that it was stricter than the product around it and the
-asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
+The dashboard already publishes prompt text. Published text below owns
 the enumeration, and the carriers that reach the page raw are these twelve: `title`, `title_prompt`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. More reaches the page through `rows.safe_text` (in `redaction/rows.py`), including the observer's
@@ -485,7 +486,7 @@ verdict, which Claude Code writes for a goal it gave up on, is not a verdict, an
 showed it ends the goal: Compass stops holding the goal, publishes the give-up as its own claim
 (`session_goal_gave_up`, `{at, reason}`) and never calls it met. The condition
 is published as `session_goal`, `{text, at}`, masked by the same prose masking a later direction
-gets and folded to one line, and a condition over 4,000 characters, the limit Claude Code itself enforces, publishes nothing. A condition longer than the Goal field holds (1,000 characters) also carries `offered`, the
+gets and folded to one line, and a condition over 4,000 characters, the limit Claude Code enforces, publishes nothing. A condition longer than the Goal field holds (1,000 characters) also carries `offered`, the
 bounded excerpt an adoption stores, and `cut: true`, so the page marks it cut and an adoption names
 exactly the words the store keeps; a shorter one carries neither key. A subagent's record is never the session's goal. Once the evaluator has decided, the latest `met: true`
 verdict joins the goal as `verdict`, `{met, at, reason}`. The reason is the evaluator model's own
@@ -598,7 +599,7 @@ and the delete below are what answer it.
 The off switch is `--no-history`. It mirrors `--no-git` at every one of that flag's sites, including
 the branch that forwards flags to a respawned daemon, so a restart cannot re-enable a store the user
 disabled. With the store off nothing is written and nothing is read back: the board opens with no
-memory, exactly as it does today.
+memory, as it does today.
 
 `--forget` deletes the store and exits. This is irreversible even with history off. No loopback route can
 delete history. Cleanup refuses while a dashboard
@@ -675,7 +676,7 @@ The ask lane states:
   `arguments` of a `function_call` and the `input` of a `custom_tool_call`. It keeps the plan
   steps and their statuses, bounded at `codex_transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
   step's text through `rows.safe_text` and bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
-  160 characters. Codex's own cap is well below both; these bound a malformed record.
+  160 characters.
 
 The cockpit prototype also reads dispatch evidence:
 

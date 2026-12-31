@@ -188,6 +188,8 @@ class RuntimeState:
     ci_remotes: runtime_git_status.StampCache = field(default_factory=runtime_git_status.StampCache)
     cwd_cache: dict[str, str] = field(default_factory=dict)
     pi_scan: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Kimi Code `wire.jsonl` path -> what has been read of it and where the next read starts.
+    kimi_scan: dict[str, Any] = field(default_factory=dict)
     turn_scan: dict[str, Any] = field(default_factory=dict)
     agent_class_cache: dict[str, tuple[bool, str, str]] = field(default_factory=dict)
     # path -> ((mtime_ns, size), has a conversation). True is final because a

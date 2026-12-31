@@ -8,6 +8,7 @@ export const SUPPORTED_AGENTS = {
   gemini: 'Gemini CLI',
   goose: 'Goose',
   kilo: 'Kilo Code',
+  kimi: 'Kimi Code',
   opencode: 'OpenCode',
   pi: 'Pi',
   omp: 'OMP',

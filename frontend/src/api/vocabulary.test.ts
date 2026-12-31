@@ -66,7 +66,7 @@ import {
 } from '../intent/annotation';
 import { WORK_BY_HARNESS, type WorkEntry } from '../intent/work';
 import { askBanner, notifyEdge, sessionBanner } from '../notify/edges';
-import { READING_TURN_STOP_HARNESSES } from '../observed';
+import { READING_TURN_STOP_HARNESSES, RECORDED_STOP_HARNESSES } from '../observed';
 import { askingTitle, departureRow } from '../sessions/detail';
 import { revisionSuperseded } from '../sessions/rows';
 import {
@@ -119,6 +119,7 @@ interface Vocabulary {
   readonly maxOutcomeLines: number;
   readonly cueWindowSeconds: number;
   readonly turnStopHarnesses: string[];
+  readonly recordedStopHarnesses: string[];
   readonly scopeTextMidFlightIdle: string;
   readonly correctionCapChars: number;
   readonly levelSources: { readonly live: string; readonly analysis: string };
@@ -352,6 +353,10 @@ describe('the goal and the annotation', () => {
 
   it('admits the turn stop for the harnesses the server does', () => {
     expect(sorted(READING_TURN_STOP_HARNESSES)).toEqual(sorted(vocabulary.turnStopHarnesses));
+  });
+
+  it('shows a recorded turn stop for the harnesses the terminal does', () => {
+    expect(sorted(RECORDED_STOP_HARNESSES)).toEqual(sorted(vocabulary.recordedStopHarnesses));
   });
 
   it('knows an idle reading by the sentence the producer stores', () => {

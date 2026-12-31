@@ -862,7 +862,7 @@ class Application:
     def _mark_unreachable_by_events(self, out_sessions: list[Session]) -> None:
         """Disclose the rows no event can ever reach, before any overlay lands.
 
-        Four of the twelve harnesses are absent from `events.IDENTITY_NORMALIZERS`,
+        Five of the thirteen harnesses are absent from `events.IDENTITY_NORMALIZERS`,
         so `events.parse` refuses their envelopes outright and their rows are read
         off disk and nothing else. That table by name and not "the event
         vocabulary", which is `EVENTS_BY_HARNESS` and holds three: six is right

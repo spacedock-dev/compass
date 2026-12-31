@@ -706,7 +706,11 @@ On 2026-12-31 the page grew by 124 bytes to 2,728,947 bytes compared with main a
 
 On 2026-12-31 the page grew by 208 bytes to 2,729,155 bytes compared with this layer's page at 2,728,947, so the Sessions note says Kilo Code reports a wait only for some of its tools and does not call that a setup.
 
-The packaged page may be at most **2,729,155 bytes**.
+On 2026-12-31 the page grew by 152 bytes to 2,729,307 bytes compared with this layer's page at 2,729,155, so its help, source warnings and Work map can name Kimi Code and a finished Kimi turn is named as Kimi Code's record.
+
+On 2026-12-31 the page grew by 340 bytes to 2,729,647 bytes compared with this layer's page at 2,729,307, so a Kimi Code row whose log was read no longer says no turn end can be observed and its Check progress says why it stays off.
+
+The packaged page may be at most **2,729,647 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

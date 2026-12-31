@@ -73,6 +73,7 @@ from compass_runtime import (  # noqa: E402 - skill runtime path  # noqa: E402
     reading_records,
     reading_wording,
     session_goals,
+    terminal_sessions,
     tool_entries,
     transcript_lookup,
     transcript_words,
@@ -2940,6 +2941,7 @@ def vocabulary() -> dict[str, Any]:
         "sessionGoal": reading_records.SESSION_GOAL,
         "maxOutcomeLines": reading_records.MAX_OUTCOME_LINES,
         "turnStopHarnesses": list(reading_wording.TURN_STOP_HARNESSES),
+        "recordedStopHarnesses": list(terminal_sessions._STOP_HARNESSES),  # noqa: SLF001
         "scopeTextMidFlightIdle": reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE,
         "correctionCapChars": runtime_copied_corrections.CORRECTION_CAP_CHARS,
         "levelReasons": list(runtime_levels.REASONS),
