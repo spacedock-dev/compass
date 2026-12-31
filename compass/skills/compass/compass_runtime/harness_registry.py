@@ -51,7 +51,7 @@ class HarnessSpec:
     value honest and consumers can rank a real zero.
 
     ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Five of the twelve cannot observe a gate at all, and their
+    wrong costs more. Four of the twelve cannot observe a gate at all, and their
     silence is byte-identical to the silence of one that can when nothing is
     waiting: no row, no count, no band. So a quiet board cannot say whether
     nothing is waiting or nothing could have told you, and the
@@ -259,7 +259,15 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         HarnessSpec("droid", "Droid", droid.discover, droid.collect),
         # Kilo records generation figures per step, so its output rate is not
         # read rather than not recorded. Last, so the other tools keep their places.
-        HarnessSpec("kilo", "Kilo Code", kilo.discover, kilo.collect),
+        HarnessSpec(
+            "kilo",
+            "Kilo Code",
+            kilo.discover,
+            kilo.collect,
+            # Cursor's route: the collector reads the open request off the store.
+            reports_needs_input=True,
+            reports_needs_input_when="for Kilo's own tools, not custom or MCP tools",
+        ),
     )
 
 

@@ -15,6 +15,8 @@ from compass_runtime import io as runtime_io
 from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.sessions import Session
     from compass_runtime.state import RuntimeState
@@ -32,6 +34,24 @@ class Product:
 
 
 OPENCODE = Product("opencode", "OpenCode", "check_opencode")
+
+
+@dataclass(frozen=True)
+class Wait:
+    """A request a store shows as open, on the top-level session that must answer it."""
+
+    state: str
+    since: float
+    detail: str  # fixed words: a row never carries what was asked
+    helper: str | None  # the waiting helper, or None for the session's own request
+
+
+# (connection, config, now, activity window in seconds, (row, updated) pairs) ->
+# the wait on each top-level session, and the ones whose history went unread.
+type WaitReader = Callable[
+    [Any, "RuntimeConfig", float, float, list[tuple[Any, float]]],
+    tuple[dict[str, Wait], set[str]],
+]
 
 # The `session` selects, widest first. Each one down is a column the widest read
 # wants and an older store may not have, filled in so every caller
@@ -78,7 +98,7 @@ def _json(raw: Any) -> dict[str, Any]:
         return {}
 
 
-def _history_data(raw: Any, gaps: set[str]) -> dict[str, Any]:
+def history_data(raw: Any, gaps: set[str]) -> dict[str, Any]:
     try:
         return _json(raw)
     except RecursionError:
@@ -255,7 +275,7 @@ def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: s
         return ""
     texts = []
     for row in rows:
-        data = _history_data(row["data"], gaps)
+        data = history_data(row["data"], gaps)
         if not data:
             # Losing even one word can reverse the meaning of the remaining text.
             gaps.add(sessions.UNREAD_HISTORY)
@@ -357,8 +377,8 @@ def _v2_history(
             (sid, sid),
         ).fetchone()
         if prompts is not None:
-            first_text = _history_data(prompts["data"], gaps).get("text")
-            last_text = _history_data(prompts["latest_data"], gaps).get("text")
+            first_text = history_data(prompts["data"], gaps).get("text")
+            last_text = history_data(prompts["latest_data"], gaps).get("text")
             if isinstance(first_text, str):
                 first_prompt = redaction_rows.safe_text(
                     first_text, harness_prompts.LAST_PROMPT_CAP_CHARS
@@ -386,7 +406,7 @@ def _v2_history(
         elif role == "assistant":
             events.append((activity[message["id"]], False))
             if message["assistant_data"] is not None:
-                data = records.as_dict(_history_data(message["assistant_data"], gaps).get("model"))
+                data = records.as_dict(history_data(message["assistant_data"], gaps).get("model"))
                 from_message = _model_name(data.get("id")) or from_message
         elif role != "synthetic":
             gaps.add(sessions.UNREAD_HISTORY)
@@ -414,6 +434,7 @@ def collect_databases(
     window_hours: float,
     show_all: bool,
     product: Product,
+    waits: WaitReader | None = None,
 ) -> list[Session]:
     """The rows in each database that has OpenCode's layout, published as ``product``'s."""
     sqlite3 = runtime_io.sqlite_module
@@ -439,10 +460,7 @@ def collect_databases(
                 continue
             if rows is None:
                 continue
-            children: dict[
-                Any, list[tuple[str, float, str | None]]
-            ] = {}  # parent session id -> [(title, epoch, model)]
-            tops: list[tuple[Any, float]] = []
+            listed: list[tuple[Any, float]] = []
             for r in rows:
                 if isinstance(r["time_archived"], bytes):
                     _incomplete_listing(product)
@@ -458,7 +476,19 @@ def collect_databases(
                 ):
                     _incomplete_listing(product)
                     continue
-                upd = records.norm_epoch(r["time_updated"])
+                listed.append((r, records.norm_epoch(r["time_updated"])))
+            # Read before the roster is built: a helper that is waiting stays on
+            # it, under the top-level session, though nothing has updated it.
+            found, unread = (
+                waits(con, config, now, window_hours * 3600, listed) if waits else ({}, set())
+            )
+            owners = {wait.helper: top for top, wait in found.items() if wait.helper}
+            children: dict[
+                Any, list[tuple[str, float, str | None]]
+            ] = {}  # parent session id -> [(title, epoch, model)]
+            tops: list[tuple[Any, float]] = []
+            for r, row_updated in listed:
+                upd = row_updated  # a 2.x child's own lifecycle replaces this below
                 if r["parent_id"]:
                     if r["v2"]:
                         _, activity = _v2_messages(con, config, now, r["id"], False, set())
@@ -468,14 +498,15 @@ def collect_databases(
                         running = child_state == "working"
                     else:
                         running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
-                    if running:
+                    owner = owners.get(r["id"])
+                    if running or owner:
                         title = r["title"]
                         label = (
                             redaction_rows.safe_text(title, 70) if isinstance(title, str) else ""
                         )
                         if not label.strip():
                             label = "subagent"
-                        children.setdefault(r["parent_id"], []).append(
+                        children.setdefault(owner or r["parent_id"], []).append(
                             (label, upd, _session_model(r["model"]))
                         )
                 else:
@@ -546,6 +577,17 @@ def collect_databases(
                         state_detail = sessions.working_detail(None, subagents)
                     elif session_state == "idle":
                         state_detail = "awaiting your message"
+                    if r["id"] in unread:
+                        gaps.add(sessions.UNREAD_HISTORY)
+                    # Only while the row is active: an abandoned request ages out
+                    # with the window, and there is no other limit on a real one.
+                    wait = found.get(r["id"]) if active else None
+                    blocked_since = None
+                    if wait is not None:
+                        session_state = wait.state
+                        blocked_since = wait.since
+                        waited = sessions.fmt_duration(sessions.age(config, now, blocked_since))
+                        state_detail = f"{wait.detail}, waiting {waited}"
 
                     turn = None
                     first_prompt = ""
@@ -580,7 +622,7 @@ def collect_databases(
                                 (r["id"], config.sql_message_limit),
                             ).fetchall()
                             for m in reversed(msgs):
-                                data = _history_data(m["data"], gaps)
+                                data = history_data(m["data"], gaps)
                                 role = data.get("role")
                                 if role not in ("user", "assistant"):
                                     gaps.add(sessions.UNREAD_HISTORY)
@@ -639,6 +681,7 @@ def collect_databases(
                             "model": model,
                             "state": session_state,
                             "state_detail": state_detail,
+                            "blocked_since": blocked_since,
                             "active": active,
                             "last_activity": last_activity,
                             "turn": turn,
