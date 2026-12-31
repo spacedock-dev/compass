@@ -47,6 +47,11 @@ class Spawn(NamedTuple):
     at: float
 
 
+# What is taken of a helper whose `subagent.spawned` is not in reach: a background one,
+# which keeps its request until the reader speaks, where the other guess could hide it.
+_UNKNOWN_SPAWN: Final = Spawn(None, True, 0)
+
+
 @dataclass
 class Wire:
     """What has been read of one agent's `wire.jsonl`."""
@@ -58,6 +63,8 @@ class Wire:
     last_event_ts: float = 0.0
     prompted_at: float = 0.0
     user_prompted_at: float = 0.0
+    # When `kimi fork` made this log out of another one. 0 when it did not.
+    forked_at: float = 0.0
     turn_start: float = 0.0
     ended_at: float = 0.0
     # "open", "completed", or "ended" for any other way. None before any turn record.
@@ -81,7 +88,8 @@ class Wire:
 class Helper(NamedTuple):
     wire: Wire
     parent: Wire
-    background: bool
+    background: bool  # started in the background by its parent
+    detached: bool  # or below a helper that was
     row: dict[str, Any]
 
 
@@ -163,14 +171,33 @@ def _bound(wire: Wire, record: dict[str, Any], _at: float) -> None:
     )
 
 
+def _forked(wire: Wire, _record: dict[str, Any], at: float) -> None:
+    # The copy carries what the original had open, and nothing in the fork can answer
+    # or finish it. Its tokens were the original's, so they are not counted twice.
+    wire.forked_at = at
+    wire.requests.clear()
+    wire.tools.clear()
+    wire.usage_events.clear()
+    wire.turn_start = 0
+    if wire.turn == "open":
+        wire.turn = "ended"
+
+
 def _spawned(wire: Wire, record: dict[str, Any], at: float) -> None:
     agent = record.get("subagentId")
     if not isinstance(agent, str):
         return
+    # A damaged later record for the same helper leaves what was already read standing.
+    known = wire.spawned.get(agent, _UNKNOWN_SPAWN)
     name = _label(record.get("description"), _NAME_CAP_CHARS) or _label(
         record.get("subagentName"), _NAME_CAP_CHARS
     )
-    wire.spawned[agent] = Spawn(name, record.get("runInBackground") is True, at)
+    background = record.get("runInBackground")
+    wire.spawned[agent] = Spawn(
+        name or known.name,
+        background if isinstance(background, bool) else known.background,
+        at or known.at,
+    )
 
 
 _APPLY: Final = {
@@ -182,6 +209,7 @@ _APPLY: Final = {
     "usage.record": _used,
     "profile.bind": _bound,
     "subagent.spawned": _spawned,
+    "forked": _forked,
 }
 
 
@@ -376,8 +404,7 @@ def _helpers(
         if agent != MAIN and (depth := _depth(agent, parents)) is not None
     }
     spawns = {
-        agent: wires.get(parents[agent], main).spawned.get(agent) or Spawn(None, False, 0)
-        for agent in known
+        agent: wires.get(parents[agent], main).spawned.get(agent, _UNKNOWN_SPAWN) for agent in known
     }
     names = {
         agent: spawns[agent].name or _label(agent, _NAME_CAP_CHARS) or "helper" for agent in known
@@ -385,6 +412,10 @@ def _helpers(
     helpers: list[Helper] = []
     newest = 0.0
     for agent, depth in known.items():
+        chain, above = [], agent
+        while above != MAIN:
+            chain.append(spawns[above].background)
+            above = parents[above]
         wire, spawn, parent = wires[agent], spawns[agent], parents[agent]
         stamp = sessions.newest_plausible(config, now, (wire.last_event_ts,))
         newest = max(newest, stamp)
@@ -392,12 +423,14 @@ def _helpers(
             "name": names[agent],
             "model": wire.model,
             "started_at": spawn.at or wire.first_ts or None,
-            "active": _reading(config, wire, now, stamp)[0] == "working",
+            # A log copied by a fork and not written since is not running in the fork.
+            "active": wire.last_event_ts >= main.forked_at
+            and _reading(config, wire, now, stamp)[0] == "working",
             "parent": names.get(parent),
             "parent_name": names.get(parent),
             "depth": depth,
         }
-        helpers.append(Helper(wire, wires.get(parent, main), spawn.background, row))
+        helpers.append(Helper(wire, wires.get(parent, main), spawn.background, any(chain), row))
     return helpers, newest
 
 
@@ -405,10 +438,15 @@ def _standing_request(main: Wire, helpers: list[Helper]) -> tuple[float, str] | 
     """The longest-standing open request of the session or of a helper."""
     found = list(main.requests.values())
     for helper in helpers:
-        # A killed helper's request is never resolved, and the next prompt above it is what
-        # says so. Background helpers too (owner, 2026-12-31). To except them, make this
-        # line `cutoff = 0 if helper.background else ...`.
-        cutoff = max(main.prompted_at, helper.parent.prompted_at)
+        # A killed helper's request is never resolved, and a later prompt above it is what
+        # says so. For a background helper only the reader's own prompt says it: on 2.11.1
+        # Kimi prompted the parent itself (origin `task`) when one background helper
+        # finished, while another's approval was still open on screen.
+        cutoff = max(
+            main.user_prompted_at if helper.detached else main.prompted_at,
+            helper.parent.user_prompted_at if helper.background else helper.parent.prompted_at,
+            main.forked_at,
+        )
         found += [asked for asked in helper.wire.requests.values() if not 0 < asked[0] < cutoff]
     return min(found, key=lambda asked: (not asked[0], asked[0]), default=None)
 

@@ -1751,6 +1751,7 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
                 "PI_CODING_AGENT_DIR",
                 "PI_CODING_AGENT_SESSION_DIR",
                 "KILO_DB",
+                "KIMI_CODE_HOME",
             )
             if f"`{name}`" in self.SKILL
         }
@@ -1763,6 +1764,7 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
             ("COPILOT_HOME", "copilot.root", "/opt/x"),
             ("PI_CODING_AGENT_DIR", "pi.sessions", "/opt/x/sessions"),
             ("PI_CODING_AGENT_SESSION_DIR", "pi.sessions", "/opt/x"),
+            ("KIMI_CODE_HOME", "kimi.sessions", "/opt/x/sessions"),
         ):
             with self.subTest(env=name):
                 roots = runtime_config.resolve_store_roots(
@@ -3513,7 +3515,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # A Codex function call's `output` is read in one place (`codex_checks._codex_output`),
         # for Codex's own "Process running" line and whether a spawn answered with a JSON object,
         # through one read of the key. The other `output` keys are not tool output: a
-        # request body's (`http_api`), a usage count (`collectors/pi`, `transcripts`), a stored
+        # request body's (`http_api`), a usage count (`collectors/pi`, `collectors/kimi`,
+        # `transcripts`), a stored
         # revision (`reading_records`), a reading's annotation (`annotation_records`) and a boot result Spacedock
         # writes (`spacedock`). Each is counted, so a new reader of a call's output fails here.
         found = self.counted(self.OUTPUT_READS)
@@ -3522,6 +3525,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "annotation_records.py": 1,
                 "codex_checks.py": 1,
                 "http_intent.py": 2,
+                "kimi.py": 1,
                 "pi.py": 1,
                 "reading_final_call.py": 1,
                 "reading_records.py": 1,

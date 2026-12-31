@@ -817,6 +817,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/collectors/goose.py",
     "skills/compass/compass_runtime/collectors/droid.py",
     "skills/compass/compass_runtime/collectors/kilo.py",
+    "skills/compass/compass_runtime/collectors/kimi.py",
     "skills/compass/compass_runtime/web/__init__.py",
     "skills/compass/compass_runtime/web/react.html",
     "skills/compass/compass_runtime/web/react.integrity.json",

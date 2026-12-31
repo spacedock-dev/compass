@@ -29,6 +29,7 @@ LABELS = {
     "cursor": "Cursor",
     "copilot": "Copilot",
     "kilo": "Kilo Code",
+    "kimi": "Kimi Code",
 }
 GUIDE_URL = "https://github.com/spacedock-dev/compass/blob/main/docs/how-to/26-troubleshooting.md"
 

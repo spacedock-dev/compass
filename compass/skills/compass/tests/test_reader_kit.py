@@ -77,7 +77,7 @@ from urllib.parse import unquote
 from compass_runtime import io as runtime_io
 from compass_runtime import notifications, sessions
 
-from . import kilo_fixture
+from . import kilo_fixture, kimi_records
 from .fixtures import STORE_CONSTANTS
 from .redaction_fixtures import BODY, MARKER
 from .support import (
@@ -619,6 +619,85 @@ class KiloReaderTest(ReaderCases, RuntimeTestCase):
             db.execute("INSERT INTO session_v9 VALUES (?, ?)", (session.sid, session.title))
             db.commit()
         return path
+
+
+class KimiReaderTest(ReaderCases, RuntimeTestCase):
+    """Kimi Code: `state.json` beside one `wire.jsonl` for each agent."""
+
+    harness = "kimi"
+    records_helpers = True
+
+    def stores(self, root: Path) -> dict[str, str | tuple[str, ...]]:
+        return {"KIMI_SESSIONS_DIR": str(root)}
+
+    def write(self, root: Path, *sessions: Written) -> None:
+        self.write_empty(root)
+        for session in sessions:
+            kimi_records.KimiStore(root).session(
+                session.sid,
+                kimi_records.metadata(session.when - 3),
+                kimi_records.prompt(session.when - 2),
+                kimi_records.spawned(session.when - 1, "agent-0", description=session.title),
+                kimi_records.ended(session.when),
+                helpers={"agent-0": [kimi_records.prompt(session.when, agent="agent-0")]},
+                when=session.when,
+                title=session.title,
+                lastPrompt=session.prompt,
+            )
+
+    def write_empty(self, root: Path) -> None:
+        (root / "wd_app").mkdir(parents=True, exist_ok=True)
+
+    def write_alone(self, root: Path, session: Written) -> Path:
+        self.write(root, session)
+        return kimi_records.KimiStore(root).folder(session.sid) / "state.json"
+
+    def cut_last_record(self, root: Path, session: Written) -> None:
+        _append(
+            kimi_records.KimiStore(root).log(session.sid),
+            '{"type": "turn.prompt", "input": [{"type": "text", "text": "never fin',
+            session.when,
+        )
+
+    def add_wrong_type_records(self, root: Path, session: Written) -> None:
+        records: list[Any] = [
+            {"type": "turn.prompt", "time": "soon", "origin": "not a map"},
+            {"type": "usage.record", "time": 1, "usage": [], "model": 7},
+            {"type": "context.append_loop_event", "event": 3},
+            {"type": "interaction.request", "id": 4, "kind": ["approval"]},
+            {"type": "subagent.spawned", "subagentId": "agent-0", "description": {"a": 1}},
+            {"type": "forked", "time": "soon"},
+            {"type": ["turn.ended"]},
+            ["not", "a", "record"],
+            41,
+        ]
+        for agent in ("main", "agent-0"):
+            log = kimi_records.KimiStore(root).log(session.sid, agent)
+            # Not the `spawned` record in the helper's own log: it would give it a helper.
+            kept = records if agent == "main" else records[:4] + records[5:]
+            _append(log, "".join(json.dumps(record) + "\n" for record in kept), session.when)
+
+    def add_later_prompt(self, root: Path, session: Written, prompt: str) -> None:
+        # Kimi writes the prompt into the log and into `state.json`, which is where
+        # the last prompt is read from.
+        store = kimi_records.KimiStore(root)
+        store.append(session.sid, kimi_records.prompt(session.when + 1), when=session.when)
+        path = store.folder(session.sid) / "state.json"
+        state = {**json.loads(path.read_text(encoding="utf-8")), "lastPrompt": prompt}
+        path.write_text(json.dumps(state), encoding="utf-8")
+        os.utime(path, (session.when, session.when))
+
+    def write_newer_format(self, root: Path, session: Written) -> Path:
+        store = kimi_records.KimiStore(root)
+        store.session(
+            session.sid,
+            kimi_records.metadata(session.when, "9.9"),
+            {"type": "turn_v9", "input": {"text": session.prompt}},
+            when=session.when,
+            title=session.title,
+            lastPrompt=session.prompt,
+        )
+        return store.log(session.sid)
 
 
 _EMPTY = "test_an_empty_store_means_no_rows_and_no_error"

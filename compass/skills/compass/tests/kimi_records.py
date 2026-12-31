@@ -57,6 +57,23 @@ def _loop(at: float, agent: str, **event: Any) -> Record:
     return _record("context.append_loop_event", at, agent, event=event)
 
 
+def forked(at: float, *, agent: str = "main") -> Record:
+    """What `kimi fork` appends to the copy it makes (keys seen on 2.11.1; not in the capture)."""
+    return _record("forked", at, agent)
+
+
+def message(at: float, text: str = "", *, agent: str = "main") -> Record:
+    """A message added to the model's context outside a turn, as a `!` command leaves."""
+    said = {
+        "id": "msg-1",
+        "role": "user",
+        "content": [{"type": "text", "text": text}],
+        "origin": {"kind": "user", "name": "user"},
+        "toolCalls": [],
+    }
+    return _record("context.append_message", at, agent, message=said)
+
+
 def step_begin(at: float, *, agent: str = "main") -> Record:
     return _loop(at, agent, type="step.begin", step=1, turnId="1", uuid="step-1")
 

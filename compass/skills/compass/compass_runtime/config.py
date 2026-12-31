@@ -96,6 +96,7 @@ STORE_ENV_VARS = (
     "PI_CODING_AGENT_DIR",
     "PI_CODING_AGENT_SESSION_DIR",
     "KILO_DB",
+    "KIMI_CODE_HOME",
 )
 COMPASS_HOME_ENV = "COMPASS_HOME"
 
@@ -848,6 +849,10 @@ def resolve_store_roots(
         "codex.sessions": ordered(join(codex_home, "sessions")),
         "pi.sessions": ordered(pi_sessions),
         "omp.sessions": ordered(under_home(".omp", "agent", "sessions")),
+        # Only `sessions`: Kimi's credentials and config sit beside it.
+        "kimi.sessions": ordered(
+            join(env_dir("KIMI_CODE_HOME") or under_home(".kimi-code"), "sessions")
+        ),
         "gemini.tmp": ordered(join(gemini_home, "tmp")),
         "antigravity.root": ordered(antigravity_home),
         "copilot.root": ordered(copilot_home),

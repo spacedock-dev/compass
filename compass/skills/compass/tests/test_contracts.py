@@ -823,6 +823,7 @@ class HarnessRegistryTest(RuntimeTestCase):
                 "goose",
                 "droid",
                 "kilo",
+                "kimi",
             ],
             [spec.key for spec in REGISTRY],
         )
@@ -1693,6 +1694,18 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.store_coverage",
+        },
+        "compass_runtime.collectors.kimi": {
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.harness_prompts",
+            "compass_runtime.io",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+            "compass_runtime.store_coverage",
+            "compass_runtime.turns",
         },
         "compass_runtime.collectors.omp": {
             "compass_runtime.collectors",

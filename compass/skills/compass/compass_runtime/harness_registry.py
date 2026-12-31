@@ -42,7 +42,7 @@ class HarnessSpec:
     Codex's must never raise it.
 
     ``reports_rate`` says whether this harness's collector can populate
-    ``rate_per_min`` at all. Five of the twelve cannot: OpenCode, Cursor, Droid
+    ``rate_per_min`` at all. Five of the thirteen cannot: OpenCode, Cursor, Droid
     and Kilo Code read no token accounting, and Copilot's store carries only
     quota receipts.
     Those rows publish null, while a reporting harness sends 0 for a session
@@ -51,7 +51,7 @@ class HarnessSpec:
     value honest and consumers can rank a real zero.
 
     ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Four of the twelve cannot observe a gate at all, and their
+    wrong costs more. Four of the thirteen cannot observe a gate at all, and their
     silence is byte-identical to the silence of one that can when nothing is
     waiting: no row, no count, no band. So a quiet board cannot say whether
     nothing is waiting or nothing could have told you, and the
@@ -126,6 +126,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         gemini,
         goose,
         kilo,
+        kimi,
         omp,
         opencode,
         pi,
@@ -270,6 +271,16 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
                 "for questions, and permission requests from its shell, file, file search, "
                 "web fetch, to-do, skill, helper, session recall and memory tools"
             ),
+        ),
+        # Kimi's session log records each approval and question as it is asked and
+        # answered, so there is nothing to install and no condition to name.
+        HarnessSpec(
+            "kimi",
+            "Kimi Code",
+            kimi.discover,
+            kimi.collect,
+            reports_rate=True,
+            reports_needs_input=True,
         ),
     )
 

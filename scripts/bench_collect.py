@@ -261,6 +261,7 @@ ALL_STORE_KEYS = (
     "goose.db",
     "droid.projects",
     "kilo.db",
+    "kimi.sessions",
 )
 
 

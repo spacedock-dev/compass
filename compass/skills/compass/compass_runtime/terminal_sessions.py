@@ -238,7 +238,9 @@ _PROMPT_SOURCES: Final = (
     _PROMPT_SENT,
 )
 _GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
-_STOP_HARNESSES: Final = ("claude", "codex")
+# Whose recorded turn end is shown as a finished turn. A list for display alone: what
+# Check progress may read at a turn stop is `reading_wording.TURN_STOP_HARNESSES`.
+_STOP_HARNESSES: Final = ("claude", "codex", "kimi")
 _QUIET_LAUNCH_SEC: Final = 1800
 
 _COMMANDS: Final = {"claude": "claude --resume {}", "codex": "codex resume {}"}
@@ -470,8 +472,11 @@ def observed_quiet(source: Row) -> bool:
     return source.get("state") == "idle" and _ended_at(source) is None and _stop(source) is not None
 
 
+_STOP_RECORDS: Final = {"codex": "Codex's rollout", "kimi": "Kimi Code's session record"}
+
+
 def _stop_record(source: Row) -> str:
-    return "Codex's rollout" if source.get("harness") == "codex" else "Claude Code's transcript"
+    return _STOP_RECORDS.get(str(source.get("harness")), "Claude Code's transcript")
 
 
 # A reading older than this says when it was taken: two of the server's one-minute re-reads.
