@@ -187,6 +187,24 @@ the new prompt capture retains those values, never titles or answers. Its
 | New measurement | Evidence |
 |---|---|
 | Pi 0.85.1 persisted extension prompts, macOS | [Shapes, identity verdicts and controls](pi/ui-prompts-0.85.1-macos.jsonl) |
+| Kilo Code 7.11.3 session store, macOS | [Paths, table columns, JSON shapes and the unchanged OpenCode read](kilo/store-shapes-7.11.3-macos.jsonl) |
+| Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
+
+Kilo Code keeps OpenCode's 1.x layout. Kilo Desktop 1.0.3 and the VS Code extension 7.11.3 had the
+same `~/.local/share/kilo/kilo.db` open, and the CLI names that path by default, or the one in
+`XDG_DATA_HOME` or `KILO_DB`. `collectors/opencode.py`, unchanged, read the title, last prompt, model
+and helper from a copy of it. A plugin in the CLI received `permission.asked` and
+`permission.replied`, and `question.asked` with `question.replied` or `question.rejected`. Each names
+its session, and a helper's request names the helper's. Ctrl+C closes a request as `reject`. A
+killed process sends nothing, so its request never closes. The store
+shows a wait too: while a request or question is open its tool part is `running` with no
+`state.metadata`, and `metadata.approval` appears once a command is allowed. A killed session keeps
+the open shape. A tool allowed by a rule can pass through it too, for at most 25 ms across an MCP tool
+that ran for five seconds, a read, two searches and a to-do write. Three cases need care. A shell command
+that asks twice has `approval` but no `output` during the second request, and a write that asks twice
+shows only `approval`. A custom tool that never asks keeps the open shape for its whole run. A helper
+killed while waiting keeps it after its parent is resumed. The reply `always`, a prompt in
+Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
 
 | File | Provenance |
 |---|---|
