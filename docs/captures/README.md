@@ -189,7 +189,7 @@ the new prompt capture retains those values, never titles or answers. Its
 | Pi 0.85.1 persisted extension prompts, macOS | [Shapes, identity verdicts and controls](pi/ui-prompts-0.85.1-macos.jsonl) |
 | Kilo Code 7.11.3 session store, macOS | [Paths, table columns, JSON shapes and the unchanged OpenCode read](kilo/store-shapes-7.11.3-macos.jsonl) |
 | Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
-| Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes and seven approved, refused, interrupted, parallel and killed prompts](qwen/hook-waits-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes, and prompts approved, refused, interrupted, answered in parallel, killed and met by a slow hook](qwen/hook-waits-0.35.1-macos.jsonl) |
 | Qwen Code 0.35.1 session files, macOS | [Record and side-file shapes, and where each field is read](qwen/store-shapes-0.35.1-macos.jsonl) |
 | Kimi Code 2.11.1 session file, macOS | [Record shapes, and requests answered, refused, left open and killed](kimi/wire-waits-2.11.1-macos.jsonl) |
 
@@ -211,7 +211,8 @@ Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured
 
 Qwen Code waits for its `PermissionRequest` hook before it shows the prompt, so a slow hook delays
 the person. `Notification` with `permission_prompt` fires as the prompt opens, for questions too, and
-is the one to use. It names the session but no call. A hook that printed nothing left the prompt in
+is the one to use: Qwen did not wait for it when it was held for six seconds. It names the session but
+no call. A hook that printed nothing left the prompt in
 place. A refusal or an interrupt is followed by `idle_prompt`, and an approval by `PostToolUse`, but
 only when the tool has finished: nothing marks the approval itself, so a long command that was
 approved looks like an open prompt until it ends. A helper's prompt carries the parent's session and
