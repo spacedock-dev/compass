@@ -66,7 +66,7 @@ DESCRIPTION = """Compass: live coding-agent session activity across harnesses.
 Stdlib-only local server. Supported harnesses (each shown only if its local
 data is discovered): Claude Code, Codex, Pi, Gemini CLI (retired, legacy
 stores only), Antigravity CLI, GitHub Copilot CLI, OpenCode, Cursor CLI,
-Goose, Factory Droid, Kilo Code, Kimi Code, Qwen Code. Serves a summary UI at
+Goose, Factory Droid, Oh My Pi, Kilo Code, Kimi Code, Qwen Code. Serves a summary UI at
 http://127.0.0.1:<port>/ and JSON at /api/data.
 """
 
