@@ -19,6 +19,7 @@ body:
         - Goose
         - Factory Droid
         - Kilo Code
+        - Kimi Code
         - Dashboard itself (UI/server, no specific harness)
     validations:
       required: true
