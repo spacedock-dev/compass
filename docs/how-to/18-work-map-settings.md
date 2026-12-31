@@ -174,7 +174,7 @@ Compass can't tell when:
 - Compass had trouble reading a harness's sessions. A store that Compass finds and then misses
   or sees replaced leaves a gap for that refresh. The next refresh can settle the item if the
   store is gone or readable. A collector failure, an unreadable session or worker, or missing
-  SQLite support for a Goose, OpenCode or Cursor database can also leave a gap. The item can
+  SQLite support for a Goose, Kilo Code, OpenCode or Cursor database can also leave a gap. The item can
   show this gap even when the board shows no sessions. Stores already absent when Compass looks
   and readable empty stores leave no gap.
 - the default view left out a session that went quiet before its time window and has no recorded

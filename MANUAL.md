@@ -317,11 +317,12 @@ owned by the installed harness, as explained in [Security](SECURITY.md#observer-
 | `COMPASS_QUIET_HOURS` | Quiet-hours window when `--quiet-hours` is absent; takes precedence over the `quiet_hours` file in the Compass home. `--no-quiet-hours` overrides all sources. |
 | `CLAUDE_CONFIG_DIR` | Claude configuration root; Compass searches `projects`, `tasks` and `teams` below it. |
 | `CODEX_HOME` | Codex root; Compass searches `sessions` below it. |
-| `GEMINI_CLI_HOME` | Parent of `.gemini`, not `.gemini` itself. Relocates Gemini data and Antigravity data below `.gemini/antigravity-cli`. |
+| `GEMINI_CLI_HOME` | Parent of `.gemini`, not `.gemini` itself. Relocates Gemini, and Antigravity below `.gemini/antigravity-cli`. |
 | `COPILOT_HOME` | Copilot store root. |
-| `PI_CODING_AGENT_DIR` | Pi configuration root; its `settings.json` and default `sessions` directory are resolved here. |
-| `PI_CODING_AGENT_SESSION_DIR` | Pi session directory; overrides Pi's `sessionDir` setting and its default sessions directory. |
-| `XDG_DATA_HOME` | Base for OpenCode and Goose data discovery. Defaults to `.local/share` under your home directory. |
+| `PI_CODING_AGENT_DIR` | Pi configuration root, with its `settings.json` and default `sessions` directory. |
+| `PI_CODING_AGENT_SESSION_DIR` | Pi session directory; overrides Pi's `sessionDir` setting and the default. |
+| `XDG_DATA_HOME` | Base for OpenCode, Kilo Code and Goose data. Defaults to `.local/share` under your home directory. |
+| `KILO_DB` | Kilo Code database, read with the default. Relative paths start in Kilo's data folder. |
 | `LOCALAPPDATA`, `APPDATA` | Additional native Windows candidates for OpenCode and Goose; see the [platform contract](COMPATIBILITY.md). |
 
 The OpenCode plugin and the Pi and OMP extensions read `COMPASS_PORT`. The dashboard does not.

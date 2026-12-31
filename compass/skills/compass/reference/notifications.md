@@ -207,6 +207,42 @@ Compass never answers them. Use `COMPASS_PORT` for a local port other than 4553 
 transport failure and restart can lose observations. Child permissions and question events remain
 unclaimed; no current event means block state is unknown. Measured on official OpenCode 1.18.30.
 
+### Kilo Code
+
+Kilo Code needs nothing installed, and Compass adds nothing to it. While a permission request or a
+question is open, Kilo's store keeps the tool call marked as running with nothing recorded about the
+run. Compass shows that as Waiting on you once it has stood for two seconds. The wait is there because
+calls allowed without asking pass through the same shape, for at most 25 ms in the measurements. The
+row clears on the next refresh after the request is answered, refused, dismissed or interrupted. It
+says permission request or question and how long it has stood, never the command or the question.
+A helper's request shows on its parent's row.
+
+Reported: requests from Kilo's own `apply_patch`, `bash`, `edit`, `glob`, `grep`, `question`, `read`,
+`skill`, `task`, `todowrite`, `webfetch` and `write` tools. For `edit`, `apply_patch`, `webfetch` and
+`skill` the tool names come from Kilo's source and were not observed. A shell command that asks a
+second time is reported while approval is recorded and no output is.
+
+Not reported:
+
+- Custom tools and MCP tools. Their record looks the same for as long as they run, so a slow run
+  would read as a wait.
+- `websearch`.
+- A file tool's second request, which leaves the same record as an approved one.
+
+A plugin with a slow `tool.execute.before` hook can hold a call in that shape past two seconds and
+show a wait when nobody was asked.
+
+A session killed at its prompt keeps the record. The row clears once that session has a later reply
+from the agent; a later message from you alone does not clear it. A foreground helper's request also
+clears once its parent has a later reply. A background helper's does not; that case rests on Kilo's
+source and was not observed. A helper's request that no `task` call in its parent names stays. Any
+request leaves the board when its session drops out of the activity window, answered or not. Inside
+the window there is no time limit.
+
+Measured on Kilo Code 7.11.3 from records captured from its command line on macOS. No prompt has yet
+been checked end to end against a running board, and permission requests and questions in the desktop
+app and the VS Code extension are untested.
+
 ### Antigravity
 
 Antigravity has two paths, and they do different jobs.

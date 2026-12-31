@@ -40,7 +40,7 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 
 | Harness or setting | Why nothing arrived |
 |---|---|
-| Any | [Quiet hours](22-quiet-hours.md) hold alerts back, and a session has a 60-second cooldown between them |
+| Any | [Quiet hours](22-quiet-hours.md) hold alerts back; a session has a 60-second cooldown |
 | Any, Linux or Windows | No native alert exists there. A browser notification needs an open tab and your permission. [The status line](20-status-line.md) and [nudges away from the desk](21-reach-nudges.md) work without one |
 | Any, macOS | `osascript` exits zero under Do Not Disturb and with the hosting application's notifications off, so "handed over" does not mean a banner drew |
 | Any | The hook posted to another port or `COMPASS_HOME`, or the dashboard started with `--no-events` ([ports and state](23-ports-and-state.md#check-it-worked)) |
@@ -49,7 +49,8 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 | Pi | Check the [adapter](08-pi-prompts.md). A restart loses open prompts. |
 | OMP | Saved main sessions need the [extension](../../compass/skills/compass/reference/notifications.md#omp). |
 | OpenCode | Only parent sessions with the project plugin and events enabled report waits. Child permissions and questions are not read ([OpenCode](09-opencode-waits.md)) |
-| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
+| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read |
+| Kilo Code | Custom tools, MCP tools and `websearch` are not read |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
 
 Fixed when the test event in [Make the board live](05-live-board.md#check-it-worked) moves a row to

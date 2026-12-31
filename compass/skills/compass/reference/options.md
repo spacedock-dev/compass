@@ -173,7 +173,7 @@ storage and leaves the check setting as it was.
 
 ## Interpretation notes (share with the user if asked)
 
-- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi and OMP can
+- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi, OMP and Kilo Code can
   report waits within their stated coverage. Needs you names missing coverage and collector errors rather than turning them into
   zero. A question registered through `ask_operator` is separate and can belong to any harness.
 - **Age** on a task is creation to now, or creation to last update when complete. Claude task files
@@ -182,7 +182,7 @@ storage and leaves the check setting as it was.
   Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, and Goose expose usable generation totals. Missing
   harnesses make aggregates a floor, never a measured zero.
 - **Model and consumption** come only from records a harness writes. Claude, Codex, Pi, OMP,
-  Antigravity, Copilot, and Cursor can report a model. Copilot alone provides per-session AI Units;
+  Antigravity, Copilot, Cursor, and Kilo Code can report a model. Copilot alone provides per-session AI Units;
   those units are not converted to dollars or summed across harnesses.
 - **Headless** comes from a session's own records. Claude Code reports `headless: true` for
   `entrypoint: sdk-cli`, `false` for `entrypoint: cli`, and `null` when no measured entrypoint was
@@ -225,7 +225,7 @@ storage and leaves the check setting as it was.
   every part of it, and it names which readings are missing. What the row still shows was read
   normally; the named readings are absent rather than zero, which matters most for a token rate,
   where nothing else separates a missing measurement from a measured zero. The harnesses whose
-  store is a database can report it: Antigravity, Copilot, Cursor, Goose, and OpenCode. A row
+  store is a database can report it: Antigravity, Copilot, Cursor, Goose, Kilo Code, and OpenCode. A row
   without the line is not a promise that everything read, only that nothing reported otherwise.
 
 ## Common mistakes

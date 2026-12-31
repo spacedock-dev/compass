@@ -62,6 +62,14 @@ The thing neither of the others needed is [N-10](#n-10-a-cursor-gate-needs-a-liv
 below. The measurement is `docs/captures/cursor/pending-tool-call-2026.08.11-macos.jsonl`, and B2 in
 the tracker carries the remaining harness-specific work.
 
+Kilo Code is read from its store too. While a permission request or a question is open, the tool
+part that asked is `running` with no `state.metadata`, and the store has no separate request record.
+That shape is also passed through by calls a rule allows, for at most 25 ms across the measured
+calls, so the wait is published only once it has stood two seconds. A custom tool or an MCP tool
+keeps the shape for as long as it runs, one measured at ten seconds, so no minimum age can tell it
+from a request: Compass reports only Kilo's own tools, by name. The measurements are
+`docs/captures/kilo/`.
+
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans
 in persisted sessions on 0.85.1, excluding startup trust. Neither forwards prompt contents or

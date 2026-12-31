@@ -66,7 +66,7 @@ DESCRIPTION = """Compass: live coding-agent session activity across harnesses.
 Stdlib-only local server. Supported harnesses (each shown only if its local
 data is discovered): Claude Code, Codex, Pi, Gemini CLI (retired, legacy
 stores only), Antigravity CLI, GitHub Copilot CLI, OpenCode, Cursor CLI,
-Goose, Factory Droid. Serves a summary UI at http://127.0.0.1:<port>/ and
+Goose, Factory Droid, Kilo Code. Serves a summary UI at http://127.0.0.1:<port>/ and
 JSON at /api/data.
 """
 
@@ -1474,7 +1474,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
         runtime_io.diag(
             f"Compass: sqlite3 unavailable ({runtime_io.value(runtime_io.SQLITE_IMPORT_ERROR)}) "
             "â€” OpenCode, "
-            "Cursor and Goose sessions cannot be read; Antigravity still appears "
+            "Cursor, Goose and Kilo Code sessions cannot be read; Antigravity still appears "
             "but without its token rate or turn ETA. Install the sqlite3 "
             "extension for this interpreter to enable them.",
             print,

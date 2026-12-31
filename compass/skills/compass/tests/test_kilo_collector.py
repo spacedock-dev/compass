@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import cli, store_coverage, terminal_sessions
 from compass_runtime import config as runtime_config
-from compass_runtime import store_coverage, terminal_sessions
+from compass_runtime import io as runtime_io
 from compass_runtime.collectors import kilo
 
 from . import kilo_fixture
@@ -168,6 +169,20 @@ class KiloRowTest(KiloTestCase):
                     self.assertTrue(kilo.discover(config, state))
                     self.assertTrue(kilo.collect(config, state, NOW, 24.0, False))
                     self.assertEqual(0o755, stat.S_IMODE(os.stat(folder).st_mode))
+
+
+class KiloWithoutSqliteTest(unittest.TestCase):
+    def test_a_python_without_sqlite_says_kilo_sessions_cannot_be_read(self) -> None:
+        said: list[str] = []
+        with (
+            mock.patch.object(runtime_io, "sqlite_available", return_value=False),
+            # Returning no page stops the start right after the warning.
+            mock.patch.object(cli, "prepare_frontend", lambda config, _args: (config, None)),
+            mock.patch.object(runtime_io, "diag", lambda message, _sink: said.append(message)),
+        ):
+            self.assertEqual(1, cli.main([]))
+
+        self.assertIn("Kilo Code", " ".join(said))
 
 
 class KiloStorePathTest(unittest.TestCase):

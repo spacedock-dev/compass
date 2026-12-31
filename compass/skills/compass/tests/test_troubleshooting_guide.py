@@ -28,6 +28,7 @@ LABELS = {
     "opencode": "OpenCode",
     "cursor": "Cursor",
     "copilot": "Copilot",
+    "kilo": "Kilo Code",
 }
 GUIDE_URL = "https://github.com/spacedock-dev/compass/blob/main/docs/how-to/26-troubleshooting.md"
 

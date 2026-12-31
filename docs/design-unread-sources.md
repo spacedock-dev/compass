@@ -237,3 +237,6 @@ For a partial listing or a whole OpenCode store failure, the board publishes a f
 
 If separate databases call for both actions, `check_opencode` takes precedence. Refreshing
 cannot settle which table holds the reader's work. A successful collection omits `next_step`.
+
+Kilo Code is read by the same code, so these rules apply to it too. Its sentences name Kilo Code
+and its check code is `check_kilo`.

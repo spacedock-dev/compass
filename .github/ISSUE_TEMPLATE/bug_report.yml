@@ -18,6 +18,7 @@ body:
         - Cursor CLI
         - Goose
         - Factory Droid
+        - Kilo Code
         - Dashboard itself (UI/server, no specific harness)
     validations:
       required: true
