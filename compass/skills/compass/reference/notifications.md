@@ -289,6 +289,7 @@ A message you queued while the session was working starts by itself, so it says 
 background helper's request. Compass takes a prompt that starts within a second of the log's
 previous record as queued. A typed prompt taken for a queued one only leaves a request showing
 longer. So a background helper killed while asking keeps its request until you type a new message.
+A message you send while Kimi is still answering its own note about that helper counts as queued.
 
 Any request leaves the board when its session drops out of the activity window, answered or not.
 Inside the window there is no time limit.
