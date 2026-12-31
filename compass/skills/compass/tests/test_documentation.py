@@ -4809,7 +4809,6 @@ CHECK_NOT_RUN_IN = (
     "docs/how-to/16-stage-alert.md",
     "docs/how-to/17-work-map.md",
     "docs/how-to/19-usage-quota.md",
-    "docs/how-to/29-qwen-code.md",
 )
 
 

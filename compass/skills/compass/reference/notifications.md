@@ -329,7 +329,7 @@ With the hooks, a row shows Waiting on you while Qwen Code asks you a question, 
 stood, and reads Quiet once a turn finishes. Compass learns only that a question is open. The hook
 sends the event's name and time, the session id, its folder and its transcript's path to the dashboard
 on this computer, never the question, your answer or the notification's message. A session's start also sends
-its tmux pane, when it has one, and a declared parent session. The hook prints nothing, always
+its tmux socket name, pane and server number, when it has them, and a declared parent session. The hook prints nothing, always
 exits 0 and decides nothing, so Qwen Code carries on whatever the dashboard does.
 
 Not reported:
@@ -348,13 +348,15 @@ stay on the board longer in two cases, both seen when one reply holds a question
 - You refused the question and approved the command. Qwen Code reports no refusal, so the question
   clears when the turn ends.
 
-If you resume the same session in a second terminal, Compass can miss a question open in the first
-one at that moment, or when you close the second. The first terminal's next question shows as usual.
+If you resume the same session in a second terminal, Compass can miss a question open in the first one:
+at that moment, and when you send a message in the second, a turn there finishes, or you close it. The
+first terminal's next question shows as usual.
 
 A session killed at a question clears once Compass can show that its process is gone or that the
 process number now belongs to a later program. It asks `/bin/ps` for that, only while a question is
 open. When it cannot tell, the question stays: on Windows, when `ps` fails, or when Compass never saw the
-session's process alive.
+session's process alive. That can happen to a session killed within a few seconds of asking, before the
+board next looked.
 
 The board keeps waits and finished turns in memory. After a restart it shows neither until the
 session's next hook, and the row says again that no turn end can be observed. After you refuse a question
@@ -362,7 +364,17 @@ the row can read Working for up to 90 seconds.
 
 Measured on Qwen Code 0.35.1 on macOS
 ([the hook records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/qwen/hook-waits-0.35.1-macos.jsonl)).
-Linux was not tried.
+
+One walk of a signed-in Qwen Code 0.35.1 on macOS beside a running board, with the setup guide's hooks, saw
+each of these once: a finished turn; a question answered, and one dismissed with Escape, cleared within
+three seconds; a permission prompt that never showed as a wait, nor did its approved 25-second command; a
+question left by a killed process, cleared within four seconds while the row went on reading Working,
+and not back when the session was resumed; a frozen board, with Qwen Code answering 2.4 seconds after the
+prompt and saying nothing about a hook; an answered question that stayed 18 seconds, until the command
+before it in the reply ended; a second terminal hiding the first one's open question; a helper whose
+hooks changed nothing on its session; and a board restarted at an open question, which showed no wait
+until the next hook. Not tried: an API error, compaction, a helper's own question, two questions in one
+reply, `/branch` and Linux.
 
 ### Antigravity
 

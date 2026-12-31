@@ -18,7 +18,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 import event_hook
@@ -682,6 +682,53 @@ def every_payload() -> list[dict[str, Any]]:
     return out
 
 
+class QwenDisclosureTest(unittest.TestCase):
+    """What the hooks send, against what a reader is told before adding them."""
+
+    EVERY = "Each hook sends"
+    START = "A session's start also sends"
+    # `v` is the envelope's own version and says nothing about the session.
+    NAMED: ClassVar[dict[str, tuple[str, str]]] = {
+        "event": (EVERY, "the event's name and time"),
+        "timestamp": (EVERY, "the event's name and time"),
+        "session_id": (EVERY, "the session id"),
+        "cwd": (EVERY, "its folder"),
+        "transcript_path": (EVERY, "its transcript's path"),
+        "tmux_socket": (START, "its tmux socket name, pane and server number"),
+        "tmux_pane": (START, "its tmux socket name, pane and server number"),
+        "tmux_server": (START, "its tmux socket name, pane and server number"),
+        "declared_parent": (START, "a declared parent session"),
+    }
+
+    @unittest.skipIf(os.name == "nt", "The guide covers macOS and Linux only")
+    def test_the_guide_names_everything_the_hooks_send(self) -> None:
+        environ = {
+            "TMUX": f"/tmp/tmux-{os.getuid()}/default,42,0",
+            "TMUX_PANE": "%3",
+            "COMPASS_PARENT_SESSION": f"qwen:{OTHER}",
+        }
+        sent: dict[str, set[str]] = {self.EVERY: set(), self.START: set()}
+        with mock.patch.dict(os.environ, environ):
+            os.environ.pop("TMUX_TMPDIR", None)
+            for hook in every_payload():
+                body = event_hook.read_event(json.dumps(hook).encode(), "qwen") or {}
+                started = body.get("event") == "session_started"
+                sent[self.START if started else self.EVERY] |= set(body) - {"v"}
+        by_every = {field for field, (when, _) in self.NAMED.items() if when == self.EVERY}
+        self.assertEqual(by_every, sent[self.EVERY])
+        self.assertEqual(set(self.NAMED), sent[self.START])
+        for page in (
+            "docs/how-to/29-qwen-code.md",
+            "compass/skills/compass/reference/notifications.md",
+        ):
+            text = " ".join((SKILL.parents[2] / page).read_text(encoding="utf-8").split())
+            if page.endswith("notifications.md"):
+                text = text.split("### Qwen Code", 1)[1].replace("The hook sends", self.EVERY)
+            for field, (when, words) in self.NAMED.items():
+                with self.subTest(page=page, field=field):
+                    self.assertIn(words, text.split(when, 1)[1].split(". ", 1)[0])
+
+
 class QwenHookProcessTest(unittest.TestCase):
     """The hook as Qwen runs it. It prints nothing, exits 0 and sends no words."""
 
@@ -775,7 +822,7 @@ class QwenHookProcessTest(unittest.TestCase):
         }
 
         def hooks(skill: Path) -> dict[str, Any]:
-            argv = [sys.executable, "-", sys.executable, str(skill), str(port)]
+            argv = [sys.executable, "-", str(skill), str(port)]
             done = subprocess.run(argv, input=block, capture_output=True, text=True, check=True)
             printed: dict[str, Any] = json.loads(done.stdout)["hooks"]
             return printed

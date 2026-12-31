@@ -138,7 +138,7 @@ Compass opens Kilo Code's `kilo.db` read-only. It reads no output rate or older 
 
 Under Kimi Code's `sessions/`, Compass reads only `state.json` and `agents/*/wire.jsonl`. A row can carry the title, last prompt, folder, model, tool names and model-written helper names, all masked, never a wait's command or question.
 
-Compass reads only `projects/` under Qwen Code's folder: transcripts, helper records, and each session's title and process file.
+Compass reads only `projects/` under Qwen Code's folder: transcripts, helper records, and each session's process file.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
 It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can

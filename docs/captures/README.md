@@ -232,6 +232,13 @@ only when the tool has finished: none of the 13 registered hooks marks the appro
 approved looks like an open prompt until it ends. A helper's prompt carries the parent's session and
 an `agent_id`. A killed process sends nothing.
 
+On 2026-12-31 a signed-in Qwen Code 0.35.1 was walked once on macOS beside a running board, with guide 29's
+hooks in a project's settings file and approved in Qwen's dialog. The question, permission, kill, frozen
+board, second terminal, helper and restart cases behaved as these files predict.
+[The notification reference](../../compass/skills/compass/reference/notifications.md#qwen-code) lists each.
+The walk is not in a file here. Not tried: an API error, compaction, a helper's own question, two questions
+in one reply, `/branch` and Linux.
+
 Kimi Code writes each request to `wire.jsonl` as `interaction.request`, readable within 40 ms of the record's own time, and closes it with
 `interaction.resolved`, so its waits can be read from the file alone. A helper's request is in the
 helper's own file. A request left open by a killed process is never resolved, but a later

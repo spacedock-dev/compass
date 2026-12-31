@@ -268,11 +268,11 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 # Each example gets the same validated selection, never a real launcher.
                 # Guide 05 sets PORT once on its own line, so a reader's shell has it by the
-                # time the check commands run. Guide 29 sets PY and ID the same way.
+                # time the check commands run.
                 script = (
                     snippets[0]
                     if snippet == snippets[0]
-                    else snippets[0] + '\nPORT=4553\nPY="$(command -v python3)"\n' + snippet
+                    else snippets[0] + "\nPORT=4553\n" + snippet
                 )
                 result = self.run_snippet(script, str(chosen) + "\n")
                 self.assertEqual(0, result.returncode, result.stderr)
