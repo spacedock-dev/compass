@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
-from compass_runtime import monitor_store, terminal_sessions
+from compass_runtime import monitor_store, process_facts, terminal_sessions
 from compass_runtime import terminal_client as client
 
 if TYPE_CHECKING:
@@ -38,26 +38,7 @@ DISCOVERY_SEC = (
 SIDECAR_FLAG = "--monitor-sidecar"
 
 
-def process_identity(pid: int) -> tuple[int, str, str] | None:
-    if os.name == "nt":
-        return None
-    try:
-        result = subprocess.run(  # noqa: S603
-            ["/bin/ps", "-ww", "-o", "ppid=,lstart=,comm=", "-p", str(pid)],
-            capture_output=True,
-            text=True,
-            timeout=0.5,
-            check=False,
-            env={**os.environ, "LC_ALL": "C"},
-        )
-        parts = result.stdout.strip().split()
-        if result.returncode or len(parts) < 7:
-            return None
-        # On macOS comm is truncated when followed by another column, even with -ww.
-        # Keep it last so an installed executable's full path survives.
-        return int(parts[0]), " ".join(parts[6:]), " ".join(parts[1:6])
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+process_identity = process_facts.process_identity
 
 
 def ancestor() -> dict[str, Any]:

@@ -96,7 +96,7 @@ PROCESSES = {
         ("argv",),
         "This interpreter/frozen executable and installed launcher, no PATH search.",
     ),
-    ("compass_runtime/terminal_monitor.py", "process_identity"): (
+    ("compass_runtime/process_facts.py", "process_identity"): (
         ("['/bin/ps', '-ww', '-o', 'ppid=,lstart=,comm=', '-p', str(pid)]",),
         "Fixed OS process identity reader; no PATH search.",
     ),

@@ -1404,6 +1404,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `terminal_drift`, over `terminal_reading`, `terminal_intent` and `terminal_sessions`.
         "compass_runtime.loopback_transport": set(),
         "compass_runtime.monitor_store": {"compass_runtime.io"},
+        # A leaf, so a collector can ask whether a process is gone without importing upwards.
+        "compass_runtime.process_facts": set(),
         # Compass's notes: the Stop hook imports the rule and the store, never the gate.
         "compass_runtime.auto_steer": {
             "compass_runtime.annotation_file",
@@ -1437,6 +1439,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.terminal_monitor": {
             "compass_runtime.monitor_store",
+            "compass_runtime.process_facts",
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_sessions",
         },
@@ -2838,6 +2841,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.lifecycle": {
             "compass_runtime.update_check",
+            "compass_runtime.process_facts",
             "compass_runtime.terminal_client",
             # Cleans what it prints about a recorded pid, a log and a refused stop.
             "compass_runtime.terminal_sessions",
