@@ -43,6 +43,7 @@ export const SESSION_STORE_NAMES: Readonly<Record<SessionStoreKey, string>> = {
   gemini: 'Gemini',
   goose: 'Goose',
   kilo: 'Kilo Code',
+  kimi: 'Kimi Code',
   opencode: 'OpenCode',
   pi: 'Pi',
   omp: 'OMP',

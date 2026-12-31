@@ -85,10 +85,17 @@ export function delegatedWork(
    Claude Code on 2026-11-02 (docs/design-reading-a-session.md); the retired page's list stayed `["claude"]`. */
 export const READING_TURN_STOP_HARNESSES: readonly string[] = ['claude', 'codex'];
 
+/* The harnesses whose recorded turn stop is shown as a finished turn, a list for display alone: what may be
+   analyzed at a turn stop is the list above. `terminal_sessions` holds the same list, and the vocabulary
+   fixture compares the two. */
+export const RECORDED_STOP_HARNESSES: readonly string[] = [...READING_TURN_STOP_HARNESSES, 'kimi'];
+
 /* The record a recorded stop is read from, named for the harness that wrote it: a Codex stop is its rollout's,
    and calling it a Claude Code transcript would say what was not read (owner, 2026-11-02). */
 export function stopRecord(source: Row | null | undefined): string {
-  return source?.['harness'] === 'codex' ? "Codex's rollout" : "Claude Code's transcript";
+  if (source?.['harness'] === 'codex') return "Codex's rollout";
+  if (source?.['harness'] === 'kimi') return "Kimi Code's session record";
+  return "Claude Code's transcript";
 }
 
 export interface SessionStop {
@@ -97,14 +104,14 @@ export interface SessionStop {
 }
 
 /* The turn stop a row rests on: the hook's when held, else the stop the session's own record carries (Claude
-   Code's transcript, Codex's rollout) on a harness read at a turn stop. The Close section and the observed-stops count read `finished_at`
-   alone, because they count what was observed. */
+   Code's transcript, Codex's rollout, Kimi Code's session record) on a harness in `RECORDED_STOP_HARNESSES`.
+   The Close section and the observed-stops count read `finished_at` alone, because they count what was observed. */
 export function sessionStop(source: Row | null | undefined): SessionStop | null {
   const hook = nextNumber(source?.['finished_at']);
   if (hook !== null && hook > 0) return { at: hook, kind: 'hook' };
   const recorded = nextNumber(source?.['turn_end_at']);
   if (
-    READING_TURN_STOP_HARNESSES.includes(String(source?.['harness'] || '')) &&
+    RECORDED_STOP_HARNESSES.includes(String(source?.['harness'] || '')) &&
     recorded !== null &&
     recorded > 0
   ) {

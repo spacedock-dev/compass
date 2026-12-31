@@ -402,6 +402,24 @@ describe('a turn stop is the hook’s, or the transcript’s named as the transc
     expect(sessionStop({ harness: 'antigravity', turn_end_at: 9 })).toBeNull();
   });
 
+  it('shows a finished Kimi turn and names Kimi Code’s own record', () => {
+    expect(sessionStop({ harness: 'kimi', turn_end_at: 9 })).toEqual({
+      at: 9,
+      kind: 'transcript',
+    });
+    const [row] = observe(
+      board([{ harness: 'kimi', sid: 's', project: 'p', state: 'idle', turn_end_at: 9 }]),
+    ).sessions;
+    expect(row?.outcomeText).toContain("Turn stop in Kimi Code's session record");
+    expect(row?.landing.endText).toBe(
+      "Kimi Code's session record shows the last turn finished; no session end was observed",
+    );
+  });
+
+  it('does not offer a reading at a Kimi turn stop', () => {
+    expect(readHint({ harness: 'kimi', state: 'idle', turn_end_at: 9 })).toBe('');
+  });
+
   it('names the record a recorded stop came from, and never calls a Codex rollout a Claude Code transcript', () => {
     const stopped = (harness: string) =>
       observe(board([{ harness, sid: 's', project: 'p', state: 'idle', turn_end_at: 9 }]))

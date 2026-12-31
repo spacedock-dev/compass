@@ -22,6 +22,7 @@ it('names exactly the collectors shipped with Compass', () => {
     'GitHub Copilot CLI',
     'Goose',
     'Kilo Code',
+    'Kimi Code',
     'OMP',
     'OpenCode',
     'Pi',

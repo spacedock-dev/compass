@@ -38,6 +38,7 @@ const sessionStoreKeys = [
   'gemini',
   'goose',
   'kilo',
+  'kimi',
   'opencode',
   'pi',
   'omp',
