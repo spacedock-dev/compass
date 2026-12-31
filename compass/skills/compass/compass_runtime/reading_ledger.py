@@ -7,7 +7,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from . import check_scopes, declared_sessions, reading_records, reading_wording
 from .reading_records import _PROMPT_SUCCESS
@@ -878,6 +878,9 @@ def end_kind(row: Mapping[str, Any]) -> str:
 # recorded finish, no observed end, so the record up to its last entry is all there is, and
 # refusing left a finished-looking session that could never be checked.
 IDLE_PRESS_KINDS = ("idle-unknown", "unobservable")
+# Kimi Code alone: Compass reads its prompts and titles and no work, so it is withheld for that
+# in every state. An ending's own reason would promise a reading that no ending brings.
+_NO_WORK_READER: Final = ("kimi",)
 
 
 def eligibility(  # noqa: PLR0911 - one return per ending it can read
@@ -916,6 +919,8 @@ def eligibility(  # noqa: PLR0911 - one return per ending it can read
     not withhold it either. `admit_idle` None follows `admit_turn_stop`; only a
     replay of cases recorded under the earlier rule passes False.
     """
+    if str(row.get("harness") or "") in _NO_WORK_READER:
+        return "", reading_wording.WITHHELD_NO_RECORD_READER
     kind = end_kind(row)
     if kind == "running":
         return reading_wording.SCOPE_MID_FLIGHT, ""
@@ -941,8 +946,8 @@ def eligibility(  # noqa: PLR0911 - one return per ending it can read
 
 # The withheld tokens a press can be refused with before any job starts, and
 # the only ones `press_eligibility` publishes (DRC-4758 slice A2). Each is a
-# fact about the row's ending that the collection already holds, so computing
-# it costs no model call and no record read. Every other `WITHHELD` token is
+# fact about the row's ending or its harness that the collection already holds,
+# so computing it costs no model call and no record read. Every other `WITHHELD` token is
 # job-time: the observed record (`record_withheld` reads it, which is a
 # transcript read the collect path must not make per row per poll), the
 # ledger, the model, the budget and consent. Those still reach the reader as a
@@ -956,6 +961,7 @@ PRESS_WITHHELD = (
     reading_wording.WITHHELD_SETTLING,
     reading_wording.WITHHELD_STOP_SETTLING,
     reading_wording.WITHHELD_REVISION_AFTER_END,
+    reading_wording.WITHHELD_NO_RECORD_READER,
 )
 
 
@@ -991,6 +997,11 @@ _PRESS_SENTENCES = {
     reading_wording.WITHHELD_STOP_SETTLING: (
         "This session completed its turn moments ago and its record is still settling. {control} "
         "opens by itself in a few seconds."
+    ),
+    # Only `_NO_WORK_READER` rows are refused this before a press, so the page shows it unasked.
+    reading_wording.WITHHELD_NO_RECORD_READER: (
+        "Compass reads only this session's prompts and titles, not its work, so there is nothing "
+        "to read your words against. No reading was made and nothing was spent."
     ),
 }
 

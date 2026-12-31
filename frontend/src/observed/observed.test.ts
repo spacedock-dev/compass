@@ -430,6 +430,28 @@ describe('a turn stop is the hook’s, or the transcript’s named as the transc
     );
   });
 
+  it('says no turn end can be observed only of a Kimi session whose log was not read', () => {
+    const scanned = (harness: string, source_gaps: readonly string[]) => {
+      const [row] = observe(
+        board([
+          {
+            harness,
+            sid: 's',
+            project: 'p',
+            state: 'idle',
+            acquisition: 'scan-only',
+            source_gaps,
+          },
+        ]),
+      ).sessions;
+      return [row?.scanOnly, row?.landing.endKind];
+    };
+    expect(scanned('kimi', [])).toEqual([false, 'idle-unknown']);
+    expect(scanned('kimi', ['block state'])).toEqual([false, 'idle-unknown']);
+    expect(scanned('kimi', ['block state', 'message history'])).toEqual([true, 'unobservable']);
+    expect(scanned('goose', [])).toEqual([true, 'unobservable']);
+  });
+
   it('does not offer a reading at a Kimi turn stop', () => {
     expect(readHint({ harness: 'kimi', state: 'idle', turn_end_at: 9 })).toBe('');
   });

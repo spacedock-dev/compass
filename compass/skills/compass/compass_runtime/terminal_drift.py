@@ -209,6 +209,7 @@ PRESS_LINES: Final[dict[str, str]] = {
     "settling": "Ready in a few seconds.",
     "stop-settling": "Ready in a few seconds.",
     "revision-after-end": "Your goal was saved after this session ended.",
+    "no-record-reader": "Compass reads only prompts and titles here, so {control} stays off.",
 }
 PRESS_EVENTS: Final = "{control} opens while this session runs or once it ends."
 READ_HARNESSES: Final = ("claude", "codex")

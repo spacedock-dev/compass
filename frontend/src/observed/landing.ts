@@ -6,6 +6,7 @@ import {
   clock,
   endedAt,
   isScanOnly,
+  readsItsOwnTurnEnds,
   pair,
   promptCopied,
   isRecord,
@@ -180,7 +181,9 @@ export function landingOf(
         : '';
   const endWhy =
     endKind === 'idle-unknown'
-      ? 'Idle with completion unknown: no stop and no end was observed'
+      ? readsItsOwnTurnEnds(source)
+        ? `${stopRecord(source)} shows no finished turn; no session end was observed`
+        : 'Idle with completion unknown: no stop and no end was observed'
       : endKind === 'unobservable'
         ? 'No event from this harness can reach this row, so no stop or end can be observed'
         : 'No stop or end observed while the session is running';

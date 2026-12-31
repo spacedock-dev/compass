@@ -762,6 +762,15 @@ def row_state(source: Row, *, question: bool) -> str:
     return "Quiet" if observed_quiet(source) else "State not published"
 
 
+def _reads_its_own_turn_ends(source: Row) -> bool:
+    """Kimi Code is read by scanning and its log records turn ends, so a row whose log was
+    read can tell them. `message history` is `sessions.UNREAD_HISTORY`: the log was not."""
+    gaps = source.get("source_gaps")
+    return source.get("harness") == "kimi" and not (
+        isinstance(gaps, list) and "message history" in gaps
+    )
+
+
 def row_state_limit(source: Row, state: str) -> str:
     if state == "Waiting on child":
         return ""  # The relationship line supplies the state and names the child.
@@ -770,6 +779,7 @@ def row_state_limit(source: Row, state: str) -> str:
         source.get("acquisition") == "scan-only"
         and not _positive(source.get("finished_at"))
         and not recorded_stop
+        and not _reads_its_own_turn_ends(source)
     ):
         return "Read by scanning: no turn end can be observed here"
     if state == "State not published" and source.get("state") == "idle":

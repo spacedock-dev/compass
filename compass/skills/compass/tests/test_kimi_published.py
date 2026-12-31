@@ -83,6 +83,27 @@ class KimiPublishedTest(KimiApplicationCase):
         self.assertNotIn("Turn stop", text)
         self.assertNotIn("Quiet", text)
 
+    def test_a_reader_is_not_told_compass_cannot_see_a_kimi_turn_end(self) -> None:
+        for name, after in (
+            ("waiting", [records.approval(NOW - 50)]),
+            ("working", [records.step_begin(NOW - 5)]),
+            ("interrupted", [records.ended(NOW - 10, "cancelled")]),
+            ("a helper unread", [records.spawned(NOW - 60, "agent-0")]),
+        ):
+            with self.subTest(name):
+                self.setUp()  # the application keeps its collection for a fixed clock
+                self.started(*after)
+                text = self.terminal()
+                self.assertNotIn("no turn end can be observed", text)
+                if name == "interrupted":
+                    self.assertIn("Idle, no finished turn seen", text)
+
+    def test_a_reader_of_an_unread_kimi_session_is_told_no_turn_end_can_be_observed(
+        self,
+    ) -> None:
+        self.store.session("session-1", records.metadata(NOW - 130, "9.9"), when=NOW)
+        self.assertIn("no turn end can be observed", self.terminal())
+
     def test_a_reader_who_moved_kimi_code_sees_only_the_sessions_in_the_new_place(self) -> None:
         home = self.root.parent
         moved = records.KimiStore(home / "moved" / "sessions")
@@ -194,21 +215,35 @@ class KimiPressTest(KimiApplicationCase):
         self.assertIsNone(entry.get("assessment"))
         return answer, entry.get("withheld"), prompts
 
-    def test_a_reader_cannot_check_progress_on_a_working_kimi_session(self) -> None:
-        self.started(records.step_begin(NOW - 5))
-        answer, stored, prompts = self.press()
-        self.assertEqual([], prompts, answer)
-        self.assertEqual(
-            reading_wording.WITHHELD[reading_wording.WITHHELD_NO_RECORD_READER], stored
-        )
-
-    def test_a_reader_cannot_check_progress_on_a_finished_kimi_session(self) -> None:
-        self.started(records.ended(NOW - 30))
-        answer, stored, prompts = self.press()
-        self.assertEqual([], prompts, answer)
-        self.assertEqual(
-            (False, "unobservable", None), (answer["ok"], answer.get("withheld"), stored)
-        )
+    def test_a_reader_cannot_check_progress_on_a_kimi_session_in_any_state(self) -> None:
+        reason = reading_wording.WITHHELD_NO_RECORD_READER
+        for name, after in (
+            ("working", records.step_begin(NOW - 5)),
+            ("waiting", records.approval(NOW - 5)),
+            ("finished", records.ended(NOW - 30)),
+            ("interrupted", records.ended(NOW - 30, "cancelled")),
+        ):
+            with self.subTest(name):
+                self.setUp()  # the application keeps its collection for a fixed clock
+                self.started(after)
+                (row,) = json.loads(self.application().collect_json(show_all=False)[1])["sessions"]
+                published = row["reading_eligibility"]
+                answer, stored, prompts = self.press()
+                self.assertEqual([], prompts, answer)
+                self.assertEqual(
+                    (False, reason, False, reason, None),
+                    (
+                        published["ok"],
+                        published["reason"],
+                        answer["ok"],
+                        answer.get("withheld"),
+                        stored,
+                    ),
+                )
+                self.assertEqual("why:press-no-record-reader-poll", published["sentence"])
+                self.assertIn("only this session's prompts and titles", answer["sentence"])
+                # The page shows it under "Why the progress check is off", in first-layer words.
+                self.assertNotIn("harness", answer["sentence"])
 
 
 if __name__ == "__main__":

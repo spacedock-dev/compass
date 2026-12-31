@@ -161,12 +161,19 @@ export function gapNames(session: Row | null | undefined): string[] {
     .map((name) => name.trim());
 }
 
+/* Kimi Code is read by scanning and its log records turn ends, so a row whose log was read can tell
+   them. `message history` is `sessions.UNREAD_HISTORY`: the log was not. */
+export function readsItsOwnTurnEnds(session: Row | null | undefined): boolean {
+  return session?.['harness'] === 'kimi' && !gapNames(session).includes('message history');
+}
+
 /* Whether no event can ever reach this row, so an absent stop says nothing about whether the turn
    ended. `acquisition` is published, so it is compared to one exact string: a truthy check would print
    the sentence for "event", the value that means the opposite. A published stop takes precedence,
    because the sentence says a stop could not be observed and a stamp beside it would make that false. */
 export function isScanOnly(session: Row | null | undefined): boolean {
   if (!session || session['acquisition'] !== 'scan-only') return false;
+  if (readsItsOwnTurnEnds(session)) return false;
   const finished = Number(session['finished_at']);
   return !(Number.isFinite(finished) && finished > 0);
 }
