@@ -7,6 +7,7 @@ export const SUPPORTED_AGENTS = {
   droid: 'Factory Droid',
   gemini: 'Gemini CLI',
   goose: 'Goose',
+  kilo: 'Kilo Code',
   opencode: 'OpenCode',
   pi: 'Pi',
   omp: 'OMP',

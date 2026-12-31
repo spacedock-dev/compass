@@ -718,6 +718,7 @@ export function groupOptions(indexed: readonly IndexedRow[], prepared: Prepared)
 
 export function sourceStep(code?: string): string {
   if (code === 'check_opencode') return 'Check your sessions in OpenCode.';
+  if (code === 'check_kilo') return 'Check your sessions in Kilo Code.';
   if (!code || code === 'refresh_board') return 'Try refreshing the board.';
   return 'Check that the session source is readable.';
 }

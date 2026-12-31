@@ -80,6 +80,7 @@ const limitedBoard = {
     ['opencode', 'OpenCode', 'check_opencode'],
     ['claude', 'Claude Code', 'refresh_board'],
     ['droid', 'Droid', 'future'],
+    ['kilo', 'Kilo Code', 'check_kilo'],
   ].map(([key, label, next_step]) => ({
     key,
     label,
@@ -310,6 +311,7 @@ export const ReaderCanFollowEachSourceNotice: Story = {
       ['OpenCode', 'Check your sessions in OpenCode.'],
       ['Claude Code', 'Try refreshing the board.'],
       ['Droid', 'Check that the session source is readable.'],
+      ['Kilo Code', 'Check your sessions in Kilo Code.'],
     ] as const) {
       await expect(within(notices).getByText(new RegExp('^' + label + ':'))).toHaveTextContent(
         step,
