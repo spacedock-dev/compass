@@ -72,6 +72,17 @@ typed leaves a `bash` part of the same shape until it prints, so a request also 
 `step-start` part a model's reply opens with. A fork copies open parts, so a call that started before
 its session was created is not one. The measurements are `docs/captures/kilo/`.
 
+Kimi Code is read from its session files. Each request is an `interaction.request` record in the log
+of the agent that asked, closed by `interaction.resolved` with the same id, so no age floor is
+needed. A killed process writes no close, and nothing but a later prompt says so. A foreground
+helper's request is cleared by any later prompt above it. A background helper's is cleared only by a
+prompt the person typed: with two background helpers on 2.11.1, one finishing made Kimi prompt the
+parent (origin `task`) while the other's approval was still on screen. `kimi fork` copies the log,
+open requests included, and appends `forked`, which clears them. A helper whose `subagent.spawned`
+record is out of reach is taken as a background one, the guess that cannot hide a request. The
+measurements are `docs/captures/kimi/`; the two-helper case and the fork were seen on a real model
+and are not in that file.
+
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans
 in persisted sessions on 0.85.1, excluding startup trust. Neither forwards prompt contents or
@@ -714,6 +725,9 @@ constant and requires the prose to agree, because otherwise the two can only mat
   `compass_runtime/web/` read the name at all, so the disclosure the rejection rests on was
   published and never shown. DRC-4473 put it on the row; where and in what words is
   [design-scan-only-rows.md](design-scan-only-rows.md).*
+  *Amended 2026-12-31: Kimi Code has no turn-end adapter, but its session file records
+  `turn.ended`, so a `completed` one is a measured stop and is published as `turn_end_at`, never as
+  `finished_at`. Any other reason publishes none.*
 
 ## N-10: a Cursor gate needs a liveness gate, and a time limit cannot be it
 

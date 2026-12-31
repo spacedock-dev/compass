@@ -26,7 +26,7 @@ A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPA
 port in the wrong home does nothing. [Check it worked](#check-it-worked) shows how to tell.
 
 The per-harness store variables `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
-`PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` point Compass at a store somewhere other
+`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `KIMI_CODE_HOME` point Compass at a store somewhere other
 than its default. Set one and confirm with `--diagnose` that the store line moved, rather than
 assuming it did.
 

@@ -311,8 +311,8 @@ owned by the installed harness, as explained in [Security](SECURITY.md#observer-
 | `COMPASS_LANE` | The lane brief slug for the opt-in SessionStart Work map summary and its terminal preview. Set it in the environment of the session you start. If unset, Compass matches the working folder to a single declared lane. |
 | `COMPASS_HOME` | Move Compass's own state, logs and persistent stores. Default: `.compass` under your home directory. Does not relocate harness transcripts. Use the same value for start, stop, status and forget. |
 | `COMPASS_ALLOW_TOOL_OUTPUT` | Accepted for compatibility; has no effect. |
-| `SPACEDOCK_INTERNAL` | Exactly `1` marks release lookups as internal, overriding the saved internal flag. No other value does. |
-| `CI` | After ASCII whitespace trimming and ASCII case-folding, `1`, `true`, `yes` or `on` adds `; ci` to the release lookup's User-Agent; any other value adds nothing. It does not turn the check off. |
+| `SPACEDOCK_INTERNAL` | Exactly `1` marks release lookups as internal, overriding the saved internal flag. |
+| `CI` | After ASCII whitespace trimming and ASCII case-folding, `1`, `true`, `yes` or `on` adds `; ci` to the release lookup's User-Agent. It does not turn the check off. |
 | `COMPASS_REACH_URL` | HTTPS Reach endpoint when `--reach-url` is absent; takes precedence over the `reach_url` file in the Compass home. `--no-reach` overrides all sources. |
 | `COMPASS_QUIET_HOURS` | Quiet-hours window when `--quiet-hours` is absent; takes precedence over the `quiet_hours` file in the Compass home. `--no-quiet-hours` overrides all sources. |
 | `CLAUDE_CONFIG_DIR` | Claude configuration root; Compass searches `projects`, `tasks` and `teams` below it. |
@@ -323,7 +323,8 @@ owned by the installed harness, as explained in [Security](SECURITY.md#observer-
 | `PI_CODING_AGENT_SESSION_DIR` | Pi session directory; overrides Pi's `sessionDir` setting and the default. |
 | `XDG_DATA_HOME` | Base for OpenCode, Kilo Code and Goose data. Defaults to `.local/share` under your home directory. |
 | `KILO_DB` | Kilo Code database, read with the default. Relative paths start in Kilo's data folder. |
-| `LOCALAPPDATA`, `APPDATA` | Additional native Windows candidates for OpenCode and Goose; see the [platform contract](COMPATIBILITY.md). |
+| `KIMI_CODE_HOME` | Kimi Code root; only `sessions` below it is read. |
+| `LOCALAPPDATA`, `APPDATA` | Extra Windows candidates for OpenCode and Goose ([platform contract](COMPATIBILITY.md)). |
 
 The OpenCode plugin and the Pi and OMP extensions read `COMPASS_PORT`. The dashboard does not.
 Pass `--port` to `server.py`; configure clients to use that port with the

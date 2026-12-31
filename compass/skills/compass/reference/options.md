@@ -173,16 +173,16 @@ storage and leaves the check setting as it was.
 
 ## Interpretation notes (share with the user if asked)
 
-- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi, OMP and Kilo Code can
+- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi, OMP, Kilo Code and Kimi Code can
   report waits within their stated coverage. Needs you names missing coverage and collector errors rather than turning them into
   zero. A question registered through `ask_operator` is separate and can belong to any harness.
 - **Age** on a task is creation to now, or creation to last update when complete. Claude task files
   expose timestamps; Codex plan steps do not, so Codex task rows show no borrowed age.
 - **Output rate** is output tokens over the last ten minutes, not billed input or cache tokens.
-  Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, and Goose expose usable generation totals. Missing
-  harnesses make aggregates a floor, never a measured zero.
+  Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, Goose, and Kimi Code expose usable generation totals (Kimi's leaves out
+  its helpers). Missing harnesses make aggregates a floor, never a measured zero.
 - **Model and consumption** come only from records a harness writes. Claude, Codex, Pi, OMP,
-  Antigravity, Copilot, Cursor, and Kilo Code can report a model. Copilot alone provides per-session AI Units;
+  Antigravity, Copilot, Cursor, Kilo Code, and Kimi Code can report a model. Copilot alone provides per-session AI Units;
   those units are not converted to dollars or summed across harnesses.
 - **Headless** comes from a session's own records. Claude Code reports `headless: true` for
   `entrypoint: sdk-cli`, `false` for `entrypoint: cli`, and `null` when no measured entrypoint was

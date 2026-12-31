@@ -69,6 +69,8 @@ sentence appear at the moment it stopped being actionable.
 `finished_at` on the same row suppresses it: that combination is unreachable from this server, since
 `events.parse` refuses the six harnesses' envelopes outright, but the sentence claims a stop could
 not be observed and a stamp beside it would make that false on the reader's screen.
+*Amended 2026-12-31: a stop recorded in the session's own file suppresses it too. Kimi Code is read
+by scanning and its file records finished turns.*
 
 ## S-3: `acquisition` is null on the other four, and null is a reading
 

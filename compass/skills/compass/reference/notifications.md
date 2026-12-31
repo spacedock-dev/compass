@@ -260,6 +260,36 @@ still open, a session killed and resumed, and `edit` asking
 One shell request was approved in the desktop app and one in the VS Code extension: each showed and then
 cleared. Questions and other requests there are untested.
 
+### Kimi Code
+
+Kimi Code needs nothing installed, and Compass adds nothing to it. Kimi writes each request to you
+into the session's own files and writes again when it is answered. Compass shows an open one as
+Waiting on you, and the row clears on the next refresh after the answer. It says approval request or
+question and how long it has stood, never the command or the question. A helper's request shows on
+its parent's row. A command you run yourself with `!` is not a wait.
+
+Reported: the requests Kimi records as `approval` or `question`. Not reported: `user_tool`, which
+was never seen, and any kind added later.
+
+A session killed at its prompt keeps the request. The row clears on that session's next prompt, and
+resuming it with nothing typed leaves the wait showing. `kimi fork` copies an open request into the
+new session, and the copy shows no wait for it. A foreground helper's request also clears on any
+later prompt above it. A background helper's clears only on a later prompt you type, because Kimi
+prompts the session itself when another helper finishes while this one may still be asking. Any
+request leaves the board when its session drops out of the activity window, answered or not.
+Inside the window there is no time limit.
+
+Two cases can clear a wait that is still open. Kimi can ask a background question and carry on, so a
+later prompt may clear it; this comes from reading Kimi's source and was not observed. The session's
+own request clears on any later prompt, including one Kimi writes itself; whether Kimi does that
+while the session is asking was not observed.
+
+Measured on Kimi Code 2.11.1 on macOS, protocol 1.5
+([the records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/kimi/wire-waits-2.11.1-macos.jsonl),
+taken against a scripted model). A session written in any other protocol version is marked as not
+fully read and shows no wait. Other Kimi clients, Linux and Windows were not tried. Clearing a
+killed helper's request is inferred from how Kimi records a resumed session.
+
 ### Antigravity
 
 Antigravity has two paths, and they do different jobs.

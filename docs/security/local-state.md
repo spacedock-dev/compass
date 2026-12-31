@@ -104,7 +104,7 @@ store resolve against the held parent directory, including when an earlier link 
 depth. The platform's own ancestor aliases, such as
 macOS `/tmp` pointing to `/private/tmp`, remain usable.
 
-Harness discovery validates configured store roots, tightening owned roots (Kilo Code's excepted)
+Harness discovery validates configured store roots, tightening owned roots (Kilo Code's and Kimi Code's excepted)
 to `0o700` on POSIX without creating absent stores. Claude applies the directory admission check to
 `subagents/` before enumerating worker directories or workflow runs and preserves its permissions.
 Refreshes reuse completed worker listings in memory while the directory stamps agree. If a
@@ -135,6 +135,8 @@ and the server environment sets the window. OpenCode, Pi and OMP capability
 reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-file checks.
 
 Compass opens Kilo Code's `kilo.db` read-only. It reads no output rate or older VS Code store. Waits use roles, part types, tool names, statuses, times, key names and helper links; rows never carry the command or question.
+
+Under Kimi Code's `sessions/`, Compass reads only `state.json` and `agents/*/wire.jsonl`. A row can carry the title and last prompt, never the command or question behind a wait.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
 It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can
@@ -362,8 +364,7 @@ below. What did not change is that the store keeps no prompt-derived text nobody
 absent from the allowlist is banned exactly as firmly as tool input is, and the allowlist is a list
 of decisions rather than a category.
 
-The reason the ban became an allowlist is that it was stricter than the product around it and the
-asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
+The dashboard already publishes prompt text. Published text below owns
 the enumeration, and the carriers that reach the page raw are these twelve: `title`, `title_prompt`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. More reaches the page through `rows.safe_text` (in `redaction/rows.py`), including the observer's
@@ -675,8 +676,7 @@ The ask lane states:
   `arguments` of a `function_call` and the `input` of a `custom_tool_call`. It keeps the plan
   steps and their statuses, bounded at `codex_transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
   step's text through `rows.safe_text` and bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
-  160 characters. Codex's own cap is well below both; these bound a malformed record.
-
+  160 characters.
 The cockpit prototype also reads dispatch evidence:
 
 - `collectors.codex._child_assignment` reads `spawn_agent` and `followup_task` arguments from

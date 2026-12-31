@@ -12,7 +12,7 @@ problem through [Reporting a vulnerability](../../SECURITY.md#reporting-a-vulner
 | You see | Do this |
 |---|---|
 | `python3` older than 3.12, or a traceback on start | [When `python3` is older than 3.12](02-old-python.md) |
-| `Compass: port 4553 is already in use.` after `--daemon` | A dashboard is probably running already. Run `--status`, or `--stop` and then `--daemon` to restart it with your options |
+| `Compass: port 4553 is already in use.` after `--daemon` | A dashboard is probably running already. Run `--status`, or `--stop` and then `--daemon` to restart it |
 | `--stop` finds nothing but the port stays held | [A port is stuck](#a-port-is-stuck) |
 | `--daemon` printed no error and no browser opened | `--daemon` opens none. Go to http://127.0.0.1:4553/, which is IPv4 only, so not the `localhost` spelling |
 | No graphical session | `python3 -m webbrowser` and `notify-send` need a desktop. Run `ssh -L 4553:127.0.0.1:4553 HOST` and open the same address. Under systemd use a **user** unit, because a system unit reads `~` as `/root` and hides every harness store |
@@ -22,7 +22,7 @@ Fixed when `--status` exits `0` and the page opens.
 
 ## A harness is missing
 
-A collector skips a store it cannot read, so a wrong path and an idle machine look the same. Run
+A collector skips a store it cannot read, so a wrong path looks like an idle machine. Run
 `--diagnose` and read the store lines, not the harness lines ([See why a harness is missing](10-missing-harness.md)).
 
 | The store lines say | Likely cause and fix |
@@ -30,7 +30,7 @@ A collector skips a store it cannot read, so a wrong path and an idle machine lo
 | The store is somewhere else | Set the harness's store variable and confirm the line moved ([ports and state](23-ports-and-state.md#point-each-client-at-the-new-port)) |
 | Present but unreadable | A permission or a sandbox. Flatpak and Snap write inside theirs, and Snap hides dotfiles such as `.claude`. Run Compass where it can read the store |
 | Read, but a session is absent | No activity inside the window (24 hours by default, `--window-hours`), marked handled, or on another dashboard |
-| Windows, few sessions | Claude's project directory names are long, and without `LongPathsEnabled` a store can pass 260 characters. Those transcripts are skipped. Enable long paths |
+| Windows, few sessions | Without `LongPathsEnabled`, Claude's long project folder names can pass 260 characters and those transcripts are skipped. Enable long paths |
 | Copilot, no row | A session directory with no `events.jsonl` is not a Copilot row yet |
 
 ## No notifications
@@ -41,15 +41,16 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 |---|---|
 | Any | [Quiet hours](22-quiet-hours.md) hold alerts back; a session has a 60-second cooldown |
 | Any, Linux or Windows | No native alert exists there. A browser notification needs an open tab and your permission. [The status line](20-status-line.md) and [nudges away from the desk](21-reach-nudges.md) work without one |
-| Any, macOS | `osascript` exits zero under Do Not Disturb and with the hosting application's notifications off, so "handed over" does not mean a banner drew |
+| Any, macOS | `osascript` exits zero under Do Not Disturb and with the hosting application's notifications off |
 | Any | The hook posted to another port or `COMPASS_HOME`, or the dashboard started with `--no-events` ([ports and state](23-ports-and-state.md#check-it-worked)) |
 | Claude Code | A permission prompt with no tab open needs the `Notification` hook, which the plugin does not write ([Make the board live](05-live-board.md)) |
 | Codex | Untrusted hooks are skipped, and with approvals off no prompt opens ([Approve Codex lifecycle hooks](06-codex-hooks.md)) |
 | Pi | Check the [adapter](08-pi-prompts.md). A restart loses open prompts. |
 | OMP | Saved main sessions need the [extension](../../compass/skills/compass/reference/notifications.md#omp). |
 | OpenCode | Only parent sessions with the project plugin and events enabled report waits. Child permissions and questions are not read ([OpenCode](09-opencode-waits.md)) |
-| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
+| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read |
 | Kilo Code | The plan question, custom and MCP tools, `websearch` and [more](../../compass/skills/compass/reference/notifications.md#kilo-code) are not read |
+| Kimi Code | Only waits inside the activity window show ([limits](../../compass/skills/compass/reference/notifications.md#kimi-code)) |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
 
 Fixed when the test event in [Make the board live](05-live-board.md#check-it-worked) moves a row to
