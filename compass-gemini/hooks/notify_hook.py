@@ -465,7 +465,7 @@ def forward(
     payload: bytes,
     headers: dict[str, str] | None = None,
     *,
-    timeout: float = TIMEOUT_SEC,
+    timeout: float | None = None,
 ) -> bool:
     """POST ``payload`` to ``url``. Returns whether it was delivered.
 
@@ -484,6 +484,7 @@ def forward(
     try:
         parsed = urllib.parse.urlsplit(url)
         port = 80 if parsed.port is None else parsed.port
+        timeout = TIMEOUT_SEC if timeout is None else timeout
         deadline = time.monotonic() + timeout
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         with _Socket(deadline) as sock:
