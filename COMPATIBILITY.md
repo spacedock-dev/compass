@@ -325,4 +325,4 @@ agy plugin validate ./compass
      helper is doing, the project brief on a busy board, the first read after a start, uncommitted
      work after a restart, more header and nested login masks, the release's two suite parts and
      releases 3.12.0 to 3.14.0. -->
-<!-- docs-synced-through: 969cf33fc (2026-12-30) -->
+<!-- docs-synced-through: 85f31c8c1 (2027-01-01) -->
