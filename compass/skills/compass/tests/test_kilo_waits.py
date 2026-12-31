@@ -156,6 +156,14 @@ class KiloRequestTest(WaitTestCase):
 
         self.assert_waiting("permission request")
 
+    def test_a_reader_sees_how_long_the_oldest_of_two_open_requests_has_stood(self) -> None:
+        self.seed()
+        with kilo_fixture.store(self.database) as db:
+            older = kilo_fixture.tool_data("bash", "running", started=NOW - 50)
+            kilo_fixture.add_tool(db, SID, f"msg_a1_{SID}", older, when=NOW - 50, tag="0")
+
+        self.assert_waiting("permission request", since=NOW - 50)
+
     def test_a_writes_second_request_is_not_claimed(self) -> None:
         """Nothing captured tells it from a slow write, so it is left out and the docs say so."""
         for tool in ("write", "edit", "apply_patch"):
@@ -195,6 +203,13 @@ class KiloLookAlikeTest(WaitTestCase):
 
         self.assert_not_waiting()
 
+    def test_a_second_request_with_no_start_is_not_recognised(self) -> None:
+        data = kilo_fixture.tool_data("bash", "running", started=ASKED, metadata=ASKED_TWICE)
+        del data["state"]["time"]
+        self.seed(data, updated=ASKED)
+
+        self.assert_not_waiting()
+
     def test_a_custom_tool_that_runs_ten_seconds_is_not_waiting(self) -> None:
         for tool in ("deploy_preview", "myserver_search", "websearch"):
             with self.subTest(tool=tool):
@@ -227,6 +242,7 @@ class KiloLookAlikeTest(WaitTestCase):
             "a start in the future": part(time={"start": (NOW + 3600) * 1000}),
             "an empty metadata": part(metadata=None),
             "a metadata that is not an object": part(metadata=["approval"]),
+            "a metadata with no approval": part(metadata={"description": "x"}),
             "a part that is not an object": "[1, 2]",
             "a cut-off part": '{"type": "tool", "tool": "bash',
         }
@@ -334,6 +350,27 @@ class KiloHelperRequestTest(WaitTestCase):
         )
 
         self.assert_waiting("a helper's permission request", since=NOW - 20)
+
+    def test_a_helper_with_no_listed_session_above_it_shows_nowhere(self) -> None:
+        self.delegate()
+        self.ask_as_helper()
+        with kilo_fixture.store(self.database) as db:
+            db.execute("UPDATE session SET time_archived = 1 WHERE id = ?", (SID,))
+
+        data = self.publish()
+
+        self.assertEqual({}, self.rows(data))
+        self.assertIsNone(self.harness(data)["error"])
+
+    def test_two_helpers_that_name_each_other_as_parent_show_no_wait(self) -> None:
+        self.seed(sid=OTHER)
+        self.ask_as_helper(parent=NESTED)
+        self.ask_as_helper(sid=NESTED, parent=HELPER)
+
+        data = self.publish()
+
+        self.assertEqual([OTHER], list(self.rows(data)))
+        self.assertIsNone(self.harness(data)["error"])
 
 
 class KiloAbandonedRequestTest(WaitTestCase):

@@ -96,7 +96,7 @@ def _asked_at(
     ):
         return None
     since = records.norm_epoch(records.as_dict(state.get("time")).get("start"))
-    if not since or sessions.age(config, now, since) is None:
+    if not since:
         return None
     if "metadata" in state:
         # A shell command asks again when it reaches outside the project: it has
@@ -191,6 +191,8 @@ def _waits(
     unread: set[str] = set()
     for row, updated in rows:
         sid = row["id"]
+        # An abandoned request ages out with the activity window, and there is no
+        # other limit on a real one.
         if not sessions.is_fresh(config, now, updated, window_sec):
             continue
         chain = _chain(sid, parents)

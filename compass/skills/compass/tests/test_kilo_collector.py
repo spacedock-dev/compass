@@ -135,15 +135,17 @@ class KiloRowTest(KiloTestCase):
         self.assertIn(SID, self.rows(data), "the readable session stays listed")
         self.assertIsNone(self.harness(data, "opencode")["error"])
 
+    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "this account can read any file")
     def test_a_retry_for_one_kilo_database_does_not_hide_the_check_step_for_another(self) -> None:
         populate(self.database)
         with kilo_fixture.store(self.database) as db:
             db.execute("UPDATE session SET id = '' WHERE id = ?", (HELPER,))
-        broken = self.root / "other" / "kilo.db"
-        broken.parent.mkdir(parents=True)
-        broken.write_bytes(b"not a database")
+        locked = self.root / "other" / "kilo.db"
+        populate(locked)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
 
-        for order in ((self.database, broken), (broken, self.database)):
+        for order in ((self.database, locked), (locked, self.database)):
             with self.subTest(first=order[0].parent.name):
                 entry = self.harness(self.publish(*order))
 

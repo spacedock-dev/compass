@@ -579,9 +579,7 @@ def collect_databases(
                         state_detail = "awaiting your message"
                     if r["id"] in unread:
                         gaps.add(sessions.UNREAD_HISTORY)
-                    # Only while the row is active: an abandoned request ages out
-                    # with the window, and there is no other limit on a real one.
-                    wait = found.get(r["id"]) if active else None
+                    wait = found.get(r["id"])
                     blocked_since = None
                     if wait is not None:
                         session_state = wait.state
