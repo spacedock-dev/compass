@@ -21,10 +21,10 @@ from unittest import mock
 from compass_runtime import cli, store_coverage, terminal_sessions
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime.collectors import kilo
+from compass_runtime.collectors import goose, kilo
 
 from . import kilo_fixture
-from .fixtures import STORE_CONSTANTS, build_opencode
+from .fixtures import STORE_CONSTANTS, build_goose, build_opencode
 from .support import RuntimeTestCase, build_app, runtime, store_patch
 
 NOW = 1_700_000_000.0
@@ -169,6 +169,20 @@ class KiloRowTest(KiloTestCase):
                     self.assertTrue(kilo.discover(config, state))
                     self.assertTrue(kilo.collect(config, state, NOW, 24.0, False))
                     self.assertEqual(0o755, stat.S_IMODE(os.stat(folder).st_mode))
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX folder modes")
+    def test_the_folder_holding_a_goose_database_is_still_made_private(self) -> None:
+        """Only Kilo's folder is left alone. Goose's is opened the same way, by file path."""
+        other = self.root / "goose"
+        other.mkdir(parents=True)
+        build_goose(other, NOW - 10, "goose-s1", "Goose work")
+        other.chmod(0o755)
+
+        with store_patch(GOOSE_DB=str(other / "sessions.db")):
+            config, state = runtime()
+            self.assertTrue(goose.discover(config, state))
+
+        self.assertEqual(0o700, stat.S_IMODE(os.stat(other).st_mode))
 
 
 class KiloWithoutSqliteTest(unittest.TestCase):
