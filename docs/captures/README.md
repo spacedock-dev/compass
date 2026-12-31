@@ -199,8 +199,9 @@ its session, and a helper's request names the helper's. Ctrl+C closes a request 
 killed process sends nothing, so its request never closes. The store
 shows a wait too: while a request or question is open its tool part is `running` with no
 `state.metadata`, and `metadata.approval` appears once a command is allowed. A killed session keeps
-the open shape. Whether a tool that needs no approval passes through it, the reply `always`, a prompt
-in Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
+the open shape. A tool allowed by a rule can pass through it too, for at most 25 ms across an MCP tool
+that ran for five seconds, a read, two searches and a to-do write. The reply `always`, a prompt in
+Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
 
 | File | Provenance |
 |---|---|
