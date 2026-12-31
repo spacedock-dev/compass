@@ -200,7 +200,10 @@ killed process sends nothing, so its request never closes. The store
 shows a wait too: while a request or question is open its tool part is `running` with no
 `state.metadata`, and `metadata.approval` appears once a command is allowed. A killed session keeps
 the open shape. A tool allowed by a rule can pass through it too, for at most 25 ms across an MCP tool
-that ran for five seconds, a read, two searches and a to-do write. The reply `always`, a prompt in
+that ran for five seconds, a read, two searches and a to-do write. Three cases need care. A shell command
+that asks twice has `approval` but no `output` during the second request, and a write that asks twice
+shows only `approval`. A custom tool that never asks keeps the open shape for its whole run. A helper
+killed while waiting keeps it after its parent is resumed. The reply `always`, a prompt in
 Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
 
 | File | Provenance |
