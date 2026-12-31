@@ -42,6 +42,7 @@ STORE_CONSTANTS = (
     "TEAMS_DIR",
     "CODEX_SESSIONS_DIR",
     "PI_SESSIONS_DIR",
+    "OMP_SESSIONS_DIR",
     "GEMINI_TMP",
     "ANTIGRAVITY_CLI_DIR",
     "COPILOT_DIR",
@@ -132,6 +133,25 @@ def build_pi(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
         when,
     )
     return {"PI_SESSIONS_DIR": str(root)}
+
+
+def build_omp(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
+    _jsonl(
+        root / "-w-proj" / f"2026-07-29_{sid}.jsonl",
+        [
+            {"type": "title", "title": title, "v": 1},
+            {"type": "session", "version": 3, "id": sid, "timestamp": _iso(when), "cwd": "/w/proj"},
+            {
+                "type": "message",
+                "id": "user0001",
+                "parentId": None,
+                "timestamp": _iso(when),
+                "message": {"role": "user", "content": title, "timestamp": int(when * 1000)},
+            },
+        ],
+        when,
+    )
+    return {"OMP_SESSIONS_DIR": str(root)}
 
 
 def build_gemini(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
@@ -358,6 +378,7 @@ HARNESSES: tuple[tuple[str, Any], ...] = (
     ("claude", build_claude),
     ("codex", build_codex),
     ("pi", build_pi),
+    ("omp", build_omp),
     ("gemini", build_gemini),
     ("antigravity", build_antigravity),
     ("copilot", build_copilot),

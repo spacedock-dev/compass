@@ -17,9 +17,9 @@ wall before the work finishes. Did anything die quietly.
 [What Compass promises](docs/promise-map.md) states each answer, names the shipped capability
 behind it, and says where it stops.
 
-Under that, Compass maps live coding-agent activity on your machine into a single local dashboard.
+Compass maps live coding-agent activity on your machine into one local dashboard.
 It shows sessions, subagents, task progress, turn ETAs, quota windows, and token output rate across
-ten harnesses: Claude Code, Codex, Pi, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode,
+eleven harnesses: Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode,
 Cursor CLI, Goose, and Factory Droid. Gemini CLI stopped serving consumer accounts in June 2026 and
 Antigravity CLI succeeds it there, but enterprise and API-key use continues, so that row reads
 either historical or live sessions depending on the account.

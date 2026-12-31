@@ -39,6 +39,7 @@ const sessionStoreKeys = [
   'goose',
   'opencode',
   'pi',
+  'omp',
 ] as const;
 export type SessionStoreKey = (typeof sessionStoreKeys)[number];
 

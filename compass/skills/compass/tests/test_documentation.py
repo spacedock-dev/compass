@@ -5288,7 +5288,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
                 self.assertIn(needle, section)
         manual = self.read("MANUAL.md")
         self.assertNotIn("`COMPASS_PORT`, used by hook and MCP clients", manual)
-        self.assertIn("read by the OpenCode plugin and the Pi extension", manual)
+        self.assertIn("Pi and OMP extensions read `COMPASS_PORT`", manual)
 
     def test_a_limit_the_stop_command_has_is_stated_beside_it(self) -> None:
         manual = self.read("MANUAL.md")

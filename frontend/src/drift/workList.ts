@@ -474,7 +474,7 @@ export function workMix(entries: readonly WorkEntry[]): string {
 
 export function evidenceOwn(payload: Row, harness: string, sent = true, scan?: Row | null): string {
   const label = harnessLabels(payload).get(harness) || humanLabel(harness);
-  if (harness === 'pi')
+  if (harness === 'pi' || harness === 'omp')
     return `${label} publishes demonstrated work results, and they are read here.`;
   if (harness === 'claude') {
     /* The route's own sentence says what a reading sends of them and to whom, or that it sends none, so the

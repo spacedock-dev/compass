@@ -42,7 +42,7 @@ class HarnessSpec:
     Codex's must never raise it.
 
     ``reports_rate`` says whether this harness's collector can populate
-    ``rate_per_min`` at all. Four of the ten cannot: OpenCode, Cursor and Droid
+    ``rate_per_min`` at all. Four of the eleven cannot: OpenCode, Cursor and Droid
     read no token accounting, and Copilot's store carries only quota receipts.
     Those rows publish null, while a reporting harness sends 0 for a session
     that generated nothing in the window. Declaring the capability here keeps
@@ -50,7 +50,7 @@ class HarnessSpec:
     value honest and consumers can rank a real zero.
 
     ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Four of the ten cannot observe a gate at all, and their
+    wrong costs more. Four of the eleven cannot observe a gate at all, and their
     silence is byte-identical to the silence of one that can when nothing is
     waiting: no row, no count, no band. So a quiet board cannot say whether
     nothing is waiting or nothing could have told you, and the
@@ -61,7 +61,7 @@ class HarnessSpec:
     row.
 
     ``reports_needs_input_when`` qualifies that capability on a row whose
-    mechanism can be switched off, and Codex is the one such row: its gate
+    mechanism can be switched off. For example, Codex's gate
     arrives through a permission hook, so an operator running with approvals
     disabled has a harness that reports a gate in principle and never will in
     practice. That is the all-clear reading the flag above exists to prevent,
@@ -69,9 +69,7 @@ class HarnessSpec:
     than read off the harness's own config, which was tried and ruled out:
     `approval_policy` is overridable per invocation and per project, so a global
     read cannot say whether a given session will ask, and being wrong publishes
-    "no gate observable here" over a session sitting at a prompt. It stays None
-    everywhere else, because a condition is a property of a mechanism and the
-    other mechanisms have none.
+    "no gate observable here" over a session sitting at a prompt.
 
     It answers "can a gate on this harness reach the board", by ANY path -- not
     "can this collector detect one". The distinction is the whole of what the
@@ -126,6 +124,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         droid,
         gemini,
         goose,
+        omp,
         opencode,
         pi,
     )
@@ -139,8 +138,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
             reports_rate=True,
             # Three paths, more than any other row: the bundled hook, an
             # actionable Notification POST, and a pending input tool in the
-            # transcript. Codex, Copilot and Cursor have one apiece; the
-            # remaining six are tracked per harness in
+            # transcript. The other mechanisms are tracked per harness in
             # [gate inventory](docs/design-needs-input.md#n-1).
             reports_needs_input=True,
             usage=claude.usage if usage_fetch_enabled else None,
@@ -174,6 +172,18 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
                 "extension UI prompts in persisted sessions; "
                 "installed adapter on Pi 0.85.1 required; "
                 "excludes startup trust; restart loses standing waits"
+            ),
+        ),
+        HarnessSpec(
+            "omp",
+            "OMP",
+            omp.discover,
+            omp.collect,
+            reports_rate=True,
+            reports_needs_input=True,
+            reports_needs_input_when=(
+                "tool approvals and questions in saved main sessions with the OMP extension "
+                "and events enabled; restart loses standing waits"
             ),
         ),
         # Gemini CLI was retired on 2026-06-18 and Antigravity replaced it.

@@ -629,9 +629,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
     # that appears only for some harnesses makes every consumer test for
     # presence rather than for a value.
     #
-    # `provider` is Pi's alone, because Pi is the one harness with no authority
-    # of its own and therefore the one where the answer is not already the
-    # harness name. It is the vendor's own id, unmapped (`openai-codex`, not
+    # Pi and OMP spend another provider's allowance. Keep the vendor's own
+    # id, unmapped (`openai-codex`, not
     # `codex`). Naming is presentation and belongs to the page, which has the
     # harness table; the payload stays the raw reading.
     #
@@ -1060,9 +1059,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         #
         # `active` is this element's own liveness and `parent` the member that
         # spawned it, both added by DRC-4344 for teammates dispatched into their
-        # own panes. Claude measures them; every other collector publishes None
-        # on both, which says its liveness and parentage are unread rather than
-        # that the child is idle and parentless. The frontend therefore treats
+        # own panes. Claude and OMP measure them; an unread liveness or parent
+        # is None, not evidence that the child is idle and parentless. The frontend treats
         # None as live, so a harness nobody has taught to measure this renders
         # exactly as it did before. Only `False` withholds the pulse and the
         # running count.

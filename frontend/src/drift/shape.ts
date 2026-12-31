@@ -195,18 +195,10 @@ export function lineRequestFloors(
   return floors;
 }
 
-const PI_CHECK_SOURCE = 'Pi bash tool call';
-
-function subjectlessPiCheck(entry: WorkEntry): boolean {
-  return (
-    String(entry.type || '') === 'result' && String(entry.source || '').startsWith(PI_CHECK_SOURCE)
-  );
-}
-
 /* `reading_rules.check_supports`, spelt for the entries the page holds: a check, on any harness, carries a verdict
    only as a run whose result arrived in the window, failed for a departure, passed, not before the last
    change and with no changing command after it for a consistent. A written path shows a write and no
-   result, so it carries neither, and a subjectless Pi result an older build stored carries none. The one
+   result, so it carries neither, and a Pi or OMP bash result with no subject carries none. The one
    exception is a row the producer stored as `recorded-write`: the code, not the model, found that write
    inside or outside a folder the line names, so it carries that departure and no other verdict. A row stored
    as `recorded-command` is the same for a command that exited 0: the code matched a push the line forbids. */
@@ -266,7 +258,9 @@ export function checkSupports(
     );
   }
   if (entry.readOnly || (entry.subject === 'check' && entry.cannotFail)) return false;
-  if (!report && entry.subject !== 'check') return !subjectlessPiCheck(entry);
+  if (!report && entry.subject !== 'check') {
+    return entry.type !== 'result' || !/^(Pi|OMP) bash tool call/.test(entry.source);
+  }
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a
        consistent inside the window and nothing else

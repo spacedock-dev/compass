@@ -44,6 +44,7 @@ export const SESSION_STORE_NAMES: Readonly<Record<SessionStoreKey, string>> = {
   goose: 'Goose',
   opencode: 'OpenCode',
   pi: 'Pi',
+  omp: 'OMP',
 };
 
 export function sessionStoreGap(store: SessionStoreKey) {

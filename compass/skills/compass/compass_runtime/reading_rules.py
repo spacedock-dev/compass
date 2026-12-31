@@ -213,7 +213,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry
     if entry.get("subject") == reading_records.CHECK_SUBJECT and reading_records.cannot_fail(entry):
         return False
     if not is_report and entry.get("subject") != reading_records.CHECK_SUBJECT:
-        return not _subjectless_pi_check(entry)
+        return not _subjectless_bash_check(entry)
     if entry.get("subject") in reading_records.DONE_SUBJECTS:
         # What the record shows was done, with no result to be failed: it carries a consistent
         # inside the window and nothing else (owner, 2026-10-23).
@@ -291,18 +291,18 @@ def lines_on_a_check(
     )
 
 
-# `semantic_history.PI_CHECK_SOURCE_PREFIX`, spelled again rather than imported:
+# `semantic_history.BASH_CHECK_SOURCE_PREFIXES`, spelled again rather than imported:
 # this module does not depend on the store, and the import graph is reviewed.
-_PI_CHECK_SOURCE_PREFIX = "Pi bash tool call"
+_BASH_CHECK_SOURCE_PREFIXES = ("Pi bash tool call", "OMP bash tool call")
 
 
-def _subjectless_pi_check(entry: Mapping[str, Any]) -> bool:
-    """A Pi bash result with no `subject`: a row an older build left in the
+def _subjectless_bash_check(entry: Mapping[str, Any]) -> bool:
+    """A Pi or OMP bash result with no `subject`: on Pi, a row an older build left in the
     semantic history store, which no longer takes one. It cannot be superseded
     or aged, and the build before DRC-4690 wrote one for `echo '5 passed'`, so
     it carries no verdict at all."""
     return str(entry.get("type") or "") == "result" and str(entry.get("source") or "").startswith(
-        _PI_CHECK_SOURCE_PREFIX
+        _BASH_CHECK_SOURCE_PREFIXES
     )
 
 

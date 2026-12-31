@@ -207,7 +207,7 @@ When Codex holds change, the Activity log keeps the messages visible. Refresh re
 messages that need to be checked again and restores citations only when the read confirms them.
 On a harness without fixed numbers, a check that re-runs or a file written again moves the entries
 after it. Each entry shows who wrote it, its own type and the source that published it, and the
-list states the limit under it: demonstrated work results are read on Pi, and on
+list states the limit under it: demonstrated work results are read on Pi and OMP, and on
 Claude Code, and on Codex from codex-cli 0.149 (its subagents' read from their own rollouts), the
 record also lists the checks a session ran and the files it wrote, each result as
 the tool reported it and counted from the whole transcript read (a project's own test, lint or build script counts as a check

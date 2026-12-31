@@ -537,7 +537,7 @@ CAVEAT = (
 # The harnesses whose record can carry work evidence, beside which the expected
 # outcome lines are put to the model (`reading_records.WORK_EVIDENCE_BY_HARNESS`).
 # Copied rather than imported, as `_WORDS_CAP` is; a test holds the two equal.
-OUTCOME_HARNESSES = ("claude", "codex", "pi")
+OUTCOME_HARNESSES = ("claude", "codex", "pi", "omp")
 # The harnesses whose agent's own messages a reading sends, beside which the
 # lines are put to the model too (`message_events.AGENT_MESSAGE_HARNESSES`,
 # copied for the same reason and held equal by a test).
@@ -585,7 +585,7 @@ def _base_parts(
     model_clause = f" using {model or MODELS[CLAUDE]}" if provider == CLAUDE else ""
     head = _to_head(provider, VENDORS[provider] if where is None else where)
     # On Claude Code the agent's own messages go, and the lines with them, whether or not
-    # tool output may (owner ruling, 2026-10-03). On Pi a work result is sent with no
+    # tool output may (owner ruling, 2026-10-03). On Pi and OMP a work result is sent with no
     # grant, and on Codex its checks are, so the lines may go with them. Elsewhere they are
     # never sent.
     messages = "your messages"

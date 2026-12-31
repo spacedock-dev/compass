@@ -602,7 +602,7 @@ export interface Stale {
   readonly before: number | null;
 }
 
-/* Only tool runs, helper returns and Pi checks pair a call with a result. A stray result time
+/* Only tool runs, helper returns and Pi or OMP checks pair a call with a result. A stray result time
    on a message or a file write must neither hide new work nor make old work look new. */
 function arrivedAfter(entry: WorkEntry, through: number): boolean {
   if ((nextNumber(entry.at) ?? 0) > through) return true;

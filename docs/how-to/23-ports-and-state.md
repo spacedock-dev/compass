@@ -11,7 +11,7 @@ dashboards on different ports coexist, each with its own state file.
 
 ## Point each client at the new port
 
-`--port` moves the dashboard only. A client left at the default reaches nothing, or another dashboard. Only OpenCode and Pi read `COMPASS_PORT`.
+`--port` moves only the dashboard. Clients can reach the wrong one. Only OpenCode, Pi and OMP read `COMPASS_PORT`.
 
 | Client | What to give it |
 |---|---|
@@ -19,7 +19,7 @@ dashboards on different ports coexist, each with its own state file.
 | The `Notification` hook | The whole URL: `notify_hook.py http://127.0.0.1:4871/api/notify` |
 | Antigravity's status line | The port: `statusline_hook.py 4871` |
 | The ask-lane MCP server | Claude Code: no argument, the plugin registers it; start the session with the dashboard's `COMPASS_HOME`. Codex: nothing in the inherited `COMPASS_HOME`, else the port after `mcp_server.py` ([Codex](04-ask-lane.md#register-the-mcp-server-in-codex)) |
-| OpenCode and Pi | `COMPASS_PORT=4871`, and the dashboard's `COMPASS_HOME` if it is not `~/.compass` |
+| OpenCode, Pi and OMP | `COMPASS_PORT=4871`, and the dashboard's `COMPASS_HOME` if it is not `~/.compass` |
 | The Paseo panel | Nothing: it picks the newest dashboard from `compass-<port>.json` in `PASEO_COMPASS_HOME`, `COMPASS_HOME` or `~/.compass` ([guide](27-paseo-plugin.md)) |
 
 A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPASS_HOME`; the right

@@ -302,6 +302,7 @@ STORE_KEYS: dict[str, str] = {
     "TEAMS_DIR": "claude.teams",
     "CODEX_SESSIONS_DIR": "codex.sessions",
     "PI_SESSIONS_DIR": "pi.sessions",
+    "OMP_SESSIONS_DIR": "omp.sessions",
     "GEMINI_TMP": "gemini.tmp",
     "ANTIGRAVITY_CLI_DIR": "antigravity.root",
     "COPILOT_DIR": "copilot.root",

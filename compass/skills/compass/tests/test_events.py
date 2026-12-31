@@ -175,11 +175,11 @@ class NormalizeSessionIdTest(unittest.TestCase):
         self.assertIsNone(events.normalize_session_id("goose", SESSION))
 
     def test_the_registry_only_holds_harnesses_whose_adapter_has_shipped(self) -> None:
-        # Each of these four had its mapping established against a real session
-        # before it was added. A fifth goes in the same way, not by analogy.
+        # Each of these had its mapping established against a real session before
+        # it was added. Another goes in the same way, not by analogy.
         # Gemini's evidence is docs/captures/gemini/identity-0.53.1-macos.jsonl.
         self.assertEqual(
-            {"claude", "codex", "antigravity", "gemini", "opencode", "pi", "droid"},
+            {"claude", "codex", "antigravity", "gemini", "opencode", "pi", "omp", "droid"},
             set(events.IDENTITY_NORMALIZERS),
         )
 

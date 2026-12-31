@@ -802,7 +802,7 @@ class LauncherContractTest(unittest.TestCase):
 
 
 class HarnessRegistryTest(RuntimeTestCase):
-    """The registry is ten collector modules and nothing else."""
+    """One collector module per harness."""
 
     def test_the_registry_order_is_pinned(self) -> None:
         # Registry order is the collection order AND the order /api/data lists
@@ -814,6 +814,7 @@ class HarnessRegistryTest(RuntimeTestCase):
                 "claude",
                 "codex",
                 "pi",
+                "omp",
                 "gemini",
                 "antigravity",
                 "copilot",
@@ -1681,6 +1682,17 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
+        },
+        "compass_runtime.collectors.omp": {
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.harness_prompts",
+            "compass_runtime.redaction",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+            "compass_runtime.store_coverage",
+            "compass_runtime.transcripts",
+            "compass_runtime.turns",
         },
         "compass_runtime.collectors.pi": {
             "compass_runtime.store_coverage",
@@ -3628,6 +3640,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.record_text",
+            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.shell_calls",
             "compass_runtime.spacedock",

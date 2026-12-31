@@ -111,14 +111,14 @@ with an action word, the agent runs that operation and its output enters that se
 it goes to the session's model provider. That output is text from every session on the board, in any harness or project
 ([the row below](#what-can-reach-into-a-session) lists each field).
 
-Two JavaScript adapters run inside their hosts: `opencode_plugin.js` observes parent permission
-callbacks and `pi_extension.js` observes extension UI prompts. They read at most 65,536 bytes from
+In-host JavaScript adapters observe OpenCode parent permissions, Pi extension prompts and
+OMP approvals and `ask` calls. They read at most 65,536 bytes from
 this port's ordinary state file, reject non-regular files, and send allowlisted envelopes with the
 current harness capability only to IPv4 loopback. They do not follow redirects, use proxy settings,
 log native contents, or answer prompts. Each has a bounded serial queue and an HTTP deadline
-(OpenCode 250 ms; Pi 500 ms), and returns from the callback without waiting for delivery.
-The [OpenCode](docs/how-to/09-opencode-waits.md) and
-[Pi](docs/how-to/08-pi-prompts.md) procedures state their coverage and loss boundaries. Their transport is JavaScript inside the host, not the Python forwarders' helper.
+(OpenCode 250 ms; Pi and OMP 500 ms). Only OMP shutdown waits for delivery. See
+[OpenCode](docs/how-to/09-opencode-waits.md), [Pi](docs/how-to/08-pi-prompts.md)
+and [OMP](compass/skills/compass/reference/notifications.md#omp).
 
 One of them could do harm if it were registered in the wrong place. Antigravity's `PreToolUse` hook
 may return a `decision` that allows, denies or re-prompts a tool call, and there is no harmless

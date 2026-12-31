@@ -313,7 +313,7 @@ class AdapterGateDerivationReachTest(unittest.TestCase):
         )
         self.assertNotIn("cursor", _adapter_gate_harnesses(adapters))
 
-    def test_the_shipped_adapters_map_a_gate_for_exactly_four_harnesses(self) -> None:
+    def test_the_shipped_adapters_map_a_gate_for_the_expected_harnesses(self) -> None:
         # The false-positive direction against the real files, and why the read is
         # parsed rather than grepped. `statusline_hook.py` spends a paragraph on
         # why `tool_use` is NOT mapped -- the status line is a repeating render,
@@ -326,14 +326,14 @@ class AdapterGateDerivationReachTest(unittest.TestCase):
         # Droid ships lifecycle hooks only and does not map an input gate.
         self.assertNotIn("droid", _adapter_gate_harnesses(ADAPTER_DIR))
         self.assertEqual(
-            {"claude", "codex", "opencode", "pi"}, _adapter_gate_harnesses(ADAPTER_DIR)
+            {"claude", "codex", "opencode", "pi", "omp"}, _adapter_gate_harnesses(ADAPTER_DIR)
         )
 
 
 class HarnessGateCoverageTest(RuntimeTestCase):
     """`reports_needs_input`: the declaration, its derivation, its prose, its wire."""
 
-    def test_only_the_six_harnesses_with_a_gate_path_declare_one(self) -> None:
+    def test_only_the_harnesses_with_a_gate_path_declare_one(self) -> None:
         # The same shape as `reports_rate` and for the same reason, on the
         # field where getting it wrong is worse. A harness with no gate detection
         # publishes no needs-input row, which is the identical payload a harness
@@ -347,7 +347,7 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         # without teaching its collector to emit `needs_input` would publish a
         # promise the board cannot keep, which is strictly worse than the gap.
         self.assertEqual(
-            {"claude", "codex", "copilot", "cursor", "opencode", "pi"},
+            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp"},
             {spec.key for spec in REGISTRY if spec.reports_needs_input},
         )
 
@@ -435,6 +435,7 @@ class HarnessGateCoverageTest(RuntimeTestCase):
             "eight",
             "nine",
             "ten",
+            "eleven",
         )
         blind = sum(1 for spec in REGISTRY if not spec.reports_needs_input)
         docstring = type(REGISTRY[0]).__doc__ or ""
@@ -482,6 +483,8 @@ class HarnessGateCoverageTest(RuntimeTestCase):
             {
                 "codex": "where approvals are enabled",
                 "pi": "extension UI prompts in persisted sessions; installed adapter on Pi 0.85.1 required; excludes startup trust; restart loses standing waits",
+                "omp": "tool approvals and questions in saved main sessions with the OMP extension "
+                "and events enabled; restart loses standing waits",
                 "opencode": "for parent sessions where the project adapter is installed and events are enabled",
             },
             {

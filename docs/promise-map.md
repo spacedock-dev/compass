@@ -24,11 +24,11 @@ the promise honest.
 
 ### P1. Which of my agents are running?
 
-**We promise:** every session on this machine, across ten harnesses, on one screen, with what is
+**We promise:** every session on this machine, across eleven harnesses, on one screen, with what is
 active now kept apart from what is only recent history.
 
-Backed by the ten-harness collector set (Claude Code, Codex, Pi, Gemini CLI, Antigravity CLI,
-GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid), a one-line description of what
+Backed by the collectors for Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI,
+GitHub Copilot CLI, OpenCode, Cursor CLI, Goose and Factory Droid, a one-line description of what
 each session is, the Projects view that groups sessions by the label their harness publishes, and
 the active-versus-recent split that shipped with the session operations board in 0.19.
 
@@ -180,7 +180,7 @@ it is installed, and Codex reads it when not; both are enabled by an acceptance,
 check: the captain's of Codex on 2026-09-14 and the owner's of Claude Code on 2026-10-02. The reading
 states the evidence it read and its limits;
 the evidence remains readable beside your words without asking for one.
-Demonstrated work results are read on Pi, which the work evidence states under itself rather
+Demonstrated work results are read on Pi and OMP, which the work evidence states under itself rather
 than leaving an empty list to read as no work done.
 On Claude Code, the observed record lists the checks a session ran and the files it wrote, with what
 the harness recorded as each check's result.
@@ -245,17 +245,18 @@ waiting session silently: while the filters hide one, a warning under the Find s
 many and offers to open it, go to Needs you, or clear the filters. The Needs you badge counts
 sessions that are Waiting on you or Worth a look across the whole board.
 
-Where it stops: six of the ten harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
-OpenCode and Pi. OpenCode requires its project adapter and covers parent permissions only. Pi
+Where it stops: seven of the eleven harnesses can report a wait: Claude Code, Codex, Copilot, Cursor,
+OpenCode, Pi and OMP. OpenCode requires its project adapter and covers parent permissions only. Pi
 requires its adapter on 0.85.1 and covers extension UI prompts in persisted sessions, excluding
-startup trust. Both need events enabled and lose standing observations on restart.
+startup trust. OMP's extension reports tool approvals and `ask` questions in saved main sessions.
+All three need events enabled and lose standing observations on restart.
 The other four have no gate detection, so the board names that coverage
 gap rather than letting a quiet row read as an all clear. What each can say also
 differs: Claude names the gate, Codex says one is open without naming it, Copilot says whether a
 command or a URL is being asked about, Cursor says only that a permission request is standing and
-for how long. OpenCode and Pi report a wait without its contents; resolving one proves neither
-approval nor tool success. The re-entry command is narrower again: two of the ten, Claude Code and Codex,
-publish a session id their own CLI takes, so a row from the other eight offers no command rather
+for how long. OpenCode, Pi and OMP report a wait without its contents; resolving one proves neither
+approval nor tool success. Compass offers a re-entry command only for Claude Code and Codex.
+The other nine offer no command rather
 than a guessed one. Raising the terminal is narrower still, and on most rows it is not offered at
 all: the session has to be running under tmux, to have started while this server has been up, and
 to have exactly one terminal attached, or Compass declines rather than guessing which window you
@@ -292,7 +293,7 @@ until it is turned off or the session ends, under its caps.
 
 An unasked check raises a departure and never a reassurance, because an unasked "this looks fine" is the output the evidence-floor ruling called
 most damaging and it is worth nothing to someone who is not at the desk. It sends a check only
-with `--unasked-readings` on. Claude Code checks its own sessions, Codex checks its own, and Pi
+with `--unasked-readings` on. Claude Code checks its own sessions, Codex checks its own, and Pi, OMP
 and Antigravity prefer Claude Code, falling back only when the preferred provider is unavailable or
 unqualified. Codex needs permission for the current destination from "Allow Codex to run unasked
 checks" in the session's Is it on track? card; Needs you points to it when saved typed goals are waiting.

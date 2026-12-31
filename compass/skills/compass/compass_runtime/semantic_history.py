@@ -516,9 +516,9 @@ def _source_identity(fact: Mapping[str, Any]) -> str:
     return rows.safe_text(source, 160) or "source unavailable"
 
 
-# Every Pi check fact's source begins with this, and so did the older writer's
-# validation fact (DRC-4690).
-PI_CHECK_SOURCE_PREFIX = "Pi bash tool call"
+# Every Pi or OMP check fact's source begins with one of these, and so did the older
+# Pi writer's validation fact (DRC-4690).
+BASH_CHECK_SOURCE_PREFIXES = ("Pi bash tool call", "OMP bash tool call")
 
 
 def is_check_fact(fact: Mapping[str, Any]) -> bool:
@@ -531,7 +531,7 @@ def is_check_fact(fact: Mapping[str, Any]) -> bool:
         return True
     evidence = fact.get("evidence")
     source = evidence.get("source") if isinstance(evidence, dict) else ""
-    return fact.get("type") == "result" and str(source or "").startswith(PI_CHECK_SOURCE_PREFIX)
+    return fact.get("type") == "result" and str(source or "").startswith(BASH_CHECK_SOURCE_PREFIXES)
 
 
 def _event_from_fact(

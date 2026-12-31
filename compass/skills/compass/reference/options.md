@@ -173,15 +173,15 @@ storage and leaves the check setting as it was.
 
 ## Interpretation notes (share with the user if asked)
 
-- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode and Pi can
+- **A quiet session is not proof nothing is waiting.** Claude, Codex, Copilot, Cursor, OpenCode, Pi and OMP can
   report waits within their stated coverage. Needs you names missing coverage and collector errors rather than turning them into
   zero. A question registered through `ask_operator` is separate and can belong to any harness.
 - **Age** on a task is creation to now, or creation to last update when complete. Claude task files
   expose timestamps; Codex plan steps do not, so Codex task rows show no borrowed age.
 - **Output rate** is output tokens over the last ten minutes, not billed input or cache tokens.
-  Claude, Codex, Pi, Gemini CLI, Antigravity, and Goose expose usable generation totals. Missing
+  Claude, Codex, Pi, OMP, Gemini CLI, Antigravity, and Goose expose usable generation totals. Missing
   harnesses make aggregates a floor, never a measured zero.
-- **Model and consumption** come only from records a harness writes. Claude, Codex, Pi,
+- **Model and consumption** come only from records a harness writes. Claude, Codex, Pi, OMP,
   Antigravity, Copilot, and Cursor can report a model. Copilot alone provides per-session AI Units;
   those units are not converted to dollars or summed across harnesses.
 - **Headless** comes from a session's own records. Claude Code reports `headless: true` for
@@ -286,7 +286,7 @@ Compass masks recognized credentials in store errors before clipping messages to
 
 ### --unasked-readings in full
 
-Enable bounded checks of sessions with a typed goal without a fresh press; only departures are raised. Off by default. Claude Code reads Claude Code sessions; Codex reads Codex sessions. On Pi and Antigravity an unasked check prefers Claude Code, where Check progress prefers Codex; if the preferred provider is unavailable or unqualified on this machine, the other serves. Codex needs the Is it on track? card's "Allow Codex to run unasked checks" toggle for the current destination; Needs you points to it when sessions with a typed goal are waiting. Claude Code needs no separate grant; the Is it on track? card names it and lists what each check sends, which on a Claude Code session includes the checks and commands that failed, never one that passed. Check progress and Resume AI use never grant it. Revoking it, Pause all AI use and `--no-observer-model` stop checks. Pausing and then resuming AI use clears the grant. Quiet hours hold the notification, not the check. The caps remain three per session, twelve per rolling day, with a fifteen-minute floor. A call that starts and fails counts toward both caps. Harnesses without a session record reader show an explanation instead of a grant offer and do not enter the Needs you permission queue; every stored Codex grant, including one saved for an earlier destination, stays revocable from any session's Is it on track? card while these controls are on. A saved grant that no longer applies shows a checked switch and explains why; Needs you does not ask for permission while a grant is stored. No effect under `--no-annotations`.
+Enable bounded checks of sessions with a typed goal without a fresh press; only departures are raised. Off by default. Claude Code reads Claude Code sessions; Codex reads Codex sessions. On Pi, OMP and Antigravity an unasked check prefers Claude Code, where Check progress prefers Codex; if the preferred provider is unavailable or unqualified on this machine, the other serves. Codex needs the Is it on track? card's "Allow Codex to run unasked checks" toggle for the current destination; Needs you points to it when sessions with a typed goal are waiting. Claude Code needs no separate grant; the Is it on track? card names it and lists what each check sends, which on a Claude Code session includes the checks and commands that failed, never one that passed. Check progress and Resume AI use never grant it. Revoking it, Pause all AI use and `--no-observer-model` stop checks. Pausing and then resuming AI use clears the grant. Quiet hours hold the notification, not the check. The caps remain three per session, twelve per rolling day, with a fifteen-minute floor. A call that starts and fails counts toward both caps. Harnesses without a session record reader show an explanation instead of a grant offer and do not enter the Needs you permission queue; every stored Codex grant, including one saved for an earlier destination, stays revocable from any session's Is it on track? card while these controls are on. A saved grant that no longer applies shows a checked switch and explains why; Needs you does not ask for permission while a grant is stored. No effect under `--no-annotations`.
 
 ### --no-update-check in full
 

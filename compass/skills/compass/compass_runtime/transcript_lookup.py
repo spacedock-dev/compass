@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from . import codex_transcripts, transcripts
 from . import config as runtime_config
 from . import io as runtime_io
-from .collectors import pi
+from .collectors import omp, pi
 
 if TYPE_CHECKING:
     from .config import RuntimeConfig
@@ -171,7 +171,7 @@ def _codex_child_index(config: RuntimeConfig, state: RuntimeState) -> dict[str, 
 # whose directions alone `resolve_directions` finds. Every other harness has no
 # record reader, which a press says in its own sentence rather than calling the
 # record empty (DRC-4689).
-TRANSCRIPT_HARNESSES = ("claude", "codex", "pi")
+TRANSCRIPT_HARNESSES = ("claude", "codex", "pi", "omp")
 DIRECTION_HARNESSES = ("antigravity",)
 READER_UNAVAILABLE = "transcript reader unavailable"
 TRANSCRIPT_NOT_FOUND = "transcript not found"
@@ -232,7 +232,10 @@ def resolve_transcript(
         return found[0] if len(found) == 1 else None
     if harness == "codex":
         return _resolve_codex_transcript(config, state, sid)
-    if harness != "pi":
+    if harness == "pi":
+        copy = pi.session_copies(config, state).get(sid)
+    elif harness == "omp":
+        copy = omp.session_copies(config, state).get(sid)
+    else:
         return None
-    copy = pi.session_copies(config, state).get(sid)
     return copy[1] if copy else None

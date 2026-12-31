@@ -1,4 +1,4 @@
-"""What two harnesses' records may say: Pi's validation results and Antigravity's directions.
+"""What three harnesses' records may say: Pi's and OMP's results and Antigravity's directions.
 
 DRC-4690: a Pi validation run is read under
 [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)'s
@@ -96,6 +96,7 @@ def exited(text: str, code: int) -> str:
 class PiRecord(unittest.TestCase):
     """A scratch Pi transcript and the outcome events `_work_evidence` reads from it."""
 
+    HARNESS = "pi"
     SID = "pi-session"
 
     def setUp(self) -> None:
@@ -135,7 +136,9 @@ class PiRecord(unittest.TestCase):
         self.path.write_text(
             "\n".join(json.dumps(record) for record in self.records) + "\n", encoding="utf-8"
         )
-        events, _stats = work_evidence._work_evidence(self.config, str(self.path), "pi", self.SID)
+        events, _stats = work_evidence._work_evidence(
+            self.config, str(self.path), self.HARNESS, self.SID
+        )
         return [event for event in events if event.get("kind") == "outcome"]
 
     def one(self) -> dict[str, Any]:
@@ -531,6 +534,278 @@ class APiCheckCarriesItsFieldsIntoTheLedger(PiRecord):
         self.assertEqual(["failed"], [entry["result"] for entry in selection.unread_failures])
 
 
+class AnOmpCallIsReadFromItsOwnDetails(PiRecord):
+    """OMP writes Pi's records with the exit code in `details` and its own notices after the
+    output. Its `isError` is clear on a call that is still running in the background."""
+
+    HARNESS = "omp"
+    SID = "omp-session"
+
+    def omp(self, text: str, *, is_error: bool = False, details: Any = None) -> None:
+        self.bash("pytest -q", is_error=is_error, text=text)
+        self.records[-1]["message"]["details"] = details
+
+    def test_a_nonzero_exit_is_a_failure_named_as_omps(self) -> None:
+        for notice in (
+            "[took 1.2s]\n\n[exit code 1]",
+            "Wall time: 1.20 seconds\n\n" + exited("", 1),
+        ):
+            with self.subTest(notice=notice):
+                self.records.clear()
+                self.omp(
+                    f"2 failed, 3 passed in 1s\n\n\n{notice}",
+                    is_error=True,
+                    details={"exitCode": 1},
+                )
+                got = self.one()
+                self.assertEqual(("failed", 2), (got["result"], got["checks_failed"]))
+                self.assertEqual("OMP bash tool call and paired result", got["source"])
+                self.assertEqual("omp", got["harness"])
+
+    def test_a_clear_flag_is_a_pass(self) -> None:
+        self.omp("4 passed in 1s\n\n\n[took 1.2s]", details={"wallTimeMs": 1200})
+        self.assertEqual("passed", self.one()["result"])
+
+    def test_a_check_with_no_result_yet_is_not_a_pass(self) -> None:
+        for details in (
+            {"async": {"state": "running", "type": "bash", "jobId": "bg_1"}},
+            {"service": {"name": "watch"}},
+        ):
+            with self.subTest(details=details):
+                self.records.clear()
+                self.omp("4 passed in 1s\n\n[backgrounded as bg_1; never poll]", details=details)
+                self.assertEqual("not-recorded", self.one()["result"])
+
+    def test_a_stopped_check_is_not_recorded_and_a_refused_one_never_ran(self) -> None:
+        self.omp(
+            "4 passed\n\n[Command timed out after 9 seconds]",
+            is_error=True,
+            details={"timedOut": True},
+        )
+        self.assertEqual("not-recorded", self.one()["result"])
+        self.records.clear()
+        self.omp("4 passed\n\nCommand aborted", is_error=True)
+        self.assertEqual("not-recorded", self.one()["result"])
+        self.records.clear()
+        self.omp("Tool call denied by user: bash", is_error=True)
+        self.assertEqual([], self.checks())
+
+    def test_an_interrupted_rerun_supersedes_a_pass_even_without_a_stop_notice(self) -> None:
+        for text, details in (
+            ("2 passed", {}),
+            ("[cancelled]\n2 passed", None),
+            ("2 passed", {"timedOut": True}),
+        ):
+            with self.subTest(text=text, details=details):
+                self.records.clear()
+                self.omp("5 passed in 1s")
+                self.omp(text, is_error=True, details=details)
+                self.assertEqual("not-recorded", self.one()["result"])
+
+    def test_a_denied_rerun_does_not_replace_a_pass(self) -> None:
+        self.omp("5 passed in 1s")
+        self.omp("Tool call denied by user: bash", is_error=True, details={})
+        self.assertEqual("passed", self.one()["result"])
+
+    def test_a_call_that_never_ran_leaves_the_older_pass_alone(self) -> None:
+        for text in (
+            "Aborted: Cancelled",
+            "Tool call denied by user: bash",
+            'Tool "bash" is blocked by user policy.\nTo allow: remove it from config.',
+            "Tool execution was blocked by an extension",
+        ):
+            with self.subTest(text=text):
+                self.records.clear()
+                self.omp("5 passed in 1s", details={"wallTimeMs": 900})
+                self.omp(text, is_error=True, details={})
+                self.assertEqual("passed", self.one()["result"])
+
+    def test_omps_notices_do_not_hide_the_last_summary_line(self) -> None:
+        notices = (
+            "\n\n\n[took 3.1s]\n[next call: cwd → /work]\n\n[Some lines truncated to 1024 bytes]"
+        )
+        self.bash("git status; pytest -q", is_error=False, text="4 passed in 1s" + notices)
+        plain = self.one()["result"]
+        self.records.clear()
+        self.bash("git status; pytest -q", is_error=False, text="4 passed in 1s")
+        self.assertEqual(self.one()["result"], plain)
+        self.assertEqual("passed", plain)
+
+    def test_only_a_tool_that_may_change_files_ages_a_pass(self) -> None:
+        self.omp("4 passed in 1s")
+        for name in ("read", "grep", "find", "glob", "web_search", "ask", "todo"):
+            self.tool(name, {})
+        self.assertIs(False, self.one()["changed_after"])
+        for name in ("edit", "write", "eval", "task", "some_extension_tool"):
+            with self.subTest(tool=name):
+                self.tool(name, {})
+                self.assertIs(True, self.one()["changed_after"])
+                self.records = self.records[:-2]
+
+    def _task(
+        self, details: dict[str, Any], second: str = "Implement the reader"
+    ) -> list[dict[str, Any]]:
+        self.records.clear()
+        self.tool(
+            "task",
+            {
+                "context": "Shared background",
+                "tasks": [
+                    {"agent": "task", "name": "Collector", "task": "Implement the collector"},
+                    {"agent": "task", "name": "Reader", "task": second},
+                ],
+            },
+        )
+        # A worker's own words are not OMP's count.
+        self.records[-1]["message"].update(
+            details=details,
+            content=[{"type": "text", "text": "Fixed the detached case; 7 failed before"}],
+        )
+        self.checks()
+        return work_evidence.work_events(self.config, str(self.path), "omp", self.SID)
+
+    def test_a_task_names_each_worker_and_waits_for_its_result(self) -> None:
+        events = self._task({"async": {"state": "running", "type": "task", "jobId": "j"}})
+        self.assertEqual(["task_started", "task_started"], [e["kind"] for e in events])
+        self.assertEqual(["Collector", "Reader"], [e["contributor_ref"] for e in events])
+        self.assertEqual({"OMP subagent task label"}, {e["source"] for e in events})
+
+    def test_an_incomplete_batch_cannot_confirm_completion(self) -> None:
+        details: dict[str, Any]
+        for details in ({}, {"results": []}, {"results": [{"exitCode": 0}]}):
+            with self.subTest(details=details):
+                self.assertEqual(["task_started"] * 2, [e["kind"] for e in self._task(details)])
+
+    def test_an_aborted_or_errored_helper_is_not_a_success_even_with_exit_zero(self) -> None:
+        for failure in ({"aborted": True}, {"error": "interrupted"}):
+            with self.subTest(failure=failure):
+                results = [{"exitCode": 0}, {"exitCode": 0, **failure}]
+                (batch,) = self._task({"results": results})[2:]
+                self.assertIn("with 1 contributor failure", batch["title"])
+
+    def test_a_finished_task_counts_failures_from_its_results(self) -> None:
+        done = {"exitCode": 0, "aborted": False}
+        results = [e for e in self._task({"results": [done, done]}) if e["kind"] == "task_result"]
+        self.assertEqual(
+            ["Implementation pass completed by 2 contributors"] * 2, [e["title"] for e in results]
+        )
+        (batch,) = self._task({"results": [done, {"exitCode": 1}]})[2:]
+        self.assertEqual("outcome", batch["kind"])
+        self.assertIn("with 1 contributor failure", batch["title"])
+        self.assertEqual(2, len(self._task({"results": [{"exitCode": 1}] * 2})))
+
+    def test_a_successful_review_cannot_complete_a_failed_implementation(self) -> None:
+        results = [{"id": "Reader", "exitCode": 0}, {"id": "Collector", "exitCode": 1}]
+        (review,) = self._task({"results": results}, "Review the reader")[2:]
+        self.assertEqual(
+            ("Reader", "Review call returned"), (review["contributor_ref"], review["title"])
+        )
+        anonymous = [{"exitCode": 1}, {"exitCode": 0}]
+        self.assertEqual([], self._task({"results": anonymous}, "Review the reader")[2:])
+
+
+class AnOmpSessionIsFoundAndReadAsPisIs(unittest.TestCase):
+    """The header follows a title slot, and a task's transcript sits in its parent's folder."""
+
+    SID = "omp-root"
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.config = build_runtime_config(
+            environ={"HOME": str(self.root), "COMPASS_HOME": str(self.root / "state")},
+            platform_name="linux",
+            os_name="posix",
+            launcher_path=self.root / "server.py",
+            store_root_overrides={"omp.sessions": str(self.root / "omp")},
+        )
+        self.now = time.time()
+        self.state = build_runtime_state(self.config, started=self.now)
+        self.path = self.root / "omp" / "-work" / "root.jsonl"
+        self.path.parent.mkdir(parents=True)
+        self.write(self.path, self.SID)
+
+    def write(self, path: Path, sid: str, **header: Any) -> None:
+        def user(rid: str, text: str, attribution: str) -> dict[str, Any]:
+            return {
+                "type": "message",
+                "id": rid,
+                "timestamp": _iso(self.now - 300),
+                "message": {
+                    "role": "user",
+                    "attribution": attribution,
+                    "content": [{"type": "text", "text": text}],
+                },
+            }
+
+        records = [
+            {"type": "title", "v": 1, "title": "A title OMP wrote"},
+            {
+                "type": "session",
+                "version": 3,
+                "id": sid,
+                "cwd": str(self.root),
+                "timestamp": _iso(self.now - 600),
+                **header,
+            },
+            user("u1", "Add a retry to the webhook handler", "user"),
+            user("u2", "Continue with the generated plan", "agent"),
+            _call("c1", "bash", {"command": "pytest -q"}, _iso(self.now - 200), "a1"),
+            _result("c1", is_error=False, text="5 passed in 1s", at=_iso(self.now - 190)),
+            {"type": "model_usage", "id": "m1", "timestamp": _iso(self.now - 10)},
+        ]
+        path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+
+    def test_the_root_resolves_and_its_worker_does_not(self) -> None:
+        child = self.path.with_suffix("") / "Reader.jsonl"
+        child.parent.mkdir()
+        self.write(child, "omp-child", parentSession=str(self.path))
+        resolve = transcript_lookup.resolve_transcript
+        self.assertEqual(str(self.path), resolve(self.config, self.state, "omp", self.SID))
+        self.assertIsNone(resolve(self.config, self.state, "omp", "omp-child"))
+        self.assertIsNone(resolve(self.config, self.state, "pi", self.SID))
+
+    def test_the_context_holds_the_readers_words_and_the_check(self) -> None:
+        key = sessions.project_identity(self.config, str(self.root))["key"]
+        row = {
+            "harness": "omp",
+            "sid": self.SID,
+            "project": "p",
+            "project_key": key,
+            "active": True,
+            "state": "working",
+        }
+        self.assertEqual(
+            str(self.path), project_context.focused_transcript(self.config, self.state, row)
+        )
+        self.assertIsNone(
+            project_context.focused_transcript(
+                self.config, self.state, {**row, "project_key": "elsewhere"}
+            )
+        )
+        context = project_context.collect(
+            self.config,
+            self.state,
+            [row],
+            "p",
+            now=self.now,
+            focus=("omp", self.SID),
+            model_consent=False,
+        )
+        facts = context["semantic"]["facts"]
+        self.assertEqual(
+            ["Add a retry to the webhook handler"],
+            [f["summary"] for f in facts if f["type"] == "user_message"],
+        )
+        (check,) = [f for f in facts if f.get("subject") == "check"]
+        self.assertEqual("passed", check["result"])
+        self.assertTrue(check["evidence"]["source"].startswith("OMP bash tool call"))
+        self.assertNotIn("A title OMP wrote", json.dumps(facts))
+        entries = reading_ledger.build_ledger(facts, "omp", self.SID)
+        self.assertEqual([True], [e["work"] for e in entries if e.get("subject") == "check"])
+
+
 def _iso(epoch: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
@@ -662,13 +937,13 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
     def test_the_store_and_the_reader_name_one_source_prefix(self) -> None:
         # Spelled in both modules so the reader need not import the store.
         self.assertEqual(
-            semantic_history.PI_CHECK_SOURCE_PREFIX,
-            reading_rules._PI_CHECK_SOURCE_PREFIX,
+            semantic_history.BASH_CHECK_SOURCE_PREFIXES,
+            reading_rules._BASH_CHECK_SOURCE_PREFIXES,
         )
         self.bash("c1", "pytest -q", ago=500, is_error=False, text="5 passed in 0.1s")
         (check,) = [f for f in self.collect()["semantic"]["facts"] if f.get("subject") == "check"]
         self.assertTrue(
-            check["evidence"]["source"].startswith(semantic_history.PI_CHECK_SOURCE_PREFIX)
+            check["evidence"]["source"].startswith(semantic_history.BASH_CHECK_SOURCE_PREFIXES)
         )
 
     def _old_row(self, fact_id: str, source: str, ago: float) -> dict[str, Any]:
@@ -1180,7 +1455,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
         read = set(transcript_lookup.TRANSCRIPT_HARNESSES) | set(
             transcript_lookup.DIRECTION_HARNESSES
         )
-        self.assertEqual({"claude", "codex", "pi", "antigravity"}, read)
+        self.assertEqual({"claude", "codex", "pi", "omp", "antigravity"}, read)
 
 
 if __name__ == "__main__":  # pragma: no cover

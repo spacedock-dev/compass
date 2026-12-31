@@ -798,9 +798,9 @@ def _add_report_fields(
 
 
 def _add_check_fields(row: reading_records.LedgerEntry, fact: Mapping[str, Any]) -> None:
-    """The fields item 8 reads on another harness's check: a Pi validation run,
+    """The fields item 8 reads on another harness's check: a Pi or OMP validation run,
     whose summary already names its result and whose fact carries its own
-    `changed_after`. No output tail: Pi's never reaches a prompt."""
+    `changed_after`. No output tail: theirs never reaches a prompt."""
     row["subject"] = reading_records.CHECK_SUBJECT
     row["result"] = str(fact.get("result") or "")
     row["stale"] = fact.get("before_last_change") is True

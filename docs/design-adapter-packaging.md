@@ -22,7 +22,7 @@ defines in its own header as a fresh process per event, one JSON payload on stdi
 `hook_event_name` naming what happened. Claude Code, Codex and Gemini CLI all are. Antigravity is
 not, and it already has its own adapter for that reason.
 
-OpenCode and Pi use callbacks inside the host process. Their shipped JavaScript adapters implement
+OpenCode, Pi and OMP use callbacks inside the host process. Their shipped JavaScript adapters implement
 the decision below; the historical validator gaps are now covered by executed native callbacks.
 
 ## A-1: first-class JavaScript ships outside `compass_runtime/web/`
@@ -68,7 +68,7 @@ But the **server** admits on neither. `events.py` refuses any harness absent fro
 `IDENTITY_NORMALIZERS`, and states the policy in place: one normalizer per harness whose adapter has
 shipped, because the design requires the identity mapping to be established per harness before its
 adapter ships. `EVENTS_BY_HARNESS` holds Claude, Codex and Gemini. `IDENTITY_NORMALIZERS` also admits
-Antigravity, OpenCode and Pi; their adapters do not invoke the shared command hook.
+Antigravity, OpenCode, Pi and OMP; their adapters do not invoke the shared command hook.
 
 An adapter for an unregistered harness is refused regardless of its language or oracle coverage. **Every new adapter
 therefore requires a Python edit to

@@ -239,10 +239,10 @@ QUOTED_AS = "quoted_as"
 # that was not already reachable.
 #
 # Per harness, because a type means different things on different harnesses:
-# `result` is Pi's demonstrated work result, and on Codex it is the agent's own
+# `result` is Pi's and OMP's demonstrated work result, and on Codex it is the agent's own
 # final answer (`semantic_history._final_output_events`), which is self-report:
-# never the agent's own final answer on Claude Code or Codex; on Pi the harness
-# publishes its result as work.
+# never the agent's own final answer on Claude Code or Codex; on Pi and OMP the
+# harness publishes its result as work.
 # Keyed on the type alone, removing the harness gate let that final answer pose
 # Expected Output and carry a `consistent` (review, 2026-09-24). Held equal to
 # the React page's copy, pinned by the vocabulary fixture.
@@ -254,6 +254,7 @@ QUOTED_AS = "quoted_as"
 # verdict read.
 WORK_EVIDENCE_BY_HARNESS = {
     "pi": frozenset({"work_result", "result"}),
+    "omp": frozenset({"work_result", "result"}),
     "claude": frozenset({"tool_report"}),
     "codex": frozenset({"tool_report"}),
 }

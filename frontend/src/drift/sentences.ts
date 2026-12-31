@@ -655,8 +655,9 @@ export const FLIP_CLOSED = 'Check progress closed: the session went quiet.';
 export const FLIP_CLOSED_REVISION =
   'Check progress closed because the goal was saved after the session ended.';
 
-export const WORK_HARNESSES: readonly string[] = ['claude', 'codex', 'pi'];
-export const WORK_READ_FROM = 'Compass reads work results from Claude Code, Codex and Pi only.';
+export const WORK_HARNESSES: readonly string[] = ['claude', 'codex', 'pi', 'omp'];
+export const WORK_READ_FROM =
+  'Compass reads work results from Claude Code, Codex, Pi and OMP only.';
 /* The sentence Codex's record earns: the checks its rollouts list, from codex-cli 0.149, a subagent's read from
    its own rollout and labelled by its source
    ([the amendment](../../../docs/design-reading-a-session.md#amended-2026-10-30-owner-dec-23-applied-to-codex)).

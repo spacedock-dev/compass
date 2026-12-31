@@ -450,6 +450,10 @@
     "codex": [
       "tool_report"
     ],
+    "omp": [
+      "result",
+      "work_result"
+    ],
     "pi": [
       "result",
       "work_result"

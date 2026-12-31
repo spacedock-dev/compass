@@ -224,6 +224,8 @@ def _transcript_cwd(
         return str(codex_transcripts.codex_meta(config, state, transcript_path).get("cwd") or "")
     if harness == "pi":
         return str(transcripts.pi_meta(config, state, transcript_path).get("cwd") or "")
+    if harness == "omp":
+        return str(transcripts.omp_meta(config, state, transcript_path).get("cwd") or "")
     return ""
 
 
@@ -243,7 +245,7 @@ def focused_transcript(
         native = row.get("resume_id")
         if not native or os.path.basename(path) != f"{native}.jsonl":
             return None
-    if path and harness == "pi":
+    if path and harness in {"pi", "omp"}:
         cwd = _transcript_cwd(config, state, harness, path)
         key = runtime_sessions.project_identity(config, cwd).get("key")
         if not key or key != row.get("project_key"):

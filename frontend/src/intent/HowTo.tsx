@@ -7,6 +7,7 @@ import {
   STEER_HARNESSES,
   WORK_HARNESSES,
 } from '../drift/sentences';
+import { SUPPORTED_AGENTS } from '../help/agents';
 import { EXPLANATIONS } from '../language/glossary';
 import { nextNumber } from '../api/bootstrap';
 import { endedAt } from '../observed';
@@ -41,13 +42,11 @@ export function GoalExplanation() {
   const harness = String(session['harness'] || '');
   const labels = harnessLabels(payload);
   const label = (key: string) =>
-    labels.get(key) || ({ claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }[key] ?? key);
-  /* "Claude Code, Codex and Pi": a list of three read as one with a serial "and". */
+    labels.get(key) || SUPPORTED_AGENTS[key as keyof typeof SUPPORTED_AGENTS];
   const listed = (keys: readonly string[]) => {
     const words = keys.map(label);
-    return words.length > 1
-      ? `${words.slice(0, -1).join(', ')} and ${String(words.at(-1))}`
-      : words.join('');
+    const last = words.pop();
+    return `${words.join(', ')} and ${last}`;
   };
   const route = readingRoute(payload, session);
   const reader = route?.['provider']
@@ -86,7 +85,7 @@ export function GoalExplanation() {
         <p>3. To steer back, copy a correction.</p>
         <p
           data-next-intent-howto-limit
-        >{`Compass can read recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))} sessions. ${availability} On its own, Compass sends the agent your goal only with Goal check on.`}</p>
+        >{`Compass reads recorded work from ${listed(WORK_HARNESSES)}. Progress levels appear only for ${listed(WORK_HARNESSES.filter((key) => key !== 'codex'))}. ${availability} On its own, Compass sends the agent your goal only with Goal check on.`}</p>
         <p data-next-intent-howto-no-line>
           With no outcome line, Compass reads your goal's end state. A goal too vague to read is
           refused.

@@ -912,6 +912,7 @@ class StoreRootsTest(unittest.TestCase):
         # invisible, even though every other harness still resolves normally.
         roots = self.resolve("darwin", {}, self.POSIX_HOME)
         self.assertEqual(["/home/u/.pi/agent/sessions"], roots["pi.sessions"])
+        self.assertEqual(["/home/u/.omp/agent/sessions"], roots["omp.sessions"])
 
     def test_pi_session_environment_override_is_authoritative(self) -> None:
         # A user may relocate sessions independently of Pi's configuration;

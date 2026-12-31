@@ -13,12 +13,13 @@ import { stripPasteWrapper, type Annotation } from './annotation';
 
 export const WORK_BY_HARNESS: Readonly<Record<string, readonly string[]>> = {
   pi: ['work_result', 'result'],
+  omp: ['work_result', 'result'],
   claude: ['tool_report'],
   codex: ['tool_report'],
 };
 
-/* Per harness, as `reading_records.WORK_EVIDENCE_BY_HARNESS` says: `result` is Pi's work result and, on Codex, the
-   agent's own final answer, which is self-report. */
+/* Per harness, as `reading_records.WORK_EVIDENCE_BY_HARNESS` says: `result` is Pi's and OMP's work result and, on
+   Codex, the agent's own final answer, which is self-report. */
 export function workOn(harness: unknown, type: unknown): boolean {
   const types = Object.hasOwn(WORK_BY_HARNESS, String(harness || ''))
     ? WORK_BY_HARNESS[String(harness || '')]

@@ -470,13 +470,32 @@ export const NoReaderClaudeUnqualifiedCodexMissing: Story = routeStory(
 );
 export const NoReaderNeitherQualified: Story = routeStory('not-qualified');
 
-/* Harness limits. Compass reads work results from Claude Code, Codex and Pi only, the live estimate from Claude
-   Code only, and corrections for Claude Code only; a card for any other harness says so and draws no level,
+/* Harness limits. Compass reads work results from Claude Code, Codex, Pi and OMP only, the live estimate from
+   Claude Code only, and corrections for Claude Code only; a card for any other harness says so and draws no level,
    because a level from work it cannot read would measure nothing. Claude Code's own row is the live monitor
    story above. */
 
-/* Pi has work results and so a level, but only from an analysis: there is no live estimate to switch on, and
-   no correction to steer back with. */
+/* Pi and OMP have work results and so a level, but only from an analysis: there is no live estimate to switch on,
+   and no correction to steer back with. */
+async function showsAnalysisLevelOnly(canvasElement: HTMLElement) {
+  const card = await drawn(canvasElement);
+  await waitFor(() =>
+    expect(card.querySelector('[data-next-drift-pill]')).toHaveTextContent('Off course'),
+  );
+  const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+  await expect(await evidence.findByText(/^High: 1 departure/)).toBeVisible();
+  await expect(evidence.queryByText(HARNESS_LIMIT)).toBeNull();
+  const privacy = await openSessionTechnicalTab('AI use and privacy', canvasElement);
+  await expect(privacy.queryByRole('switch', { name: 'Live monitor' })).toBeNull();
+  await expect(within(card).queryByRole('button', { name: 'Steer back' })).toBeNull();
+  await expect(card).not.toHaveTextContent('Live estimate');
+  // There is nothing to steer with, so the only primary is the header's Check progress again.
+  await expect(primaries(canvasElement)).toEqual([
+    button(sessionHeader(card), 'Check progress again'),
+  ]);
+  await neverRetired(canvasElement);
+}
+
 export const PiShowsAnalysisLevelWithNoSwitchAndNoSteerBack: Story = {
   ...scenario({
     harness: 'pi',
@@ -484,23 +503,49 @@ export const PiShowsAnalysisLevelWithNoSwitchAndNoSteerBack: Story = {
     facts: [...WRITES, failedCheck('c1', 500, 'pi'), passedCheck('c2', 600, 'pi')],
     work: { analysis_levels: [analysisRow('pi')] },
   }),
+  play: ({ canvasElement }) => showsAnalysisLevelOnly(canvasElement),
+};
+
+/* OMP's checks as its collector publishes them: a `result` with the bash call as its source, never the
+   `tool_report` Claude Code and Codex publish. */
+const ompCheck = (id: string, at: number, result: 'failed' | 'passed', summary: string) =>
+  fact(
+    id,
+    at,
+    {
+      type: 'result',
+      subject: 'check',
+      result,
+      result_source: `${result} flag`,
+      summary,
+      evidence: { source: 'OMP bash tool call and paired result', confidence: 'exact' },
+    },
+    'omp',
+  );
+export const OmpShowsAnalysisLevelAndTheChecksItRan: Story = {
+  ...scenario({
+    harness: 'omp',
+    session: STORED_READING,
+    payload: { harnesses: [{ key: 'omp', label: 'OMP' }] },
+    facts: [
+      personSaid('omp'),
+      ompCheck('c1', 500, 'failed', 'pytest -q'),
+      ompCheck('c2', 600, 'passed', 'ruff check .'),
+    ],
+    work: { analysis_levels: [analysisRow('omp')] },
+  }),
   play: async ({ canvasElement }) => {
-    const card = await drawn(canvasElement);
+    await showsAnalysisLevelOnly(canvasElement);
+    const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+    await expect(await activity.findByText('pytest -q')).toBeVisible();
+    await expect(activity.getByText('ruff check .')).toBeVisible();
+    const about = await activity.findByRole('button', { name: /About this record/ });
+    if (about.getAttribute('aria-expanded') !== 'true') await userEvent.click(about);
     await waitFor(() =>
-      expect(card.querySelector('[data-next-drift-pill]')).toHaveTextContent('Off course'),
+      expect(canvasElement).toHaveTextContent(
+        'Compass reads work results from Claude Code, Codex, Pi and OMP only. OMP publishes demonstrated work results, and they are read here.',
+      ),
     );
-    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
-    await expect(await evidence.findByText(/^High: 1 departure/)).toBeVisible();
-    const privacy = await openSessionTechnicalTab('AI use and privacy', canvasElement);
-    await expect(privacy.queryByRole('switch', { name: 'Live monitor' })).toBeNull();
-    await expect(within(card).queryByRole('button', { name: 'Steer back' })).toBeNull();
-    await expect(evidence.queryByText(HARNESS_LIMIT)).toBeNull();
-    await expect(card).not.toHaveTextContent('Live estimate');
-    // Pi has nothing to steer with, so the only primary is the header's Check progress again.
-    await expect(primaries(canvasElement)).toEqual([
-      button(sessionHeader(card), 'Check progress again'),
-    ]);
-    await neverRetired(canvasElement);
   },
 };
 
@@ -548,7 +593,7 @@ export const CodexShowsAFailedCheck: Story = {
     if (about.getAttribute('aria-expanded') !== 'true') await userEvent.click(about);
     await waitFor(() =>
       expect(canvasElement).toHaveTextContent(
-        'Compass reads work results from Claude Code, Codex and Pi only.',
+        'Compass reads work results from Claude Code, Codex, Pi and OMP only.',
       ),
     );
     await expect(canvasElement).toHaveTextContent('Codex records the checks a session ran');

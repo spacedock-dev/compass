@@ -29,7 +29,7 @@ INPUT = "inspect " + SLOT
 OUTPUT = "result " + SLOT
 TASK = "task " + SLOT
 TOOL = "tool " + SLOT
-TRANSCRIPTS = ("claude", "codex", "pi", "gemini", "copilot", "droid")
+TRANSCRIPTS = ("claude", "codex", "pi", "omp", "gemini", "copilot", "droid")
 CHILD_ID = "12345678-1234-4567-abcd-123456789abc"
 
 
@@ -295,7 +295,7 @@ def _transcript(key: str, path: Path, sid: str, cwd: str, when: float) -> None:
         rows.extend(
             {"type": "response_item", "timestamp": stamp, "payload": item} for item in items
         )
-    elif key == "pi":
+    elif key in ("pi", "omp"):
         rows.extend(
             [
                 {
@@ -331,6 +331,11 @@ def _transcript(key: str, path: Path, sid: str, cwd: str, when: float) -> None:
                 },
             ]
         )
+        if key == "omp":
+            task_header = {**rows[1], "id": CHILD_ID, "parentSession": sid, "forkTrigger": "task"}
+            # OMP names a worker by filename, not by a field decoded from JSON.
+            filename = CHILD.replace(SLOT, MARKER) + ".jsonl"
+            fixtures._jsonl(path.with_suffix("") / filename, [task_header, *rows[2:]], when)
     elif key == "gemini":
         rows.append(
             {

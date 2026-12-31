@@ -2315,6 +2315,8 @@ class JavaScriptAdapterContractTest(unittest.TestCase):
             ("pi_extension.js", "ui_prompt_start", "ui_prompt_changed"),
             ("pi_extension.js", 'const HARNESS = "pi"', 'const HARNESS = "opencode"'),
             ("pi_extension.js", "input_requested", "store_changed"),
+            ("omp_extension.js", "tool_approval_requested", "tool_approval_changed"),
+            ("omp_extension.js", "input_requested", "store_changed"),
         )
         self.assertEqual([], validator.check_js_adapters(directory))
         for filename, before, after in cases:

@@ -62,6 +62,10 @@ if TYPE_CHECKING:
 
 type Collection = dict[str, Any]
 
+# Harnesses whose waits arrive only from an adapter the user installs by hand. It
+# omits the prompt's own words, and its absence leaves the block state unread.
+_OPT_IN_ADAPTERS = frozenset({"pi", "omp", "opencode"})
+
 
 def _name_files(named: list[dict[str, Any]], session: Session, git: GitStatus | None) -> None:
     """Beside the rows and never on one: model prompts are built from rows."""
@@ -858,7 +862,7 @@ class Application:
     def _mark_unreachable_by_events(self, out_sessions: list[Session]) -> None:
         """Disclose the rows no event can ever reach, before any overlay lands.
 
-        Four of the ten harnesses are absent from `events.IDENTITY_NORMALIZERS`,
+        Four of the eleven harnesses are absent from `events.IDENTITY_NORMALIZERS`,
         so `events.parse` refuses their envelopes outright and their rows are read
         off disk and nothing else. That table by name and not "the event
         vocabulary", which is `EVENTS_BY_HARNESS` and holds three: six is right
@@ -954,7 +958,7 @@ class Application:
         # An optional in-process adapter is a capability, not evidence that this
         # session installed it. Only this run's reduced event patch earns a read.
         for session in out_sessions:
-            if session["harness"] in {"pi", "opencode"}:
+            if session["harness"] in _OPT_IN_ADAPTERS:
                 session["source_gaps"] = [*session["source_gaps"], "block state"]
         source = self.overlays
         if source is None:
@@ -993,11 +997,11 @@ class Application:
                 patch = runtime_events.reduce_overlays(
                     overlays,
                     now=now,
-                    # The row's own reading of when the session last wrote,
-                    # which is the only evidence that outlives a wait no hook
-                    # ever closes. Collectors that do not report it send 0,
-                    # and the wait then stands.
-                    own_activity=float(session.get("own_activity") or 0.0),
+                    # OMP can finish a parallel tool while a prompt is open.
+                    # Only a later reader prompt can retire a missed dismissal.
+                    own_activity=float(
+                        session.get("prompt_at" if harness == "omp" else "own_activity") or 0.0
+                    ),
                     # The whole-tree reading, subagents included, which is
                     # what retires a stop no `turn_started` ever follows. A
                     # parked parent with a running child is working, so idle
@@ -1022,7 +1026,7 @@ class Application:
                     git=None if git is None else (git.dirty, git.changed),
                     git_reading=None if git is None else git.published(),
                 )
-                if harness in {"pi", "opencode"} and patch.get("state") == "needs_input":
+                if harness in _OPT_IN_ADAPTERS and patch.get("state") == "needs_input":
                     since = patch.get("blocked_since")
                     if isinstance(since, (int, float)):
                         # These adapters intentionally omit native prompt text.
@@ -1034,7 +1038,7 @@ class Application:
                 _name_files(named, session, git)
                 board_rows._settle_stopped_session(session)  # noqa: SLF001
                 if (
-                    harness in {"pi", "opencode"}
+                    harness in _OPT_IN_ADAPTERS
                     and patch.get("acquisition") == runtime_events.ACQUISITION_EVENT
                 ):
                     session["source_gaps"] = [

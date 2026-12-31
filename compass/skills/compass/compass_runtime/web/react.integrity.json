@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2728923,
+    "bytes": 2728823,
     "file": "react.html",
-    "sha256": "e1569439df488d70f823fec309b1e7f05ef9aab5b680f3ec210989888a06e6ff"
+    "sha256": "3db01a9b4d138d00084b36109d775e3fb269ed9350859da1561bdc0a9bdd077a"
   },
   "format": 1,
   "frontend": "react",
@@ -247,7 +247,7 @@
       },
       {
         "file": "frontend/src/api/plan.ts",
-        "sha256": "1f0a76769a806b90aa0da07e9922d870384616a9e3b78353dea4ac89173cce32"
+        "sha256": "ac85c7d71c1c9c159daa3469e2a222901e5a3f15beb0a199f8befe8f82d12cda"
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
@@ -719,7 +719,7 @@
       },
       {
         "file": "frontend/src/drift/model.ts",
-        "sha256": "573ccf47c9505fee778f175ac27c92150c5f0a6d97d1021cd481d494ddd1ec2d"
+        "sha256": "b1871a1e4db7b100365e973031d18f9683b6d2a2f88a4e9211f9cc4621640cd6"
       },
       {
         "file": "frontend/src/drift/monitor.ts",
@@ -747,7 +747,7 @@
       },
       {
         "file": "frontend/src/drift/result.ts",
-        "sha256": "ffe98bbf7c3009c63a2d6d51d092d3f97030ffa72420164ed3f097a901ad9371"
+        "sha256": "9b7260900d1023ad683d58729db2ed65529f2ca017194a55581f72c94786b7a9"
       },
       {
         "file": "frontend/src/drift/route.ts",
@@ -755,11 +755,11 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "f4e7d017aadad127c311822972441b4bd3f510078f0feab0e2f975abed1ad597"
+        "sha256": "72b39e0c08c9d1454865c2d33080669730577a436a65545523e79133e946ee42"
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "804196b5a4eedbfe8bf2d75fd7cc5b00ef82fd0bea3c719afc91818b8ff9117c"
+        "sha256": "67e1aaf9731d9cfdcd5175d1c5934447607634aa47d21f645108ff3882cce464"
       },
       {
         "file": "frontend/src/drift/state.ts",
@@ -787,7 +787,7 @@
       },
       {
         "file": "frontend/src/drift/workList.ts",
-        "sha256": "9616cb2eb3b2a0e99572053643ac4b5c00cabe6b8a28cb5510532e4b3f5470a7"
+        "sha256": "b173c3e69238b25ed1dd204c9704f31a89758c616dd8d940cc04d7a84d42bd88"
       },
       {
         "file": "frontend/src/help/Help.tsx",
@@ -799,7 +799,7 @@
       },
       {
         "file": "frontend/src/help/agents.ts",
-        "sha256": "8e0b3e49e135abc5cf193b7f0d719d3fb1bc92066d96714e61ca1f4ad1467c6a"
+        "sha256": "23b510badc05100223a4063f9cf88d8c7cbffa70ca8da27a4aedbf0ee66bbcf8"
       },
       {
         "file": "frontend/src/help/docUrl.ts",
@@ -843,7 +843,7 @@
       },
       {
         "file": "frontend/src/intent/HowTo.tsx",
-        "sha256": "e4fc8b1811dba79dc8a02ef319667f5a2da44f916888542f687eee46457ac12d"
+        "sha256": "b66a99edb2245449bc2a17c55ec71fb21447f946efdfb09b86eb01c602075c46"
       },
       {
         "file": "frontend/src/intent/IntentLog.tsx",
@@ -955,7 +955,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "73569dc4df65fb9f0e94dde39488cc171b2cced5f7565b6d8b8a41706be1bdbd"
+        "sha256": "013d5d527b8512637180d5bbdd7814306fa191ddff667dc2a800b61b3440abbe"
       },
       {
         "file": "frontend/src/language/glossary.ts",
@@ -1939,7 +1939,7 @@
       },
       {
         "file": "frontend/src/workmap/model.ts",
-        "sha256": "e1af33e0489b6b2325fe208be085afe29c158da87f156f33f0b2e41ac1d1c90d"
+        "sha256": "d93782195a8416a55e246d55ab4b205b4934e336538e5b8cad48e1b2ee0374a1"
       },
       {
         "file": "frontend/src/workstream/ChangesPanel.tsx",

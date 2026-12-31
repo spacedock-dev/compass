@@ -111,7 +111,7 @@ function humanLabel(value: string): string {
    ([DEC-17](../../../docs/design-reading-a-session.md#amended-2026-10-03-owner-the-agents-own-words-are-evidence)).
    With no reading model at all, the demotion stays. */
 export function outputLimit(payload: Row, harness: string): string {
-  if (harness === 'pi') return '';
+  if (harness === 'pi' || harness === 'omp') return '';
   const label = harnessLabels(payload).get(harness) || humanLabel(harness);
   /* Its own sentence, not the record's: this row is in the panel and the record is in the activity column
      beside it, so the record line's "above" would point the wrong way here. */

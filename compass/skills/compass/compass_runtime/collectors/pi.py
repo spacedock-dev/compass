@@ -46,6 +46,16 @@ def _text(value: Any) -> str | None:
     return rows.safe_text(value, sessions.MODEL_CAP_CHARS)
 
 
+def _model_change(record: dict[str, Any]) -> tuple[str | None, str | None]:
+    provider, model = _text(record.get("provider")), _text(record.get("modelId"))
+    # OMP stores a single provider/model string, including any slashes in the model.
+    combined = record.get("model")
+    if provider or model or not isinstance(combined, str):
+        return provider, model
+    prefix, sep, suffix = combined.partition("/")
+    return (_text(prefix), _text(suffix)) if sep else (None, _text(combined))
+
+
 def _projection(record: Any) -> dict[str, Any] | None:
     """The bounded subset of a Pi JSONL entry needed by the dashboard."""
     if not isinstance(record, dict):
@@ -76,7 +86,8 @@ def _projection(record: Any) -> dict[str, Any] | None:
         stop_reason = message.get("stopReason")
         if stop_reason not in ("toolUse", "stop", "aborted", "error"):
             stop_reason = None
-        if role == "user":
+        # OMP can submit a plan under the user role. It is activity, not a reader instruction.
+        if role == "user" and message.get("attribution") != "agent":
             text = records.extract_text(message.get("content")).strip()
             prompt = text or None
         if role == "assistant":
@@ -94,8 +105,7 @@ def _projection(record: Any) -> dict[str, Any] | None:
     elif kind == "model_change":
         # A switch the user has made but may not have spent yet. Newer than any
         # message right after a switch, which is when it matters most.
-        provider = _text(record.get("provider"))
-        model = _text(record.get("modelId"))
+        provider, model = _model_change(record)
     output = records.as_dict(usage_source).get("output")
     usage = output if isinstance(output, (int, float)) and not isinstance(output, bool) else None
     name: Any = _PI_NO_NAME
@@ -351,6 +361,14 @@ def _info(config: RuntimeConfig, scan: dict[str, Any]) -> dict[str, Any] | None:
     if not path_entries:
         return None
     provider, model = _authority(path_entries)
+    if scan.get("stamp") is not None:
+        # Auxiliary model_usage and custom entries participate in ancestry but
+        # cannot spend conversation tokens, start a turn or undo a stop.
+        path_entries = [
+            entry
+            for entry in path_entries
+            if entry["kind"] == "message" and entry["role"] in ("user", "assistant", "toolResult")
+        ]
     prompts = [entry["prompt"] for entry in path_entries if entry["prompt"]]
     name = scan["name"]
     title = (
@@ -364,10 +382,13 @@ def _info(config: RuntimeConfig, scan: dict[str, Any]) -> dict[str, Any] | None:
         if entry["timestamp"] and entry["usage"] is not None
     ]
     tools = [entry["tool"] for entry in path_entries if entry["tool"]]
-    activity = _activity(path_entries)
+    activity = _activity(path_entries) if path_entries else None
     return {
         "title": title,
         "last_prompt": prompts[-1] if prompts else None,
+        "last_prompt_ts": next(
+            (entry["timestamp"] for entry in reversed(path_entries) if entry["prompt"]), 0
+        ),
         "usage_events": usage_events,
         "last_tool": tools[-1] if tools else None,
         "last_event_ts": max((entry["timestamp"] for entry in path_entries), default=0),
@@ -382,24 +403,37 @@ def _info(config: RuntimeConfig, scan: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _same_log(previous: tuple[int, ...], stamp: tuple[int, ...]) -> bool:
+    # Same-size edits can replace OMP's branch. Only append-only growth can
+    # reuse the old projection after a change to the file.
+    return previous == stamp or (previous[:2] == stamp[:2] and previous[2] < stamp[2])
+
+
 def scan_pi_session(
     config: RuntimeConfig,
     state: RuntimeState,
     path: str,
+    *,
+    omp_stamp: tuple[int, int, int, int] | None = None,
 ) -> dict[str, Any] | None:
-    """Scan Pi's live branch incrementally, retaining only compact entries."""
+    """Scan the live Pi or OMP branch incrementally, retaining only compact entries."""
     try:
-        size = os.path.getsize(path)
+        size = omp_stamp[2] if omp_stamp else os.path.getsize(path)
     except OSError:
         return None
     with state.scanner_lock:
-        scan = state.pi_scan.get(path)
+        key = path if omp_stamp is None else f"omp:{path}"
+        scan = state.pi_scan.get(key)
+        if scan is not None and omp_stamp is not None and not _same_log(scan["stamp"], omp_stamp):
+            scan = None
         if scan is None or scan["pos"] > size:
             if len(state.pi_scan) >= config.max_cache_entries:
                 state.pi_scan.pop(next(iter(state.pi_scan)))
             scan = _rebuild(config, path, _complete_end(config, path, size))
-            state.pi_scan[path] = scan
+            scan["stamp"] = omp_stamp
+            state.pi_scan[key] = scan
             return _info(config, scan)
+        scan["stamp"] = omp_stamp
         if size == scan["pos"]:
             return _info(config, scan)
         try:
@@ -421,7 +455,8 @@ def scan_pi_session(
                 continue
             if projection is not None and not _extend(scan, projection):
                 scan = _rebuild(config, path, new_pos)
-                state.pi_scan[path] = scan
+                scan["stamp"] = omp_stamp
+                state.pi_scan[key] = scan
                 return _info(config, scan)
         scan["pos"] = new_pos
         return _info(config, scan)
@@ -533,6 +568,48 @@ def session_copies(
     return found
 
 
+def activity_state(
+    config: RuntimeConfig, info: dict[str, Any] | None, now: float, last_activity: float
+) -> tuple[str, str]:
+    fresh = sessions.is_fresh(config, now, last_activity, config.working_threshold_sec)
+    session_state, state_detail = "idle", "awaiting your message"
+    activity_info = (info or {}).get("activity") or {}
+    activity = activity_info.get("kind")
+    if activity == "tool_in_flight" and sessions.is_fresh(
+        config, now, last_activity, config.pi_tool_in_flight_max_sec
+    ):
+        # A toolUse leaf is the agent's own committed in-progress marker, so
+        # it outlives `working_threshold_sec`: recency alone cannot tell
+        # "blocked on a long bash" from "parked". It does not outlive
+        # everything, and the ceiling is not timidity — a transcript can
+        # record that a tool started and can never record that the process
+        # died, so a Pi hard-killed mid-tool leaves this marker as the
+        # permanent branch tip, and without a bound that row reads
+        # `running bash` for the whole display window, counts in the
+        # working tile, and sorts to the top of the board carrying a
+        # multi-hour long-turn flag. Past the ceiling it falls to the idle
+        # default rather than back to recency, which would be a lie for the
+        # same reason. A user-initiated interrupt is a different case and
+        # needs no ceiling: Pi writes `aborted`, which `_activity` routes to
+        # `awaiting`.
+        session_state = "working"
+        state_detail = f"running {activity_info['tool']}"
+    elif activity in ("awaiting", "tool_in_flight"):
+        # A stop/aborted/error leaf ends the turn the moment it lands, so
+        # it reads awaiting even while fresh — recency must not shout over
+        # a completed turn. An expired in-flight leaf lands here too: the
+        # tool it started can no longer be vouched for either way.
+        pass
+    elif activity == "responding":
+        if fresh:
+            session_state = "working"
+            state_detail = sessions.working_detail(info, [])
+    elif fresh:
+        session_state = "working"
+        state_detail = sessions.working_detail(info, [])
+    return session_state, state_detail
+
+
 def collect(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -556,42 +633,7 @@ def collect(
             "pi", sid, now, last_activity, active=active, show_all=show_all
         ):
             continue
-        fresh = sessions.is_fresh(config, now, last_activity, config.working_threshold_sec)
-        session_state, state_detail = "idle", "awaiting your message"
-        activity_info = (info or {}).get("activity") or {}
-        activity = activity_info.get("kind")
-        if activity == "tool_in_flight" and sessions.is_fresh(
-            config, now, last_activity, config.pi_tool_in_flight_max_sec
-        ):
-            # A toolUse leaf is the agent's own committed in-progress marker, so
-            # it outlives `working_threshold_sec`: recency alone cannot tell
-            # "blocked on a long bash" from "parked". It does not outlive
-            # everything, and the ceiling is not timidity — a transcript can
-            # record that a tool started and can never record that the process
-            # died, so a Pi hard-killed mid-tool leaves this marker as the
-            # permanent branch tip, and without a bound that row reads
-            # `running bash` for the whole display window, counts in the
-            # working tile, and sorts to the top of the board carrying a
-            # multi-hour long-turn flag. Past the ceiling it falls to the idle
-            # default rather than back to recency, which would be a lie for the
-            # same reason. A user-initiated interrupt is a different case and
-            # needs no ceiling: Pi writes `aborted`, which `_activity` routes to
-            # `awaiting`.
-            session_state = "working"
-            state_detail = f"running {activity_info['tool']}"
-        elif activity in ("awaiting", "tool_in_flight"):
-            # A stop/aborted/error leaf ends the turn the moment it lands, so
-            # it reads awaiting even while fresh — recency must not shout over
-            # a completed turn. An expired in-flight leaf lands here too: the
-            # tool it started can no longer be vouched for either way.
-            pass
-        elif activity == "responding":
-            if fresh:
-                session_state = "working"
-                state_detail = sessions.working_detail(info, [])
-        elif fresh:
-            session_state = "working"
-            state_detail = sessions.working_detail(info, [])
+        session_state, state_detail = activity_state(config, info, now, last_activity)
         cwd = str(meta.get("cwd") or "")
         project = sessions.project_from_cwd(config, cwd) or "pi"
         session = sessions.base_session("pi", sid, project)

@@ -153,6 +153,7 @@ describe('the session activity list', () => {
 
   it.each([
     ['pi', 'result', 'check'],
+    ['omp', 'result', 'check'],
     ['claude', 'tool_report', 'ci_command'],
   ])('includes %s %s commands under Commands', async (harness, type, subject) => {
     const identity = { harness, sid: 's1' };

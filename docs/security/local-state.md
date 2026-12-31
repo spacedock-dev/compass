@@ -131,7 +131,7 @@ below the state home. Tripwire, monitor, long-reading marker and interaction-reg
 refuse an existing link, special file or foreign-owned target before replacing it. The long-reading
 publication fence checks the permission database with the same strict admission as other policy
 connections; SQLite still reopens by pathname. Quiet-hours files also use strict state reads,
-and the configured window comes from the server's runtime environment. OpenCode and Pi capability
+and the server environment sets the window. OpenCode, Pi and OMP capability
 reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-file checks.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
@@ -683,16 +683,14 @@ The cockpit prototype also reads dispatch evidence:
   [Cockpit dispatch and terminal reads](integrations.md#cockpit-dispatch-and-terminal-reads), for the entity,
   stage and workflow directory, and uses the artifact's title as the assignment when the
   transcript tail holds no readable message for that child.
-- `work_evidence._tool_call_events` and `work_evidence._tool_support` read Pi `bash` and
-  `subagent` arguments for dispatch events, assignment summaries, and counts. The first reads
-  through `work_evidence._call_arguments`, which the Pi check reader shares, so the check
-  results add no expression. That reader is two named reads. `work_evidence._pi_bash_check_runs`
-  parses a `bash` command to find the runner, and keeps the runner and result under DEC-23's rules,
-  publishing a title Compass writes ("2 validation checks failed"), never the command or its
-  output. It reads the last 180 characters of the result text, redacted first, and the error flag,
-  and nothing of that tail reaches a prompt. `work_evidence._pi_changes` reads the name of every
-  Pi tool call and parses every `bash` command, check or not, against DEC-23's read-only list; what
-  it keeps is only whether a change followed a check.
+- `work_evidence._tool_call_events` and `work_evidence._tool_support` read `bash` and dispatch
+  arguments (Pi `subagent`, OMP `task`) for events, assignments and counts. The first shares
+  `work_evidence._call_arguments` with the check reader. `work_evidence._pi_bash_check_runs`
+  keeps the runner and result under DEC-23, publishing a Compass title, never command or output.
+  It reads the error flag and last 180 characters of redacted output. No tail reaches a prompt.
+  OMP adds exit code, timeout, async state, service and helper results from `details`.
+  `work_evidence._pi_changes` reads every tool name and checks `bash` commands against DEC-23's
+  read-only list. It keeps only whether a change followed a check.
 - `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.

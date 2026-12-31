@@ -52,9 +52,9 @@ annotations and settings separately. Optional vendor quota requests, model analy
 nudges have different controls. See [Security](SECURITY.md#scope) for their disclosures and limits.
 
 Quiet unanswered tool calls can keep a session Working past the usual 90-second activity window.
-Claude Code, Codex and Pi each have a 900-second ceiling, held in the internal
+Claude Code, Codex, Pi and OMP have a 900-second ceiling, set by
 `claude_tool_in_flight_max_sec`, `codex_tool_in_flight_max_sec` and `pi_tool_in_flight_max_sec`
-settings. These are runtime defaults, not command-line options or environment variables.
+settings. OMP shares Pi's limit. These are not options or environment variables.
 The [session state reference](compass/skills/compass/reference/dashboard.md#session-states)
 owns which records qualify and which boundaries retire them.
 
@@ -324,8 +324,8 @@ owned by the installed harness, as explained in [Security](SECURITY.md#observer-
 | `XDG_DATA_HOME` | Base for OpenCode and Goose data discovery. Defaults to `.local/share` under your home directory. |
 | `LOCALAPPDATA`, `APPDATA` | Additional native Windows candidates for OpenCode and Goose; see the [platform contract](COMPATIBILITY.md). |
 
-`COMPASS_PORT` is read by the OpenCode plugin and the Pi extension, not by the dashboard: it does not set
-the listener's port. Pass `--port` to `server.py`; configure its clients to reach that same port using the
+The OpenCode plugin and the Pi and OMP extensions read `COMPASS_PORT`. The dashboard does not.
+Pass `--port` to `server.py`; configure clients to use that port with the
 [setup procedures](docs/how-to/23-ports-and-state.md).
 
 ## Files

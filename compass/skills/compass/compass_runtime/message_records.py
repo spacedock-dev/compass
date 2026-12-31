@@ -29,7 +29,7 @@ _META_USER_PREFIXES = (
 )
 
 
-# `type: "message"` is Pi's shape and Droid's, and `_parse_message_record`
+# `type: "message"` is Pi's shape, OMP's and Droid's, and `_parse_message_record`
 # deliberately takes no harness parameter (the shapes below are disjoint across
 # the whole local corpus, so the union needs no gate). That leaves the shared
 # shape with no single name to hand the injected-tag lookup, which is exactly
@@ -38,7 +38,7 @@ _META_USER_PREFIXES = (
 #
 # So this value is deliberately NOT a key of `harness_prompts._INJECTED_TAGS`, and the
 # dict miss is the mechanism rather than an accident. The Droid half of the name
-# is aspirational: `resolve_transcript` answers for claude, codex and pi only, so
+# is aspirational: `resolve_transcript` answers for claude, codex, pi and omp only, so
 # no Droid transcript reaches this module today.
 _SHARED_MESSAGE_HARNESS = "pi-or-droid"
 
@@ -157,7 +157,10 @@ def _message_record_source(record: Any) -> tuple[Any, Any, str] | None:
     record_type = record.get("type")
     if record_type == "message":
         message = records.message_dict(record)
-        return message.get("role"), message.get("content"), _SHARED_MESSAGE_HARNESS
+        # OMP files a prompt its own agent or extension wrote under the user role, and says so.
+        written = message.get("role") == "user" and message.get("attribution") == "agent"
+        role = None if written else message.get("role")
+        return role, message.get("content"), _SHARED_MESSAGE_HARNESS
     if record_type in ("user", "assistant"):
         if record.get("isSidechain") or record.get("isMeta"):
             return None
@@ -188,7 +191,7 @@ def _parse_message_record(
     """One (role, text) pair from a JSONL message record, or None.
 
     Three record shapes, additively: ``type: "message"`` with a nested
-    ``message.role`` (Pi and Droid), ``type: "user"``/``"assistant"`` (Claude),
+    ``message.role`` (Pi, OMP and Droid), ``type: "user"``/``"assistant"`` (Claude),
     and ``type: "response_item"`` with ``payload.type == "message"`` (Codex).
     Requiring the first alone is what returned zero messages on 3,769 of 3,769
     local Claude transcripts and 457 of 457 Codex rollouts.

@@ -62,6 +62,7 @@ describe('the Intent how-to', () => {
     ['claude', true, true],
     ['codex', true, true],
     ['pi', true, false],
+    ['omp', true, false],
     ['cursor', false, false],
   ] as const) {
     it(`derives the limits for ${harness} from the board`, async () => {
@@ -101,10 +102,10 @@ describe('the Intent how-to', () => {
       );
       expect(popup.textContent).toContain('3. To steer back, copy a correction.');
       expect(popup.textContent).toContain(
-        'Compass can read recorded work from Claude Code, Codex and Pi.',
+        'Compass reads recorded work from Claude Code, Codex, Pi and OMP.',
       );
       expect(popup.textContent).toContain(
-        'Progress levels appear only for Claude Code and Pi sessions.',
+        'Progress levels appear only for Claude Code, Pi and OMP.',
       );
       expect(popup.textContent).toContain(
         'A progress check uses AI and counts against a daily cap.',
