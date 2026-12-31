@@ -104,8 +104,9 @@ arrived within the last two seconds too, by a clock that is never set back: with
 seconds would leave an answered question open. Two seconds is a choice, not a measurement. `idle_prompt` makes no
 stop late, because it fires after `Stop`, and no prompt either, so a prompt held up past Escape can read
 Working. A session's start and end are never dropped: only a start carries the terminal and the declared parent
-and lifts a stored end. Three limits follow. After the board pauses, a late start can close a newer question,
-and a late end can mark a session that was reopened at once as ended. If Qwen's clock goes back between two
+and lifts a stored end. Four limits follow. After the board pauses, a late start can close a newer question,
+and a late end can mark a session that was reopened at once as ended. With one session open in two terminals, a
+message sent in one just before the other quits can read Ended until the first one's next hook. If Qwen's clock goes back between two
 hooks that arrive within two seconds of each other, the later one can be dropped.
 
 A killed process sends nothing. Its question is closed only when the process Qwen recorded is proven

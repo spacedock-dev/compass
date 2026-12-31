@@ -276,7 +276,9 @@ class QwenRowTest(QwenStoreTest):
         # Its first record is cut, so nothing after it leads back to a beginning.
         self.write(said("a", None, NOW - 30, "Fix the menu"))
         self.assertEqual([], self.row()["source_gaps"])
-        self.path.unlink()
+        # Kept, not deleted: Linux gives a deleted file's inode to the next one, which then reads
+        # as the first with a line added.
+        self.path.rename(self.path.with_suffix(".old"))
         self.write(said("b", "a", NOW - 20, "Now the footer"))
         self.assertEqual(["message history", "token accounting"], self.row()["source_gaps"])
 
