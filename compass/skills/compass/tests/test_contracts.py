@@ -1109,6 +1109,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # arrangement that left nine harnesses notifying nobody. `notifications`
         # imports no module that imports aggregate, so this stays inward.
         "compass_runtime.aggregate": {
+            # A helper's stop that arrived after the collection read its log.
+            "compass_runtime.helper_states",
             # A kept board can report an end after the reader closes the session page.
             "compass_runtime.git_status",
             "compass_runtime.session_outline",
@@ -2785,6 +2787,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
         # server that carries it.
         "compass_runtime.observation": {
+            # Where a helper's own stop hook is kept for the collector.
+            "compass_runtime.helper_states",
             "compass_runtime.declared_parent_store",
             "compass_runtime.irreversible",
             "compass_runtime.aggregate",
@@ -2859,6 +2863,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # One notice's fields, and the wordings of a call moved to the background.
             "compass_runtime.claude_checks",
             "compass_runtime.tool_entries",
+            # The tools that wait for the person.
+            "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -3296,6 +3302,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # An answer whose echoes were scrubbed still has its headers covered, once, at the end.
             "compass_runtime.redaction",
             "compass_runtime.redaction.patterns",
+            # Two searches of one text are joined by where each masked it.
+            "compass_runtime.redaction.spans",
         },
         "compass_runtime.redaction": set(),
         "compass_runtime.redaction.direction": {
@@ -3313,6 +3321,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The last step over a finished answer, so it may ask the older readings and none may ask it.
         # `rows` hands it the test for a name's words and shares it with every published function.
         "compass_runtime.redaction.header_masks": {
+            "compass_runtime.redaction.flags",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
             "compass_runtime.redaction.recognizers",
@@ -3540,6 +3549,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_text",
             "compass_runtime.records",
             "compass_runtime.redaction",
+            # The mask an output starts with once it is cut.
+            "compass_runtime.redaction.patterns",
             "compass_runtime.shell_checks",
             "compass_runtime.shell_lexer",
         },

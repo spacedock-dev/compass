@@ -81,6 +81,9 @@ class Shape:
 
 
 _ARMOUR = "-" * 5 + "{} PRIVATE KEY" + "-" * 5
+# A nested login that a `holder` value ends with. No other shape holds this word.
+_HELD: Final = "heron" + "5127"
+_ENDING: Final = f'redis-cli x "redis-cli -a \'{_HELD}" && ls'
 _ROWS: Final = {
     "header": (
         ("auth-bearer", "Authorization: Bearer {}"),
@@ -129,6 +132,11 @@ _ROWS: Final = {
         ("service-link-end", "X-Functions-Key: https://hooks.example.org/maple742815,{}"),
         ("service-link-path", "-X-Api-Key: https://hooks.example.org/maple742815/{}"),
         ("service-tag-command", "X-Auth-Key: <b>maple742815</b> then sshpass -p {} ssh me@host"),
+        # Only the last header step reads these. No older pattern knows the shape.
+        ("auth-setting", "Authorization: {} region=west"),
+        ("vault-token", "X-Vault-Token: {}"),
+        ("digest-second", 'Proxy-Authorization: Digest nc=1, response="{}"'),
+        ("auth-field", "--Set-Cookie:: --X-Auth-Key:\n-Proxy-Authorization:id={}"),
     ),
     "cookie": (
         ("cookie", "Cookie: id={}"),
@@ -140,6 +148,7 @@ _ROWS: Final = {
         ("cookie-dashed", "-Cookie: id={}"),
         ("cookie-folded", "Cookie:\n id={}"),
         ("cookie-map", 'cookies: {"theme": null, "id": "{}"}'),
+        ("cookie-nameless", "Cookie: {}="),
     ),
     "flag": (
         ("flag", "--password {}"),
@@ -181,6 +190,14 @@ _ROWS: Final = {
         ("nested-host-open", 'redis-cli --host="http GET x -a \'{}" x'),
         ("nested-option-open", 'sshpass --opt="redis-cli -p \'{}\\" x'),
         ("nested-escaped-open", 'sshpass -p\\"http --host=redis-cli -p \'{}\\" x'),
+        ("nested-word-open", 'redis-cli x "redis-cli -a \'{}" && ls'),
+        ("nested-single-open", "mysql --init-command='redis-cli -a \"{}' && ls"),
+        ("nested-reopened", "redis-cli x \"redis-cli -a '{}\" && echo 'hi'"),
+        # The login is the end of another hidden value, and the output repeats that value whole.
+        ("nested-in-assignment", f"CREDS={{}} {_ENDING}", "holder"),
+        ("nested-in-header", f"http example.org X-Honeycomb-Team:{{}} && {_ENDING}", "holder"),
+        ("nested-in-cookie", f"http example.org Cookie:{{}}= && {_ENDING}", "holder"),
+        ("nested-in-nested", f'redis-cli x "redis-cli -a \'{{}}" && {_ENDING}', "holder"),
         ("nested-closed", "redis-cli -e\"mysql -u me -a '{}'\" x"),
         ("mysql-encoded", "$%20mysql%20-h%20mysql%20-p{}"),
         ("redis", "- redis-cli -a {}"),
@@ -410,6 +427,7 @@ def value(place: int, kind: str, layout: str) -> str:
         "slashes": f"{first}/{number}{second}/{first.title()}.md",
         "code": "$" + first + number,
         "phrase": f"{first} {second}{number}",
+        "holder": f"{first}{number}{second.title()},-p{_HELD}",
         "body": (first + number + second.title()) * 2 + "Q7",
     }[kind]
 

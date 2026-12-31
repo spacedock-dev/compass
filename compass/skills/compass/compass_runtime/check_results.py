@@ -14,6 +14,7 @@ from . import record_text, records, shell_checks, value_scrub
 from .redaction import output as redaction_output
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
+from .redaction.patterns import _SECRET_MARKER
 from .shell_lexer import _PYTHON_RE, _REDIRECT_RE
 
 if TYPE_CHECKING:
@@ -678,6 +679,8 @@ class _CallValues(set[str]):
         super().__init__()
         self.earlier: set[str] = set()
         self.added: set[str] = set()
+        self.late: set[str] = set()
+        self.nested: set[str] = set()
 
 
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
@@ -695,9 +698,13 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         else aliases
     )
     added = sorted(getattr(values, "added", ()))
+    late = sorted(getattr(values, "late", ()))
+    nested = sorted(getattr(values, "nested", ()))
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256(repr((aliases, earlier, added)).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(
+            repr((aliases, earlier, added, late, nested)).encode("utf-8", "surrogatepass")
+        ).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
@@ -709,12 +716,25 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         whole = redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )
-        echoed = (
-            value_scrub.scrub(whole, added) if added else value_scrub.Scrubbed(whole, complete=True)
+        # Each list reads the same text, so none can take a part of another's values.
+        echoed, last = (
+            value_scrub.scrub(whole, more) if more else value_scrub.Scrubbed(whole, complete=True)
+            for more in (added, late)
         )
-        if echoed.complete:
+        logins = value_scrub.late_scrub(whole, (), nested)
+        if nested and whole.startswith(_SECRET_MARKER):
+            uncut = value_scrub.late_scrub(text, (), nested)
+            shown = redaction_output.before_cut(text, whole, uncut.text)
+            logins = value_scrub.joined(whole, logins, uncut._replace(text=shown))
+        if echoed.complete and last.complete and logins.complete:
             tail = redaction_rows.HEADERS.cover_tail(
-                whole, TOOL_REPORT_TAIL_CHARS, text, echoed.text
+                whole,
+                TOOL_REPORT_TAIL_CHARS,
+                text,
+                echoed.text,
+                last.text,
+                logins.text,
+                read=redaction_rows.sent_tail,
             )
     _scrubbed_tails.put(key, tail)
     return tail

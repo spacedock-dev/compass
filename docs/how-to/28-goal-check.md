@@ -28,6 +28,8 @@ result. It catches the unfinished lines at the end.
    /compass:compass auto-steer keep
    ```
 
+   Claude Code asks before it runs any of these except `off`. Answer yes.
+
 Either way you approve the exact words you saved. If they change, nothing is sent until you approve
 them again.
 
@@ -99,9 +101,10 @@ Staying quiet is often right. The card can say why the last pause got no check:
 
 - A helper or a background task was still running, or the agent had asked you something. A session
   that hands work to helpers will often be quiet for this reason.
-- There was too little new work: fewer than ten tool calls, or no file change Compass recognised. Work
-  done only through shell commands doesn't count, unless it commits, pushes, merges or opens a pull request.
+- There was too little new work: fewer than ten tool calls (20 once this goal has had a check), or no
+  file change Compass recognised. Work done only through shell commands doesn't count, unless it commits, pushes, merges or opens a pull request.
 - The goal has had its automatic checks. Type `auto-steer now` to ask for another.
+- All AI use is paused. Resume it in Settings.
 - The last automatic check was less than 10 minutes ago, or this computer has had 12 checks in the last hour.
 
 "Done" is the agent's own claim, and Compass does not check it. Look at the result yourself before you

@@ -2345,6 +2345,10 @@ class ScrubManyValuesTest(unittest.TestCase):
     def test_a_scrub_stays_linear_on_a_hundred_thousand_characters(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
+        # No text here holds the one value, and the early stop would leave nothing to time.
+        early = mock.patch.object(value_scrub, "_LOOKED_FOR_FIRST", 0)
+        early.start()
+        self.addCleanup(early.stop)
         for text in ("a" * 100_000, "a:" * 50_000, "http://" + "a" * 100_000):
             for values in (["FakePass99xyz"], [f"FakePass{i:03d}xyz" for i in range(200)]):
                 for prose in (False, True):
@@ -3603,6 +3607,13 @@ class LongValueScrubTest(unittest.TestCase):
         "flag": (lambda m: "!" * m + "x", lambda m: "z -p" + "!" * m),
     }
 
+    def setUp(self) -> None:
+        # These texts only nearly hold the value, so the scrub's early stop would skip what this
+        # class measures. One other value in the text is enough to run it all.
+        early = mock.patch.object(value_scrub, "_LOOKED_FOR_FIRST", 0)
+        early.start()
+        self.addCleanup(early.stop)
+
     def steps(self, shape: str, m: int) -> int:
         value, text = (build(m) for build in self.SHAPES[shape])
         built: list[Any] = []
@@ -4393,6 +4404,19 @@ class HiddenCredentialTimeTest(unittest.TestCase):
 
     # Measures process CPU bounds for hostile hidden-character redaction.
     REAL_TIME_TESTS = True
+
+    def test_readers_can_open_a_nested_login_with_many_backslashes_in_linear_time(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        elapsed = []
+        for count in (100_000, 200_000):
+            raw = "redis-cli x \"redis-cli -a '" + "\\" * count + 'y" && ls'
+            start = time.process_time()
+            redaction_words.masked_values(["sh", "-c", raw])
+            elapsed.append(time.process_time() - start)
+        # Rereading each run of backslashes from every place in it took over 4 seconds.
+        self.assertLess(elapsed[1], 3.0)
+        self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
     def test_readers_can_open_dense_or_unfinished_markup_in_linear_time(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:

@@ -683,9 +683,9 @@ constant and requires the prose to agree, because otherwise the two can only mat
   read the other way round: the mirror is last-writer-wins sorted by `arrival_seq`
   (`events.py:630`), so a max-seq guard keeps the seq-2 event's answer, and in the reproduction
   above that is the fast probe, which finished first and so observed the tree earlier. What the
-  overlap earned instead is a gate on the dispatch: the second probe no longer runs. The accepted
-  cost of that is stated where the gate lives, and it is the same refuse-rather-than-evict trade the
-  maps beside it already make.
+  overlap earned instead is a gate on the dispatch: the second probe no longer runs. Since
+  2026-12-30 the first probe also drops its own answer when an end overlaps it, and reads the newer
+  end's folder next: the older answer could be about another checkout.
 - **Retrying a saturated git probe once when a slot is released (DRC-4467).** Retain refusal under
   the [canonical concurrency contract](security/repository-reads.md#repository-git-reads-the-end-of-session-probe).
   With a ceiling of two and four distinct ends, draining both probes and running collection left

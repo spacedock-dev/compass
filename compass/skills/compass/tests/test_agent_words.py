@@ -24,7 +24,8 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 from compass_runtime import (
@@ -32,7 +33,9 @@ from compass_runtime import (
     annotation_file,
     correction,
     frozen_facts,
+    git_status,
     harness_registry,
+    http_api,
     http_press,
     levels,
     message_events,
@@ -49,6 +52,7 @@ from compass_runtime import (
     record_text,
     semantic_facts,
     semantic_history,
+    supervise,
     unasked,
 )
 from compass_runtime.redaction import patterns
@@ -957,6 +961,63 @@ class AnAllowGivenBeforeTheAgentsMessagesDoesNotCoverThemTest(unittest.TestCase)
                 self.assertEqual(
                     reading_policy.WORDS_CONTENT_VERSION, http_press._press_content(harness)
                 )
+
+
+class AReadingIsChargedForWhatItsOwnSessionSendsTest(unittest.TestCase):
+    """The reader allows what a press sends for that session, so the job reserves at that level."""
+
+    def reserved_level(self, harness: str) -> int:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        application = SimpleNamespace(
+            config=Board(Path(temp.name)).config,
+            state=SimpleNamespace(ci_remotes=git_status.StampCache()),
+            clock=lambda: NOW,
+        )
+        hooks = SimpleNamespace(
+            launch=supervise.Launch(),
+            spawned=None,
+            reserved=None,
+            before_reserve=None,
+            cancelled=None,
+            phase=None,
+            admission=None,
+        )
+        # A session of any harness, read by Claude Code: the reader is the same for all three.
+        route = {
+            "harness": harness,
+            "provider": "claude",
+            "destination": "",
+            "words_destination": "Anthropic",
+            "label": "Claude Code",
+            "model": "synthetic-model",
+        }
+        arguments = http_api._RequestHandler._reading_arguments(
+            cast("Any", SimpleNamespace(server=SimpleNamespace(application=application))),
+            {"harness": harness, "sid": SHORT},
+            cast("Any", {"revisions": []}),
+            cast("Any", route),
+            cast("Any", hooks),
+        )
+        model = arguments["model"]
+        model.model = lambda *_a, **_k: ("{}", "ok")
+        answer = {"reason": "model-calls-paused"}
+        with (
+            mock.patch.object(reading_route, "destination", return_value="Anthropic"),
+            mock.patch.object(reading_policy, "reserve", return_value=answer) as reserve,
+            self.assertRaises(reading_policy.RefusedError),
+        ):
+            model("prompt", output_cap_bytes=10)
+        return int(reserve.call_args.kwargs["content"])
+
+    def test_a_reader_is_charged_at_the_level_of_the_session_they_pressed(self) -> None:
+        for harness, level in (
+            ("claude", reading_policy.CONTENT_VERSION),
+            ("codex", reading_policy.REQUESTED_WORDS_CONTENT_VERSION),
+            ("antigravity", reading_policy.WORDS_CONTENT_VERSION),
+        ):
+            with self.subTest(harness=harness):
+                self.assertEqual(level, self.reserved_level(harness))
 
 
 class TheCorrectionRouteJudgesLinesWhereNoCheckCanBeSentTest(copied_tests._App):

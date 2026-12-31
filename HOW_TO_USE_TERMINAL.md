@@ -190,6 +190,7 @@ Inside a Claude Code session, a command without `--session` uses that session. `
 | `--summary --update` | Only when the session changed |
 | `--drift again`, `--summary --again` | Every time, unless one is already running |
 | `--monitor` | A quick check after new work, until it stops |
+| `--auto-steer` | Never itself. Each goal check gives your session's agent more to do |
 
 Compass has no account of its own. A model call runs the `claude` or `codex` CLI signed in as you,
 and it counts against your plan or API usage ([which reads what](docs/how-to/12-check-progress.md)).
@@ -309,10 +310,9 @@ first. Resume on the board.
 ## Keep the Live monitor on without a browser (Claude Code)
 
 The Live monitor asks Haiku, through your Claude Code, whether the latest turns are following your
-saved goal. It checks only after new work, at most about once a minute, and it writes nothing into
-your session. An agent reply without a new prompt also counts as new work. Inside the session,
-type `/compass:compass monitor on` or `monitor off`. The start uses one turn there; subsequent
-checks run separately. From another terminal, first run `spacedock-compass --sessions` and copy
+saved goal. It checks only after new work, an agent's reply included, at most about once a
+minute, and writes nothing into your session. Inside the session, type `/compass:compass monitor on`
+or `monitor off`. The start uses one turn there; subsequent checks run separately. From another terminal, first run `spacedock-compass --sessions` and copy
 the full id from the session's `Resume:` line, then run:
 
 ```bash
@@ -322,12 +322,10 @@ spacedock-compass --monitor --off --session claude:ID
 
 A start from another terminal needs no typed command and adds no turn to the watched session.
 The start prints the exact stop command, including the full id. If it starts a dashboard, it says so.
-Successful starts inside a session put this announcement on stdout so the skill shows it; failed
-starts report it on stderr. A repeat reads only this session's
+A repeat reads only this session's
 [lease metadata](SECURITY.md#the-live-monitor). If a valid reply says it is off, or only browser
 holders remain, the command stops the stale helper and attempts a new start. Browser holders stay
-running. A missing or malformed terminal-holder flag, a timeout, a busy dashboard or an unreadable
-reply leaves the helper running. A helper that cannot finish stopping is never replaced.
+running. A timeout, a busy dashboard or an unreadable reply leaves the helper running. A helper that cannot finish stopping is never replaced.
 
 - A monitor started from a terminal keeps running after you close that terminal. It stops when any
   of these happens, and it does not restart by itself:
@@ -409,8 +407,7 @@ so use the preview to read the text.
 
 In Claude Code, type an action after `/compass:compass`: `sessions`, `sessions waiting`, `project`,
 `goal`, `drift`, `drift again`, `summary`, `summary update`, `summary again`, `summaries off`,
-`monitor on`, `monitor off`, `pause` or [`auto-steer`](docs/how-to/28-goal-check.md). Alone, it
-starts and opens the board.
+`monitor on`, `monitor off`, `pause` or [`auto-steer`](docs/how-to/28-goal-check.md). With no action it starts the dashboard and opens the board.
 [What each prints](docs/how-to/03-ask-from-a-session.md).
 
 - If Claude Code asks permission, do not choose "Yes, and don't ask again". That option offers
@@ -424,6 +421,9 @@ starts and opens the board.
 - If `drift` or `summary` returns before the result is ready, type the plain action later to collect
   it without spending again. This works even if you first typed `drift again` or `summary again`.
   `drift` never prints the correction here, so copy it from the session page.
+- `auto-steer on` lets Compass ask this session to go through your saved goal when the agent pauses.
+  `auto-steer off` stops it. From another terminal, use `spacedock-compass --auto-steer --session claude:ID`
+  and answer yes ([what it sends and its limits](docs/security/goal-checks.md)).
 
 In Codex the actions are `$compass sessions`, `sessions waiting`, `drift` and `drift again`. Codex's
 sandbox can block them, with `Compass's connection to the dashboard was blocked by a sandbox or permissions.`
@@ -446,8 +446,6 @@ Each command prints once and exits, and it sees only saved state. The board upda
 - see goals, steps and items on Work map from declared files and trackers. Waiting on you shows open asks from
   your log, sessions waiting for input and issues from configured tracker sources that match
   your ask settings.
-  Product decisions, tracker tables and diagrams come from your files. Use `--diagnose` to check
-  settings and CLI availability. Open Work map and check Sources to see whether the tracker read succeeded.
   [Set up Work map](docs/how-to/17-work-map.md).
 
 [How it works](docs/how-it-works.md#finding-your-way-around) tours the board.

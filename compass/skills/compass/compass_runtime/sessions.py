@@ -39,6 +39,12 @@ def capture_folders(*, enabled: bool) -> Iterator[CapturedFolders]:
         _collected_folders.reset(token)
 
 
+def collected_folder(session: Session) -> str:
+    """The working folder kept for this row, or `""` when no capture is open or none was found."""
+    held = (_collected_folders.get() or {}).get(id(session))
+    return held[1] if held else ""
+
+
 # Each collected row's folders holding files it or its subagents wrote, newest first.
 type CapturedEdits = dict[int, tuple[Session, tuple[str, ...]]]
 
@@ -740,8 +746,9 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # reads `last_activity` as before; never 0, which would read as a
         # measured "nothing wrote" and keep every stop forever.
         "work_activity": None,
-        # Claude's current-turn background-subagent expiry, never a foreground
-        # call's. Lets Stop yield without letting background work clear a prompt.
+        # When Claude's background tasks or helpers' open calls stop counting,
+        # never the session's own foreground call. Lets Stop yield without letting
+        # background work clear a prompt.
         "work_in_flight_until": None,
         "declared_parent": None,
         "declared_parent_state": None,

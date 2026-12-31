@@ -19,6 +19,8 @@ export interface GoalCheckState {
   readonly setting: GoalCheckSetting;
   readonly wordsChanged: boolean;
   readonly paused: boolean;
+  /** Compass was started with AI use off, so only a restart helps. */
+  readonly runDisabled: boolean;
   readonly stopped: boolean;
   readonly sessionLimit: number | null;
   readonly computerFullUntil: number | null;
@@ -104,6 +106,7 @@ export function parseGoalCheck(value: unknown): GoalCheckState | null {
     setting: value['setting'],
     wordsChanged: value['words_changed'] === true,
     paused: value['paused'] === true,
+    runDisabled: value['paused_by'] === 'run-disabled',
     stopped: value['stopped'] === true,
     sessionLimit: value['limit'] === 'session-limit' ? stamp(value['automatic_limit']) : null,
     computerFullUntil: stamp(value['machine_full_until']),
@@ -135,6 +138,7 @@ export const lowers = (from: GoalCheckSetting, to: GoalCheckSetting): boolean =>
 /* The one thing the card is waiting on. What stops every check comes before what stops only automatic ones,
    and a stopped agent comes before the limits, because the message to paste is not counted by either. */
 export function situationOf(state: GoalCheckState): Situation | undefined {
+  if (state.runDisabled) return { kind: 'run-disabled' };
   if (state.paused) return { kind: 'ai-paused' };
   if (state.wordsChanged) return { kind: 'words-changed' };
   if (state.unreachable)
@@ -153,11 +157,14 @@ export function situationOf(state: GoalCheckState): Situation | undefined {
 }
 
 const NOT_SAVED = "Compass couldn't save that. Try again.";
+export const RUN_DISABLED =
+  'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.';
 export const TOO_SOON = 'You asked less than a minute ago. Try again shortly.';
 
 /* Refusals the card explains by itself, once it is on and shows the state that came with the refusal. */
 const EXPLAINED: Readonly<Record<string, Situation['kind']>> = {
   paused: 'ai-paused',
+  'run-disabled': 'run-disabled',
   'words-changed': 'words-changed',
   stopped: 'stopped',
   'machine-limit': 'computer-limit',
@@ -217,6 +224,7 @@ export function refusalLine(
   // A card that is on says this itself; one that stayed off has nowhere else to.
   if (reason === 'paused' && 'on' in asked && !state?.on)
     return 'All AI use is paused. Resume it to turn this on.';
+  if (reason === 'run-disabled' && !state?.on) return RUN_DISABLED;
   const kind = state?.on ? situationOf(state)?.kind : undefined;
   return kind && EXPLAINED[reason] === kind ? null : NOT_SAVED;
 }

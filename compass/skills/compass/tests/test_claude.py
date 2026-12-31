@@ -5770,7 +5770,9 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
                 self.assertIsNone(row["turn_end_at"])
 
 
-class ClaudeHeadlessActivityTest(RuntimeTestCase):
+class ClaudeActivityCase(RuntimeTestCase):
+    """One session in a store of its own, as the collector and then the reducer publish it."""
+
     # Shapes from headless-wait-2.1.322-macos.jsonl; the clock never waits on a tool.
     START = 1_800_000_000.0
 
@@ -5922,6 +5924,8 @@ class ClaudeHeadlessActivityTest(RuntimeTestCase):
         app._apply_overlays([row], now=self.START + age)
         return row
 
+
+class ClaudeHeadlessActivityTest(ClaudeActivityCase):
     def test_unanswered_tools_outlive_freshness_until_the_call_cap(self) -> None:
         for name in ("Bash", "Read"):
             with self.subTest(tool=name):

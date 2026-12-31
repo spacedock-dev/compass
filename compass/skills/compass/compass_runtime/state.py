@@ -206,6 +206,11 @@ class RuntimeState:
     # helper transcript -> its log as read so far, extended by the bytes it gained. See
     # `helper_states.read_log`.
     helper_log_cache: dict[str, HelperLog] = field(default_factory=dict)
+    # helper id -> when its stop hook last reported it stopped.
+    helper_stops: dict[str, float] = field(default_factory=dict)
+    # session -> what keeps it Working past its own stop: each helper transcript with a command
+    # open, or "" for its background tasks, and when that stops counting.
+    work_leases: dict[str, dict[str, float]] = field(default_factory=dict)
     spacedock_boot_cache: dict[str, tuple[list[dict[str, Any]], int]] = field(default_factory=dict)
     spacedock_workflow_cache: dict[tuple[str, int, int, int, int, int], dict[str, Any] | None] = (
         field(default_factory=dict)

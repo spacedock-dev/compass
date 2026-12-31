@@ -714,13 +714,15 @@ def _side_channel_patch(
     null's job done by false, the failure pattern recorded in DRC-4101.
     """
     stale = bool(finished_at) and session_activity > finished_at + activity_grace_sec
-    # One condition for both, because both describe the same observed stop and
-    # neither is answerable without it.
     fresh = bool(finished_at) and not stale
+    # An end a restart gave back has no stop beside it, and the end is then the moment the
+    # reading answers for.
+    read_for = finished_at or ended_at
+    describes = bool(read_for) and session_activity <= read_for + activity_grace_sec
     patch: dict[str, Any] = {}
     if fresh:
         patch["finished_at"] = finished_at
-    if git is not None and fresh:
+    if git is not None and describes:
         patch["dirty"], patch["changed"] = git
         if git_reading is not None:
             patch["git_reading"] = dict(git_reading)
@@ -927,8 +929,9 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
     it exists to distinguish. It also skips the activity guard the stop takes —
     `_side_channel_patch` says why.
 
-    `work_in_flight_until` is the Claude collector's capped current-turn
-    background-subagent evidence. Foreground calls never supply it. While it
+    `work_in_flight_until` is the Claude collector's capped evidence of work that
+    outlives the turn: a headless session's background tasks, or a helper's open
+    call. The session's own foreground calls never supply it. While it
     stands, Idle and remembered turn stops yield, but a
     needs-input overlay keeps its normal precedence and actual activity guard.
     An observed session end disables this exception.
@@ -945,7 +948,7 @@ def reduce_overlays(  # noqa: PLR0913 - each argument is independently sourced c
         git=git,
         git_reading=git_reading,
     )
-    # A headless parent's Stop can precede its background task completing. The
+    # A Stop can precede a background task or a helper's command completing. The
     # collector supplies a bounded lease, not activity that could clear a prompt.
     # docs/design-event-driven-observation.md#event-overlays-versus-store-truth
     in_flight = bool(work_in_flight_until) and work_in_flight_until >= now and not ended_at

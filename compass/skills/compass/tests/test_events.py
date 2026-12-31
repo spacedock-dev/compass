@@ -486,6 +486,9 @@ class _StubOverlays:
     def reread_git(self, harness: str, sid: str) -> None:
         del harness, sid
 
+    def read_restored_end(self, *_: object) -> None:
+        return
+
     def git_for(self, harness: str, sid: str) -> None:
         """Never probed: this stub has no repository behind it."""
         del harness, sid
@@ -524,6 +527,18 @@ class ReduceTest(unittest.TestCase):
         self.assertEqual("working", patch["state"])
         self.assertTrue(patch["active"])
         self.assertEqual(events.ACQUISITION_EVENT, patch["acquisition"])
+
+    def test_a_helpers_open_command_hides_a_stop_until_the_session_is_seen_to_end(self) -> None:
+        for ended_at, finished_at in ((0.0, None), (NOW - 1, NOW - 5)):
+            with self.subTest(ended_at=ended_at):
+                patch = events.reduce_overlays(
+                    [],
+                    now=NOW,
+                    finished_at=NOW - 5,
+                    ended_at=ended_at,
+                    work_in_flight_until=NOW + 60,
+                )
+                self.assertEqual(finished_at, patch["finished_at"])
 
     def test_needs_input_records_when_the_wait_began(self) -> None:
         patch = events.reduce_overlays(

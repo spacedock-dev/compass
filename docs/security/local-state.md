@@ -13,8 +13,8 @@ Compass cannot verify ownership there.
 Server state under `~/.compass` (relocatable with `COMPASS_HOME`, authoritative when nonblank)
 includes: `compass-<port>.json`, recording the running instance (`pid`, `port`,
 `started`, `log`, `python`, `state_format`); `compass-<port>.json.origin`, a nonsecret record tied to that
-instance's pid, port and start time; `compass-<port>.json.lock`, the persistent OS lock used to
-serialize state publication and removal; `compass-lifecycle.lock`, the persistent OS lock shared
+instance's pid, port and start time; `compass-<port>.json.lock`, the persistent OS lock that
+serializes state publication and removal; `compass-lifecycle.lock`, the persistent OS lock shared
 by store deletion and state publication; `compass-<port>.log`, where a detached (`--daemon`) instance's
 output goes; `compass-dismissals.json`, the sessions the reader marked handled, described in
 Dismissals below; `observer/<harness>_<sid>.json`, the sidecar `GET /api/observe` records when a
@@ -25,18 +25,19 @@ them, named in invariant 2 of [Scope](../../SECURITY.md#scope) and turned off by
 `declared-parents/claims.json` and its stable `claims.lock`, the
 [launcher parent claims](integrations.md#launcher-parent-declarations-and-group-labels), removed by `--forget`
 while the lock remains;
-`compass-deliveries.json`, what became of each notification this board raised, described in
+`compass-deliveries.json`, what became of each notification this board raised, in
 Delivery records below; `compass-departures.json`, what an unasked check raised, described in
 [Unasked checks](readings.md#unasked-checks) and written only with that feature switched on; `compass-ends.json`, the
-session ends this board observed, described in Session ends below; `ci-read-off`, the marker the
-Read pull request status switch in Settings leaves when it is off, described in [Pull request CI reads](readings.md#pull-request-ci-reads), which holds one line and is removed when the switch goes back on; and
+session ends this board observed, described in Session ends below; `ci-read-off`, a one-line marker the
+Read pull request status switch in Settings leaves while it is off, described in [Pull request CI reads](readings.md#pull-request-ci-reads); `auto-steer/`, the
+[goal check records](goal-checks.md#what-is-read-and-kept), which `--forget` keeps; and
 `semantic-work-history.json`, the operator-cockpit prototype's own store, described under the
 [prototype](integrations.md#operator-cockpit-prototype) and not reached by `--forget`; and `compass-typed-presses.json`, the ids of the
-typed `/compass:compass drift` commands a press from inside a session started a reading on, owner-only
+typed `/compass:compass` commands a press from inside a session used, owner-only
 and described in the drift action's row of [What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session), which `--forget`
 keeps because it guards the spend as the spend timestamps do. One forwarder also writes a file
 per conversation, in the same directory and named in invariant 2 of [Scope](../../SECURITY.md#scope):
-`statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
+`statusline_hook.py` keeps `statusline-<harness>-<session>.json`, holding a
 state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
 paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
 A crash can leave all five files. Compass masks recognized credentials in uncaught
@@ -222,11 +223,10 @@ be taken on any of them again. So the coordinator now writes the end through to
 through a temp file and `os.replace`, and a collection reads it back onto a row the running
 coordinator never saw end.
 
-A record holds a harness key, a session id and the harness's own stamp for the end. Nothing else:
-no title, no prompt, no project path, no reason. One record per session id, the later stamp
-winning, and at most 512 of them, the same count the coordinator's own memory refuses new ends
-at, so the file can never restore more than a running board would have held. Nothing sends it
-anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
+A record holds a harness key, a session id, the harness's own stamp for the end and, once its folder
+is read, `clean` or 12 digits of a SHA-256 of the checkout's paths and file numbers. Nothing else: no
+title, prompt or readable path. One record per session id, the later stamp winning, at most 512, in at
+most 64 KiB: the oldest marks go first. Nothing sends it anywhere. A corrupt, truncated or over-cap file degrades to "no ends", and every row then reads
 exactly as it did before this store existed; one malformed entry is dropped on its own without
 discarding the rest.
 
@@ -942,7 +942,7 @@ but exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base6
 decodes with a colon. Other cues include XML password text, CDATA and attributes,
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
 Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
-`-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
+`-b` or `--cookie` pairs, even after empty pairs, lone cookie values and cookie and header dictionaries.
 Compass also reads a header behind a dash, and a value folded onto the next line
 if it looks like a key. Nested quotes can defeat this. Header names include `X-Api-Key`,
 `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY`, `anthropic-api-key`,
@@ -959,11 +959,11 @@ and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and
 also after a prompt, path or `sudo`.
 The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
-Compass also looks for cues in wide letters and through up to two layers of percent escapes,
+Compass looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
 extend the mask. Never share deeper encodings.
 
-Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
+Compass checks `Authorization` and `Proxy-Authorization` with any scheme or none.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
 or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
 (`"password":`, `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`, `Stripe_Key`).

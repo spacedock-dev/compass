@@ -11,7 +11,7 @@ Each flag belongs to the dashboard process, so changing one means restarting.
 | `--no-ask` | The ask lane, in both directions. See [the off switch](04-ask-lane.md#the-off-switch) |
 | `--no-usage` | Credential-backed quota fetching. Disk-read quota evidence remains |
 | `--no-dismiss` | Marking a session handled, and the store that remembers it |
-| `--no-events` | The event coordinator. State comes from scanning stores rather than from pushed events, and the session-end store is neither read nor written |
+| `--no-events` | The event coordinator and goal checks. State comes from scanning stores, not pushed events. The session-end store is neither read nor written |
 | `--no-spacedock` | Reading Spacedock workflow state out of a project; saved stage conditions remain readable but suspended |
 | `--no-tripwires` | Workflow stage conditions and every read or write of their saved store |
 | `--no-git` | The end-of-session git probe, project check-script reads, Work map reads from Git and the branch reads that match sessions to tracker items |
@@ -21,7 +21,7 @@ Each flag belongs to the dashboard process, so changing one means restarting.
 | `--no-history` | The local history of what the server observed. Nothing is written, and an existing store is not read back |
 | `--no-annotations` | Saved goals, expected outcome lines, readings and local group labels. Nothing is shown or saved, and the page offers no field |
 | `--no-focus` | Raising a session's terminal. No focus command runs, no terminal identity is recorded, and the page is offered no raise control. `--no-events` turns it off as well |
-| `--no-observer-model` | Every model call, including goal summaries, session summaries, reader-requested analyses and unasked checks. It overrides `--unasked-readings` for both Claude Code and Codex |
+| `--no-observer-model` | Goal checks and every model call, including goal and session summaries, progress checks and unasked checks. It overrides `--unasked-readings` for both Claude Code and Codex |
 | `--no-reach` | Off-machine reach nudges. Outbound webhook nudges are disabled for this run |
 
 [options.md](../../compass/skills/compass/reference/options.md#options) owns the full option reference.

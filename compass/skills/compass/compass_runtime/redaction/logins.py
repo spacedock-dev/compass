@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Final
 
@@ -13,7 +13,7 @@ from .patterns import _BREAK_CHARS, _SECRET_MARKER
 from .programs import _CONTROL_SUFFIX, _LOGIN_RULES, _MASK_RUNNERS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from .spans import _SecretSpan
 
@@ -487,6 +487,60 @@ def _login_forms(text: str, first: int, last: int, *, launched: bool) -> Iterato
             yield spans._secret_span(first, bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
         if word.start() > first and bare - word.start() >= 6:
             yield spans._secret_span(word.start(), bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
+
+
+_QUOTE_MARK = re.compile(r"""\\?['"]|\\.|[\r\n]""", re.DOTALL)
+# What can follow the quote that closes an option.
+_OPTION_END = re.compile(r"[\s;&|()<>`]|$")
+
+
+def _open_quote_logins(text: str, found: Iterable[_SecretSpan]) -> Iterator[str]:
+    """What each login found holds before the option around it closes. A login whose own quote was
+    left open runs on over that option's closing quote, and output repeats only the part before it.
+    """
+    widest: dict[int, int] = {}
+    for span in found:
+        first = span.body_first
+        if first and text[first - 1] in "'\"":
+            widest[first] = max(span.body_last, widest.get(first, 0))
+    if not widest:
+        return
+    # One pass finds the quote open around each login, every quote, and those that can close an
+    # option, so logins that share the rest of a line do not each read it.
+    around: dict[int, str] = {}
+    quotes: dict[str, list[int]] = {"'": [], '"': []}
+    closing: dict[tuple[str, bool], list[int]] = {}
+    mark = ""
+    for token in _QUOTE_MARK.finditer(text):
+        quote, end = token[0][-1], token.end()
+        if quote in "\r\n":
+            mark = mark if len(token[0]) > 1 else ""
+        elif quote in quotes:
+            around[end] = mark
+            quotes[quote].append(end - 1)
+            escaped = len(token[0]) > 1
+            if _OPTION_END.match(text, end):
+                closing.setdefault((quote, False), []).append(token.start())
+                if not escaped:
+                    closing.setdefault((quote, True), []).append(token.start())
+            if mark == quote and not (escaped and quote == '"'):
+                mark = ""
+            elif not mark and not escaped:
+                mark = quote
+    for first, last in widest.items():
+        own = text[first - 1]
+        outer = "'" if own == '"' else '"'
+        at = bisect_left(quotes[own], first)
+        closed = at < len(quotes[own]) and quotes[own][at] <= last
+        # When the login's own quote closes, the other kind belongs to the login unless it was
+        # open before it.
+        if closed and around.get(first) != outer:
+            continue
+        ends = closing.get((outer, closed), [])
+        at = bisect_right(ends, first)
+        if at < len(ends) and ends[at] < last:
+            for form in _login_forms(text, first, ends[at], launched=True):
+                yield text[form.body_first : form.body_last]
 
 
 def _pasted_logins(
