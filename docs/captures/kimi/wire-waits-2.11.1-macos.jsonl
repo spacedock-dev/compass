@@ -1,4 +1,4 @@
-{"record": "run", "harness": "kimi", "version": "2.11.1", "wire_protocol": "1.5", "os": "macos", "at": "2026-12-31", "home": "a test home through KIMI_CODE_HOME", "model": "a scripted OpenAI-compatible model on loopback, because the owner's plan does not include Kimi Code", "watched": "every 20 ms, from another process"}
+{"record": "run", "harness": "kimi", "version": "2.11.1", "wire_protocol": "1.5", "os": "macos", "at": "2026-12-31", "home": "a test home through KIMI_CODE_HOME", "model": "a scripted OpenAI-compatible model on loopback, so no real model was measured", "watched": "every 20 ms, from another process"}
 {"record": "json_shape", "shape": {"agentId": "str", "agentsMdFiles": {}, "agentsMdHash": "str", "modelPool": "NoneType", "skillsHash": "str", "subagentNames": ["str"], "time": "int", "type": "=changeNotifier.snapshot", "workspaceAdditionalDirs": [], "workspacePrimaryByWorkspace": {"<workspace>": "str"}}}
 {"record": "json_shape", "shape": {"agentId": "str", "event": {"block": "int", "durationMs": "int", "part": {"text": "str", "type": "=text"}, "startedAt": "int", "step": "int", "stepUuid": "str", "turnId": "str", "type": "=content.part", "uuid": "str"}, "time": "int", "type": "=context.append_loop_event"}}
 {"record": "json_shape", "shape": {"agentId": "str", "event": {"step": "int", "turnId": "str", "type": "=step.begin", "uuid": "str"}, "time": "int", "type": "=context.append_loop_event"}}
@@ -32,12 +32,12 @@
 {"record": "json_shape", "shape": {"agentId": "str", "model": "str", "time": "int", "type": "=usage.record", "usage": {"inputCacheCreation": "int", "inputOther": "int", "output": "int"}, "usageScope": "str"}}
 {"record": "state_file", "name": "sessions/<workspace>/<session>/state.json", "shape": {"agents": "object", "archived": "bool", "clientKind": "str", "createdAt": "int", "custom": "object", "cwd": "str", "id": "str", "isCustomTitle": "bool", "lastPrompt": "str", "lastTurnReason": "str", "snapshot": "object", "title": "str", "titleKind": "str", "updatedAt": "int", "version": "int", "visibility": "object"}, "last_turn_reasons_seen": ["completed"]}
 {"record": "state_file_agent_entry", "keys": ["homedir", "labels", "parentAgentId", "type"]}
-{"record": "request_on_disk_ms", "seen": 9, "min": 14, "max": 37, "includes": "up to 20 ms of polling"}
+{"record": "request_on_disk_ms", "seen": 9, "min": 14, "max": 37, "measured": "from the record's own time to another process reading it, not from the prompt appearing on screen", "includes": "up to 20 ms of polling"}
 {"record": "arm", "arm": "allow", "kind": "approval", "resolved_ms_after_action": 23, "decision": "approved", "turn_end_reason": "completed"}
 {"record": "arm", "arm": "reject", "kind": "approval", "resolved_ms_after_action": 37, "decision": "rejected", "turn_end_reason": "completed"}
 {"record": "arm", "arm": "escape", "kind": "approval", "resolved_ms_after_action": 39, "decision": "rejected", "turn_end_reason": "completed"}
 {"record": "arm", "arm": "ctrl_c", "kind": "approval", "resolved_ms_after_action": 40, "decision": "rejected", "turn_end_reason": "completed"}
-{"record": "arm", "arm": "question", "kind": "question", "resolved_ms_after_action": 3579, "decision": "answers", "turn_end_reason": "completed"}
+{"record": "arm", "arm": "question", "kind": "question", "resolved_ms_after_action": 3579, "decision": "answers", "turn_end_reason": "completed", "note": "the first key chose an answer and a second was needed to submit, so this is not the write delay"}
 {"record": "arm", "arm": "escape_while_a_command_runs", "records": ["turn.cancel", "turn.ended", "prompt.aborted"], "turn_end_reason": "cancelled"}
 {"record": "arm", "arm": "helper", "request_written_to": "agents/<agent id>/wire.jsonl, not the parent's file", "linked_by": "subagent.spawned in the parent's file (subagentId, parentAgentId, parentToolCallId) and agents in state.json"}
 {"record": "left_open", "read_by": "another process", "still_open_after_s": 142}

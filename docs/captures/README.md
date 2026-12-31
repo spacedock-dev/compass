@@ -212,13 +212,13 @@ Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured
 Qwen Code waits for its `PermissionRequest` hook before it shows the prompt, so a slow hook delays
 the person. `Notification` with `permission_prompt` fires as the prompt opens, for questions too, and
 is the one to use: Qwen did not wait for it when it was held for six seconds. It names the session but
-no call. A hook that printed nothing left the prompt in
+no call, and its message names the tool, which tells a question from a permission. A hook that printed nothing left the prompt in
 place. A refusal or an interrupt is followed by `idle_prompt`, and an approval by `PostToolUse`, but
-only when the tool has finished: nothing marks the approval itself, so a long command that was
+only when the tool has finished: none of the 13 registered hooks marks the approval itself, so a long command that was
 approved looks like an open prompt until it ends. A helper's prompt carries the parent's session and
 an `agent_id`. A killed process sends nothing.
 
-Kimi Code writes each request to `wire.jsonl` as `interaction.request` within 40 ms and closes it with
+Kimi Code writes each request to `wire.jsonl` as `interaction.request`, readable within 40 ms of the record's own time, and closes it with
 `interaction.resolved`, so its waits can be read from the file alone. A helper's request is in the
 helper's own file. A request left open by a killed process is never resolved, but a later
 `turn.prompt` follows it once the session is resumed. The terminal app raised the kinds `approval` and
