@@ -185,7 +185,9 @@ export function landingOf(
         ? `${stopRecord(source)} shows no finished turn; no session end was observed`
         : 'Idle with completion unknown: no stop and no end was observed'
       : endKind === 'unobservable'
-        ? 'No event from this harness can reach this row, so no stop or end can be observed'
+        ? source['harness'] === 'qwen'
+          ? 'No Qwen Code hook has reached Compass for this session, so no stop or end can be observed'
+          : 'No event from this harness can reach this row, so no stop or end can be observed'
         : 'No stop or end observed while the session is running';
   const claimed = ended || Boolean(stopped);
   const changed =
