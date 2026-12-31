@@ -12,7 +12,7 @@ from unittest import mock
 from compass_runtime import sessions
 from compass_runtime.collectors import antigravity, cursor, opencode
 
-from . import fixtures, test_copilot, test_gemini_antigravity
+from . import fixtures, kilo_fixture, test_copilot, test_gemini_antigravity
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -165,6 +165,17 @@ def _database(key: str, root: Path, sid: str, cwd: str, when: float) -> None:
                     (sid, role, int(when), json.dumps([{"type": "text", "text": content}])),
                 )
             db.commit()
+    elif key == "kilo":
+        with kilo_fixture.store(root / "kilo.db") as db:
+            db.execute("UPDATE session SET directory=?, title=?", (cwd, TITLE))
+            kilo_fixture.add_session(
+                db, CHILD_ID, when=when, title=CHILD, parent=sid, directory=cwd, model=MODEL
+            )
+            reply = kilo_fixture.add_reply(db, sid, when=when + 0.001)
+            tool = kilo_fixture.tool_data(
+                "bash", "completed", started=when, tool_input={"command": INPUT}
+            )
+            kilo_fixture.add_tool(db, sid, reply, tool, when=when + 0.001)
     elif key == "opencode":
         with contextlib.closing(sqlite3.connect(root / "opencode.db")) as db:
             db.execute("UPDATE session SET directory=?, title=?", (cwd, TITLE))

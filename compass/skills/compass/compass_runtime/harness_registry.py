@@ -42,15 +42,16 @@ class HarnessSpec:
     Codex's must never raise it.
 
     ``reports_rate`` says whether this harness's collector can populate
-    ``rate_per_min`` at all. Four of the eleven cannot: OpenCode, Cursor and Droid
-    read no token accounting, and Copilot's store carries only quota receipts.
+    ``rate_per_min`` at all. Five of the twelve cannot: OpenCode, Cursor, Droid
+    and Kilo Code read no token accounting, and Copilot's store carries only
+    quota receipts.
     Those rows publish null, while a reporting harness sends 0 for a session
     that generated nothing in the window. Declaring the capability here keeps
     collector defaults numeric while the application can still make the wire
     value honest and consumers can rank a real zero.
 
     ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Four of the eleven cannot observe a gate at all, and their
+    wrong costs more. Five of the twelve cannot observe a gate at all, and their
     silence is byte-identical to the silence of one that can when nothing is
     waiting: no row, no count, no band. So a quiet board cannot say whether
     nothing is waiting or nothing could have told you, and the
@@ -124,6 +125,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         droid,
         gemini,
         goose,
+        kilo,
         omp,
         opencode,
         pi,
@@ -204,7 +206,8 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
             usage=antigravity.usage if usage_fetch_enabled else None,
         ),
         # Copilot, OpenCode, Cursor and Droid leave `reports_rate` at False, and
-        # it is a reading of their stores rather than a gap in their collectors:
+        # for these four it is a reading of their stores rather than a gap in
+        # their collectors:
         # OpenCode, Cursor and Droid record no token accounting, and Copilot's
         # store carries AI-Unit quota receipts and no per-message token counts.
         HarnessSpec(
@@ -254,6 +257,9 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         ),
         HarnessSpec("goose", "Goose", goose.discover, goose.collect, reports_rate=True),
         HarnessSpec("droid", "Droid", droid.discover, droid.collect),
+        # Kilo records generation figures per step, so its output rate is not
+        # read rather than not recorded. Last, so the other tools keep their places.
+        HarnessSpec("kilo", "Kilo Code", kilo.discover, kilo.collect),
     )
 
 

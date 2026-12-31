@@ -822,6 +822,7 @@ class HarnessRegistryTest(RuntimeTestCase):
                 "cursor",
                 "goose",
                 "droid",
+                "kilo",
             ],
             [spec.key for spec in REGISTRY],
         )
@@ -1682,6 +1683,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
+        },
+        # Kilo Code keeps OpenCode's layout, so its reader is OpenCode's.
+        "compass_runtime.collectors.kilo": {
+            "compass_runtime.collectors",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.sessions",
+            "compass_runtime.state",
+            "compass_runtime.store_coverage",
         },
         "compass_runtime.collectors.omp": {
             "compass_runtime.collectors",

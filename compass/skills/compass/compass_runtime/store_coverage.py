@@ -90,8 +90,9 @@ def report_unread_store(message: str, *, next_step: str | None = None) -> None:
     """Keep readable siblings while warning both views about a whole missing store."""
     mark_unread()
     report = _harness_report.get()
-    # A retry for another database cannot resolve an incomplete OpenCode listing.
-    if report is not None and report.next_step != "check_opencode":
+    # A retry for another database cannot resolve an incomplete listing, whichever
+    # tool asked the reader to check it.
+    if report is not None and report.next_step in (None, "refresh_board"):
         report.error = message
         report.next_step = next_step
 
@@ -350,26 +351,31 @@ def any_store_dir(
     return found
 
 
-def existing_databases(config: RuntimeConfig, key: str) -> list[str]:
+def existing_databases(
+    config: RuntimeConfig, key: str, *, tighten_permissions: bool = True
+) -> list[str]:
     if not tracking():
-        return runtime_io.existing_stores(config, key)
+        return runtime_io.existing_stores(config, key, tighten_permissions=tighten_permissions)
     found = []
     for path in config.store_roots.get(key, ()):
-        if admit_root(os.path.dirname(path)):
+        if admit_root(os.path.dirname(path), tighten_permissions=tighten_permissions):
             info = _store_stat(path)
             if info is not None and stat.S_ISREG(info.st_mode):
                 found.append(path)
     return found
 
 
-def discover_sqlite_store(config: RuntimeConfig, key: str, *pattern: str) -> bool:
+def discover_sqlite_store(
+    config: RuntimeConfig, key: str, *pattern: str, tighten_permissions: bool = True
+) -> bool:
+    """``tighten_permissions`` applies to a store named by its files, not by a pattern."""
     available = runtime_io.sqlite_available()
     if not available and not tracking():
         return False
     if pattern:
         found = any_glob_stores(config, key, *pattern)
     else:
-        paths = existing_databases(config, key)
+        paths = existing_databases(config, key, tighten_permissions=tighten_permissions)
         for path in paths:
             remember_discovered(path)
         found = bool(paths)

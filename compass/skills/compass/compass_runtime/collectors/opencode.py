@@ -1,8 +1,13 @@
-"""OpenCode collection from its read-only SQLite store."""
+"""OpenCode collection from its read-only SQLite store.
+
+Kilo Code keeps OpenCode's 1.x layout, so `collectors/kilo.py` reads its store
+through `collect_databases`, naming its own `Product`.
+"""
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import harness_prompts, records, sessions, store_coverage, turns
@@ -15,6 +20,18 @@ if TYPE_CHECKING:
     from compass_runtime.state import RuntimeState
 
 _DB_GLOB = ("opencode*.db",)
+
+
+@dataclass(frozen=True)
+class Product:
+    """Which tool's store is being read, as its rows and warnings name it."""
+
+    key: str
+    name: str
+    check: str
+
+
+OPENCODE = Product("opencode", "OpenCode", "check_opencode")
 
 # The `session` selects, widest first. Each one down is a column the widest read
 # wants and an older store may not have, filled in so every caller
@@ -104,16 +121,16 @@ def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     return store_coverage.discover_sqlite_store(config, "opencode.data", *_DB_GLOB)
 
 
-def _incomplete_listing() -> None:
+def _incomplete_listing(product: Product) -> None:
     store_coverage.report_unread_store(
-        "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
-        next_step="check_opencode",
+        f"Compass can't list all {product.name} sessions. Check your sessions in {product.name}.",
+        next_step=product.check,
     )
 
 
-def _retry_read() -> None:
+def _retry_read(product: Product) -> None:
     store_coverage.report_unread_store(
-        "Compass couldn't read all OpenCode sessions. Some sessions may be missing. "
+        f"Compass couldn't read all {product.name} sessions. Some sessions may be missing. "
         "Try refreshing the board.",
         next_step="refresh_board",
     )
@@ -124,6 +141,7 @@ def _session_rows(
     state: RuntimeState,
     db: str,
     limit: int,
+    product: Product = OPENCODE,
 ) -> list[Any] | None:
     """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module
@@ -155,7 +173,7 @@ def _session_rows(
             # Matching IDs across versions do not establish that the sessions are the same.
             if _other_layout_empty(con, layout, empty_layouts):
                 return rows
-            _incomplete_listing()
+            _incomplete_listing(product)
             return None
         empty_layouts.add(layout)
     # An empty read rules out sessions only in its own layout. The other table
@@ -170,7 +188,7 @@ def _session_rows(
     # Not every layout answered, so a select failed and `last` is set.
     if last is not None:
         store_coverage.record_database_error(state, db, last)
-    _incomplete_listing()
+    _incomplete_listing(product)
     return None
 
 
@@ -384,13 +402,27 @@ def collect(
 ) -> list[Session]:
     if not runtime_io.sqlite_available():
         return []
+    databases = store_coverage.glob_stores(config, "opencode.data", *_DB_GLOB)
+    return collect_databases(config, state, databases, now, window_hours, show_all, OPENCODE)
+
+
+def collect_databases(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    databases: list[str],
+    now: float,
+    window_hours: float,
+    show_all: bool,
+    product: Product,
+) -> list[Session]:
+    """The rows in each database that has OpenCode's layout, published as ``product``'s."""
     sqlite3 = runtime_io.sqlite_module
     out: list[Session] = []
-    for db in store_coverage.glob_stores(config, "opencode.data", *_DB_GLOB):
+    for db in databases:
         try:
             con = store_coverage.open_database(db, state)
         except sqlite3.Error:
-            _retry_read()
+            _retry_read(product)
             continue
         try:
             # A writer can populate both layouts in one commit between SELECTs.
@@ -398,12 +430,12 @@ def collect(
             try:
                 con.execute("BEGIN")
                 con.text_factory = _session_text
-                rows = _session_rows(con, state, db, -1 if show_all else 200)
+                rows = _session_rows(con, state, db, -1 if show_all else 200, product)
                 con.text_factory = str
                 con.rollback()
             except sqlite3.Error as exc:
                 store_coverage.record_database_error(state, db, exc)
-                _retry_read()
+                _retry_read(product)
                 continue
             if rows is None:
                 continue
@@ -413,7 +445,7 @@ def collect(
             tops: list[tuple[Any, float]] = []
             for r in rows:
                 if isinstance(r["time_archived"], bytes):
-                    _incomplete_listing()
+                    _incomplete_listing(product)
                     continue
                 if r["time_archived"]:
                     continue  # archival bumps time_updated; don't ghost as working
@@ -424,7 +456,7 @@ def collect(
                     or (r["parent_id"] and not r["parent_id"].strip())
                     or r["time_archived"] is None
                 ):
-                    _incomplete_listing()
+                    _incomplete_listing(product)
                     continue
                 upd = records.norm_epoch(r["time_updated"])
                 if r["parent_id"]:
@@ -476,12 +508,12 @@ def collect(
                         and not r["updated_is_null"]
                     )
                     if unknown_activity:
-                        _incomplete_listing()
+                        _incomplete_listing(product)
                     activity_sources = (own_activity, *(m for _, m, _ in agents))
                     last_activity = sessions.newest_plausible(config, now, activity_sources)
                     active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
                     if not store_coverage.keep_row(
-                        "opencode",
+                        product.key,
                         r["id"],
                         now,
                         last_activity,
@@ -588,9 +620,9 @@ def collect(
 
                     directory = r["directory"] if isinstance(r["directory"], str) else ""
                     s = sessions.base_session(
-                        "opencode",
+                        product.key,
                         r["id"],
-                        sessions.project_from_cwd(config, directory) or "opencode",
+                        sessions.project_from_cwd(config, directory) or product.key,
                     )
                     sessions.apply_project_identity(config, s, directory)
                     title = r["title"]
@@ -617,13 +649,13 @@ def collect(
                     out.append(s)
                 except Exception as exc:  # noqa: BLE001 — one bad row, not the harness
                     store_coverage.record_database_error(state, db, exc)
-                    _incomplete_listing()
+                    _incomplete_listing(product)
                     continue
         except Exception as exc:  # noqa: BLE001 — one bad store, not the harness
             # Classification precedes the per-parent guard. A failure there
             # can hide every session in this store.
             store_coverage.record_database_error(state, db, exc)
-            _incomplete_listing()
+            _incomplete_listing(product)
         finally:
             con.close()
     return out

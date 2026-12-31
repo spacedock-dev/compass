@@ -77,6 +77,7 @@ from urllib.parse import unquote
 from compass_runtime import io as runtime_io
 from compass_runtime import notifications, sessions
 
+from . import kilo_fixture
 from .fixtures import STORE_CONSTANTS
 from .redaction_fixtures import BODY, MARKER
 from .support import (
@@ -546,6 +547,78 @@ class OpenCodeReaderTest(ReaderCases, RuntimeTestCase):
             db.execute("INSERT INTO session_v9 VALUES (?, ?)", (session.sid, session.title))
             db.commit()
         return root / "opencode-next.db"
+
+
+class KiloReaderTest(ReaderCases, RuntimeTestCase):
+    """Kilo Code: OpenCode's layout, in the captured tables, at two file paths."""
+
+    harness = "kilo"
+    records_helpers = True
+    # OpenCode's reader, so OpenCode's reason.
+    may_withhold_prompt = True
+
+    def stores(self, root: Path) -> dict[str, str | tuple[str, ...]]:
+        return {"KILO_DB": (str(root / "kilo.db"), str(root / "other" / "kilo.db"))}
+
+    def _insert(self, path: Path, session: Written) -> None:
+        with kilo_fixture.store(path) as db:
+            kilo_fixture.add_session(db, session.sid, when=session.when, title=session.title)
+            kilo_fixture.add_session(
+                db,
+                f"{session.sid}-helper",
+                when=session.when,
+                title=session.title,
+                parent=session.sid,
+            )
+            kilo_fixture.add_prompt(db, session.sid, session.prompt, when=session.when)
+
+    def write(self, root: Path, *sessions: Written) -> None:
+        for session in sessions:
+            self._insert(root / "kilo.db", session)
+
+    def write_empty(self, root: Path) -> None:
+        with kilo_fixture.store(root / "kilo.db"):
+            pass
+
+    def write_alone(self, root: Path, session: Written) -> Path:
+        self._insert(root / "other" / "kilo.db", session)
+        return root / "other" / "kilo.db"
+
+    def cut_last_record(self, root: Path, session: Written) -> None:
+        with kilo_fixture.store(root / "kilo.db") as db:
+            kilo_fixture.add_message(
+                db, session.sid, "msg_cut", '{"role": "us', when=session.when + 0.001
+            )
+
+    def add_wrong_type_records(self, root: Path, session: Written) -> None:
+        later = int(session.when * 1000) + 1
+        with kilo_fixture.store(root / "kilo.db") as db:
+            for number, data in enumerate(("[1, 2]", '{"role": 5}', 41, b"\xff")):
+                db.execute(
+                    "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+                    (f"msg-odd-{number}", session.sid, later + number, "soon", data),
+                )
+            db.execute(
+                "INSERT INTO part VALUES ('prt-odd', ?, ?, ?, 'soon', ?)",
+                (f"msg_u1_{session.sid}", session.sid, later, '{"type": "text", "text": 5}'),
+            )
+            db.execute(
+                "UPDATE session SET model = 9, time_updated = 'soon' WHERE parent_id = ?",
+                (session.sid,),
+            )
+
+    def add_later_prompt(self, root: Path, session: Written, prompt: str) -> None:
+        with kilo_fixture.store(root / "kilo.db") as db:
+            kilo_fixture.add_prompt(db, session.sid, prompt, when=session.when + 0.01, tag="2")
+
+    def write_newer_format(self, root: Path, session: Written) -> Path:
+        path = root / "other" / "kilo.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE session_v9 (id TEXT, name TEXT)")
+            db.execute("INSERT INTO session_v9 VALUES (?, ?)", (session.sid, session.title))
+            db.commit()
+        return path
 
 
 _EMPTY = "test_an_empty_store_means_no_rows_and_no_error"

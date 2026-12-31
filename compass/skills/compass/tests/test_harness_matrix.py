@@ -45,6 +45,7 @@ NAMES = {
     "cursor": "Cursor",
     "goose": "Goose",
     "droid": "Droid",
+    "kilo": "Kilo Code",
 }
 COLUMNS = (
     "Harness",
@@ -230,7 +231,7 @@ class HarnessMatrixTest(unittest.TestCase):
         for key, count in counts.items():
             with self.subTest(harness=key):
                 self.assertIn(f"{words[count]} events", rows[NAMES[key]]["Hooks"])
-        for key in ("pi", "omp", "copilot", "opencode", "cursor", "goose"):
+        for key in ("pi", "omp", "copilot", "opencode", "cursor", "goose", "kilo"):
             with self.subTest(harness=key):
                 self.assertNotRegex(rows[NAMES[key]]["Hooks"], r"events")
 

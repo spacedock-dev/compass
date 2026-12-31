@@ -1750,6 +1750,7 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
                 "COPILOT_HOME",
                 "PI_CODING_AGENT_DIR",
                 "PI_CODING_AGENT_SESSION_DIR",
+                "KILO_DB",
             )
             if f"`{name}`" in self.SKILL
         }
@@ -1768,6 +1769,11 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
                     platform_name="linux", environ={name: "/opt/x"}, home="/HOME"
                 )
                 self.assertEqual([expected], roots[key])
+        # KILO_DB adds a file rather than moving the store: Desktop keeps the default.
+        roots = runtime_config.resolve_store_roots(
+            platform_name="linux", environ={"KILO_DB": "/opt/x.db"}, home="/HOME"
+        )
+        self.assertEqual(["/opt/x.db", "/HOME/.local/share/kilo/kilo.db"], roots["kilo.db"])
 
     def test_the_documented_python_floor_matches_the_tooling(self) -> None:
         self.assertIn("Python 3.12+", self.SKILL)
