@@ -6644,6 +6644,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("droid.projects", "project", "work.jsonl"),
             ("gemini.tmp", "project/chats", "session-work.jsonl"),
             ("goose.db", "", "sessions.db"),
+            ("kilo.db", "", "kilo.db"),
             ("opencode.data", "", "opencode.db"),
             ("pi.sessions", "project", "work.jsonl"),
             ("omp.sessions", "project", "work.jsonl"),
@@ -6655,7 +6656,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 leaf = blocked / file
                 leaf.parent.mkdir(parents=True)
                 leaf.touch()
-                app, _ = self.store_plan_application(store, leaf if store == "goose.db" else root)
+                # These two settings name a database file rather than a folder.
+                named = leaf if store in ("goose.db", "kilo.db") else root
+                app, _ = self.store_plan_application(store, named)
                 blocked.chmod(0)
                 self.addCleanup(blocked.chmod, 0o700)
                 app.collect_json(show_all=False)
@@ -6910,6 +6913,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ("gemini", "gemini.tmp", "project/chats/session-work.jsonl", "project/chats", False),
             ("goose", "goose.db", "sessions.db", "sessions.db", False),
             ("goose", "goose.db", "sessions.db", "sessions.db", True),
+            ("kilo", "kilo.db", "kilo.db", "kilo.db", False),
+            ("kilo", "kilo.db", "kilo.db", "kilo.db", True),
             ("opencode", "opencode.data", "opencode.db", "opencode.db", False),
             ("pi", "pi.sessions", "work.jsonl", "work.jsonl", False),
             ("omp", "omp.sessions", "project/work.jsonl", "project/work.jsonl", False),
@@ -6921,7 +6926,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 leaf.write_text(
                     json.dumps({"type": "session", "id": "work", "cwd": str(self.repo)}) + "\n"
                 )
-                app, _ = self.store_plan_application(store, leaf if harness == "goose" else root)
+                named = leaf if harness in ("goose", "kilo") else root
+                app, _ = self.store_plan_application(store, named)
                 spec = next(spec for spec in app.harnesses if spec.key == harness)
                 missing = root / disappeared
 
@@ -7612,6 +7618,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 {"sessionId": "work", "kind": "main", "directories": [str(self.repo)]},
             ),
             ("goose", "goose.db", "sessions.db", None),
+            ("kilo", "kilo.db", "kilo.db", None),
             ("opencode", "opencode.data", "opencode.db", None),
             (
                 "pi",
@@ -7623,7 +7630,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
             with self.subTest(harness=harness):
                 root = self.root / harness
                 leaf = root / relative
-                app, now = self.store_plan_application(store, leaf if harness == "goose" else root)
+                named = leaf if harness in ("goose", "kilo") else root
+                app, now = self.store_plan_application(store, named)
                 old = now - 25 * 3600
                 if not relative:
                     leaf = self.seed_age_store(harness, root, "work", self.repo)
