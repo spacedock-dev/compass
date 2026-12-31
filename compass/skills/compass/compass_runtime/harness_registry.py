@@ -266,7 +266,10 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
             kilo.collect,
             # Cursor's route: the collector reads the open request off the store.
             reports_needs_input=True,
-            reports_needs_input_when="for Kilo's own tools, not custom or MCP tools",
+            reports_needs_input_when=(
+                "for questions, and permission requests from its shell, file, file search, "
+                "web fetch, to-do, skill, helper, session recall and memory tools"
+            ),
         ),
     )
 

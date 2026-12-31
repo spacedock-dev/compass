@@ -75,6 +75,15 @@ const OTHERS = [
   },
 ];
 
+const KILO = {
+  key: 'kilo',
+  label: 'Kilo Code',
+  discovered: true,
+  reports_needs_input: true,
+  reports_needs_input_when: 'for some of its tools',
+  error: null,
+};
+
 /* A stored reading of K that finds nothing departing, made against the words K holds now. */
 const READING_K = {
   revision_read: 1,
@@ -144,6 +153,8 @@ export interface FixtureOptions {
   /** The Pi and OpenCode rows carry the server's "block state" gap, as before their adapter sends an event. */
   readonly blockGaps?: boolean;
   readonly partialOpenCode?: boolean;
+  /** A thirteenth row from Kilo Code, whose limit is which tool asked and not a setup. */
+  readonly kilo?: boolean;
 }
 
 export function sessionRows(options: FixtureOptions = {}): Record<string, unknown>[] {
@@ -322,6 +333,17 @@ export function sessionRows(options: FixtureOptions = {}): Record<string, unknow
       last_activity: local(-1, 13, 30),
     },
   ];
+  if (options.kilo)
+    rows.push({
+      harness: 'kilo',
+      sid: '9d0e1f2a3b4c',
+      title: 'Queue retries',
+      project: 'recce/compass',
+      project_key: 'k-rc',
+      project_identity_source: 'working directory path',
+      state: 'idle',
+      last_activity: local(0, 6),
+    });
   if (options.showAll)
     rows.push(
       {
@@ -386,7 +408,7 @@ export function sessionsSearchPayload(options: FixtureOptions = {}): Record<stri
       },
     ],
     cleared: options.cleared ?? 0,
-    harnesses: [...HARNESSES, ...OTHERS].map((row) =>
+    harnesses: [...HARNESSES, ...OTHERS, ...(options.kilo ? [KILO] : [])].map((row) =>
       options.partialOpenCode && row.key === 'opencode' ? { ...row, error: 'denied' } : row,
     ),
     sessions: sessionRows(options),

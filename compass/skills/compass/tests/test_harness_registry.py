@@ -638,7 +638,10 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         self.assertEqual(
             {
                 "codex": "where approvals are enabled",
-                "kilo": "for Kilo's own tools, not custom or MCP tools",
+                "kilo": (
+                    "for questions, and permission requests from its shell, file, file search, "
+                    "web fetch, to-do, skill, helper, session recall and memory tools"
+                ),
                 "pi": "extension UI prompts in persisted sessions; installed adapter on Pi 0.85.1 required; excludes startup trust; restart loses standing waits",
                 "omp": "tool approvals and questions in saved main sessions with the OMP extension "
                 "and events enabled; restart loses standing waits",

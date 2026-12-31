@@ -837,7 +837,8 @@ export function hiddenWaiting(
    when the payload says so; a row of a harness that does report one, but whose wait state could not be read
    (the server's "block state" gap, which a Pi or OpenCode row carries until its adapter sends an event), is
    counted on a line of its own, as its BLOCKED cell says. Then the harnesses on the board whose reporting
-   holds only in some setups. A reported end rules out an inferred wait. Exact requests are counted separately. */
+   holds only in some setups. Kilo Code's limit is which tool asked, which no setup changes, so it has a line
+   of its own. A reported end rules out an inferred wait. Exact requests are counted separately. */
 export function waitCoverage(
   indexed: readonly IndexedRow[],
   harnesses: readonly HarnessMeta[],
@@ -854,10 +855,14 @@ export function waitCoverage(
     [...new Set(rows.map((one) => one.row.harnessLabel))].sort(collator.compare);
   const names = namesOf(mute);
   const onBoard = new Set(indexed.map((one) => one.row.session.harness));
-  const qualified = harnesses
-    .filter((one) => onBoard.has(one.key) && one.reportsWait && one.waitWhen)
+  const limited = harnesses.filter(
+    (one) => onBoard.has(one.key) && one.reportsWait && one.waitWhen,
+  );
+  const qualified = limited
+    .filter((one) => one.key !== 'kilo')
     .map((one) => one.label)
     .sort(collator.compare);
+  const byTool = limited.find((one) => one.key === 'kilo');
   const lines: string[] = [];
   if (names.length)
     lines.push(
@@ -876,6 +881,10 @@ export function waitCoverage(
   if (qualified.length)
     lines.push(
       `${joinNames(qualified)} ${qualified.length === 1 ? 'reports' : 'report'} a wait only in some setups. See coverage on ${SHOWN.attention}.`,
+    );
+  if (byTool)
+    lines.push(
+      `${byTool.label} reports a wait only for some of its tools. See coverage on ${SHOWN.attention}.`,
     );
   return lines;
 }

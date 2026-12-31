@@ -558,6 +558,16 @@ describe('the guards and sentences', () => {
     ]);
   });
 
+  it('say Kilo Code’s limit is which tool asked, and never call it a setup', () => {
+    const payload = sessionsSearchPayload({ kilo: true }) as Row;
+    const { indexed } = run({}, { kilo: true });
+    expect(waitCoverage(indexed, harnessMeta(payload))).toEqual([
+      'Gemini and Goose do not report when a session is waiting, so 2 of their sessions could be waiting without showing here.',
+      'Codex, OpenCode and Pi report a wait only in some setups. See coverage on Needs you.',
+      'Kilo Code reports a wait only for some of its tools. See coverage on Needs you.',
+    ]);
+  });
+
   it('never name a harness that reports a wait as one that does not, when a row’s wait state was not read', () => {
     const { indexed } = run({}, { blockGaps: true });
     expect(waitCoverage(indexed, harnessMeta(sessionsSearchPayload() as Row))).toEqual([

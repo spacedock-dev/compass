@@ -1358,6 +1358,26 @@ export const PartialOpenCode: Story = {
   },
 };
 
+export const KiloLimitIsNotCalledASetup: Story = {
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement);
+    await poll({ kilo: true });
+    const state = within(await openFilter(canvasElement, 'state'));
+    await waitFor(() =>
+      expect(
+        state.getByText(
+          'Kilo Code reports a wait only for some of its tools. See coverage on Needs you.',
+        ),
+      ).toBeVisible(),
+    );
+    await expect(
+      state.getByText(
+        'Codex, OpenCode and Pi report a wait only in some setups. See coverage on Needs you.',
+      ),
+    ).toBeVisible();
+  },
+};
+
 /* 8 */
 export const StateAndDrift: Story = {
   play: async ({ canvasElement }) => {
