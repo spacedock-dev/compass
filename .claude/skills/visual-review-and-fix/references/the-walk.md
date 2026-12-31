@@ -104,7 +104,7 @@ offers it, including when that action is the only one available.
   announcement keeps the reason as broad as the response supports.
 
 **The limit:** only some harnesses can report a wait: Claude Code, Codex, Copilot,
-Cursor, OpenCode, Pi and OMP.
+Cursor, OpenCode, Pi, OMP and Kilo Code.
 
 ## P4. Will I hit the wall before the work finishes?
 

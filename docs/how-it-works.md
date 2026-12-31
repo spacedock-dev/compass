@@ -2,7 +2,7 @@
 
 Compass shows every coding-agent session on your machine in one browser tab. For each session it
 tells you what the agent is doing, whether it is waiting on you, and whether its work still matches
-the goal you gave it. It works with eleven harnesses (agent tools such as Claude Code,
+the goal you gave it. It works with twelve harnesses (agent tools such as Claude Code,
 Codex and Gemini CLI) by reading the session records they already write.
 
 To try it, install the plugin (see the [README](../README.md#1-how-to-set-up)), then ask your agent to

@@ -207,6 +207,59 @@ Compass never answers them. Use `COMPASS_PORT` for a local port other than 4553 
 transport failure and restart can lose observations. Child permissions and question events remain
 unclaimed; no current event means block state is unknown. Measured on official OpenCode 1.18.30.
 
+### Kilo Code
+
+Kilo Code needs nothing installed, and Compass adds nothing to it. While a permission request or a
+question is open, Kilo's store keeps the tool call marked as running with nothing recorded about the
+run. Compass shows that as Waiting on you once it has stood for two seconds. The wait is there because
+calls allowed without asking pass through the same shape, for at most 25 ms in the measurements. It
+counts only on a reply a model wrote, so a quiet command you run yourself with `!` is not a wait. The
+row clears on the next refresh after the request is answered, refused, dismissed or interrupted. It
+says permission request or question and how long it has stood, never the command or the question.
+A helper's request shows on its parent's row.
+
+Reported: requests from Kilo's `apply_patch`, `bash`, `edit`, `glob`, `grep`, `kilo_local_recall`,
+`kilo_memory_recall`, `kilo_memory_save`, `question`, `read`, `skill`, `task`, `todowrite`,
+`webfetch` and `write` tools. The names `apply_patch`, `kilo_local_recall`, `kilo_memory_recall`,
+`kilo_memory_save`, `skill` and `webfetch` come from Kilo's source and were not observed. A shell
+command that asks a second time is reported while approval is recorded and no output is. A second
+`edit` in one reply is timed from when the one before it ended, because Kilo holds it until then.
+Compass does not read which file an edit names, so with two different files that time can read short.
+
+Not reported:
+
+- The "Ready to implement?" question after a plan.
+- The "Continue after repeated failures" prompt, which a third identical call raises.
+- The shell commands a skill runs, which Kilo asks about after the request to use the skill.
+- `websearch`, `background_process` (it runs shell commands, so one can wait unseen) and any other
+  tool not listed above that asks, such as the browser, notebook and Agent Manager tools in VS Code.
+- Custom tools and MCP tools. Their record looks the same for as long as they run, so a slow run
+  would read as a wait.
+- A file tool's second request, which leaves the same record as an approved one.
+- A helper you start by naming an agent. No model reply holds its `task` call, and only a managed
+  policy can make that call ask.
+
+Three things can show a wait when nobody was asked. A plugin with a slow `tool.execute.before` hook
+can hold a call in that shape past two seconds. So can a second `edit` of a file while a slow
+formatter runs after the first. A session made by `kilo import` keeps the times it was exported with,
+so an export taken at an open prompt still shows one.
+
+A session killed at its prompt keeps the record. The row clears once that session has a later reply
+from the agent; a later message from you alone does not clear it. A fork copies the open call and
+shows no wait for it. A foreground helper's request also clears once its parent has a later reply,
+and so does one from a background helper under it. A background helper's own request does not, since
+its parent carries on. A helper's request that no `task` call in its parent names stays. Any request
+leaves the board when its session drops out of the activity window, answered or not. Inside the
+window there is no time limit.
+
+Measured on Kilo Code 7.11.3 on macOS. One walk of its command line beside a running board saw each
+of these once: approve, refuse, dismiss, Ctrl+C in the parent while a helper was asking, a second
+shell request and its age, a helper's request, a helper moved to the background with its request
+still open, a session killed and resumed, and `edit` asking
+([the store records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/kilo/walk-7.11.3-macos.jsonl)).
+One shell request was approved in the desktop app and one in the VS Code extension: each showed and then
+cleared. Questions and other requests there are untested.
+
 ### Antigravity
 
 Antigravity has two paths, and they do different jobs.

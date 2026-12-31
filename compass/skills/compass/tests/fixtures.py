@@ -8,6 +8,8 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from . import kilo_fixture
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -50,6 +52,7 @@ STORE_CONSTANTS = (
     "CURSOR_CHATS",
     "GOOSE_DB",
     "FACTORY_PROJECTS",
+    "KILO_DB",
 )
 
 
@@ -373,6 +376,16 @@ def build_droid(root: Path, when: float, sid: str, title: str) -> dict[str, str]
     return {"FACTORY_PROJECTS": str(root)}
 
 
+def build_kilo(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
+    path = root / "kilo.db"
+    with kilo_fixture.store(path) as db:
+        # The OpenCode model name, so one patch plants text in either store.
+        kilo_fixture.add_session(db, sid, when=when, title=title, model=OPENCODE_MODEL)
+        kilo_fixture.add_prompt(db, sid, title, when=when)
+    os.utime(path, (when, when))
+    return {"KILO_DB": str(path)}
+
+
 # (harness key reported in /api/data, fixture builder)
 HARNESSES: tuple[tuple[str, Any], ...] = (
     ("claude", build_claude),
@@ -386,4 +399,5 @@ HARNESSES: tuple[tuple[str, Any], ...] = (
     ("cursor", build_cursor),
     ("goose", build_goose),
     ("droid", build_droid),
+    ("kilo", build_kilo),
 )

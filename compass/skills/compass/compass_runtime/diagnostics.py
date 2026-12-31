@@ -39,6 +39,7 @@ _REPORT_KEY_ORDER = (
     "antigravity.root",
     "copilot.root",
     "opencode.data",
+    "kilo.db",
     "cursor.chats",
     "goose.db",
     "droid.projects",

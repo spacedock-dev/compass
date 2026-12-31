@@ -95,6 +95,7 @@ STORE_ENV_VARS = (
     "COPILOT_HOME",
     "PI_CODING_AGENT_DIR",
     "PI_CODING_AGENT_SESSION_DIR",
+    "KILO_DB",
 )
 COMPASS_HOME_ENV = "COMPASS_HOME"
 
@@ -830,6 +831,12 @@ def resolve_store_roots(
     def app_data(root: str | None, *parts: str) -> str | None:
         return join(root, *parts) if root else None
 
+    # Kilo reads a relative KILO_DB from its own data folder, and `:memory:` names
+    # no file. The default file is read as well: Desktop and VS Code had it open.
+    kilo_data = join(xdg_data, "kilo")
+    kilo_db = env_dir("KILO_DB")
+    kilo_db = None if kilo_db in (None, ":memory:") else join(kilo_data, kilo_db)
+
     return {
         "claude.projects": ordered(join(claude_home, "projects")),
         "claude.tasks": ordered(join(claude_home, "tasks")),
@@ -849,6 +856,12 @@ def resolve_store_roots(
             app_data(local_app_data, "opencode", "data"),
             app_data(local_app_data, "opencode"),
             under_home(".local", "share", "opencode") if windows else None,
+        ),
+        # Files rather than folders, like `goose.db`: KILO_DB can name any file.
+        "kilo.db": ordered(
+            kilo_db,
+            join(kilo_data, "kilo.db"),
+            under_home(".local", "share", "kilo", "kilo.db") if windows else None,
         ),
         "cursor.chats": ordered(under_home(".cursor", "chats")),
         "goose.db": ordered(

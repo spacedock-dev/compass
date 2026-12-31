@@ -517,7 +517,7 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         # without teaching its collector to emit `needs_input` would publish a
         # promise the board cannot keep, which is strictly worse than the gap.
         self.assertEqual(
-            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp"},
+            {"claude", "codex", "copilot", "cursor", "opencode", "pi", "omp", "kilo"},
             {spec.key for spec in REGISTRY if spec.reports_needs_input},
         )
 
@@ -638,6 +638,10 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         self.assertEqual(
             {
                 "codex": "where approvals are enabled",
+                "kilo": (
+                    "for questions, and permission requests from its shell, file, file search, "
+                    "web fetch, to-do, skill, helper, session recall and memory tools"
+                ),
                 "pi": "extension UI prompts in persisted sessions; installed adapter on Pi 0.85.1 required; excludes startup trust; restart loses standing waits",
                 "omp": "tool approvals and questions in saved main sessions with the OMP extension "
                 "and events enabled; restart loses standing waits",

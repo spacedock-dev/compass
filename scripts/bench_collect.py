@@ -260,6 +260,7 @@ ALL_STORE_KEYS = (
     "cursor.chats",
     "goose.db",
     "droid.projects",
+    "kilo.db",
 )
 
 
@@ -315,10 +316,10 @@ def build_simulated_store(
     """
     empty = root / "empty"
     empty.mkdir(parents=True, exist_ok=True)
-    # goose.db names a file, not a directory, so its empty stand-in has to be a
-    # path that does not exist rather than the empty directory the others get.
+    # goose.db and kilo.db name a file, not a directory, so their empty stand-in has to
+    # be a path that does not exist rather than the empty directory the others get.
     overrides = {key: str(empty) for key in ALL_STORE_KEYS}
-    overrides["goose.db"] = str(empty / "absent.db")
+    overrides["goose.db"] = overrides["kilo.db"] = str(empty / "absent.db")
     for harness, count in counts.items():
         write, keys = GENERATORS[harness]
         for key, leaf in keys.items():

@@ -225,7 +225,7 @@ REVIEWED: Final = {
     "collectors/droid.py:collect": ("redact_clip*2", FIELDS),
     "collectors/goose.py:_collect_db": ("redact_clip*2", FIELDS),
     "collectors/opencode.py:_v2_history": ("safe_text*2", FIELDS),
-    "collectors/opencode.py:collect": ("redact_clip*2 safe_text", FIELDS),
+    "collectors/opencode.py:collect_databases": ("redact_clip*2 safe_text", FIELDS),
     "copied_corrections.py:_key": ("safe_text*2", FIELDS),
     "copied_corrections.py:_scan": (
         "_base_title bounded_title instruction_line",

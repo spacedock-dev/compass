@@ -80,6 +80,7 @@ const limitedBoard = {
     ['opencode', 'OpenCode', 'check_opencode'],
     ['claude', 'Claude Code', 'refresh_board'],
     ['droid', 'Droid', 'future'],
+    ['kilo', 'Kilo Code', 'check_kilo'],
   ].map(([key, label, next_step]) => ({
     key,
     label,
@@ -310,6 +311,7 @@ export const ReaderCanFollowEachSourceNotice: Story = {
       ['OpenCode', 'Check your sessions in OpenCode.'],
       ['Claude Code', 'Try refreshing the board.'],
       ['Droid', 'Check that the session source is readable.'],
+      ['Kilo Code', 'Check your sessions in Kilo Code.'],
     ] as const) {
       await expect(within(notices).getByText(new RegExp('^' + label + ':'))).toHaveTextContent(
         step,
@@ -1353,6 +1355,26 @@ export const PartialOpenCode: Story = {
       "OpenCode: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.",
     );
     await expect(notice).not.toHaveTextContent('denied');
+  },
+};
+
+export const KiloLimitIsNotCalledASetup: Story = {
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement);
+    await poll({ kilo: true });
+    const state = within(await openFilter(canvasElement, 'state'));
+    await waitFor(() =>
+      expect(
+        state.getByText(
+          'Kilo Code reports a wait only for some of its tools. See coverage on Needs you.',
+        ),
+      ).toBeVisible(),
+    );
+    await expect(
+      state.getByText(
+        'Codex, OpenCode and Pi report a wait only in some setups. See coverage on Needs you.',
+      ),
+    ).toBeVisible();
   },
 };
 

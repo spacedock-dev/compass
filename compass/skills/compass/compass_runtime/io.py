@@ -464,11 +464,14 @@ def any_store_dir(config: RuntimeConfig, key: str, *parts: str) -> bool:
     )
 
 
-def existing_stores(config: RuntimeConfig, key: str) -> list[str]:
+def existing_stores(
+    config: RuntimeConfig, key: str, *, tighten_permissions: bool = True
+) -> list[str]:
     return [
         path
         for path in config.store_roots.get(key, ())
-        if admit_harness_root(os.path.dirname(path)) and os.path.isfile(path)
+        if admit_harness_root(os.path.dirname(path), tighten_permissions=tighten_permissions)
+        and os.path.isfile(path)
     ]
 
 

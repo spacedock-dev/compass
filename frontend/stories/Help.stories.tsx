@@ -99,7 +99,7 @@ export const SupportedAgents: Story = {
     await waitFor(() =>
       expect(
         canvas.getByText(
-          'Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Factory Droid, Gemini CLI, Goose, OpenCode, Pi, OMP.',
+          'Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Factory Droid, Gemini CLI, Goose, Kilo Code, OpenCode, Pi, OMP.',
           { exact: true },
         ),
       ).toBeVisible(),

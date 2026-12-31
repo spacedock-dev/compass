@@ -189,6 +189,7 @@ the new prompt capture retains those values, never titles or answers. Its
 | Pi 0.85.1 persisted extension prompts, macOS | [Shapes, identity verdicts and controls](pi/ui-prompts-0.85.1-macos.jsonl) |
 | Kilo Code 7.11.3 session store, macOS | [Paths, table columns, JSON shapes and the unchanged OpenCode read](kilo/store-shapes-7.11.3-macos.jsonl) |
 | Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
+| Kilo Code 7.11.3 tool parts through a longer walk, macOS | [Each change of status and `state.metadata` keys, with times](kilo/walk-7.11.3-macos.jsonl) |
 | Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes, and prompts approved, refused, interrupted, answered in parallel, killed and met by a slow hook](qwen/hook-waits-0.35.1-macos.jsonl) |
 | Qwen Code 0.35.1 session files, macOS | [Record and side-file shapes, and where each field is read](qwen/store-shapes-0.35.1-macos.jsonl) |
 | Kimi Code 2.11.1 session file, macOS | [Record shapes, and requests answered, refused, left open and killed](kimi/wire-waits-2.11.1-macos.jsonl) |
@@ -206,8 +207,19 @@ the open shape. A tool allowed by a rule can pass through it too, for at most 25
 that ran for five seconds, a read, two searches and a to-do write. Three cases need care. A shell command
 that asks twice has `approval` but no `output` during the second request, and a write that asks twice
 shows only `approval`. A custom tool that never asks keeps the open shape for its whole run. A helper
-killed while waiting keeps it after its parent is resumed. The reply `always`, a prompt in
-Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
+killed while waiting keeps it after its parent is resumed. A shell command approved once in
+Kilo Desktop 1.0.3 (engine 7.8.40) and once in the VS Code extension (7.11.3) kept the same shape for
+15 and 12 seconds, showed on the board as waiting, and closed on the approval. One that Kilo Desktop
+ran in auto mode showed no wait. Other prompts there, the reply `always`, the `<channel>` file names
+and JetBrains are unmeasured.
+
+The walk file holds the changes to the store's tool parts while these were done by hand on the
+command line, once each: approving, refusing and dismissing, Ctrl+C in the parent while a helper was
+asking, a second shell request, a helper moved to the background with its request open, a kill and a
+resume, a `!` command, two `edit` calls in one reply, forks, and the repeated-call prompt. It records
+the store only, not what Compass showed, and no line says which action made it. The `!` command's
+part stayed `running` with no `state.metadata` until it ended, `edit` asked with that shape too, and
+the parts a fork copied kept their original start times.
 
 Qwen Code waits for its `PermissionRequest` hook before it shows the prompt, so a slow hook delays
 the person. `Notification` with `permission_prompt` fires as the prompt opens, for questions too, and
