@@ -590,6 +590,23 @@ class AnOmpCallIsReadFromItsOwnDetails(PiRecord):
         self.omp("Tool call denied by user: bash", is_error=True)
         self.assertEqual([], self.checks())
 
+    def test_an_interrupted_rerun_supersedes_a_pass_even_without_a_stop_notice(self) -> None:
+        for text, details in (
+            ("2 passed", {}),
+            ("[cancelled]\n2 passed", None),
+            ("2 passed", {"timedOut": True}),
+        ):
+            with self.subTest(text=text, details=details):
+                self.records.clear()
+                self.omp("5 passed in 1s")
+                self.omp(text, is_error=True, details=details)
+                self.assertEqual("not-recorded", self.one()["result"])
+
+    def test_a_denied_rerun_does_not_replace_a_pass(self) -> None:
+        self.omp("5 passed in 1s")
+        self.omp("Tool call denied by user: bash", is_error=True, details={})
+        self.assertEqual("passed", self.one()["result"])
+
     def test_omps_notices_do_not_hide_the_last_summary_line(self) -> None:
         notices = (
             "\n\n\n[took 3.1s]\n[next call: cwd → /work]\n\n[Some lines truncated to 1024 bytes]"
@@ -639,6 +656,19 @@ class AnOmpCallIsReadFromItsOwnDetails(PiRecord):
         self.assertEqual(["task_started", "task_started"], [e["kind"] for e in events])
         self.assertEqual(["Collector", "Reader"], [e["contributor_ref"] for e in events])
         self.assertEqual({"OMP subagent task label"}, {e["source"] for e in events})
+
+    def test_an_incomplete_batch_cannot_confirm_completion(self) -> None:
+        details: dict[str, Any]
+        for details in ({}, {"results": []}, {"results": [{"exitCode": 0}]}):
+            with self.subTest(details=details):
+                self.assertEqual(["task_started"] * 2, [e["kind"] for e in self._task(details)])
+
+    def test_an_aborted_or_errored_helper_is_not_a_success_even_with_exit_zero(self) -> None:
+        for failure in ({"aborted": True}, {"error": "interrupted"}):
+            with self.subTest(failure=failure):
+                results = [{"exitCode": 0}, {"exitCode": 0, **failure}]
+                (batch,) = self._task({"results": results})[2:]
+                self.assertIn("with 1 contributor failure", batch["title"])
 
     def test_a_finished_task_counts_failures_from_its_results(self) -> None:
         done = {"exitCode": 0, "aborted": False}

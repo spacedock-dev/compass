@@ -113,7 +113,8 @@ def collect(
         if not show_all and not sessions.is_fresh(config, now, newest, window):
             store_coverage.note_age_omission("omp", sid, now, newest)
             continue
-        info, activity = _scan(config, state, root, now)
+        info, own_activity = _scan(config, state, root, now)
+        activity = own_activity
         status, detail = (
             pi.activity_state(config, info, now, activity)
             if info.get("activity")
@@ -161,9 +162,9 @@ def collect(
             active=active,
             started_at=meta["started_at"],
             last_activity=activity,
-            # A new reader instruction supersedes a lost resolution. A parallel
-            # tool result or a helper write can arrive while a prompt is open.
-            own_activity=sessions.newest_plausible(config, now, (info.get("last_prompt_ts", 0),)),
+            own_activity=own_activity,
+            prompt_at=sessions.newest_plausible(config, now, (info.get("last_prompt_ts", 0),))
+            or None,
             rate_per_min=sessions.rate_from(info or None, now, config),
             turn=turn,
         )

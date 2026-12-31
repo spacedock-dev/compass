@@ -145,6 +145,11 @@ the session page. Each reading goes to the invoking
 session's model provider, as
 [SECURITY.md](../SECURITY.md#what-can-reach-into-a-session) sets out.
 
+A [goal check](security/goal-checks.md), off until you turn it on for one Claude Code session, asks
+that session's agent to go through the goal you saved, finish what it can and say what is still open.
+Compass sends a fixed note quoting the words you approved, says nothing about how the work is going,
+and shows the answers as the agent's own claims.
+
 Goal history brings every board session and retained annotation/discard record into one list,
 with typed goals/output, cached deterministic goals and published workflow titles labeled
 separately. Sessions with no goal or project still appear. An unavailable annotation store does

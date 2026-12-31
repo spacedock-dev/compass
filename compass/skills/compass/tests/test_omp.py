@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import events
+from compass_runtime import observation, paseo
 from compass_runtime.collectors import omp
 
 from .fixtures import _iso, _jsonl
-from .support import make_runtime
+from .support import build_app, make_runtime
 
 NOW = 1_800_000_000.0
 
@@ -192,15 +192,21 @@ class OmpSessionTest(unittest.TestCase):
         self.assertTrue(all(r["state"] == "idle" for r in self.collect(NOW + 901)))
 
     def test_only_a_new_reader_prompt_retires_a_missed_dismissal(self) -> None:
-        wait = events.Overlay("omp", "main", 1, events.OVERLAY_NEEDS_INPUT, NOW - 60)
+        sid = "abcdef12-3456-7890-abcd-ef1234567890"
+        app = build_app()
+        app.overlays = coordinator = observation.Observation(app, clock=lambda: NOW - 60)
+        self.assertEqual(
+            "accepted",
+            coordinator.submit("omp", {"v": 1, "event": "input_requested", "session_id": sid}),
+        )
 
         def waiting() -> bool:
             (row,) = self.collect()
-            patch = events.reduce_overlays([wait], now=NOW, own_activity=row["own_activity"])
-            return patch.get("state") == "needs_input"
+            app._apply_overlays([row], now=NOW)
+            return row.get("state") == "needs_input"
 
         records = [
-            header("main"),
+            header(sid),
             message("a", None, "user", NOW - 90, content="Review this"),
             message("b", "a", "toolResult", NOW - 20, content="A parallel call returned"),
         ]
@@ -209,6 +215,20 @@ class OmpSessionTest(unittest.TestCase):
         records.append(message("c", "b", "user", NOW, content="Resume"))
         _jsonl(self.path, records, NOW)
         self.assertFalse(waiting())
+
+    def test_paseo_counts_the_last_parent_write_not_just_the_prompt(self) -> None:
+        _jsonl(
+            self.path,
+            [
+                header("main", timestamp=_iso(NOW - 1900)),
+                message("a", None, "user", NOW - 1895, content="Review"),
+                message("b", "a", "assistant", NOW - 100, stopReason="stop"),
+            ],
+            NOW,
+        )
+        (row,) = self.collect()
+        times = paseo._session_times(row, {"generated": NOW}, row["state"])
+        self.assertEqual(1800, times["start_to_last_activity_seconds"])
 
     def test_an_agent_submitted_plan_does_not_replace_the_readers_request(self) -> None:
         _jsonl(

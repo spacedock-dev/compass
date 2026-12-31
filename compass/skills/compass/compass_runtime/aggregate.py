@@ -997,11 +997,11 @@ class Application:
                 patch = runtime_events.reduce_overlays(
                     overlays,
                     now=now,
-                    # The row's own reading of when the session last wrote,
-                    # which is the only evidence that outlives a wait no hook
-                    # ever closes. Collectors that do not report it send 0,
-                    # and the wait then stands.
-                    own_activity=float(session.get("own_activity") or 0.0),
+                    # OMP can finish a parallel tool while a prompt is open.
+                    # Only a later reader prompt can retire a missed dismissal.
+                    own_activity=float(
+                        session.get("prompt_at" if harness == "omp" else "own_activity") or 0.0
+                    ),
                     # The whole-tree reading, subagents included, which is
                     # what retires a stop no `turn_started` ever follows. A
                     # parked parent with a running child is working, so idle

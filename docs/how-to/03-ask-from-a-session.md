@@ -24,6 +24,7 @@ opening the dashboard:
 | Claude Code | `/compass:compass summaries off` | Turn summaries off for every session; refused while model calls are paused |
 | Claude Code | `/compass:compass monitor on` | Hold this session's Live monitor without a browser tab; can spend on checks and save a drafted goal |
 | Claude Code | `/compass:compass monitor off` | Stop this terminal holder; browser holders keep running |
+| Claude Code | `/compass:compass auto-steer on` | Turn on [goal checks](../security/goal-checks.md) for this session. In place of `on`, use `ask`, `finish`, `keep`, `now`, `cancel` or `off` |
 | Claude Code | `/compass:compass pause` | Pause the running dashboard's model calls; Resume AI use stays on the board |
 | Codex | `$compass sessions`, `$compass sessions waiting` | The same. Not measured on Codex |
 | Codex | `$compass drift`, `$compass drift again` | This session's drift reading as its session page shows it: line states and departures, with no level, plus a note when a correction is ready to copy |
@@ -48,7 +49,7 @@ After Copy message on Codex, messages you send before the next progress check co
 stay in Activity log and cannot be adopted as a goal or outcome line. This is a [presentation guard](../../SECURITY.md#correction-access-and-local-process-trust),
 with the local-process limits stated there. Nothing about later messages is settled; the answer says how many it left for the
 session page. With no dashboard running, `drift` starts one and its answer says so. Typed inside
-another tool's session, such as Codex started from Claude Code, where both tools' session ids are set, it refuses and reads nothing. On Claude Code 2.1.318 on macOS, headless (`claude -p`) with `--setting-sources local` and the plugin loaded by `--plugin-dir`, both `drift` and `drift again` ran with no permission prompt (`permission_denials` empty); both runs refused before any press, because the fresh session was not yet on the board.
+another tool's session, such as Codex started from Claude Code, where both tools' session ids are set, it refuses and reads nothing. Neither `drift` action raised a permission prompt on Claude Code 2.1.318 on macOS.
 
 A goal stays with the session it was saved on, including across `/clear`: the conversation after it has a new session id. To check another session's progress, open that session's page and press Check progress, or run `--drift --session claude:ID` in your own terminal using [that session's id](../../HOW_TO_USE_TERMINAL.md#find-a-sessions-id).
 
@@ -72,8 +73,8 @@ python3 "$SKILL/launch.py" "$SKILL/server.py" --sessions waiting
 
 What to expect:
 
-- Claude Code runs the command without asking for approval. The skill pre-approves exactly the
-  launcher commands for the actions above, each with the skill's own install path written out, and nothing else (measured for the
+- Claude Code runs the command without asking, except for `auto-steer`, where only `off` is
+  pre-approved. It pre-approves exactly the other launcher commands above, each with the skill's own install path written out, and nothing else (measured for the
   two `sessions` commands on Claude Code 2.1.318 on macOS; other systems were not). A `python3 -c` command, an extra flag such as
   `--stop`, or a second command joined on with `&&` is not pre-approved, and was refused when
   measured. Nor is any other spelling of the command, such as `python` on Windows, so on Windows

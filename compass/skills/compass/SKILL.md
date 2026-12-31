@@ -99,8 +99,9 @@ something the person has not said yes to, leave it undone, call the line Still o
 
 Resolve `<skill-dir>` to the directory holding this `SKILL.md`, as `## Start` does, and write the
 command exactly as the table spells it, both paths in double quotes. Claude Code runs that exact
-command without asking and pre-approves no other spelling. On native Windows, write `python` (or
-`py -3`) for `python3`, as `## Start` says.
+command without asking, except that it asks for every `auto-steer` action but `off`, and
+pre-approves no other spelling. On native Windows, write `python` (or `py -3`) for `python3`, as
+`## Start` says.
 
 ## Before starting
 
@@ -201,8 +202,9 @@ ended after a restart;
 `semantic-work-history.json`, the project cockpit's own record of what a project's sessions were
 observed doing, bounded to a 24-hour window across at most 20 projects;
 `observer/<harness>_<sid>.json`, the sidecar an observer panel records when a reader opens one;
-`compass-typed-presses.json`, the ids of the typed `drift` commands a press from inside a session
-started a reading on, and nothing else; and
+`auto-steer/`, one record for each session you turned goal checks on for, with the checks sent;
+`compass-typed-presses.json`, the ids of the typed commands a press from inside a session used and
+when, and nothing else; and
 `compass-history.json`, the history of what the server observed, kept for up to 14 days. A history store
 that cannot be read is discarded rather than repaired, the board starts empty, and the header names
 which reset it was; other stores have their own refusal rules. A settings file that cannot be read

@@ -304,6 +304,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/25-turn-off.md": 3845,
     "docs/how-to/26-troubleshooting.md": 10169,
     "docs/how-to/27-paseo-plugin.md": 7054,
+    "docs/how-to/28-goal-check.md": 6620,
     "docs/how-to/README.md": 2582,
     "docs/security/goal-checks.md": 5928,
     "docs/security/integrations.md": 28611,

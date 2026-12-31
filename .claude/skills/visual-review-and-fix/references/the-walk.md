@@ -43,7 +43,7 @@ that never navigates to a view cannot make about it.
 
 ## P1. Which of my agents are running?
 
-> every session on this machine, across ten harnesses, on one screen, with what is active now kept
+> every session on this machine, across eleven harnesses, on one screen, with what is active now kept
 > apart from what is only recent history.
 
 **On screen:** the header's Working count, At a glance, then Right now and the earlier group
@@ -103,8 +103,8 @@ offers it, including when that action is the only one available.
 - A second press while a terminal switch request is in flight. It is refused page-wide. The
   announcement keeps the reason as broad as the response supports.
 
-**The limit:** four of the ten harnesses can report a gate, and they are Claude Code, Codex, Copilot
-and Cursor.
+**The limit:** seven of the eleven harnesses can report a wait: Claude Code, Codex, Copilot,
+Cursor, OpenCode, Pi and OMP.
 
 ## P4. Will I hit the wall before the work finishes?
 

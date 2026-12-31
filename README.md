@@ -17,7 +17,7 @@ wall before the work finishes. Did anything die quietly.
 [What Compass promises](docs/promise-map.md) states each answer, names the shipped capability
 behind it, and says where it stops.
 
-Under that, Compass maps live coding-agent activity on your machine into a single local dashboard.
+Compass maps live coding-agent activity on your machine into one local dashboard.
 It shows sessions, subagents, task progress, turn ETAs, quota windows, and token output rate across
 eleven harnesses: Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode,
 Cursor CLI, Goose, and Factory Droid. Gemini CLI stopped serving consumer accounts in June 2026 and
@@ -143,8 +143,8 @@ only when none is stored), `summary update` and `summary again` to request more,
 or turn off session summaries. [Ask Compass from inside a session](docs/how-to/03-ask-from-a-session.md)
 explains which actions can spend and how they are guarded.
 
-You can also read a Codex session's project brief from your own terminal.
-[Read your project's brief](HOW_TO_USE_TERMINAL.md#read-your-projects-brief).
+`auto-steer` has the agent [check its work against your goal](docs/how-to/28-goal-check.md).
+For Codex, [read a project's brief](HOW_TO_USE_TERMINAL.md#read-your-projects-brief) from your terminal.
 
 ## 3. How it works
 

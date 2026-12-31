@@ -258,9 +258,11 @@ def _field_text(value: str, cap: int) -> str:
 
 
 def _base_field(value: str, cap: int) -> str:
-    return redaction_rows._base_text(value, cap).replace(  # noqa: SLF001
-        MENU_HEADING, "Entries in the observed record -"
-    )
+    return _no_heading(redaction_rows._base_text(value, cap))  # noqa: SLF001
+
+
+def _no_heading(value: str) -> str:
+    return value.replace(MENU_HEADING, "Entries in the observed record -")
 
 
 def _menu_field(value: str) -> str:
@@ -268,6 +270,10 @@ def _menu_field(value: str) -> str:
     for char in _MENU_BREAKS:
         value = value.replace(char, " ")
     return value.replace(MENU_SEPARATOR, " - ")
+
+
+def _menu_words(value: str) -> str:
+    return _no_heading(_menu_field(value))
 
 
 def result_words(fact: Mapping[str, Any]) -> str:
@@ -394,8 +400,7 @@ def _tool_report_summary(
 
 def _tail_field(value: Any) -> str:
     """A check's output tail, quoted as one JSON string on one line (item 9)."""
-    shown = _base_field(_menu_field(redaction_rows._base_text(value, 400)), 400).strip()  # noqa: SLF001
-    text = redaction_rows.HEADERS.cover(shown, value if isinstance(value, str) else shown)
+    text = redaction_rows.sent_tail(str(value or ""), _menu_words)
     return json.dumps(text, ensure_ascii=False) if text else ""
 
 

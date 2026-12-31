@@ -1058,6 +1058,7 @@ OTHER_GUIDES = (
     "docs/how-to/17-work-map.md",
     "docs/how-to/18-work-map-settings.md",
     "docs/how-to/27-paseo-plugin.md",
+    "docs/how-to/28-goal-check.md",
 )
 GUIDE_FIND = "docs/how-to/01-find-launcher.md"
 GUIDE_PYTHON = "docs/how-to/02-old-python.md"
@@ -4639,7 +4640,7 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
         for number, prefix in links:
             with self.subTest(number=number):
                 self.assertEqual(int(number), int(prefix))
-        self.assertEqual(27, len(links))
+        self.assertEqual(28, len(links))
 
     def test_the_index_links_every_guide_once_and_no_how_to_use_anchor(self) -> None:
         index = self.read("docs/how-to/README.md")
@@ -4760,6 +4761,7 @@ SETUP_GUIDES = (
     "docs/how-to/21-reach-nudges.md",
     "docs/how-to/22-quiet-hours.md",
     "docs/how-to/23-ports-and-state.md",
+    "docs/how-to/28-goal-check.md",
 )
 REFERENCE_GUIDES = (
     "docs/how-to/01-find-launcher.md",
@@ -4912,6 +4914,17 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str | Callable[[], str], tuple[str, ...]
     "docs/how-to/23-ports-and-state.md": (
         ("Compass: running on port 4871", RUNTIME + "lifecycle.py", ("Compass: running on port ",)),
         ("compass-4871.json", state_file_name, ()),
+    ),
+    "docs/how-to/28-goal-check.md": (
+        ("Waiting since", RUNTIME + "terminal_auto_steer.py", ()),
+        (
+            "Goal checks need a goal you have saved, so they stay off",
+            RUNTIME + "terminal_auto_steer.py",
+            (),
+        ),
+        ("Goal checks are off for this session", RUNTIME + "terminal_auto_steer.py", ()),
+        ("This session can't receive checks yet", RUNTIME + "terminal_auto_steer.py", ()),
+        ("Checks sent", "frontend/src/sessions/GoalCheckCard.tsx", ()),
     ),
 }
 

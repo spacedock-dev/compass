@@ -1944,6 +1944,19 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertEqual(2, len(value_scrub.joined_values([press.masked_values]).late))
         self.assertTrue(press.masked_values_partial)
 
+    def test_a_login_with_an_open_quote_reaches_the_press_and_so_does_dropping_one(self) -> None:
+        nested = 'redis-cli x "redis-cli -a \'FakeLogin{}x" && ls'
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 2):
+            for index in range(1, 4):
+                self.session.bash("ssh h " + shlex.quote(nested.format(index)), "ok")
+                press = self.press()
+                known = value_scrub.explanation_values(press.masked_values)
+                said = f"It had FakeLogin{index}x there."
+                shown = value_scrub.scrub_values(said, known, prose=True)
+                with self.subTest(index=index):
+                    self.assertFalse("FakeLogin" in shown)
+                    self.assertEqual(index > 2, press.masked_values_partial)
+
     def test_a_command_behind_the_rtk_prefix_is_masked_like_the_bare_command(self) -> None:
         self.session.bash("rtk vault login hvs.FakeFake99", "ok")
         self.session.bash("pytest -q", "3 passed in 0.1s")

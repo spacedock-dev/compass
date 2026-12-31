@@ -7601,6 +7601,11 @@ the start but approves any flag after the action. Neither is admitted:
 wildcard, and `TerminalActionsMatchTheClientTest` requires the rules to equal the table's commands.
 A later action gains its rule with its row.
 
+Amended 2026-12-29: the `auto-steer` actions are the exception. A [goal check](#amended-2026-12-29-owner-a-goal-check-with-permission)
+lets Compass write into the session, so Claude Code asks before every one of them except
+`auto-steer off`, which only stops checks. The validator refuses a rule for any other, and the same
+test expects none.
+
 What this does not change: an action still prints into the session and reaches its model provider,
 as the 2026-11-03 amendment says, and the 2026-11-05 boundary for other sessions' text stands. A
 spelling other than the table's, such as `python` on Windows, is not pre-approved, so every use

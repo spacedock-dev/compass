@@ -321,12 +321,23 @@ def _omp_body(text: str) -> str:
         text = head
 
 
+def _omp_interrupted(message: dict[str, Any], text: str) -> bool:
+    if message.get("isError") is not True:
+        return False
+    if text.startswith(("[Command cancelled]", "[cancelled]")) or _OMP_STOPPED_RE.search(text):
+        return True
+    # OMP 19.9.1 can return just partial output and empty details on abort.
+    # A refusal can also have empty details, but the command never ran.
+    return message.get("details") == {} and not text.startswith(
+        ("Tool call denied", "Tool call blocked")
+    )
+
+
 def _omp_status(message: dict[str, Any]) -> dict[str, Any]:
     """How an OMP call ended, read from the `details` OMP records beside its text.
 
     `isError` is clear on a call OMP moved to the background or started as a service, which
-    has no result yet, so a clear flag is an exit of 0 only without those. A call OMP refused
-    has the flag, no exit code and no stop notice, as Pi's has.
+    has no result yet, so a clear flag is an exit of 0 only without those.
     """
     details = records.as_dict(message.get("details"))
     text = _whole_text(message)
@@ -335,14 +346,7 @@ def _omp_status(message: dict[str, Any]) -> dict[str, Any]:
     )
     exit_code = details.get("exitCode")
     status = ""
-    if (
-        pending
-        or details.get("timedOut") is True
-        or (
-            message.get("isError") is True
-            and (text.startswith("[Command cancelled]") or _OMP_STOPPED_RE.search(text))
-        )
-    ):
+    if pending or details.get("timedOut") is True or _omp_interrupted(message, text):
         status = "unfinished"
     elif isinstance(exit_code, int) and exit_code != 0:
         status = "exited"
@@ -813,7 +817,14 @@ def _subagent_events(
                 "stage": "started",
             }
         )
-    if not specs or result is None or _subagent_result_pending(result):
+    # OMP may cancel before launching the whole batch. Never infer missing
+    # completions from a worker's prose or the number of requested tasks.
+    if (
+        not specs
+        or result is None
+        or _subagent_result_pending(result)
+        or (harness == "omp" and sum(result.get("counts", ())) != len(specs))
+    ):
         return rows
     tasks = [spec[0] for spec in specs]
     result_title = _subagent_result_title(tasks, result)

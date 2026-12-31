@@ -832,12 +832,14 @@ class _ShellCall(_ShellLaunch):
             self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
             self.masked_values.added.update(aliases.added, part.hidden_added)
             self.masked_values.late.update(aliases.late, part.hidden_late)
+            self.masked_values.nested.update(aliases.nested, part.hidden_nested)
         self.masked = {
             piece
             for value in (
                 *self.masked_values,
                 *self.masked_values.added,
                 *self.masked_values.late,
+                *self.masked_values.nested,
             )
             for piece in (value, *value.split())
             if len(piece) >= _SCRUB_MIN_CHARS

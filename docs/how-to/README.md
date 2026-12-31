@@ -1,13 +1,13 @@
 # How-to guides
 
-Step-by-step guides in the order most people need them. Each is one task your agent can follow.
+Guides, most needed first. Each is one task your agent can follow.
 
-The plugin install gets you the dashboard. For Claude Code it registers the ask-lane MCP server
-and ten lifecycle events. What is left is configuration it cannot write: Claude Code's
+The plugin install gets you the dashboard. For Claude Code it adds the ask-lane MCP server
+and ten lifecycle events. It cannot write the rest: Claude Code's
 `Notification` hook, Codex's hook approval and MCP registration, Antigravity's status line, a
 relocated store.
 
-Every command in guides 1 to 16 and 19 to 26 was run before it was written down, except
+Every command in guides 1 to 16, 19 to 26 and 28 was run before it was written down, except
 guide 24's port commands. Where something could not be run, the guide says so.
 Each setup guide ends with Check it worked, and says so where it was not run.
 
@@ -60,8 +60,12 @@ No alert? [No notifications](26-troubleshooting.md#no-notifications).
 25. [Turn a feature off](25-turn-off.md)
 26. [Troubleshooting](26-troubleshooting.md)
 
-## 8. Use Compass in Paseo
+## 8. Paseo
 
 27. [Use Compass in Paseo](27-paseo-plugin.md)
 
-The README's [map](../../README.md#where-to-read-next) says where everything else is.
+## 9. Goal checks
+
+28. [Have an agent check its work](28-goal-check.md)
+
+Everything else: the README's [map](../../README.md#where-to-read-next).
