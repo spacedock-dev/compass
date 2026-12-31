@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import os
 import shutil
+import stat
 import tempfile
 import threading
 import unittest
@@ -97,6 +99,15 @@ class KimiPublishedTest(KimiApplicationCase):
 
         self.assertEqual(["here"], listed({}))
         self.assertEqual(["there"], listed({"KIMI_CODE_HOME": str(home / "moved")}))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no POSIX permission bits")
+    def test_a_reader_finds_kimi_codes_folders_with_the_permissions_they_had(self) -> None:
+        self.started(records.approval(NOW - 100))
+        folders = [self.root, *(path for path in self.root.rglob("*") if path.is_dir())]
+        for folder in folders:
+            folder.chmod(0o755)
+        self.assertEqual(1, len(self.published()["sessions"]))
+        self.assertEqual([0o755] * len(folders), [stat.S_IMODE(f.stat().st_mode) for f in folders])
 
 
 class KimiPressTest(KimiApplicationCase):
