@@ -35,13 +35,21 @@ class WaitTestCase(KiloTestCase):
         asked: float = ASKED,
         updated: float | None = None,
         when: float | None = None,
+        created: float | None = None,
     ) -> str:
         """A session holding one tool part under its newest reply. Returns the part id."""
         when = asked if when is None else when
         if data is None:
             data = kilo_fixture.tool_data("bash", "running", started=asked)
         with kilo_fixture.store(self.database) as db:
-            kilo_fixture.add_session(db, sid, when=when, title=title, parent=parent)
+            kilo_fixture.add_session(
+                db,
+                sid,
+                when=when,
+                title=title,
+                parent=parent,
+                created=asked - 3600 if created is None else created,
+            )
             kilo_fixture.add_prompt(db, sid, "Run the build", when=asked - 30)
             reply = kilo_fixture.add_reply(db, sid, when=asked - 1)
             return kilo_fixture.add_tool(db, sid, reply, data, when=asked, updated=updated)
@@ -92,7 +100,8 @@ class KiloRequestTest(WaitTestCase):
         self.assert_waiting("question")
 
     def test_a_reader_sees_each_of_kilos_own_asking_tools_in_needs_you(self) -> None:
-        # `edit`, `apply_patch`, `webfetch` and `skill` are from Kilo's source at 7.11.3.
+        # `apply_patch`, `webfetch`, `skill`, `kilo_local_recall` and the two memory
+        # tools are from Kilo's source at 7.11.3.
         tools = (
             "bash",
             "edit",
@@ -105,6 +114,9 @@ class KiloRequestTest(WaitTestCase):
             "task",
             "webfetch",
             "skill",
+            "kilo_local_recall",
+            "kilo_memory_recall",
+            "kilo_memory_save",
         )
         pid = self.seed()
         for tool in tools:
@@ -211,7 +223,13 @@ class KiloLookAlikeTest(WaitTestCase):
         self.assert_not_waiting()
 
     def test_a_custom_tool_that_runs_ten_seconds_is_not_waiting(self) -> None:
-        for tool in ("deploy_preview", "myserver_search", "websearch"):
+        for tool in (
+            "deploy_preview",
+            "myserver_search",
+            "websearch",
+            "background_process",
+            "agent_manager",
+        ):
             with self.subTest(tool=tool):
                 self.database.unlink(missing_ok=True)
                 self.seed(kilo_fixture.tool_data(tool, "running", started=ASKED))
@@ -271,6 +289,108 @@ class KiloLookAlikeTest(WaitTestCase):
         data = self.publish(self.root / "none.db", OPENCODE_DATA=str(opencode.parent))
 
         self.assertEqual("working", self.rows(data, "opencode")[SID]["state"])
+
+
+class KiloOwnCommandTest(WaitTestCase):
+    """A `!` command leaves a running `bash` part that nobody was asked about."""
+
+    def run_own_command(self, command: str) -> None:
+        started = NOW - 45
+        with kilo_fixture.store(self.database) as db:
+            kilo_fixture.add_session(db, SID, when=started, created=started - 60)
+            kilo_fixture.add_prompt(db, SID, "Ran by the user", when=started)
+            reply = kilo_fixture.add_reply(db, SID, when=started, model_step=False)
+            data = kilo_fixture.tool_data(
+                "bash", "running", started=started, tool_input={"command": command}
+            )
+            kilo_fixture.add_tool(db, SID, reply, data, when=started)
+
+    def test_a_quiet_command_the_reader_ran_is_not_a_request(self) -> None:
+        for command in ("sleep 60", "echo step-start; sleep 60"):
+            with self.subTest(command=command):
+                self.database.unlink(missing_ok=True)
+                self.run_own_command(command)
+
+                self.assert_not_waiting()
+
+    def test_a_long_reply_still_shows_its_request(self) -> None:
+        """The step that marks a model's reply is its oldest part, past the read limit."""
+        self.seed()
+        with kilo_fixture.store(self.database) as db:
+            for number in range(410):
+                kilo_fixture.add_part(
+                    db,
+                    SID,
+                    f"msg_a1_{SID}",
+                    f"prt_m{number:04}",
+                    {"type": "text", "text": "so far"},
+                    when=ASKED,
+                )
+
+        self.assert_waiting("permission request")
+
+
+class KiloForkTest(WaitTestCase):
+    """A fork copies every part, the open one included, into a session made later."""
+
+    def test_a_fork_shows_no_request_for_the_call_it_copied(self) -> None:
+        asked = NOW - 7200
+        shapes = {
+            "first request": None,
+            "second request": ASKED_TWICE,
+        }
+        for name, keys in shapes.items():
+            with self.subTest(name):
+                self.database.unlink(missing_ok=True)
+                data = kilo_fixture.tool_data("bash", "running", started=asked, metadata=keys)
+                self.seed(data, asked=asked, when=NOW - 60, created=NOW - 60, updated=NOW - 60)
+
+                self.assert_not_waiting()
+
+    def test_a_request_made_in_the_millisecond_its_session_was_created_is_kept(self) -> None:
+        self.seed(created=ASKED)
+
+        self.assert_waiting("permission request")
+
+
+class KiloQueuedEditTest(WaitTestCase):
+    """Kilo holds a lock per file, so a second edit of one file asks after the first ends."""
+
+    def seed_edit(self, *, before: dict[str, Any], started: float) -> None:
+        data = kilo_fixture.tool_data("edit", "running", started=started)
+        self.seed(data, asked=started, when=NOW - 1)
+        with kilo_fixture.store(self.database) as db:
+            kilo_fixture.add_tool(db, SID, f"msg_a1_{SID}", before, when=started, tag="0")
+
+    def ended(self, tool: str, status: str, *, at: float) -> dict[str, Any]:
+        data = kilo_fixture.tool_data(tool, status, started=NOW - 600)
+        data["state"]["time"]["end"] = round(at * 1000)
+        return data
+
+    def test_a_queued_edit_is_aged_from_when_the_one_before_it_ended(self) -> None:
+        for status in ("completed", "error"):
+            with self.subTest(status=status):
+                self.database.unlink(missing_ok=True)
+                self.seed_edit(before=self.ended("edit", status, at=NOW - 5), started=NOW - 600)
+
+                self.assert_waiting("permission request", since=NOW - 5)
+
+    def test_an_edit_asked_after_the_one_before_it_ended_keeps_its_own_age(self) -> None:
+        self.seed_edit(before=self.ended("edit", "completed", at=NOW - 500), started=ASKED)
+
+        self.assert_waiting("permission request")
+
+    def test_another_tool_ending_does_not_move_an_edits_age(self) -> None:
+        self.seed_edit(before=self.ended("bash", "completed", at=NOW - 5), started=NOW - 50)
+
+        self.assert_waiting("permission request", since=NOW - 50)
+
+    def test_an_edit_still_asks_while_another_edit_is_running_with_approval(self) -> None:
+        # The other edit can be on another file, waiting for its own second request.
+        running = kilo_fixture.tool_data("edit", "running", started=ASKED, metadata=ASKED_TWICE)
+        self.seed_edit(before=running, started=ASKED)
+
+        self.assert_waiting("permission request")
 
 
 class KiloHelperRequestTest(WaitTestCase):
@@ -428,6 +548,80 @@ class KiloAbandonedRequestTest(WaitTestCase):
 
         self.assert_waiting("a helper's permission request")
 
+    def background(self, pid: str, *, helper: str) -> None:
+        """A `task` part whose helper was sent to the background."""
+        data = kilo_fixture.tool_data(
+            "task", "completed", started=ASKED - 40, metadata=HELPER_STARTED, helper=helper
+        )
+        data["state"]["metadata"]["background"] = True
+        self.step(pid, data)
+
+    def nest(self) -> str:
+        """A helper of a helper, asking. Returns the part that links the top to the middle."""
+        top = self.delegate()
+        self.delegate(sid=HELPER, helper=NESTED)
+        with kilo_fixture.store(self.database) as db:
+            db.execute("UPDATE session SET parent_id = ? WHERE id = ?", (SID, HELPER))
+        self.seed(sid=NESTED, parent=HELPER)
+        return top
+
+    def test_a_background_helper_of_a_dead_foreground_helper_clears(self) -> None:
+        # The top waited for the middle one, which waits for its own background helpers.
+        self.nest()
+        self.background(f"prt_t1_msg_a1_{HELPER}", helper=NESTED)
+
+        self.answer(sid=HELPER, at=NOW - 7)
+        self.answer()
+
+        self.assert_not_waiting()
+
+    def test_a_nested_helper_no_task_part_names_stays_though_every_session_above_replied(
+        self,
+    ) -> None:
+        self.nest()
+        self.step(
+            f"prt_t1_msg_a1_{HELPER}",
+            kilo_fixture.tool_data(
+                "task", "running", started=ASKED - 40, metadata=HELPER_STARTED, helper=OTHER
+            ),
+        )
+
+        self.answer(sid=HELPER, at=NOW - 7)
+        self.answer()
+
+        self.assert_waiting("a helper's permission request")
+
+    def test_a_background_helper_under_a_background_helper_keeps_its_request(self) -> None:
+        top = self.nest()
+        self.background(top, helper=HELPER)
+        self.background(f"prt_t1_msg_a1_{HELPER}", helper=NESTED)
+
+        self.answer(sid=HELPER, at=NOW - 7)
+        self.answer()
+
+        self.assert_waiting("a helper's permission request")
+
+    def test_a_helper_resumed_in_the_background_keeps_its_request(self) -> None:
+        """The newest `task` part decides, so an older foreground one does not clear it."""
+        self.delegate()
+        self.seed(sid=HELPER, parent=SID)
+        self.answer()
+        with kilo_fixture.store(self.database) as db:
+            data = kilo_fixture.tool_data(
+                "task", "completed", started=NOW - 4, metadata=HELPER_STARTED, helper=HELPER
+            )
+            data["state"]["metadata"]["background"] = True
+            kilo_fixture.add_tool(db, SID, f"msg_a2_{SID}", data, when=NOW - 4, tag="9")
+
+        self.assert_waiting("a helper's permission request")
+
+    def test_of_two_replies_in_one_millisecond_the_later_id_is_the_newest(self) -> None:
+        self.seed()
+
+        self.answer(at=ASKED - 1)
+
+        self.assert_not_waiting()
+
     def test_a_helper_no_task_part_names_stays_until_it_ages_out(self) -> None:
         self.delegate(helper=OTHER)
         self.seed(sid=HELPER, parent=SID)
@@ -459,6 +653,15 @@ class KiloWaitPrivacyTest(WaitTestCase):
                 self.assertEqual("needs_input", self.rows(data)[SID]["state"])
                 self.assertNotIn(marker, json.dumps(data))
                 self.assertNotIn(marker, "\n".join(terminal_sessions.render_sessions(data)))
+
+    def test_a_reader_is_told_history_went_unread_when_a_request_part_is_damaged(self) -> None:
+        pid = self.seed()
+        for data in ('{"type": "tool", "tool": "ba', "[1, 2]", ""):
+            with self.subTest(data=data):
+                with kilo_fixture.store(self.database) as db:
+                    db.execute("UPDATE part SET data = ? WHERE id = ?", (data, pid))
+
+                self.assertIn(sessions.UNREAD_HISTORY, self.assert_not_waiting()["source_gaps"])
 
     def test_a_part_that_cannot_be_read_costs_only_that_sessions_wait(self) -> None:
         pid = self.seed()

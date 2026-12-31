@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sqlite3
 import stat
 import sys
 import tempfile
@@ -151,6 +152,49 @@ class KiloRowTest(KiloTestCase):
                 entry = self.harness(self.publish(*order))
 
                 self.assertEqual("check_kilo", entry["next_step"])
+
+    def test_a_reader_is_told_kilo_sessions_went_unread_when_its_store_is_locked(self) -> None:
+        populate(self.database)
+        with contextlib.closing(sqlite3.connect(self.database)) as writer:
+            writer.execute("BEGIN EXCLUSIVE")
+
+            entry = self.harness(self.publish())
+
+        self.assertEqual("refresh_board", entry["next_step"])
+        self.assertIn("all Kilo Code sessions", entry["error"])
+
+    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "this account can read any file")
+    def test_a_reader_is_told_kilo_sessions_went_unread_when_its_store_will_not_open(
+        self,
+    ) -> None:
+        populate(self.database)
+        self.database.chmod(0)
+        self.addCleanup(self.database.chmod, 0o600)
+
+        entry = self.harness(self.publish())
+
+        self.assertEqual("refresh_board", entry["next_step"])
+        self.assertIn("all Kilo Code sessions", entry["error"])
+
+    def test_a_reader_is_told_to_check_kilo_when_its_session_table_cannot_be_read(self) -> None:
+        self.database.parent.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(self.database)) as db:
+            db.execute("CREATE TABLE session (unknown TEXT)")
+            db.execute("INSERT INTO session VALUES ('x')")
+            db.commit()
+
+        entry = self.harness(self.publish())
+
+        self.assertEqual("check_kilo", entry["next_step"])
+        self.assertTrue(
+            entry["error"].endswith("Check your sessions in Kilo Code."), entry["error"]
+        )
+
+    def test_a_kilo_session_with_no_folder_is_filed_under_kilo(self) -> None:
+        with kilo_fixture.store(self.database) as db:
+            kilo_fixture.add_session(db, SID, when=NOW - 10, directory="")
+
+        self.assertEqual("kilo", self.rows(self.publish())[SID]["project"])
 
     @unittest.skipIf(sys.platform == "win32", "Windows has no POSIX folder modes")
     def test_the_folder_holding_a_kilo_database_keeps_its_permissions(self) -> None:

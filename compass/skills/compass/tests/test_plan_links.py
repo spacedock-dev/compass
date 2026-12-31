@@ -8579,7 +8579,7 @@ class OpenCodeEmptyLayoutProbeTest(unittest.TestCase):
     def rows(self, con: _ScriptedConnection) -> tuple[list[Any] | None, bool]:
         with store_coverage.capture(enabled=True) as coverage:
             rows = opencode._session_rows(
-                con, state.RuntimeState(make_config(), 0), "opencode.db", 10
+                con, state.RuntimeState(make_config(), 0), "opencode.db", 10, opencode.OPENCODE
             )
             return rows, coverage.incomplete
 

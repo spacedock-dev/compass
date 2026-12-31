@@ -5,9 +5,9 @@ What differs is here: the file, the name on the rows, the folder's permissions,
 which Compass leaves alone because `KILO_DB` can name a file anywhere, and the
 waits, which Kilo's store marks on its own.
 
-A tool part that is `running` with no `state.metadata` is an open permission
-request or question. Measured on 7.11.3:
-`docs/captures/kilo/plugin-waits-7.11.3-macos.jsonl`.
+A tool part that is `running` with no `state.metadata`, on a model's reply, is
+an open permission request or question. Measured on 7.11.3:
+`docs/captures/kilo/plugin-waits-7.11.3-macos.jsonl` and `walk-7.11.3-macos.jsonl`.
 """
 
 from __future__ import annotations
@@ -26,10 +26,13 @@ if TYPE_CHECKING:
 
 KILO = opencode.Product("kilo", "Kilo Code", "check_kilo")
 
-# Kilo's own tools that can ask. A custom or MCP tool keeps the open shape for
-# its whole run and the store does not tell the two apart, so none is named here.
-# `edit`, `apply_patch`, `webfetch` and `skill` are read from Kilo's source at
-# 7.11.3 rather than captured. `websearch` writes metadata before it asks.
+# Kilo's tools that ask before they write metadata or do slow work. A custom or
+# MCP tool keeps the open shape for its whole run and the store does not tell the
+# two apart, so none is named here. `apply_patch`, `webfetch`, `skill`,
+# `kilo_local_recall` and the two memory tools are read from Kilo's source at
+# 7.11.3 rather than captured. Left out: `websearch` writes metadata before it
+# asks, and `background_process` stops a process without asking, waiting up to
+# 3 s for it in the open shape.
 _ASKING_TOOLS: Final = frozenset(
     {
         "apply_patch",
@@ -37,6 +40,9 @@ _ASKING_TOOLS: Final = frozenset(
         "edit",
         "glob",
         "grep",
+        "kilo_local_recall",
+        "kilo_memory_recall",
+        "kilo_memory_save",
         "question",
         "read",
         "skill",
@@ -80,10 +86,45 @@ def _newest_reply(
     return None
 
 
+def _is_model_reply(con: Any, config: RuntimeConfig, message_id: Any, gaps: set[str]) -> bool:
+    """Whether a model wrote this reply, which is when its tool calls can have asked.
+
+    A `!` command the reader runs is saved as a reply holding one running `bash`
+    part, with no metadata until it prints. It has no `step-start` part. Looked up
+    by itself, oldest first: a long reply would lose it to the newest-parts limit.
+    """
+    for row in con.execute(
+        "SELECT data FROM part WHERE message_id = ? AND instr(data, 'step-start') "
+        "ORDER BY id LIMIT ?",
+        (message_id, config.sql_message_limit),
+    ):
+        if opencode.history_data(row["data"], gaps).get("type") == "step-start":
+            return True
+    return False
+
+
+def _edit_ended(data: dict[str, Any]) -> float:
+    if data.get("tool") != "edit":
+        return 0.0
+    return records.norm_epoch(
+        records.as_dict(records.as_dict(data.get("state")).get("time")).get("end")
+    )
+
+
 def _asked_at(
-    config: RuntimeConfig, now: float, data: dict[str, Any], updated: Any
+    config: RuntimeConfig,
+    now: float,
+    data: dict[str, Any],
+    updated: Any,
+    *,
+    created: float,
+    edit_ended: float,
 ) -> float | None:
-    """When the request on this part opened, or None when the part is not one."""
+    """When the request on this part opened, or None when the part is not one.
+
+    ``created`` is the session's own. A fork copies its source's parts, the open
+    one included, so a call that started earlier was never asked here.
+    """
     tool = data.get("tool")
     state = records.as_dict(data.get("state"))
     if (
@@ -96,9 +137,15 @@ def _asked_at(
     ):
         return None
     since = records.norm_epoch(records.as_dict(state.get("time")).get("start"))
-    if not since:
+    if not since or since < created:
         return None
-    if "metadata" in state:
+    if "metadata" not in state:
+        if tool == "edit":
+            # Kilo locks each file, so a queued edit asks once the one ahead of it
+            # ends. What an edit was given is not read, so edits of two different
+            # files are taken for a queue too, and the age can read short.
+            since = max(since, edit_ended)
+    else:
         # A shell command asks again when it reaches outside the project: it has
         # its first approval and no output yet. A file tool's second request
         # looks the same as a slow edit, so it is not claimed.
@@ -123,16 +170,26 @@ def _request(
     if reply is None:
         return None
     message_id, message_at = reply
-    found = []
+    parts = []
     for row in con.execute(
         "SELECT data, time_updated FROM part WHERE message_id = ? ORDER BY id DESC LIMIT ?",
         (message_id, config.sql_message_limit),
     ):
         data = opencode.history_data(row["data"], gaps)
-        since = _asked_at(config, now, data, row["time_updated"])
+        if not data:
+            gaps.add(sessions.UNREAD_HISTORY)  # it could be the request
+        parts.append((data, row["time_updated"]))
+    session = con.execute("SELECT time_created FROM session WHERE id = ?", (sid,)).fetchone()
+    created = records.norm_epoch(session["time_created"]) if session else 0.0
+    edit_ended = max((_edit_ended(data) for data, _ in parts), default=0.0)
+    found = []
+    for data, updated in parts:
+        since = _asked_at(config, now, data, updated, created=created, edit_ended=edit_ended)
         if since is not None:
             found.append(_Request(since, data["tool"] == "question", message_at))
-    return min(found, default=None)
+    if not found or not _is_model_reply(con, config, message_id, gaps):
+        return None
+    return min(found)
 
 
 def _chain(sid: str, parents: dict[str, str]) -> list[str] | None:
@@ -145,12 +202,12 @@ def _chain(sid: str, parents: dict[str, str]) -> list[str] | None:
     return chain
 
 
-def _is_foreground_helper(
+def _runs_in_background(
     con: Any, config: RuntimeConfig, parent: str, child: str, gaps: set[str]
-) -> bool:
-    """Whether the newest `task` part naming ``child`` blocks ``parent`` until it ends.
+) -> bool | None:
+    """Whether the newest `task` part naming ``child`` lets ``parent`` carry on.
 
-    `background` is read from Kilo's source at 7.11.3; no capture holds one.
+    None when no part links the two.
     """
     for row in con.execute(
         "SELECT data FROM part WHERE session_id = ? AND instr(data, ?) "
@@ -160,9 +217,8 @@ def _is_foreground_helper(
         data = opencode.history_data(row["data"], gaps)
         metadata = records.as_dict(records.as_dict(data.get("state")).get("metadata"))
         if data.get("tool") == "task" and metadata.get("sessionId") == child:
-            return metadata.get("background") is not True
-    # Nothing links the two. A false clear is worse than a request that stays.
-    return False
+            return metadata.get("background") is True
+    return None
 
 
 def _left_behind(
@@ -171,11 +227,17 @@ def _left_behind(
     """Whether a session above has replied since, past a helper it was waiting for.
 
     A killed helper keeps the open shape for good, even once its parent is resumed.
+    Past a background helper the climb goes on: a foreground helper waits for its
+    background ones, so a session above can still have been waiting for both.
     """
     for child, parent in itertools.pairwise(chain):
         reply = _newest_reply(con, config, parent, gaps)
-        if reply is not None and reply[1] > asked:
-            return _is_foreground_helper(con, config, parent, child, gaps)
+        if reply is None or reply[1] <= asked:
+            continue
+        background = _runs_in_background(con, config, parent, child, gaps)
+        if not background:
+            # Nothing linking the two keeps the request: a false clear is worse.
+            return background is False
     return False
 
 

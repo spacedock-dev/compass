@@ -161,7 +161,7 @@ def _session_rows(
     state: RuntimeState,
     db: str,
     limit: int,
-    product: Product = OPENCODE,
+    product: Product,
 ) -> list[Any] | None:
     """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module

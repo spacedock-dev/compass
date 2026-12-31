@@ -78,7 +78,9 @@ def add_session(
     parent: str | None = None,
     directory: str = "/w/proj",
     model: str = MODEL,
+    created: float | None = None,
 ) -> None:
+    """``when`` is the last update, and the creation too unless ``created`` says otherwise."""
     db.execute(
         "INSERT INTO session (id, project_id, parent_id, slug, directory, title, version,"
         " agent, model, time_created, time_updated)"
@@ -89,7 +91,7 @@ def add_session(
             directory,
             title,
             json.dumps({"id": model, "providerID": "kilo", "variant": "default"}),
-            _millis(when),
+            _millis(when if created is None else created),
             _millis(when),
         ),
     )
@@ -180,10 +182,20 @@ def add_prompt(db: sqlite3.Connection, sid: str, text: str, *, when: float, tag:
     return mid
 
 
-def add_reply(db: sqlite3.Connection, sid: str, *, when: float, tag: str = "1") -> str:
-    """One assistant message with no parts yet. Returns the message id."""
+def add_reply(
+    db: sqlite3.Connection, sid: str, *, when: float, tag: str = "1", model_step: bool = True
+) -> str:
+    """One assistant message. Returns the message id.
+
+    A model's reply opens with a `step-start` part. The message a `!` command
+    leaves, and the one a named-agent `task` call leaves, have none.
+    """
     mid = f"msg_a{tag}_{sid}"
     add_message(db, sid, mid, assistant_data(when), when=when)
+    if model_step:
+        # Sorts before every `prt_t` tool part, as Kilo's ascending ids do.
+        data = {"type": "step-start", "snapshot": "x", "time": {"start": _millis(when)}}
+        add_part(db, sid, mid, f"prt_0step{tag}_{sid}", data, when=when)
     return mid
 
 
