@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2729307,
+    "bytes": 2729647,
     "file": "react.html",
-    "sha256": "5f30837dbf76130a604a82598fe99303c447b28edbb4c89723d4fe344777fe20"
+    "sha256": "565681ed30a3c506ddedb8d4bc3553ad24b84d16d4fd25913ced715fc10f72df"
   },
   "format": 1,
   "frontend": "react",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "72b39e0c08c9d1454865c2d33080669730577a436a65545523e79133e946ee42"
+        "sha256": "ab955d9dbb85390ade8304a810e0536a8a755b9bb1b07ed84c2b4c9b03b055bc"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -1007,7 +1007,7 @@
       },
       {
         "file": "frontend/src/observed/landing.ts",
-        "sha256": "7b358b053c4412d33f7af039d55dd58a010a893345db884598b202da1d792d20"
+        "sha256": "9c46ee2dc500cc7301b1e3e15f34c989139fa99ba634fc08392dab37e22d0e74"
       },
       {
         "file": "frontend/src/observed/location.ts",
@@ -1043,7 +1043,7 @@
       },
       {
         "file": "frontend/src/observed/values.ts",
-        "sha256": "9dd1f317eacb47584f261597dbdc31316ef906548296606aac5f1e76922ca8c1"
+        "sha256": "b5856b67ff36f7d7612da6635f20e7e514c0b0e08b696fd3e7d7d4e12108b03d"
       },
       {
         "file": "frontend/src/plan/PlanNotice.tsx",
