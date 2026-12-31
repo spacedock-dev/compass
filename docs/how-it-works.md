@@ -217,7 +217,7 @@ checks, Find goal, a goal summary, a session summary and the Live monitor.
 [What each model call sends](../compass/skills/compass/reference/intent-and-drift.md#what-each-model-call-sends)
 gives each one's trigger, content, destination, limit and off switch. Check progress reads a Claude
 Code session with Claude Code and the rest with Codex first, and
-[six harnesses have no reader](../COMPATIBILITY.md#harness-matrix).
+[some harnesses have no reader](../COMPATIBILITY.md#harness-matrix).
 
 Compass shows what each call sends and where the first time it runs, and again if the
 destination or the content changes. Session summaries run without asking first; the notice

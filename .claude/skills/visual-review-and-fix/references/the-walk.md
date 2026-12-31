@@ -103,7 +103,7 @@ offers it, including when that action is the only one available.
 - A second press while a terminal switch request is in flight. It is refused page-wide. The
   announcement keeps the reason as broad as the response supports.
 
-**The limit:** seven of the eleven harnesses can report a wait: Claude Code, Codex, Copilot,
+**The limit:** only some harnesses can report a wait: Claude Code, Codex, Copilot,
 Cursor, OpenCode, Pi and OMP.
 
 ## P4. Will I hit the wall before the work finishes?
