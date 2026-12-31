@@ -824,6 +824,7 @@ class HarnessRegistryTest(RuntimeTestCase):
                 "droid",
                 "kilo",
                 "kimi",
+                "qwen",
             ],
             [spec.key for spec in REGISTRY],
         )

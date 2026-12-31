@@ -42,7 +42,7 @@ class HarnessSpec:
     Codex's must never raise it.
 
     ``reports_rate`` says whether this harness's collector can populate
-    ``rate_per_min`` at all. Five of the thirteen cannot: OpenCode, Cursor, Droid
+    ``rate_per_min`` at all. Five of the fourteen cannot: OpenCode, Cursor, Droid
     and Kilo Code read no token accounting, and Copilot's store carries only
     quota receipts.
     Those rows publish null, while a reporting harness sends 0 for a session
@@ -51,7 +51,7 @@ class HarnessSpec:
     value honest and consumers can rank a real zero.
 
     ``reports_needs_input`` is the same shape on the field where getting it
-    wrong costs more. Four of the thirteen cannot observe a gate at all, and their
+    wrong costs more. Four of the fourteen cannot observe a gate at all, and their
     silence is byte-identical to the silence of one that can when nothing is
     waiting: no row, no count, no band. So a quiet board cannot say whether
     nothing is waiting or nothing could have told you, and the
@@ -130,6 +130,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
         omp,
         opencode,
         pi,
+        qwen,
     )
 
     return (
@@ -281,6 +282,20 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
             kimi.collect,
             reports_rate=True,
             reports_needs_input=True,
+        ),
+        HarnessSpec(
+            "qwen",
+            "Qwen Code",
+            qwen.discover,
+            qwen.collect,
+            reports_rate=True,
+            # A permission prompt's notification is left out: nothing ends that wait before the
+            # command itself does, so an approved command would read as a question all along.
+            reports_needs_input=True,
+            reports_needs_input_when=(
+                "for questions, with the Qwen Code hooks installed and events enabled; "
+                "permission prompts are not reported; restart loses standing waits"
+            ),
         ),
     )
 

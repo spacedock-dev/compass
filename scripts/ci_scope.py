@@ -180,6 +180,8 @@ PLATFORM_PATHS = (
     "compass/skills/compass/compass_runtime/daemon_log.py",
     "compass/skills/compass/compass_runtime/daemon_start.py",
     "compass/skills/compass/compass_runtime/lifecycle.py",
+    # `ps` on macOS and `/proc` on Linux.
+    "compass/skills/compass/compass_runtime/process_facts.py",
     # The private folder a model call starts in, which macOS and Linux choose differently.
     "compass/skills/compass/compass_runtime/model_runners.py",
     # File locks.

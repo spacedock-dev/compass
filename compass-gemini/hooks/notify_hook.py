@@ -460,14 +460,20 @@ class _Socket(socket.socket):
         super().sendall(data, flags)
 
 
-def forward(url: str, payload: bytes, headers: dict[str, str] | None = None) -> bool:
+def forward(
+    url: str,
+    payload: bytes,
+    headers: dict[str, str] | None = None,
+    *,
+    timeout: float = TIMEOUT_SEC,
+) -> bool:
     """POST ``payload`` to ``url``. Returns whether it was delivered.
 
     ``headers`` adds to the content type rather than replacing it, and exists for
     the event adapter beside this file, which has to present a capability. The
     loopback and proxy guards below are the reason that adapter imports this
     function instead of writing its own: a header is the only thing about the
-    request it needs to change.
+    request it needs to change, besides how long the agent can afford to wait.
     """
     if not is_loopback_url(url):
         # This script is wired into an agent's lifecycle hooks and receives
@@ -478,8 +484,8 @@ def forward(url: str, payload: bytes, headers: dict[str, str] | None = None) -> 
     try:
         parsed = urllib.parse.urlsplit(url)
         port = 80 if parsed.port is None else parsed.port
-        deadline = time.monotonic() + TIMEOUT_SEC
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT_SEC)
+        deadline = time.monotonic() + timeout
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         with _Socket(deadline) as sock:
             sock.settimeout(sock.remaining())
             sock.connect(("127.0.0.1", port))

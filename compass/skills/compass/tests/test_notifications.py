@@ -1837,6 +1837,12 @@ class _StubOverlays:
         self.table = table
         self.noted: set[tuple[str, str]] = set()
 
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
+
     def overlays_for(self, harness: str, sid: str) -> list[Any]:
         return list(self.table.get((harness, sid), ()))
 

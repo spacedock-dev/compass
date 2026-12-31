@@ -1355,6 +1355,12 @@ class WaitDetailTest(unittest.TestCase):
         self.state = support.reset_runtime()
 
     class Source:
+        def heard(self, *_: str) -> None:
+            return None
+
+        def close_question(self, *_: object) -> None:
+            return None
+
         def __init__(self, kind: str) -> None:
             self.kind = kind
 
@@ -1513,6 +1519,12 @@ class StateDisputeTest(unittest.TestCase):
         self.state = support.reset_runtime()
 
     class Source:
+        def heard(self, *_: str) -> None:
+            return None
+
+        def close_question(self, *_: object) -> None:
+            return None
+
         def __init__(
             self, overlays: list[events.Overlay], counters: dict[str, int] | None = None
         ) -> None:
@@ -1848,6 +1860,12 @@ class StateDisputeTest(unittest.TestCase):
 
 
 class _NoCommandReports:
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
+
     def command_reports(self) -> list[dict[str, Any]]:
         return []
 

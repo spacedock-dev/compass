@@ -8,7 +8,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from . import kilo_fixture, kimi_records
+from . import kilo_fixture, kimi_records, qwen_records
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,6 +54,7 @@ STORE_CONSTANTS = (
     "FACTORY_PROJECTS",
     "KILO_DB",
     "KIMI_SESSIONS_DIR",
+    "QWEN_PROJECTS_DIR",
 )
 
 
@@ -402,6 +403,15 @@ def build_kimi(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
     return {"KIMI_SESSIONS_DIR": str(root)}
 
 
+def build_qwen(root: Path, when: float, sid: str, title: str) -> dict[str, str]:
+    entries = [
+        qwen_records.said("a", None, when, title),
+        qwen_records.answered("b", "a", when, 10),
+    ]
+    qwen_records.store(root, sid, entries, when)
+    return {"QWEN_PROJECTS_DIR": str(root)}
+
+
 # (harness key reported in /api/data, fixture builder)
 HARNESSES: tuple[tuple[str, Any], ...] = (
     ("claude", build_claude),
@@ -417,4 +427,5 @@ HARNESSES: tuple[tuple[str, Any], ...] = (
     ("droid", build_droid),
     ("kilo", build_kilo),
     ("kimi", build_kimi),
+    ("qwen", build_qwen),
 )

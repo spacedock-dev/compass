@@ -131,6 +131,7 @@ POST = {
             "pi",
             "omp",
             "droid",
+            "qwen",
         )
     },
 }

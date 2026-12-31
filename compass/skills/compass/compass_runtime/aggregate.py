@@ -45,7 +45,7 @@ from . import ends as runtime_ends
 from . import events as runtime_events
 from . import io as runtime_io
 from . import snapshot as runtime_snapshot
-from .collectors import codex
+from .collectors import codex, qwen
 from .web import page as frontend_page
 
 if TYPE_CHECKING:
@@ -64,7 +64,7 @@ type Collection = dict[str, Any]
 
 # Harnesses whose waits arrive only from an adapter the user installs by hand. It
 # omits the prompt's own words, and its absence leaves the block state unread.
-_OPT_IN_ADAPTERS = frozenset({"pi", "omp", "opencode"})
+_OPT_IN_ADAPTERS = frozenset({"pi", "omp", "opencode", "qwen"})
 
 
 def _name_files(named: list[dict[str, Any]], session: Session, git: GitStatus | None) -> None:
@@ -862,7 +862,7 @@ class Application:
     def _mark_unreachable_by_events(self, out_sessions: list[Session]) -> None:
         """Disclose the rows no event can ever reach, before any overlay lands.
 
-        Five of the thirteen harnesses are absent from `events.IDENTITY_NORMALIZERS`,
+        Five of the fourteen harnesses are absent from `events.IDENTITY_NORMALIZERS`,
         so `events.parse` refuses their envelopes outright and their rows are read
         off disk and nothing else. That table by name and not "the event
         vocabulary", which is `EVENTS_BY_HARNESS` and holds three: six is right
@@ -889,9 +889,13 @@ class Application:
         not a coordinator is attached. Written before `_apply_overlays` on
         purpose: an adapter harness's own overlay owns this field, and the two
         must not be able to disagree about one row.
+
+        A Qwen Code row starts here too. Its hooks are ones the reader adds by hand, and its
+        file records no turn end, so the statement is true of it until one of them arrives.
         """
         for session in out_sessions:
-            if str(session["harness"]) not in runtime_events.IDENTITY_NORMALIZERS:
+            harness = str(session["harness"])
+            if harness == "qwen" or harness not in runtime_events.IDENTITY_NORMALIZERS:
                 session["acquisition"] = runtime_events.ACQUISITION_SCAN
 
     def _settle_checkouts(
@@ -985,6 +989,7 @@ class Application:
                 board_rows._work_activity(session),  # noqa: SLF001
                 stored_ends.get((harness, sid), 0.0),
             )
+            overlays, clears_wait = self._question_evidence(session, overlays, ended=bool(ended_at))
             git = source.git_for(harness, sid)
             # Written straight onto the row rather than reduced through the
             # patch: a target is not a display claim that an overlay could
@@ -997,11 +1002,7 @@ class Application:
                 patch = runtime_events.reduce_overlays(
                     overlays,
                     now=now,
-                    # OMP can finish a parallel tool while a prompt is open.
-                    # Only a later reader prompt can retire a missed dismissal.
-                    own_activity=float(
-                        session.get("prompt_at" if harness == "omp" else "own_activity") or 0.0
-                    ),
+                    own_activity=clears_wait,
                     # The whole-tree reading, subagents included, which is
                     # what retires a stop no `turn_started` ever follows. A
                     # parked parent with a running child is working, so idle
@@ -1058,6 +1059,36 @@ class Application:
         history = self._history_fields(out_sessions, now=now)
         # Both are taken out again by `_settle_checkouts`.
         return {**history, "checkout_files": named, "work_left": runtime_ends.work_left(stored)}
+
+    def _question_evidence(
+        self, session: Session, overlays: list[Overlay], *, ended: bool
+    ) -> tuple[list[Overlay], float]:
+        """A row's overlays that still stand, and the time of the activity that clears a wait."""
+        if session["harness"] not in {"omp", "qwen"}:
+            return overlays, float(session.get("own_activity") or 0.0)
+        # OMP can finish a parallel tool while a prompt is open, and Qwen runs a command beside
+        # one. Only a later reader prompt can retire a missed dismissal.
+        prompt_at = float(session.get("prompt_at") or 0.0)
+        if session["harness"] == "omp":
+            return overlays, prompt_at
+        source, sid = self.overlays, str(session["sid"])
+        heard = None if source is None else source.heard("qwen", sid)
+        if heard is not None or ended:
+            session["acquisition"] = None
+            session["source_gaps"] = [gap for gap in session["source_gaps"] if gap != "block state"]
+        # A prompt whose own hook arrived has already cleared what came before it. Its time says
+        # nothing about a question asked after the clock was set back.
+        told = 0.0 if heard is None else heard.prompted_at
+        if told and prompt_at <= told + self.config.overlay_wait_activity_grace_sec:
+            prompt_at = 0.0
+        for overlay in overlays:
+            if overlay.kind == runtime_events.OVERLAY_NEEDS_INPUT and qwen.question_abandoned(
+                self.config, self.state, sid, overlay.arrival_seq, overlay.at
+            ):
+                if source is not None:
+                    source.close_question("qwen", sid, overlay.arrival_seq)
+                overlays = [other for other in overlays if other is not overlay]
+        return overlays, prompt_at
 
     def _restored_end(self, activity: float, stored: float) -> float:
         """A session end an earlier run of this board observed, or 0.0.

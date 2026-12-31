@@ -77,7 +77,7 @@ from urllib.parse import unquote
 from compass_runtime import io as runtime_io
 from compass_runtime import notifications, sessions
 
-from . import kilo_fixture, kimi_records
+from . import kilo_fixture, kimi_records, qwen_records
 from .fixtures import STORE_CONSTANTS
 from .redaction_fixtures import BODY, MARKER
 from .support import (
@@ -698,6 +698,71 @@ class KimiReaderTest(ReaderCases, RuntimeTestCase):
             lastPrompt=session.prompt,
         )
         return store.log(session.sid)
+
+
+class QwenReaderTest(ReaderCases, RuntimeTestCase):
+    """Qwen Code: one transcript for each session, and a meta file beside each helper's."""
+
+    harness = "qwen"
+    records_helpers = True
+
+    def sid(self, name: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
+    def stores(self, root: Path) -> dict[str, str | tuple[str, ...]]:
+        return {"QWEN_PROJECTS_DIR": str(root)}
+
+    def write(self, root: Path, *sessions: Written) -> None:
+        self.write_empty(root)
+        for session in sessions:
+            entries = [
+                qwen_records.said("a", None, session.when - 1, session.title),
+                qwen_records.said("b", "a", session.when, session.prompt),
+            ]
+            qwen_records.store(root, session.sid, entries, session.when, helper=session.title)
+
+    def write_empty(self, root: Path) -> None:
+        (root / "-work-app" / "chats").mkdir(parents=True, exist_ok=True)
+
+    def write_alone(self, root: Path, session: Written) -> Path:
+        self.write(root, session)
+        return qwen_records.transcript(root, session.sid)
+
+    def cut_last_record(self, root: Path, session: Written) -> None:
+        _append(
+            qwen_records.transcript(root, session.sid),
+            '{"uuid": "c", "parentUuid": "b", "type": "user", "message": {"parts": [{"te',
+            session.when,
+        )
+
+    def add_wrong_type_records(self, root: Path, session: Written) -> None:
+        good = {**qwen_records.said("c", "b", session.when, "x"), "sessionId": session.sid}
+        records: list[Any] = [
+            {**good, "message": "not a map"},
+            {**good, "timestamp": {"at": 1}, "message": {"parts": 7}},
+            {**good, "uuid": 5},
+            {**good, "parentUuid": ["b"], "type": ["user"]},
+            {**good, "uuid": "d", "message": {"parts": [{"text": 5}, None]}},
+            {**good, "uuid": "e", "type": "assistant", "model": 3, "usageMetadata": [1]},
+            ["not", "a", "record"],
+            41,
+            None,
+        ]
+        path = qwen_records.transcript(root, session.sid)
+        _append(path, "".join(json.dumps(record) + "\n" for record in records), session.when)
+        helper = root / "-work-app" / "subagents" / session.sid / "agent-h.meta.json"
+        meta = {"agentId": ["h"], "parentSessionId": session.sid, "description": 4}
+        helper.write_text(json.dumps(meta), encoding="utf-8")
+
+    def add_later_prompt(self, root: Path, session: Written, prompt: str) -> None:
+        later = {**qwen_records.said("z", "b", session.when, prompt), "sessionId": session.sid}
+        _append(qwen_records.transcript(root, session.sid), json.dumps(later) + "\n", session.when)
+
+    def write_newer_format(self, root: Path, session: Written) -> Path:
+        path = qwen_records.transcript(root, session.sid)
+        record = {"schema": 9, "id": session.sid, "name": session.title}
+        _append(path, json.dumps(record) + "\n", session.when)
+        return path
 
 
 _EMPTY = "test_an_empty_store_means_no_rows_and_no_error"

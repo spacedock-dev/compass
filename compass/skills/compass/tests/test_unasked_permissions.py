@@ -159,6 +159,7 @@ class UnaskedPermissionTest(unittest.TestCase):
             "droid",
             "kilo",
             "kimi",
+            "qwen",
         ):
             for present in ({"claude", "codex"}, {"claude"}, {"codex"}, set()):
                 with self.subTest(harness=harness, present=present):
@@ -198,6 +199,7 @@ class UnaskedPermissionTest(unittest.TestCase):
             "droid",
             "kilo",
             "kimi",
+            "qwen",
         ):
             with self.subTest(harness=harness):
                 route = reading_route.resolve(harness, binary_resolver=lambda name: f"/bin/{name}")

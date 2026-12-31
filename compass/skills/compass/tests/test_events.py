@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,7 +180,7 @@ class NormalizeSessionIdTest(unittest.TestCase):
         # it was added. Another goes in the same way, not by analogy.
         # Gemini's evidence is docs/captures/gemini/identity-0.53.1-macos.jsonl.
         self.assertEqual(
-            {"claude", "codex", "antigravity", "gemini", "opencode", "pi", "omp", "droid"},
+            {"claude", "codex", "antigravity", "gemini", "opencode", "pi", "omp", "droid", "qwen"},
             set(events.IDENTITY_NORMALIZERS),
         )
 
@@ -354,6 +355,7 @@ class OverlayMappingTest(unittest.TestCase):
                     events.overlay_for(event, config=self.config) is not None
                     or events.retires_overlays(event)
                     or events.requires_reconcile(event)
+                    or events.closes_wait(dataclasses.replace(event, harness="qwen"))
                     or name
                     in {
                         "session_started",
@@ -468,6 +470,12 @@ class _StubOverlays:
 
     def __init__(self, overlay: events.Overlay) -> None:
         self.overlay = overlay
+
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
 
     def overlays_for(self, harness: str, sid: str) -> list[events.Overlay]:
         if (harness, sid) == (self.overlay.harness, self.overlay.sid):

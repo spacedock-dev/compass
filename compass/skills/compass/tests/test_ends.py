@@ -526,6 +526,12 @@ class ColdSource:
     `test_observation`, so what reaches the row can only have come from disk.
     """
 
+    def heard(self, *_: str) -> None:
+        return None
+
+    def close_question(self, *_: object) -> None:
+        return None
+
     def overlays_for(self, harness: str, sid: str) -> list[Any]:
         del harness, sid
         return []

@@ -1752,6 +1752,8 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
                 "PI_CODING_AGENT_SESSION_DIR",
                 "KILO_DB",
                 "KIMI_CODE_HOME",
+                "QWEN_HOME",
+                "QWEN_RUNTIME_DIR",
             )
             if f"`{name}`" in self.SKILL
         }
@@ -1765,6 +1767,8 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
             ("PI_CODING_AGENT_DIR", "pi.sessions", "/opt/x/sessions"),
             ("PI_CODING_AGENT_SESSION_DIR", "pi.sessions", "/opt/x"),
             ("KIMI_CODE_HOME", "kimi.sessions", "/opt/x/sessions"),
+            ("QWEN_HOME", "qwen.projects", "/opt/x/projects"),
+            ("QWEN_RUNTIME_DIR", "qwen.projects", "/opt/x/projects"),
         ):
             with self.subTest(env=name):
                 roots = runtime_config.resolve_store_roots(
