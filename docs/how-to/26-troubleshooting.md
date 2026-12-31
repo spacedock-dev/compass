@@ -48,7 +48,7 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 | Pi | Check the [adapter](08-pi-prompts.md). A restart loses open prompts. |
 | OMP | Saved main sessions need the [extension](../../compass/skills/compass/reference/notifications.md#omp). |
 | OpenCode | Only parent sessions with the project plugin and events enabled report waits. Child permissions and questions are not read ([OpenCode](09-opencode-waits.md)) |
-| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read |
+| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
 | Kilo Code | The plan question, custom and MCP tools, `websearch` and [more](../../compass/skills/compass/reference/notifications.md#kilo-code) are not read |
 | Kimi Code | Only waits inside the activity window show ([limits](../../compass/skills/compass/reference/notifications.md#kimi-code)) |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
@@ -93,7 +93,7 @@ Every command runs `server.py` through the `launch.py` beside it. A checkout and
 versions can coexist. Use the installation your harness reports as active, even when a newer
 version is cached. A cache search cannot tell you which one the harness loaded.
 
-Run the listing for your harness from the project where you use Compass:
+Run your harness's listing from the project where you use Compass:
 
 | Harness | Inspect | Which path to use |
 |---|---|---|
@@ -126,11 +126,11 @@ else
 fi
 ```
 
-`SKILL` holds what other pages write as `<skill-dir>`. Keep it for every command in this shell, including `--status` and `--stop`. Repeat the
+`SKILL` holds what other pages write as `<skill-dir>`. Keep it for every command in this shell. Repeat the
 selection after a plugin update or when switching harnesses. The `$SKILL` snippets were checked with
 an isolated home and stub launchers, including paths with spaces; they did not contact a real board.
 
-Use the same interpreter every time. The one that started the server is recorded in its state file,
+Use one interpreter every time. The one that started the server is recorded in its state file,
 and a second Python on the PATH is the usual reason a hook works from one shell and not another. On
 native Windows `python3` is not a reliable spelling; use `python` or `py -3`.
 

@@ -77,11 +77,15 @@ of the agent that asked, closed by `interaction.resolved` with the same id, so n
 needed. A killed process writes no close, and nothing but a later prompt says so. A foreground
 helper's request is cleared by any later prompt above it. A background helper's is cleared only by a
 prompt the person typed: with two background helpers on 2.11.1, one finishing made Kimi prompt the
-parent (origin `task`) while the other's approval was still on screen. `kimi fork` copies the log,
-open requests included, and appends `forked`, which clears them. A helper whose `subagent.spawned`
-record is out of reach is taken as a background one, the guess that cannot hide a request. The
-measurements are `docs/captures/kimi/`; the two-helper case and the fork were seen on a real model
-and are not in that file.
+parent (origin `task`) while the other's approval was still on screen. A message the person queued
+starts by itself too, so a `user` prompt within a second of the log's previous record, of any type,
+counts as queued: 6 ms after a turn's end and 11 ms after a `!` command were measured, against 5 s
+or more for a typed one. Ctrl+B writes `task.started` with `detached` true and no new spawn record.
+`/undo` writes `context.undone`, and `kimi fork` copies the log, open requests included, and appends
+`forked`; both clear what is open. A helper whose `subagent.spawned` record is out of reach is taken
+as a background one, the guess that cannot hide a request. The measurements are
+`docs/captures/kimi/`; the two-helper case, the fork and the queued, Ctrl+B and `/undo` records
+were seen on a real Kimi and are not in that file.
 
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans

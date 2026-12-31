@@ -69,8 +69,10 @@ sentence appear at the moment it stopped being actionable.
 `finished_at` on the same row suppresses it: that combination is unreachable from this server, since
 `events.parse` refuses the six harnesses' envelopes outright, but the sentence claims a stop could
 not be observed and a stamp beside it would make that false on the reader's screen.
-*Amended 2026-12-31: a stop recorded in the session's own file suppresses it too. Kimi Code is read
-by scanning and its file records finished turns.*
+*Amended 2026-12-31: a Kimi Code row whose log was read does not print it, whatever its state, and
+`--sessions` leaves the same clause out of its line. Kimi is read by scanning, but Compass does read
+its turn ends from that log, finished or not. A Kimi row whose log was not read still prints it, and
+no other harness changes.*
 
 ## S-3: `acquisition` is null on the other four, and null is a reading
 

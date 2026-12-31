@@ -19,8 +19,9 @@ when a user would name them as one product; one store is two rows if a user woul
 
 ## H-2: Gemini CLI and Antigravity were one row, and retirement ended that
 
-[COMPATIBILITY.md](../COMPATIBILITY.md) owns the distinction between the two. `README.md`, the shipped
-skill and this record restate it, so they move together.
+[COMPATIBILITY.md](../COMPATIBILITY.md) owns the distinction between the two. The shipped skill and this
+record restate it, and `README.md` says only that the row reads historical or live sessions, so they
+move together.
 
 Antigravity CLI writes per-conversation SQLite stores inside the Gemini home. Gemini CLI wrote JSONL
 transcripts under `~/.gemini/tmp`. They were collected as one row, and the reasoning was written into
