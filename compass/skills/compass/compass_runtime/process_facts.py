@@ -75,8 +75,8 @@ def process_identity(pid: int) -> tuple[int, str, str] | None:
         return None
 
 
-def started_at(pid: int) -> float | None:
-    """When the live process `pid` started, to the second, or None when that can't be read."""
+def running(pid: int) -> tuple[str, float] | None:
+    """The live process `pid`'s command and its start to the second, or None when unreadable."""
     identity = process_identity(pid)
     if identity is None:
         return None
@@ -84,6 +84,6 @@ def started_at(pid: int) -> float | None:
         # `ps` prints local time. In the hour a clock change repeats, a naive value is read as the
         # first pass, so the answer can be an hour early and never late.
         started = datetime.strptime(identity[2], "%a %b %d %H:%M:%S %Y").astimezone()
-        return started.timestamp()
+        return identity[1], started.timestamp()
     except (ValueError, OverflowError, OSError):
         return None

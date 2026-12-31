@@ -191,6 +191,8 @@ the new prompt capture retains those values, never titles or answers. Its
 | Kilo Code 7.11.3 permission and question events, macOS | [Event shapes and eight answered, refused, interrupted and killed requests](kilo/plugin-waits-7.11.3-macos.jsonl) |
 | Kilo Code 7.11.3 tool parts through a longer walk, macOS | [Each change of status and `state.metadata` keys, with times](kilo/walk-7.11.3-macos.jsonl) |
 | Qwen Code 0.35.1 hooks around a prompt, macOS | [Hook shapes, and prompts approved, refused, interrupted, answered in parallel, killed and met by a slow hook](qwen/hook-waits-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 hook timing and a rewound turn, macOS | [How long each hook is waited for, commands beside a question, and the records a rewind leaves](qwen/hook-timing-and-rewind-0.35.1-macos.jsonl) |
+| Qwen Code 0.35.1 hook order and a branched session, macOS | [When each hook fired and arrived, one session in two terminals, and the records `/branch` copies](qwen/hook-order-and-branch-0.35.1-macos.jsonl) |
 | Qwen Code 0.35.1 session files, macOS | [Record and side-file shapes, and where each field is read](qwen/store-shapes-0.35.1-macos.jsonl) |
 | Kimi Code 2.11.1 session file, macOS | [Record shapes, and requests answered, refused, left open and killed](kimi/wire-waits-2.11.1-macos.jsonl) |
 

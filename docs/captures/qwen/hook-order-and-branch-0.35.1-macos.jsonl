@@ -1,0 +1,38 @@
+{"case": "escape as soon as the question shows, four times", "fired_ms": 0, "arrived_ms": 176, "event": "UserPromptSubmit", "session": "s1"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 2454, "arrived_ms": 2636, "event": "Notification", "session": "s1", "ntype": "permission_prompt", "question": true}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 2542, "arrived_ms": 2704, "event": "Notification", "session": "s1", "ntype": "idle_prompt"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 6331, "arrived_ms": 6496, "event": "UserPromptSubmit", "session": "s1"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 8806, "arrived_ms": 8985, "event": "Notification", "session": "s1", "ntype": "permission_prompt", "question": true}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 8885, "arrived_ms": 9054, "event": "Notification", "session": "s1", "ntype": "idle_prompt"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 12700, "arrived_ms": 12894, "event": "UserPromptSubmit", "session": "s1"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 15491, "arrived_ms": 15693, "event": "Notification", "session": "s1", "ntype": "permission_prompt", "question": true}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 15569, "arrived_ms": 15763, "event": "Notification", "session": "s1", "ntype": "idle_prompt"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 19385, "arrived_ms": 19584, "event": "UserPromptSubmit", "session": "s1"}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 23673, "arrived_ms": 23852, "event": "Notification", "session": "s1", "ntype": "permission_prompt", "question": true}
+{"case": "escape as soon as the question shows, four times", "fired_ms": 23744, "arrived_ms": 23909, "event": "Notification", "session": "s1", "ntype": "idle_prompt"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 0, "arrived_ms": 158, "event": "SessionStart", "session": "s2", "source": "startup"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 7348, "arrived_ms": 7520, "event": "UserPromptSubmit", "session": "s2"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 9901, "arrived_ms": 10089, "event": "Notification", "session": "s2", "ntype": "permission_prompt", "question": true}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 12065, "arrived_ms": 12221, "event": "SessionStart", "session": "s2", "source": "resume"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 20495, "arrived_ms": 20672, "event": "PostToolUse", "session": "s2", "tool": "ask_user_question"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 22097, "arrived_ms": 22269, "event": "Stop", "session": "s2"}
+{"case": "resumed in a second terminal while the question is open, then answered in the first", "fired_ms": 22287, "arrived_ms": 22455, "event": "Notification", "session": "s2", "ntype": "idle_prompt"}
+{"case": "branch", "fired_ms": 0, "arrived_ms": 184, "event": "UserPromptSubmit", "session": "s3"}
+{"case": "branch", "fired_ms": 2626, "arrived_ms": 2805, "event": "Stop", "session": "s3"}
+{"case": "branch", "fired_ms": 2822, "arrived_ms": 3008, "event": "Notification", "session": "s3", "ntype": "idle_prompt"}
+{"case": "branch", "fired_ms": 8305, "arrived_ms": 8468, "event": "SessionStart", "session": "s4", "source": "branch"}
+{"case": "branch", "fired_ms": 8494, "arrived_ms": 8662, "event": "Notification", "session": "s4", "ntype": "idle_prompt"}
+{"case": "branch, session file", "session": "s3", "type": "user", "subtype": null, "provenance": "real_user", "forkedFrom_keys": null, "usage": false, "time_s": "14.032"}
+{"case": "branch, session file", "session": "s3", "type": "system", "subtype": "file_history_snapshot", "provenance": "system", "forkedFrom_keys": null, "usage": false, "time_s": "14.035"}
+{"case": "branch, session file", "session": "s3", "type": "system", "subtype": "permission_context_snapshot", "provenance": "system", "forkedFrom_keys": null, "usage": false, "time_s": "14.044"}
+{"case": "branch, session file", "session": "s3", "type": "assistant", "subtype": null, "provenance": "assistant_output", "forkedFrom_keys": null, "usage": true, "time_s": "16.470"}
+{"case": "branch, session file", "session": "s4", "type": "user", "subtype": null, "provenance": "real_user", "forkedFrom_keys": ["messageUuid", "sessionId"], "usage": false, "time_s": "14.032"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "file_history_snapshot", "provenance": "system", "forkedFrom_keys": ["messageUuid", "sessionId"], "usage": false, "time_s": "14.035"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "permission_context_snapshot", "provenance": "system", "forkedFrom_keys": ["messageUuid", "sessionId"], "usage": false, "time_s": "14.044"}
+{"case": "branch, session file", "session": "s4", "type": "assistant", "subtype": null, "provenance": "assistant_output", "forkedFrom_keys": ["messageUuid", "sessionId"], "usage": true, "time_s": "16.470"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "custom_title", "provenance": null, "forkedFrom_keys": null, "usage": false, "time_s": "22.135"}
+{"case": "branch, session file", "session": "s4", "type": "user", "subtype": null, "provenance": "real_user", "forkedFrom_keys": null, "usage": false, "time_s": "31.193"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "custom_title", "provenance": "system", "forkedFrom_keys": null, "usage": false, "time_s": "31.194"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "file_history_snapshot", "provenance": "system", "forkedFrom_keys": null, "usage": false, "time_s": "31.195"}
+{"case": "branch, session file", "session": "s4", "type": "assistant", "subtype": null, "provenance": "assistant_output", "forkedFrom_keys": null, "usage": true, "time_s": "32.867"}
+{"case": "branch, session file", "session": "s4", "type": "system", "subtype": "custom_title", "provenance": "system", "forkedFrom_keys": null, "usage": false, "time_s": "10.700"}

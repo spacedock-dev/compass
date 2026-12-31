@@ -7,7 +7,7 @@ import glob
 import json
 import os
 import socket
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from compass_runtime import (
     harness_prompts,
@@ -40,11 +40,19 @@ _ROLES: Final = {"user": "user", "assistant": "assistant", "tool_result": "toolR
 _TOKENS_CAP: Final = 1_000_000_000
 
 # Qwen's `started_at` was within 2 s of the process's own start and `ps` prints whole seconds, so
-# a minute apart is another program. Reopening a session rewrites the file.
+# a minute apart is another program.
 _PID_REUSED_SEC: Final = 60.0
-_REOPENED_SEC: Final = 10.0
 # Past any real clock. It also turns away NaN, infinity and integers no float can hold.
 _LAST_EPOCH: Final = 1e11
+
+
+class Asker(NamedTuple):
+    """The process seen alive behind the question that arrived as event `opened`."""
+
+    opened: int
+    pid: int
+    command: str
+    started: float
 
 
 def _text(value: Any, cap: int) -> str | None:
@@ -96,6 +104,26 @@ def _projection(record: Any) -> dict[str, Any] | None:
     }
 
 
+def _projector(config: RuntimeConfig, now: float) -> pi.Project:
+    """`_projection`, with no time on a record whose time is not this session's own.
+
+    `/branch` copies its parent's records with the parent's times. Without one, a record still
+    gives its words and adds nothing to the rate, a turn's length or when work was last done. A
+    time too far ahead of the clock is dropped for the same figures.
+    """
+
+    def project(record: Any) -> dict[str, Any] | None:
+        entry = _projection(record)
+        if entry is not None and (
+            record.get("forkedFrom") is not None
+            or sessions.age(config, now, entry["timestamp"]) is None
+        ):
+            entry["timestamp"] = 0
+        return entry
+
+    return project
+
+
 def _kept(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -136,11 +164,11 @@ def _header(config: RuntimeConfig, path: str) -> dict[str, Any]:
                 break
             record = _loads(raw)
             if record.get("sessionId") == sid:
-                cwd = record.get("cwd")
+                copied = record.get("forkedFrom") is not None
                 return {
                     "sid": sid,
-                    "cwd": cwd if isinstance(cwd, str) else "",
-                    "started_at": records.parse_ts(record.get("timestamp")),
+                    "cwd": sessions.usable_folder(record.get("cwd")),
+                    "started_at": 0 if copied else records.parse_ts(record.get("timestamp")) or 0,
                 }
     return {}
 
@@ -192,15 +220,15 @@ def _newest_write(files: list[str]) -> list[float]:
     return [stamp for file in files if (stamp := store_coverage.mtime(file)) is not None]
 
 
-def _lineage(agent: str, metas: dict[str, dict[str, Any]]) -> tuple[str | None, int]:
-    """The helper that started this one, if a helper did, and how deep this one sits."""
-    seen, chain = {agent}, []
+def _lineage(agent: str, metas: dict[str, dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """The helpers above this one, nearest first, and whether they lead to the session."""
+    seen, above = {agent}, []
     parent = metas[agent].get("parentAgentId")
     while isinstance(parent, str) and parent in metas and parent not in seen:
         seen.add(parent)
-        chain.append(parent)
+        above.append(metas[parent])
         parent = metas[parent].get("parentAgentId")
-    return (_helper_name(metas[chain[0]]) if chain else None), len(chain) + 1
+    return above, parent is None
 
 
 def _helper_name(meta: dict[str, Any]) -> str:
@@ -211,11 +239,17 @@ def _helper_name(meta: dict[str, Any]) -> str:
 
 
 def _helpers(
-    config: RuntimeConfig, state: RuntimeState, sid: str, files: list[str], now: float
-) -> tuple[list[dict[str, Any]], float]:
-    """The session's helpers, and when one of them last did something."""
+    config: RuntimeConfig,
+    state: RuntimeState,
+    sid: str,
+    files: list[str],
+    now: float,
+    prompted_at: float,
+) -> tuple[list[dict[str, Any]], float, bool]:
+    """The session's helpers, when one last did something, and whether all could be read."""
     metas: dict[str, dict[str, Any]] = {}
     paths: dict[str, str] = {}
+    whole = True
     for path in files:
         if not path.endswith(_META):
             continue
@@ -223,6 +257,10 @@ def _helpers(
         agent = meta.get("agentId")
         if meta.get("parentSessionId") == sid and isinstance(agent, str) and agent:
             metas[agent], paths[agent] = meta, path.removesuffix(_META) + ".jsonl"
+        else:
+            whole = False
+    if {path for path in files if not path.endswith(_META)} - set(paths.values()):
+        whole = False
     roster: list[dict[str, Any]] = []
     newest = 0.0
     for agent, meta in metas.items():
@@ -234,9 +272,15 @@ def _helpers(
         if running:
             work = paths[agent]
             last = _kept(config, state, work, _last_write).get("at") if work in files else None
+            whole = whole and last is not None
         activity = sessions.newest_plausible(config, now, (last or 0, started or 0))
         newest = max(newest, activity)
-        parent, depth = _lineage(agent, metas)
+        above, linked = _lineage(agent, metas)
+        whole = whole and linked
+        parent = _helper_name(above[0]) if above else None
+        # The session waits for a helper it did not put in the background, so a later prompt says
+        # that one is over.
+        waited_for = all(helper.get("isBackgrounded") is False for helper in (meta, *above))
         flags = records.as_dict(meta.get("persistedCliFlags"))
         roster.append(
             {
@@ -244,13 +288,14 @@ def _helpers(
                 "model": _text(flags.get("model"), sessions.MODEL_CAP_CHARS),
                 "started_at": started,
                 "active": running
+                and not (waited_for and activity < prompted_at)
                 and sessions.is_fresh(config, now, activity, config.working_threshold_sec),
                 "parent": parent,
                 "parent_name": parent,
-                "depth": depth,
+                "depth": len(above) + 1,
             }
         )
-    return roster, newest
+    return roster, newest, whole
 
 
 def _copies(config: RuntimeConfig) -> dict[str, list[str]]:
@@ -279,11 +324,12 @@ def _is_session(config: RuntimeConfig, state: RuntimeState, paths: list[str]) ->
 
 
 def _scan(
-    config: RuntimeConfig, state: RuntimeState, path: str, header: dict[str, Any]
+    config: RuntimeConfig, state: RuntimeState, path: str, header: dict[str, Any], now: float
 ) -> dict[str, Any]:
+    project = _projector(config, now)
     try:
         return (
-            pi.scan_pi_session(config, state, path, omp_stamp=header["stamp"], project=_projection)
+            pi.scan_pi_session(config, state, path, omp_stamp=header["stamp"], project=project)
             or {}
         )
     except (OSError, ValueError, RecursionError):
@@ -314,12 +360,17 @@ def collect(
         path, header = _readable(config, state, paths)
         if not header:
             continue
-        info = _scan(config, state, path, header)
+        info = _scan(config, state, path, header, now)
+        gaps = set() if info else {sessions.UNREAD_HISTORY, sessions.UNREAD_TOKENS}
         own_activity = sessions.newest_plausible(config, now, (info.get("last_event_ts", 0),))
+        # With no message to date it by, the file's own date is all there is.
         own_activity = own_activity or sessions.newest_plausible(
-            config, now, (header["started_at"] or header["stamp"][3] / 1e9,)
+            config, now, (header["stamp"][3] / 1e9,)
         )
-        roster, helper_activity = _helpers(config, state, sid, files[path], now)
+        prompted_at = info.get("last_prompt_ts", 0)
+        roster, helper_activity, whole = _helpers(config, state, sid, files[path], now, prompted_at)
+        if not whole:
+            gaps.add(sessions.UNREAD_HISTORY)
         activity = max(own_activity, helper_activity)
         active = sessions.is_fresh(config, now, activity, window)
         if not store_coverage.keep_row(
@@ -348,13 +399,13 @@ def collect(
             state=status,
             state_detail=detail,
             active=active,
-            started_at=header["started_at"],
+            started_at=sessions.newest_plausible(config, now, (header["started_at"],)) or None,
             last_activity=activity,
             own_activity=own_activity,
-            prompt_at=sessions.newest_plausible(config, now, (info.get("last_prompt_ts", 0),))
-            or None,
+            prompt_at=prompted_at or None,
             rate_per_min=sessions.rate_from(info or None, now, config),
             turn=turn,
+            source_gaps=sorted(gaps),
         )
         out.append(row)
     return out
@@ -368,32 +419,12 @@ def _pid_namespace() -> int | None:
         return None
 
 
-def _process_is_gone(run: dict[str, Any], sid: str, asked_at: float) -> bool:
-    pid, started, namespace = run.get("pid"), run.get("started_at"), run.get("pid_ns")
-    if (
-        run.get("session_id") != sid
-        or type(pid) is not int
-        or not isinstance(started, (int, float))
-        or not 0 < started < _LAST_EPOCH
-        # Another machine's or container's process numbers mean nothing here.
-        or run.get("hostname") != socket.gethostname()
-        or (namespace is not None and namespace != _pid_namespace())
-    ):
-        return False
-    if asked_at > 0 and started > asked_at + _REOPENED_SEC:
-        return True
-    exists = process_facts.process_exists(pid)
-    if exists is not True:
-        return exists is False
-    now_running = process_facts.started_at(pid)
-    return now_running is not None and now_running > started + _PID_REUSED_SEC
+def _asker(config: RuntimeConfig, sid: str, opened: int, asked_at: float) -> Asker | None:
+    """The process Qwen's own file names for the session, if it was running when the question came.
 
-
-def question_abandoned(config: RuntimeConfig, sid: str, asked_at: float) -> bool:
-    """Whether the process that asked a question at `asked_at` is gone, True only on proof.
-
-    A killed Qwen sends nothing, but leaves the file naming its process. A missing file, a failed
-    lookup or an unreadable start time is not proof. There is no timer: a real wait can be long.
+    Alive now and started before the question is alive at the question. A dead process proves
+    nothing: Qwen leaves the file naming a second terminal's process after that one has quit,
+    while the first goes on asking.
     """
     name = glob.escape(f"{sid}.runtime.json")
     paths = [
@@ -401,9 +432,51 @@ def question_abandoned(config: RuntimeConfig, sid: str, asked_at: float) -> bool
         for root in config.store_roots.get("qwen.projects", ())
         for path in runtime_io.glob_under(root, "*", "chats", name, tighten_permissions=False)
     ]
+    if len(paths) != 1:
+        return None
     try:
-        return bool(paths) and all(
-            _process_is_gone(_side_file(config, path), sid, asked_at) for path in paths
-        )
+        run = _side_file(config, paths[0])
     except OSError:
+        return None
+    pid, started, namespace = run.get("pid"), run.get("started_at"), run.get("pid_ns")
+    if (
+        run.get("session_id") != sid
+        or type(pid) is not int
+        or not isinstance(started, (int, float))
+        or not 0 < started < min(asked_at, _LAST_EPOCH)
+        # Another machine's or container's process numbers mean nothing here.
+        or run.get("hostname") != socket.gethostname()
+        or (namespace is not None and namespace != _pid_namespace())
+        or process_facts.process_exists(pid) is not True
+    ):
+        return None
+    seen = process_facts.running(pid)
+    if seen is None or abs(seen[1] - started) > _PID_REUSED_SEC:
+        return None
+    return Asker(opened, pid, *seen)
+
+
+def question_abandoned(
+    config: RuntimeConfig, state: RuntimeState, sid: str, opened: int, asked_at: float
+) -> bool:
+    """Whether the process behind an open question is gone, True only on proof.
+
+    A killed Qwen sends nothing. So each question's process is looked up while it runs, and the
+    question is abandoned once that process is gone. A failed lookup is not proof. There is no
+    timer: a real wait can be long. `opened` tells one question of a session from the next.
+    """
+    asker: Asker | None = state.qwen_askers.get(sid)
+    if asker is None or asker.opened != opened:
+        asker = _asker(config, sid, opened, asked_at)
+        if asker is not None:
+            runtime_state.bounded_put(state.qwen_askers, sid, asker, limit=config.max_cache_entries)
         return False
+    exists = process_facts.process_exists(asker.pid)
+    if exists is not True:
+        return exists is False
+    # Its number may belong to another program now. Linux works a start time out from the clock,
+    # so moving the clock shifts it, and a later start alone is not another program.
+    seen = process_facts.running(asker.pid)
+    return (
+        seen is not None and seen[0] != asker.command and seen[1] > asker.started + _PID_REUSED_SEC
+    )
