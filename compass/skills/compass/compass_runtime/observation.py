@@ -462,11 +462,12 @@ class Observation:
             self._arrival_seq += 1
             event = dataclasses.replace(event, arrival_seq=self._arrival_seq)
             overlay = runtime_events.overlay_for(event, config=self.config)
-            if runtime_events.arrived_late(event, self._heard.get(key)):
+            arrived = self.monotonic()
+            if runtime_events.arrived_late(event, self._heard.get(key), arrived=arrived):
                 self._bump("event.late")
                 return "late"
             self._bump(f"event.{event.event}")
-            self._hear(key, event, now)
+            self._hear(key, event, now, arrived)
             if event.pattern_id is not None and event.tool_name is not None:
                 self._command_reports.add(
                     irreversible.Report(
@@ -587,14 +588,16 @@ class Observation:
             self._git_overtaken[key] = event.cwd
         return None
 
-    def _hear(self, key: SessionKey, event: runtime_events.Event, now: float) -> None:
+    def _hear(
+        self, key: SessionKey, event: runtime_events.Event, now: float, arrived: float
+    ) -> None:
         if event.harness != "qwen":
             return
         heard = self._heard.get(key)
         if heard is None and len(self._heard) >= self.config.event_overlay_max_sessions:
             self._bump("heard.refused")
             return
-        self._heard[key] = runtime_events.hear(event, heard, now=now)
+        self._heard[key] = runtime_events.hear(event, heard, now=now, arrived=arrived)
 
     def _prune_heard(self, keys: set[SessionKey], now: float) -> None:
         # Kept a while without a row: the first events of a session can come before its file.

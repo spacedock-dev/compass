@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import errno
 import io
 import json
 import os
@@ -17,7 +18,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import event_hook
@@ -43,8 +44,12 @@ from .qwen_hooks_fixture import (
 from .qwen_records import SID, said
 from .test_qwen import NOW, OTHER
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 SKILL = Path(__file__).parents[1]
 UNSEEN = "no turn end can be observed"
+PROCESS_EXISTS = process_facts.process_exists
 
 
 def arm(name: str) -> list[dict[str, Any]]:
@@ -243,6 +248,161 @@ class QwenOrderTest(QwenBoardTest):
         self.fire(asked(NOW), arrives=NOW + 1.2)
         self.assertEqual(NOW + 1, self.shown()["ended_at"])
 
+    def after(self, *hooks: tuple[str, float, float], look: float = 5) -> str:
+        """The row once each hook (what, fired, arrived) has reached a new board."""
+        made: dict[str, Callable[[float], dict[str, Any]]] = {
+            "start": lambda at: payload("SessionStart", at, source="startup"),
+            "prompt": lambda at: payload("UserPromptSubmit", at),
+            "question": asked,
+            "answer": tool_ended,
+            "at the prompt": at_the_prompt,
+            "stop": lambda at: payload("Stop", at),
+            "end": lambda at: payload("SessionEnd", at),
+        }
+        self.start_board()
+        for what, fired, arrived in hooks:
+            self.fire(made[what](NOW + fired), arrives=NOW + arrived)
+        self.now += look  # A stop shows once it has stood for a moment.
+        row = self.shown()
+        if row["ended_at"]:
+            return "ended"
+        return "finished" if row["finished_at"] else str(row["state"])
+
+    def test_a_hook_held_up_by_a_pause_does_not_undo_what_happened_after_it(self) -> None:
+        for name, want, *hooks in (
+            (
+                "the first question's answer, after the second question",
+                "needs_input",
+                ("prompt", 0, 0),
+                ("question", 2, 2),
+                ("question", 6, 7),
+                ("answer", 5, 7.1),
+            ),
+            (
+                "a turn's own prompt, after its question",
+                "needs_input",
+                ("question", 3, 4),
+                ("prompt", 0, 4.1),
+            ),
+            (
+                "the last turn's stop, after a question",
+                "needs_input",
+                ("prompt", 1, 1),
+                ("question", 5, 6),
+                ("stop", 0, 6.1),
+            ),
+            (
+                "the last turn's stop, after a queued message",
+                "working",
+                ("prompt", 0, 0),
+                ("prompt", 5.1, 6),
+                ("stop", 5, 6.1),
+            ),
+            (
+                "a prompt, after its own turn stopped",
+                "finished",
+                ("stop", 2, 3),
+                ("prompt", 0, 3.1),
+            ),
+            (
+                "a stop, after the session ended",
+                "ended",
+                ("prompt", 0, 0),
+                ("end", 5.1, 6),
+                ("stop", 5, 6),
+            ),
+            (
+                "the last turn's stop, after two prompts that also swapped",
+                "working",
+                ("prompt", 3, 4),
+                ("prompt", 1, 4.1),
+                ("stop", 2, 4.2),
+            ),
+        ):
+            with self.subTest(name):
+                self.assertEqual(want, self.after(*hooks))
+
+    def test_hooks_that_arrive_in_order_or_close_together_still_count(self) -> None:
+        for name, want, *hooks in (
+            ("an answer", "working", ("question", 3, 3), ("answer", 3.1, 3.2)),
+            ("a queued message", "working", ("stop", 5, 6), ("prompt", 5.1, 6.1)),
+            (
+                "two questions in one reply, both answered",
+                "working",
+                ("prompt", 0, 0),
+                ("question", 2, 2.1),
+                ("question", 2.01, 2.2),
+                ("answer", 9, 9),
+                ("answer", 9.01, 9.1),
+            ),
+            (
+                "a stop, after the return to the prompt that followed it",
+                "finished",
+                ("prompt", 0, 0),
+                ("at the prompt", 5.02, 5.3),
+                ("stop", 5, 5.4),
+            ),
+            ("an answer in the same moment", "working", ("question", 3, 3), ("answer", 3, 3.1)),
+            (
+                "an answer over ten seconds older",
+                "working",
+                ("question", 13, 13),
+                ("answer", 2.9, 13.1),
+            ),
+        ):
+            with self.subTest(name):
+                self.assertEqual(want, self.after(*hooks))
+
+    def test_a_session_start_or_end_always_counts_however_late_it_arrives(self) -> None:
+        # The documented limit: only these two say that a session opened, and where, or is over.
+        for name, want, *hooks in (
+            ("a start", "working", ("question", 3, 4), ("start", 0, 4.1)),
+            ("an end", "ended", ("prompt", 3, 4), ("end", 0, 4.1)),
+        ):
+            with self.subTest(name):
+                self.assertEqual(want, self.after(*hooks))
+
+    def test_a_clock_set_back_five_seconds_neither_keeps_a_question_nor_loses_a_turns_end(
+        self,
+    ) -> None:
+        asking = (("prompt", 0, 0), ("question", 3, 3))
+        for name, want, *hooks in (
+            ("answered", "working", *asking, ("answer", 1, 6)),
+            ("answered and stopped", "finished", *asking, ("answer", 1, 6), ("stop", 2, 7)),
+            ("refused", "finished", *asking, ("stop", 1, 6)),
+            ("no question", "finished", ("prompt", 0, 0), ("stop", -1, 4)),
+            ("ended", "ended", ("start", 0, 0), ("prompt", 1, 1), ("end", -1, 4)),
+            (
+                "a hook held up after the change",
+                "working",
+                ("prompt", 5, 5),
+                ("prompt", 4, 9),
+                ("stop", 3, 9.1),
+            ),
+        ):
+            with self.subTest(name):
+                self.assertEqual(want, self.after(*hooks))
+
+    def test_the_boards_own_clock_going_back_too_does_not_make_an_answer_late(self) -> None:
+        # One computer has one wall clock, so the board's goes back with Qwen's.
+        for back, waits in ((5.0, False), (0.0, True)):
+            with self.subTest(back=back):
+                self.start_board()
+                elapsed = [0.0]
+                with mock.patch.object(self.board, "monotonic", lambda: elapsed[0]):  # noqa: B023
+                    self.fire(asked(NOW), arrives=NOW)
+                    elapsed[0] = 3.0 if back else 0.1
+                    self.fire(tool_ended(NOW - 2), arrives=NOW + 3 - back)
+                    self.assertEqual(waits, self.waiting())
+
+    def test_a_missing_time_on_an_answer_or_a_question_never_makes_the_answer_late(self) -> None:
+        for first, then in ((None, _iso(NOW)), (_iso(NOW + 1), None)):
+            with self.subTest(first=first):
+                self.start_board()
+                self.fire({**asked(NOW), "timestamp": first}, arrives=NOW + 1)
+                self.fire({**tool_ended(NOW), "timestamp": then}, arrives=NOW + 1.1)
+                self.assertFalse(self.waiting())
+
     def test_a_time_that_cannot_be_compared_never_hides_a_question(self) -> None:
         for name, first, then in (
             ("the opening has none", _iso(NOW + 1), None),
@@ -269,6 +429,13 @@ class QwenOrderTest(QwenBoardTest):
                 self.assertTrue(self.waiting())
                 self.fire(tool_ended(at + 3), arrives=at + 3.2)
                 self.assertFalse(self.waiting())
+
+    def test_a_question_after_the_clock_went_back_stays_beside_a_prompt_written_later(self) -> None:
+        # Qwen writes the prompt's record a moment after its hook.
+        self.append(said("c", "b", NOW + 0.3, "Now the footer"))
+        self.fire(payload("UserPromptSubmit", NOW), arrives=NOW)
+        self.fire(asked(NOW - 58), arrives=NOW + 2)
+        self.assertTrue(self.waiting())
 
     def test_a_missing_time_is_read_as_the_moment_the_event_arrived(self) -> None:
         self.fire({**asked(NOW), "timestamp": None}, arrives=NOW + 3)
@@ -324,6 +491,49 @@ class QwenAbandonedQuestionTest(QwenBoardTest):
         kinds = [row["kind"] for row in self.board.ledger_report()["overlays"]]
         self.assertNotIn(events.OVERLAY_NEEDS_INPUT, kinds)
 
+    @unittest.skipIf(os.name == "nt", "Windows asks for a handle and sends no signal")
+    def test_a_question_stays_when_its_process_may_not_be_signalled(self) -> None:
+        self.fire(asked(NOW), arrives=NOW)
+        self.assertTrue(self.waiting())
+        for code, waits in ((errno.EPERM, True), (errno.EINVAL, True), (errno.ESRCH, False)):
+            with (
+                self.subTest(errno.errorcode[code]),
+                mock.patch.object(process_facts, "process_exists", PROCESS_EXISTS),
+                mock.patch.object(os, "kill", side_effect=OSError(code, "refused")),
+            ):
+                self.assertEqual(waits, self.waiting())
+        self.assertIs(True, self.signalled(errno.EPERM), "alive, and not merely unknown")
+
+    def signalled(self, code: int) -> bool | None:
+        with mock.patch.object(os, "kill", side_effect=OSError(code, "refused")):
+            return PROCESS_EXISTS(self.FIRST)
+
+    def test_a_long_question_missed_by_one_read_does_not_forget_that_the_hooks_are_there(
+        self,
+    ) -> None:
+        self.fire(asked(NOW), arrives=NOW)
+        self.assertTrue(self.waiting())
+        self.now = NOW + 3600
+        aside = self.path.with_suffix(".aside")
+        self.path.rename(aside)
+        self.assertEqual([], self.published()["sessions"])
+        aside.rename(self.path)
+        self.assertTrue(self.waiting())
+        del self.alive[self.FIRST]
+        self.assertFalse(self.waiting())
+        self.assertNotIn(UNSEEN, self.terminal())
+
+    @unittest.skipIf(os.name == "nt", "needs POSIX links")
+    def test_a_linked_process_file_says_nothing_about_a_question(self) -> None:
+        beside = self.path.with_suffix(".runtime.json")
+        elsewhere = self.root.parent / "elsewhere.json"
+        beside.rename(elsewhere)
+        beside.symlink_to(elsewhere)
+        self.fire(asked(NOW), arrives=NOW)
+        self.assertTrue(self.waiting())
+        del self.alive[self.FIRST]
+        self.assertTrue(self.waiting())
+
     def test_a_question_asked_after_a_second_terminal_has_quit_stays(self) -> None:
         self.alive[self.SECOND] = NOW - 100
         self.names(self.SECOND)
@@ -354,6 +564,10 @@ class QwenAbandonedQuestionTest(QwenBoardTest):
         with mock.patch.object(process_facts, "process_exists", return_value=True) as looked:
             self.shown()
             self.fire(payload("UserPromptSubmit", NOW), arrives=NOW)
+            self.shown()
+            looked.assert_not_called()
+            self.fire(asked(NOW), arrives=NOW)
+            self.app.overlays = None  # what `--no-events` leaves the board with
             self.shown()
             looked.assert_not_called()
 

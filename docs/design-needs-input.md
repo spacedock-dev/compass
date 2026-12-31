@@ -95,9 +95,19 @@ a permission by Qwen's exact message, and the message is not forwarded. `PostToo
 a start whose source is `compact`. Qwen does not wait for `Notification`, so an opening and its close can arrive
 swapped: 57 to 70 ms apart when Escape followed at once. Each event carries the time it fired, and an
 opening that fired before something already heard within ten seconds is dropped. A clock set back by less
-than that just before a question would drop a real one, which was accepted. A killed process sends
-nothing. Its question is closed only when the process Qwen recorded is proven gone or replaced, and
-any doubt keeps it. The measurements are `docs/captures/qwen/`.
+than that just before a question would drop a real one, which was accepted.
+
+Hooks also queue while the board itself is paused, and arrive together when it wakes, in any order. So an answer
+that fired before the newest question is dropped, a prompt that fired before the newest question or stop, and a
+stop that fired before the newest prompt, question or session end. These three need the newer event to have
+arrived within the last two seconds too, by a clock that is never set back: without that, a clock set back a few
+seconds would leave an answered question open. Two seconds is a choice, not a measurement. `idle_prompt` makes no
+stop late, because it fires after `Stop`. A session's start and end are never dropped: only a start carries the
+terminal and the declared parent and lifts a stored end. Two limits follow. After the board pauses, a late
+start can close a newer question, and a late end can mark a session that was reopened at once as ended.
+
+A killed process sends nothing. Its question is closed only when the process Qwen recorded is proven
+gone or replaced, and any doubt keeps it. The measurements are `docs/captures/qwen/`.
 
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans

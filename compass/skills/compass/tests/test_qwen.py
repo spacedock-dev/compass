@@ -428,6 +428,43 @@ class QwenHelperTest(QwenStoreTest):
         self.assertFalse(row["subagents"][0]["active"])
         self.assertFalse(coverage.incomplete)
 
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX links")
+    def test_nothing_behind_a_link_in_a_qwen_folder_reaches_the_board(self) -> None:
+        elsewhere = self.root.parent / "elsewhere"
+        elsewhere.mkdir()
+
+        def link(path: Path) -> None:
+            # A copy: a file already read is not opened again while its inode and dates stand.
+            other = elsewhere / path.name
+            other.write_bytes(path.read_bytes())
+            path.unlink()
+            path.symlink_to(other)
+
+        self.write(said("a", None, NOW - 30, "Fix the menu"))
+        with self.subTest("a helper's own record"):
+            meta = self.helper("one")
+            self.assertEqual(["Task of one"], [one["name"] for one in self.row()["subagents"]])
+            link(meta)
+            row = self.row()
+            self.assertEqual(([], ["message history"]), (row["subagents"], row["source_gaps"]))
+            meta.unlink()
+            meta.with_name("agent-one.jsonl").unlink()
+        with self.subTest("a helper's transcript"):
+            meta = self.helper("two", last=NOW - 5, createdAt=_iso(NOW - 600))
+            log = meta.with_name("agent-two.jsonl")
+            self.assertTrue(self.row()["subagents"][0]["active"])
+            link(log)
+            row = self.row()
+            self.assertEqual(NOW - 30, row["last_activity"])
+            self.assertEqual(
+                (False, ["message history"]), (row["subagents"][0]["active"], row["source_gaps"])
+            )
+        with self.subTest("a session's transcript"):
+            link(self.path)
+            self.assertEqual([], self.collect())
+            self.assertEqual([], self.collect(show_all=True))
+            self.assertFalse(qwen.discover(self.config, self.state))
+
     def test_a_session_with_a_helper_compass_could_not_read_says_so(self) -> None:
         self.write(said("a", None, NOW - 30, "Fix the menu"))
         self.helper("one", status="completed").with_name("agent-one.jsonl").unlink()

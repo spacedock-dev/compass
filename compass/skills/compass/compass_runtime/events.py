@@ -40,7 +40,7 @@ it has no knowledge of.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from compass_runtime import irreversible, records
@@ -244,6 +244,9 @@ class Heard:
     fired_at: float | None = None
     # When the last prompt this run was told about was sent.
     prompted_at: float = 0.0
+    # The newest event of each kind `_OVERTAKEN_BY` compares with: its own time, and when it
+    # arrived on this process's monotonic clock.
+    newest: Mapping[str, tuple[float, float]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -701,6 +704,18 @@ def reopens_session(event: Event) -> bool:
 # pairs fired 57 to 70 ms apart. Past this many seconds the clock was more likely set back, and
 # ignoring a question is the worse mistake.
 SWAPPED_WITHIN_SEC: Final = 10.0
+# Hooks held up by a pause of the board arrive together. An older time on an event that arrives
+# later than this after the newer one means the clock was set back. Chosen, not measured.
+ARRIVED_TOGETHER_WITHIN_SEC: Final = 2.0
+# What makes an answer, a prompt or a stop late. `input_closed` is not here, because
+# `idle_prompt` fires after `Stop` and a stop arriving after it still finished the turn. Neither are
+# a session's start and end: only a start carries the terminal and lifts a stored end.
+_OVERTAKEN_BY: Final[Mapping[str, tuple[str, ...]]] = {
+    "input_resolved": ("input_requested",),
+    "turn_started": ("input_requested", "turn_stopped"),
+    "turn_stopped": ("turn_started", "input_requested", "session_ended"),
+}
+_COMPARED: Final = frozenset(kind for kinds in _OVERTAKEN_BY.values() for kind in kinds)
 
 
 def closes_wait(event: Event) -> bool:
@@ -712,32 +727,50 @@ def closes_wait(event: Event) -> bool:
     return event.harness == "qwen" and event.event in {"input_closed", "session_started"}
 
 
-def arrived_late(event: Event, heard: Heard | None) -> bool:
-    """Whether a question, or its closing, fired before an event already applied.
+def _fired_before(fired: float, newer: float | None) -> bool:
+    return newer is not None and 0 < newer - fired <= SWAPPED_WITHIN_SEC
 
-    Only Qwen Code's events are remembered, so another tool's have no `heard` and are never late.
-    """
+
+def _overtaken(fired: float, arrived: float, newest: tuple[float, float] | None) -> bool:
     return (
-        event.event in {"input_requested", "input_closed"}
-        and heard is not None
-        and heard.fired_at is not None
-        and event.fired_at is not None
-        and 0 < heard.fired_at - event.fired_at <= SWAPPED_WITHIN_SEC
+        newest is not None
+        and _fired_before(fired, newest[0])
+        and arrived - newest[1] <= ARRIVED_TOGETHER_WITHIN_SEC
     )
 
 
-def hear(event: Event, heard: Heard | None, *, now: float) -> Heard:
-    """The memory after applying `event`. Its newest time follows a clock that was set back."""
+def arrived_late(event: Event, heard: Heard | None, *, arrived: float) -> bool:
+    """Whether an event fired before one already applied that it would wrongly undo.
+
+    Only Qwen Code's events are remembered, so another tool's have no `heard` and are never late.
+    `arrived` is monotonic: the wall clock goes back with Qwen's own.
+    """
     fired = event.fired_at
+    if heard is None or fired is None:
+        return False
+    if event.event in {"input_requested", "input_closed"}:
+        return _fired_before(fired, heard.fired_at)
+    return any(
+        _overtaken(fired, arrived, heard.newest.get(kind))
+        for kind in _OVERTAKEN_BY.get(event.event, ())
+    )
+
+
+def hear(event: Event, heard: Heard | None, *, now: float, arrived: float) -> Heard:
+    """The memory after applying `event`. Its newest times follow a clock that was set back."""
+    heard = heard or Heard(now)
+    fired = event.fired_at
+    newest = dict(heard.newest)
     if (
         fired is not None
-        and heard is not None
-        and heard.fired_at is not None
-        and 0 < heard.fired_at - fired <= SWAPPED_WITHIN_SEC
+        and event.event in _COMPARED
+        and not _overtaken(fired, arrived, newest.get(event.event))
     ):
+        newest[event.event] = (fired, arrived)
+    if fired is not None and _fired_before(fired, heard.fired_at):
         fired = heard.fired_at
-    prompted = event.timestamp if event.event == "turn_started" else 0.0
-    return Heard(now, fired, prompted or (0.0 if heard is None else heard.prompted_at))
+    prompted = event.timestamp if event.event == "turn_started" else heard.prompted_at
+    return Heard(now, fired, prompted, newest)
 
 
 def requires_reconcile(event: Event) -> bool:
