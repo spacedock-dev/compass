@@ -104,8 +104,8 @@ store resolve against the held parent directory, including when an earlier link 
 depth. The platform's own ancestor aliases, such as
 macOS `/tmp` pointing to `/private/tmp`, remain usable.
 
-Harness discovery validates existing configured store roots, tightening owned roots to `0o700`
-on POSIX without creating absent stores. Claude applies the directory admission check to
+Harness discovery validates configured store roots, tightening owned roots (Kilo Code's excepted)
+to `0o700` on POSIX without creating absent stores. Claude applies the directory admission check to
 `subagents/` before enumerating worker directories or workflow runs and preserves its permissions.
 Refreshes reuse completed worker listings in memory while the directory stamps agree. If a
 workflow run is unreadable, Compass still reports workers from readable runs and retries the
@@ -134,7 +134,7 @@ connections; SQLite still reopens by pathname. Quiet-hours files also use strict
 and the server environment sets the window. OpenCode, Pi and OMP capability
 reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-file checks.
 
-Compass opens Kilo Code's `kilo.db` read-only and never chmods its folder. It reads no output rate or older VS Code store. Waits use roles, tool names, statuses, times, key names and helper links; rows never carry the command or question.
+Compass opens Kilo Code's `kilo.db` read-only. It reads no output rate or older VS Code store. Waits use roles, part types, tool names, statuses, times, key names and helper links; rows never carry the command or question.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
 It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can

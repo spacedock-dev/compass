@@ -67,8 +67,10 @@ part that asked is `running` with no `state.metadata`, and the store has no sepa
 That shape is also passed through by calls a rule allows, for at most 25 ms across the measured
 calls, so the wait is published only once it has stood two seconds. A custom tool or an MCP tool
 keeps the shape for as long as it runs, one measured at ten seconds, so no minimum age can tell it
-from a request: Compass reports only Kilo's own tools, by name. The measurements are
-`docs/captures/kilo/`.
+from a request: Compass reports only Kilo's tools that ask first, by name. A `!` command the person
+typed leaves a `bash` part of the same shape until it prints, so a request also needs the
+`step-start` part a model's reply opens with. A fork copies open parts, so a call that started before
+its session was created is not one. The measurements are `docs/captures/kilo/`.
 
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans

@@ -8,6 +8,10 @@ waits, which Kilo's store marks on its own.
 A tool part that is `running` with no `state.metadata`, on a model's reply, is
 an open permission request or question. Measured on 7.11.3:
 `docs/captures/kilo/plugin-waits-7.11.3-macos.jsonl` and `walk-7.11.3-macos.jsonl`.
+
+Not every prompt leaves that shape: the plan question and the repeated-call
+prompt have no part that shows them open. `reference/notifications.md` lists
+what is not reported.
 """
 
 from __future__ import annotations

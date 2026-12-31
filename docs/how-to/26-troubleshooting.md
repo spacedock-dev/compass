@@ -1,8 +1,7 @@
 # Troubleshooting
 
-Find what you see, then follow the link beside it. The other guides hold the full procedures; this
-page says which one applies. A problem that looks like a defect belongs in an issue, and a security
-problem goes through [Reporting a vulnerability](../../SECURITY.md#reporting-a-vulnerability).
+Find what you see, then follow the link beside it. Report a defect in an issue, and a security
+problem through [Reporting a vulnerability](../../SECURITY.md#reporting-a-vulnerability).
 
 ## Before you start
 
@@ -49,8 +48,8 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 | Pi | Check the [adapter](08-pi-prompts.md). A restart loses open prompts. |
 | OMP | Saved main sessions need the [extension](../../compass/skills/compass/reference/notifications.md#omp). |
 | OpenCode | Only parent sessions with the project plugin and events enabled report waits. Child permissions and questions are not read ([OpenCode](09-opencode-waits.md)) |
-| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read |
-| Kilo Code | Custom tools, MCP tools and `websearch` are not read |
+| Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
+| Kilo Code | The plan question, custom and MCP tools, `websearch` and [more](../../compass/skills/compass/reference/notifications.md#kilo-code) are not read |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
 
 Fixed when the test event in [Make the board live](05-live-board.md#check-it-worked) moves a row to
@@ -83,8 +82,7 @@ Terminal refusals are in [When something goes wrong](../../HOW_TO_USE_TERMINAL.m
 
 Run `--stop` first: it stops the dashboard on that port and waits until the port is free. If a
 program still listens, [Stop a dashboard, and unstick a port](24-stop-dashboard.md) shows how to find it,
-including the Windows forms. A dashboard on another port is not stuck; [ports and state](23-ports-and-state.md)
-covers running a second one.
+including the Windows forms. A dashboard on another port is not stuck ([ports and state](23-ports-and-state.md)).
 
 ## Several installed copies
 
