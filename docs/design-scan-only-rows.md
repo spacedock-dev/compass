@@ -73,6 +73,8 @@ not be observed and a stamp beside it would make that false on the reader's scre
 `--sessions` leaves the same clause out of its line. Kimi is read by scanning, but Compass does read
 its turn ends from that log, finished or not. A Kimi row whose log was not read still prints it, and
 no other harness changes.*
+*Amended 2026-12-31: Qwen Code reports turns through hooks the reader adds, so its row prints the
+sentence until one of them reaches this board, and again after a restart.*
 
 ## S-3: `acquisition` is null on the other four, and null is a reading
 

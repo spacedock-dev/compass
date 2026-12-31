@@ -318,6 +318,52 @@ helper no longer running; and a request still showing with the session open in a
 Not tried: a nested helper, a background question, swarm members, a message queued behind
 compaction, other Kimi clients, Linux and Windows.
 
+### Qwen Code
+
+Compass reads Qwen Code's sessions with nothing installed, but its files do not record that a
+question is open. Six hooks in your own `~/.qwen/settings.json` report that
+([the setup guide](https://github.com/spacedock-dev/compass/blob/main/docs/how-to/29-qwen-code.md),
+macOS and Linux only). The plugin does not add them.
+
+With the hooks, a row shows Waiting on you while Qwen Code asks you a question, says how long it has
+stood, and reads Quiet once a turn finishes. Compass learns only that a question is open. The hook
+sends the event's name and time, the session id, its folder and its transcript's path to the dashboard
+on this computer, never the question, your answer or the notification's message. A session's start also sends
+its tmux pane, when it has one, and a declared parent session. The hook prints nothing, always
+exits 0 and decides nothing, so Qwen Code carries on whatever the dashboard does.
+
+Not reported:
+
+- Permission prompts. Qwen Code says when one opens and says nothing when you approve it, so an
+  approved command that runs for a minute would look like an open prompt.
+- A question a helper asks. Its hook names the helper, and Compass drops it.
+- A turn that ends in an API error. This and the helper's question come from reading Qwen Code's
+  source and were not observed.
+
+A question clears when you answer or refuse it, send a message, or the turn or the session ends. It can
+stay on the board longer in two cases, both seen when one reply holds a question and a command:
+
+- You answered the question, and the command came first in the reply. Qwen Code reports the answer
+  when the command ends.
+- You refused the question and approved the command. Qwen Code reports no refusal, so the question
+  clears when the turn ends.
+
+If you resume the same session in a second terminal, Compass can miss a question open in the first
+one at that moment, or when you close the second. The first terminal's next question shows as usual.
+
+A session killed at a question clears once Compass can show that its process is gone or that the
+process number now belongs to a later program. It asks `/bin/ps` for that, only while a question is
+open. When it cannot tell, the question stays: on Windows, when `ps` fails, or when Compass never saw the
+session's process alive.
+
+The board keeps waits and finished turns in memory. After a restart it shows neither until the
+session's next hook, and the row says again that no turn end can be observed. After you refuse a question
+the row can read Working for up to 90 seconds.
+
+Measured on Qwen Code 0.35.1 on macOS
+([the hook records](https://github.com/spacedock-dev/compass/blob/main/docs/captures/qwen/hook-waits-0.35.1-macos.jsonl)).
+Linux was not tried.
+
 ### Antigravity
 
 Antigravity has two paths, and they do different jobs.

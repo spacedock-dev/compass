@@ -104,7 +104,7 @@ store resolve against the held parent directory, including when an earlier link 
 depth. The platform's own ancestor aliases, such as
 macOS `/tmp` pointing to `/private/tmp`, remain usable.
 
-Harness discovery validates configured store roots, tightening owned roots (Kilo Code's and Kimi Code's excepted)
+Harness discovery validates configured store roots, tightening owned roots (Kilo Code's, Kimi Code's and Qwen Code's excepted)
 to `0o700` on POSIX without creating absent stores. Claude applies the directory admission check to
 `subagents/` before enumerating worker directories or workflow runs and preserves its permissions.
 Refreshes reuse completed worker listings in memory while the directory stamps agree. If a
@@ -137,6 +137,8 @@ reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-
 Compass opens Kilo Code's `kilo.db` read-only. It reads no output rate or older VS Code store. Waits use roles, part types, tool names, statuses, times, key names and helper links; rows never carry the command or question.
 
 Under Kimi Code's `sessions/`, Compass reads only `state.json` and `agents/*/wire.jsonl`. A row can carry the title, last prompt, folder, model, tool names and model-written helper names, all masked, never a wait's command or question.
+
+Compass reads only `projects/` under Qwen Code's folder: transcripts, helper records, and each session's title and process file.
 
 On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
 It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can
@@ -387,10 +389,7 @@ A field carrying prompt-derived text may be kept only when every one of these ho
 6. its admission bumps `history.SCHEMA_VERSION` and appends the old value to
    `history.READABLE_VERSIONS`, so an upgrade reads the records already on disk instead of
    discarding them. Every admission is additive, because each field is re-validated on its own
-   and a record written before a field existed is a record with that field absent. The store
-   used to compare the version for equality, which meant the bump that came with the first
-   admission would have wiped fourteen days of history on upgrade with no signal but a reset
-   reason nobody reads. A version outside that tuple is still refused, which is the case the
+   and a record written before a field existed is a record with that field absent.  A version outside that tuple is still refused, which is the case the
    header exists to report.
 
 The allowlist, one line per field:

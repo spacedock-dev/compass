@@ -87,6 +87,18 @@ as a background one, the guess that cannot hide a request. The measurements are
 `docs/captures/kimi/`; the two-helper case, the fork and the queued, Ctrl+B and `/undo` records
 were seen on a real Kimi and are not in that file.
 
+Qwen Code's session file does not record an open question, so its waits come from hooks the reader
+adds. `Notification` with `permission_prompt` opens one, for questions only: no hook marks an approval,
+so an approved command would read as an open prompt for as long as it runs. The question is told from
+a permission by Qwen's exact message, and the message is not forwarded. `PostToolUse` of
+`ask_user_question`, `idle_prompt`, a new prompt, `Stop`, and a session's start or end close it, except
+a start whose source is `compact`. Qwen does not wait for `Notification`, so an opening and its close can arrive
+swapped: 57 to 70 ms apart when Escape followed at once. Each event carries the time it fired, and an
+opening that fired before something already heard within ten seconds is dropped. A clock set back by less
+than that just before a question would drop a real one, which was accepted. A killed process sends
+nothing. Its question is closed only when the process Qwen recorded is proven gone or replaced, and
+any doubt keeps it. The measurements are `docs/captures/qwen/`.
+
 OpenCode and Pi now use the same event overlay with host-native JavaScript callbacks. OpenCode
 maps parent permission asks and their matching final replies; Pi maps extension UI prompt spans
 in persisted sessions on 0.85.1, excluding startup trust. Neither forwards prompt contents or

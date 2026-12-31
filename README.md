@@ -19,11 +19,9 @@ behind it, and says where it stops.
 
 Compass maps live coding-agent activity on your machine into one local dashboard.
 It shows sessions, subagents, task progress, turn ETAs, quota windows, and token output rate across
-thirteen harnesses: Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode,
-Cursor CLI, Goose, Factory Droid, Kilo Code, and Kimi Code. Gemini CLI's row reads historical or live
+fourteen harnesses: Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode,
+Cursor CLI, Goose, Factory Droid, Kilo Code, Kimi Code, and Qwen Code. Gemini CLI's row reads historical or live
 sessions, depending on the account.
-
-This repo contains one plugin, `compass`, the agent cartography dashboard skill.
 
 ## Quick start
 

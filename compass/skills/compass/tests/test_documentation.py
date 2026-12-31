@@ -1059,6 +1059,7 @@ OTHER_GUIDES = (
     "docs/how-to/18-work-map-settings.md",
     "docs/how-to/27-paseo-plugin.md",
     "docs/how-to/28-goal-check.md",
+    "docs/how-to/29-qwen-code.md",
 )
 GUIDE_FIND = "docs/how-to/01-find-launcher.md"
 GUIDE_PYTHON = "docs/how-to/02-old-python.md"
@@ -1768,7 +1769,6 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
             ("PI_CODING_AGENT_SESSION_DIR", "pi.sessions", "/opt/x"),
             ("KIMI_CODE_HOME", "kimi.sessions", "/opt/x/sessions"),
             ("QWEN_HOME", "qwen.projects", "/opt/x/projects"),
-            ("QWEN_RUNTIME_DIR", "qwen.projects", "/opt/x/projects"),
         ):
             with self.subTest(env=name):
                 roots = runtime_config.resolve_store_roots(
@@ -1780,6 +1780,11 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
             platform_name="linux", environ={"KILO_DB": "/opt/x.db"}, home="/HOME"
         )
         self.assertEqual(["/opt/x.db", "/HOME/.local/share/kilo/kilo.db"], roots["kilo.db"])
+        # QWEN_RUNTIME_DIR adds one too: sessions from before it was set stay where they were.
+        roots = runtime_config.resolve_store_roots(
+            platform_name="linux", environ={"QWEN_RUNTIME_DIR": "/opt/x"}, home="/HOME"
+        )
+        self.assertEqual(["/opt/x/projects", "/HOME/.qwen/projects"], roots["qwen.projects"])
 
     def test_the_documented_python_floor_matches_the_tooling(self) -> None:
         self.assertIn("Python 3.12+", self.SKILL)
@@ -4654,7 +4659,7 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
         for number, prefix in links:
             with self.subTest(number=number):
                 self.assertEqual(int(number), int(prefix))
-        self.assertEqual(28, len(links))
+        self.assertEqual(29, len(links))
 
     def test_the_index_links_every_guide_once_and_no_how_to_use_anchor(self) -> None:
         index = self.read("docs/how-to/README.md")
@@ -4776,6 +4781,7 @@ SETUP_GUIDES = (
     "docs/how-to/22-quiet-hours.md",
     "docs/how-to/23-ports-and-state.md",
     "docs/how-to/28-goal-check.md",
+    "docs/how-to/29-qwen-code.md",
 )
 REFERENCE_GUIDES = (
     "docs/how-to/01-find-launcher.md",
@@ -4803,6 +4809,7 @@ CHECK_NOT_RUN_IN = (
     "docs/how-to/16-stage-alert.md",
     "docs/how-to/17-work-map.md",
     "docs/how-to/19-usage-quota.md",
+    "docs/how-to/29-qwen-code.md",
 )
 
 
@@ -4939,6 +4946,16 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str | Callable[[], str], tuple[str, ...]
         ("Goal checks are off for this session", RUNTIME + "terminal_auto_steer.py", ()),
         ("This session can't receive checks yet", RUNTIME + "terminal_auto_steer.py", ()),
         ("Checks sent", "frontend/src/sessions/GoalCheckCard.tsx", ()),
+    ),
+    "docs/how-to/29-qwen-code.md": (
+        ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
+        ("Stop observed", RUNTIME + "terminal_sessions.py", ()),
+        ("Idle, no finished turn seen", RUNTIME + "terminal_sessions.py", ()),
+        (
+            "Qwen Code needs your permission to use ask_user_question",
+            "compass/skills/compass/event_hook.py",
+            ("Qwen Code needs your permission to use ", "ask_user_question"),
+        ),
     ),
 }
 

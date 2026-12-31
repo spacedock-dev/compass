@@ -51,6 +51,7 @@ Gemini CLI, Antigravity, Goose and Droid cannot report waits ([matrix](../../COM
 | Cursor | A wait is published only inside the activity window, so a session left at a prompt long enough never alerts. A subagent's gate is not read. Answer in the terminal or watch Needs you |
 | Kilo Code | The plan question, custom and MCP tools, `websearch` and [more](../../compass/skills/compass/reference/notifications.md#kilo-code) are not read |
 | Kimi Code | Only waits inside the activity window show ([limits](../../compass/skills/compass/reference/notifications.md#kimi-code)) |
+| Qwen Code | Questions only, with [six hooks](29-qwen-code.md) |
 | Copilot | A headless `copilot -p` run without `--allow-all-tools` denies each gated call at once, so no wait opens |
 
 Fixed when the test event in [Make the board live](05-live-board.md#check-it-worked) moves a row to
@@ -75,7 +76,6 @@ Terminal refusals are in [When something goes wrong](../../HOW_TO_USE_TERMINAL.m
 |---|---|
 | A question never appears | The lane is off, or the first call was gated in the terminal. Check `"ask":true` in the payload, then the grant ([the ask lane](04-ask-lane.md)). `--no-ask` switches it off |
 | The session cannot reach the dashboard but the page works | The command sees a different network, machine, `COMPASS_HOME` or port. Run `--status --port PORT` in your terminal and in the session, and use the one that can reach it |
-| A hook works in one shell and not another | Two Pythons on the PATH. Use one interpreter |
 | Waiting on you after you answered | It clears on the session's own next transcript write, `SessionEnd` on a clean Claude Code exit, or a restart. A killed session looks like one left at a prompt |
 | The live header says "stalled" | Two refreshes were missed. Restart the dashboard; the page needs no reload |
 

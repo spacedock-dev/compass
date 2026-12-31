@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -547,6 +548,57 @@ class QwenHookProcessTest(unittest.TestCase):
         took = time.monotonic() - started
         self.assertEqual((0, b"", b""), (done.returncode, done.stdout, done.stderr))
         return took
+
+    @unittest.skipIf(os.name == "nt", "The guide covers macOS and Linux only")
+    def test_the_guides_hooks_reach_the_board_and_never_stop_a_prompt(self) -> None:
+        guide = (SKILL.parents[2] / "docs/how-to/29-qwen-code.md").read_text(encoding="utf-8")
+        block = textwrap.dedent(guide.split("<<'EOF'\n", 1)[1].split("EOF\n", 1)[0])
+        port = self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        env = {
+            "PATH": os.environ["PATH"],
+            "COMPASS_HOME": str(self.home),
+            "HOME": str(self.home),
+        }
+
+        def hooks(skill: Path) -> dict[str, Any]:
+            argv = [sys.executable, "-", sys.executable, str(skill), str(port)]
+            done = subprocess.run(argv, input=block, capture_output=True, text=True, check=True)
+            printed: dict[str, Any] = json.loads(done.stdout)["hooks"]
+            return printed
+
+        def run(command: str, stdin: bytes) -> None:
+            done = subprocess.run(
+                ["/bin/sh", "-c", command], input=stdin, capture_output=True, env=env, check=False
+            )
+            self.assertEqual((0, b"", b""), (done.returncode, done.stdout, done.stderr))
+
+        spaced = self.home / "a skill's folder"
+        spaced.symlink_to(SKILL)
+        printed = hooks(spaced)
+        self.assertEqual(set(event_hook.QWEN_EVENTS), set(printed))
+        self.assertNotIn("onFailure", json.dumps(printed))
+        self.assertEqual("permission_prompt|idle_prompt", printed["Notification"][0]["matcher"])
+        self.assertEqual(f"^{QUESTION}$", printed["PostToolUse"][0]["matcher"])
+        for name, extra in (
+            ("SessionStart", {"source": "startup"}),
+            ("UserPromptSubmit", {}),
+            (
+                "Notification",
+                {"message": asks_for(QUESTION), "notification_type": "permission_prompt"},
+            ),
+            ("PostToolUse", {"tool_name": QUESTION}),
+            ("Stop", {}),
+            ("SessionEnd", {}),
+        ):
+            [entry] = printed[name]
+            [hook] = entry["hooks"]
+            self.assertEqual(("command", 2), (hook["type"], hook["timeout"]))
+            with self.subTest(event=name):
+                before = len(self.received)
+                run(hook["command"], json.dumps(payload(name, NOW, **extra)).encode())
+                self.assertEqual(before + 1, len(self.received))
+        # A folder that a later update moved: exit 2 from Python would stop every prompt.
+        run(hooks(self.home / "gone")["UserPromptSubmit"][0]["hooks"][0]["command"], b"{}")
 
     def test_no_question_answer_or_message_leaves_the_hook(self) -> None:
         port = self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
