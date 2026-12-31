@@ -777,6 +777,7 @@ This is the contribution we most want. Each harness is one registry entry: a key
 - Resolve store roots through the candidate-set resolver rather than a single hardcoded path, and honor the harness's documented relocation variable if it has one.
 - Document the data source and its caveats in `SKILL.md`'s data-sources list. The documentation-matches-code test asserts it.
 - Add tests with a synthetic store fixture, including a hostile-path case.
+- Add a fixture builder to `compass/skills/compass/tests/test_reader_kit.py`, whose docstring holds the contract. The shared cases cover a missing, empty, unreadable, cut-off, mistyped or newer store, a key in a title or prompt, and the age window. A harness without a builder fails the suite.
 - No frontend registry entry is needed. The page reads harness keys and labels from the payload's
   `harnesses` list, which is derived from `default_harnesses()`.
 - Every row's field set is declared once, in `base_session` in `compass_runtime/sessions.py`, at `None`. Populate the fields your store can answer and leave the rest; do not add a key that only your harness sets, because then every consumer has to test for presence instead of for a value. `provider` and `model` are there for the same reason. `provider` is Pi's alone, since Pi is the one harness that spends another product's allowance rather than its own; `model` is filled by whichever collectors can read one.
