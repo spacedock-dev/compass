@@ -317,7 +317,7 @@ SERVER_STARTED = 1_700_000_000.0
 _STATE: RuntimeState | None = None
 
 
-def store_patch(**by_constant: str) -> Any:
+def store_patch(**by_constant: str | tuple[str, ...]) -> Any:
     """Redirect stores by their fixture constant name, as a context manager.
 
     ``store_patch(PROJECTS_DIR=path)`` drops into existing ``with`` tuples.

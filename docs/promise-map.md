@@ -250,8 +250,8 @@ OpenCode, Pi and OMP. OpenCode requires its project adapter and covers parent pe
 requires its adapter on 0.85.1 and covers extension UI prompts in persisted sessions, excluding
 startup trust. OMP's extension reports tool approvals and `ask` questions in saved main sessions.
 All three need events enabled and lose standing observations on restart.
-The others have no gate detection, so the board names that coverage
-gap rather than letting a quiet row read as an all clear. What each can say also
+Gemini CLI, Antigravity, Goose and Droid have no gate detection, so the
+board names that coverage gap rather than letting a quiet row read as an all clear. What each can say also
 differs: Claude names the gate, Codex says one is open without naming it, Copilot says whether a
 command or a URL is being asked about, Cursor says only that a permission request is standing and
 for how long. OpenCode, Pi and OMP report a wait without its contents; resolving one proves neither

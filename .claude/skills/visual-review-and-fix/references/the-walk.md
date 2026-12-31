@@ -43,8 +43,8 @@ that never navigates to a view cannot make about it.
 
 ## P1. Which of my agents are running?
 
-> every session on this machine, across eleven harnesses, on one screen, with what is active now kept
-> apart from what is only recent history.
+> every session on this machine, across every supported harness, on one screen, with what is active
+> now kept apart from what is only recent history.
 
 **On screen:** the header's Working count, At a glance, then Right now and the earlier group
 named for its time window. The Working count includes only sessions shown as Working. Use the

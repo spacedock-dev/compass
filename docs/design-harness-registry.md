@@ -93,9 +93,10 @@ described the original monolith as holding "ten harness collectors" when it held
 counted eight. Both had been contradicted elsewhere in their own files the whole time.
 
 `PageHarnessCountTest` in `test_harness_registry.py` now holds the user-facing pages and shipped
-files to two counts: harnesses supported and harnesses that can report a wait. It reads any count of
-seven or more before "harnesses" as the total, so a page that means a subset names it without a
-number. Design records and other development pages are outside it.
+files to two counts: harnesses supported and harnesses that can report a wait. In a sentence about
+waits, a count before "harnesses" is the waits count. Elsewhere, six or more is read as the total, so
+a page that means a subset that large names it without a number. It misses some odd wordings so that
+it can leave true sentences alone. Design records and other development pages are outside it.
 
 The rule that follows: a count next to a harness list is part of the list. Change one, check the
 other, and treat a count that disagrees with `default_harnesses` as a defect rather than a rounding
