@@ -1309,8 +1309,8 @@ to be read against. `resume_id` carries the session id a harness's own CLI takes
 session, so the board can hand a reader the command rather than the hunt. It is the transcript's
 stem alone. Claude normally publishes the first eight characters as its `sid`. If a prefix
 collision would hide workers or tasks, Compass can use the whole stem for the additional row.
-The value comes from the filename. Two harnesses fill it, Claude Code and Codex, and the other
-eight publish `null`, which is what stops the page offering a command nobody has verified.
+The value comes from the filename. Two harnesses fill it, Claude Code and Codex, and the
+others publish `null`, which is what stops the page offering a command nobody has verified.
 
 The value is checked against `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` before it is published and again in
 the page before a command is built from it, and that grammar is the guard rather than any quoting:

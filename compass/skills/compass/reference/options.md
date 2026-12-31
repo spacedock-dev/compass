@@ -224,7 +224,7 @@ storage and leaves the check setting as it was.
 - **"Source not fully read"** on a row means Compass opened that session's store and could not read
   every part of it, and it names which readings are missing. What the row still shows was read
   normally; the named readings are absent rather than zero, which matters most for a token rate,
-  where nothing else separates a missing measurement from a measured zero. The five harnesses whose
+  where nothing else separates a missing measurement from a measured zero. The harnesses whose
   store is a database can report it: Antigravity, Copilot, Cursor, Goose, and OpenCode. A row
   without the line is not a promise that everything read, only that nothing reported otherwise.
 

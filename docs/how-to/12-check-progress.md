@@ -38,7 +38,7 @@ When Claude Code gives up on a `/goal` it judged unreachable, the goal is over, 
 
 Use **Pause all AI use** in **Settings** or under **Show technical details**, **AI use and privacy** on a session page. Both apply to every session; **Resume AI use** resumes. Settings keeps the **Summaries** switch below it. While paused, Summaries is disabled and resumes with its saved preference; [options.md](../../compass/skills/compass/reference/options.md#options) says what shows beside it. Both work with `--no-annotations`. A Claude Code session is read by Claude
 Code when `claude` is on the dashboard's PATH, and by Codex when it is not. Pi, OMP and Antigravity
-sessions are read by Codex, or by Claude Code if Codex is absent; the other six harnesses
+sessions are read by Codex, or by Claude Code if Codex is absent; the other harnesses
 have no reader ([matrix](../../COMPATIBILITY.md#harness-matrix)). The check draws from the reader's
 AI allowance. Once the result is available, look in the footer of **Is it on track?** for **What is
 sent**. If neither CLI is installed, the button's place says why. Pause stops new sends. You may still be charged for text already sent. An off saved before an upgrade stays paused. On **What's happened so far**, **Turn off summaries**

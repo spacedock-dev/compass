@@ -250,13 +250,13 @@ OpenCode, Pi and OMP. OpenCode requires its project adapter and covers parent pe
 requires its adapter on 0.85.1 and covers extension UI prompts in persisted sessions, excluding
 startup trust. OMP's extension reports tool approvals and `ask` questions in saved main sessions.
 All three need events enabled and lose standing observations on restart.
-The other four have no gate detection, so the board names that coverage
-gap rather than letting a quiet row read as an all clear. What each can say also
+Gemini CLI, Antigravity, Goose and Droid have no gate detection, so the
+board names that coverage gap rather than letting a quiet row read as an all clear. What each can say also
 differs: Claude names the gate, Codex says one is open without naming it, Copilot says whether a
 command or a URL is being asked about, Cursor says only that a permission request is standing and
 for how long. OpenCode, Pi and OMP report a wait without its contents; resolving one proves neither
 approval nor tool success. Compass offers a re-entry command only for Claude Code and Codex.
-The other nine offer no command rather
+The others offer no command rather
 than a guessed one. Raising the terminal is narrower still, and on most rows it is not offered at
 all: the session has to be running under tmux, to have started while this server has been up, and
 to have exactly one terminal attached, or Compass declines rather than guessing which window you
@@ -440,12 +440,12 @@ Walking away from the desk is the promise this map most wants to make and cannot
 session that is genuinely wedged to be told apart from one that is merely quiet, and it needs
 Compass to reach you somewhere other than a browser tab you are not looking at. The first half
 reaches Claude only: the turn's failure total and the turn where nothing succeeded are published,
-and the other nine harnesses record tool failure in no shape this can read. The second half ships as an optional count-only webhook to an endpoint you supply. It needs
+and the other harnesses record tool failure in no shape this can read. The second half ships as an optional count-only webhook to an endpoint you supply. It needs
 that endpoint to reach you, and a successful POST does not prove you saw a notification.
 [docs/security/reaching-sessions.md](security/reaching-sessions.md#off-machine-nudges-reaching-the-operator-away-from-the-desk) owns
 the payload and delivery limits.
 
-Gate coverage on the remaining four harnesses is a per-harness measurement job, not a design
+Gate coverage on the remaining harnesses is a per-harness measurement job, not a design
 question. Today the board is honest about the gap, which is the right behaviour and not the same as
 covering it.
 

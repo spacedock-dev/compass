@@ -913,7 +913,7 @@ assignments. Their kind stays visible as `sk-lf-…REDACTED` or
 `pk-lf-…REDACTED`.
 
 `rows.redact_secrets` runs through `rows.safe_text` for most published strings,
-`rows.redact_clip` for the other nine collectors' hand-built `title` and `last_prompt`,
+`rows.redact_clip` for the other collectors' hand-built `title` and `last_prompt`,
 and the `board_rows` row sweep. Ask answers index agent-written options.
 
 Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe signing,

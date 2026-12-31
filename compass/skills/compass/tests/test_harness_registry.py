@@ -11,9 +11,12 @@ done. They live in a file of their own, and none of what is here reads a byte of
 from __future__ import annotations
 
 import ast
+import dataclasses
 import importlib.util
 import inspect
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,7 +27,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import event_hook
 from compass_runtime import events as runtime_events
-from validate_plugins import JS_ADAPTERS, exercise_js_adapter
+from validate_plugins import JS_ADAPTERS, _public_document, exercise_js_adapter
 
 from .support import REGISTRY, SERVER_PATH, STORE_KEYS, RuntimeTestCase, collect, store_patch
 
@@ -36,6 +39,173 @@ if TYPE_CHECKING:
 # not under `compass_runtime/`. Passed to the derivation below rather than read
 # inside it, so a test can point it at a synthetic adapter.
 ADAPTER_DIR = SERVER_PATH.parent
+ROOT = Path(__file__).resolve().parents[4]
+
+_WORDS = (
+    "no",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+)
+_NUMBER = r"\b(" + "|".join(_WORDS[1:]) + r"|\d+)"
+# Up to two describing words may sit between a number and what it counts ("ten
+# local harnesses"). These never do, so "one or two harnesses" is not "one".
+_NOT_DESCRIBING = "of|or|and|to|in|on|at|per|for|than|more|the|a|an|is|are|" + "|".join(_WORDS[1:])
+_NOUN = (
+    rf"(?:(?!(?:{_NOT_DESCRIBING})\b)[\w-]+ ){{0,2}}?"
+    r"(?:harnesses|collectors|coding agents|agent tools)\b"
+)
+_SEES = r"(?:can )?reports? (?:a wait|waits)\b"
+# What follows a count of harnesses that cannot report a wait.
+_BLIND = (
+    r"(?: \([^)]*\))? (?:(?:cannot|can't|can not|do not|don't|does not|doesn't) "
+    r"report (?:a wait|waits|it)\b|(?:ha(?:ve|s) no|(?:do|does) not have) gate)"
+)
+# "M of the N harnesses". The noun may be missing only before "can report a
+# wait", because "one of the four" counts many other things.
+_OF_THE = re.compile(
+    rf"{_NUMBER} (?:out )?of (?:all )?(?:(?:the|our|these) )?{_NUMBER}"
+    rf"(?: {_NOUN}|(?= (?:cannot |can't )?{_SEES}))",
+    re.IGNORECASE,
+)
+_BARE = re.compile(rf"{_NUMBER} {_NOUN}", re.IGNORECASE)
+_OTHER_BLIND = re.compile(rf"\bother {_NUMBER}(?={_BLIND})", re.IGNORECASE)
+_WAIT = re.compile(
+    r"\b(?:reports? (?:a wait|waits)|can(?:not|'t)? report it|waiting[- ]on[- ]you"
+    r"|(?:wait|gate) detection|observe a gate)\b",
+    re.IGNORECASE,
+)
+# The three wordings below are left alone, at the cost of missing a stale one:
+# waits reported one particular way, a denominator that is itself the waits
+# count, and "coding agents" that are sessions running together.
+_ONE_WAY = re.compile(r"\bwaits? (?:through|via|from|by|over)\b", re.IGNORECASE)
+_THAT_SEES = re.compile(rf" (?:that|which) {_SEES}", re.IGNORECASE)
+_SESSIONS = re.compile(
+    r"\b(?:at once|at a time|at the same time|in parallel|simultaneously|running)\b",
+    re.IGNORECASE,
+)
+# Outside a sentence about waits, "N harnesses" this large is read as the total.
+# The largest subset a page states today is four.
+_TOTAL_FLOOR = 6
+# Measured against 0.10.0 on one dated evening, so its counts stay as they were.
+_DATED_PAGES = frozenset({"docs/demo-ai-demo-night.md"})
+
+
+def _number(word: str) -> int:
+    return int(word) if word.isdigit() else _WORDS.index(word.lower())
+
+
+def _sentences(text: str) -> list[str]:
+    """Each sentence or table cell, wrapped lines joined and Markdown marks dropped."""
+    plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("*", "").replace("`", "")
+    return [
+        sentence
+        for block in re.split(r"\n\s*\n|\n(?=[-|#]|\d+\. )|\|", plain)
+        for sentence in re.split(r"(?<=[.!?]) ", " ".join(block.split()))
+    ]
+
+
+def _of_the_claims(sentence: str, total: int, waits: int) -> list[tuple[str, str, int]]:
+    """(phrase, number said, number the registry holds) for each "M of the N harnesses"."""
+    claims: list[tuple[str, str, int]] = []
+    for match in _OF_THE.finditer(sentence):
+        after = sentence[match.end() :]
+        if _THAT_SEES.match(after):
+            claims.append((match[0], match[2], waits))
+            continue
+        claims.append((match[0], match[2], total))
+        if re.match(_BLIND, after):
+            claims.append((match[0], match[1], total - waits))
+        elif _WAIT.search(sentence) and not _ONE_WAY.search(sentence):
+            claims.append((match[0], match[1], waits))
+    return claims
+
+
+def _bare_claims(sentence: str, total: int, waits: int) -> list[tuple[str, str, int]]:
+    """The same for a count that names no denominator."""
+    claims: list[tuple[str, str, int]] = []
+    rest = _OF_THE.sub("", sentence)
+    for match in _BARE.finditer(rest):
+        if match[0].endswith("coding agents") and _SESSIONS.search(sentence):
+            continue
+        if re.match(_BLIND, rest[match.end() :]):
+            claims.append((match[0], match[1], total - waits))
+        elif _WAIT.search(sentence):
+            if not _ONE_WAY.search(sentence):
+                claims.append((match[0], match[1], waits))
+        elif _number(match[1]) >= _TOTAL_FLOOR:
+            claims.append((match[0], match[1], total))
+    claims.extend((match[0], match[1], total - waits) for match in _OTHER_BLIND.finditer(rest))
+    return claims
+
+
+def _wrong_counts(sentence: str, total: int, waits: int) -> list[str]:
+    """What this sentence says about the two counts that the registry does not."""
+    claims = _of_the_claims(sentence, total, waits) + _bare_claims(sentence, total, waits)
+    return [
+        f'"{phrase}" says {said}, expected {right}: the registry has {total} harnesses and '
+        f"{waits} report a wait (or drop the number)"
+        for phrase, said, right in claims
+        if _number(said) != right
+    ]
+
+
+def _stale_pages(pages: dict[str, str], registry: tuple[Any, ...]) -> dict[str, list[str]]:
+    total = len(registry)
+    waits = sum(1 for spec in registry if spec.reports_needs_input)
+    found = {
+        name: [
+            wrong
+            for sentence in _sentences(text)
+            for wrong in _wrong_counts(sentence, total, waits)
+        ]
+        for name, text in pages.items()
+    }
+    return {name: wrong for name, wrong in found.items() if wrong}
+
+
+def _reader_pages() -> dict[str, str]:
+    """Every user-facing page and shipped plugin manifest, new untracked ones included."""
+    git = shutil.which("git")
+    if git is None:
+        raise unittest.SkipTest("git is required to list the pages")
+    listed = subprocess.run(
+        [git, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md", "*.json"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    return {
+        name: (ROOT / name).read_text(encoding="utf-8")
+        for name in listed
+        if name
+        and name.endswith((".md", "plugin.json", "extension.json"))
+        and name not in _DATED_PAGES
+        and (ROOT / name).is_file()
+        and _public_document(ROOT / name)
+    }
+
+
+def _report(stale: dict[str, list[str]]) -> str:
+    return "".join(f"\n{name}: {wrong}" for name, found in stale.items() for wrong in found)
 
 
 def _non_docstring_constants(tree: ast.AST) -> set[str]:
@@ -423,24 +593,10 @@ class HarnessGateCoverageTest(RuntimeTestCase):
         # as a rule: a spelled-out count in a frontend comment about gate coverage
         # rots at the rate of the registry, and the fix is to delete it rather than
         # to test it.
-        words = (
-            "no",
-            "one",
-            "two",
-            "three",
-            "four",
-            "five",
-            "six",
-            "seven",
-            "eight",
-            "nine",
-            "ten",
-            "eleven",
-        )
         blind = sum(1 for spec in REGISTRY if not spec.reports_needs_input)
         docstring = type(REGISTRY[0]).__doc__ or ""
         self.assertIn(
-            f"{words[blind].capitalize()} of the {words[len(REGISTRY)]} cannot observe a gate",
+            f"{_WORDS[blind].capitalize()} of the {_WORDS[len(REGISTRY)]} cannot observe a gate",
             docstring,
         )
 
@@ -518,6 +674,122 @@ class HarnessGateCoverageTest(RuntimeTestCase):
             {spec.key: spec.reports_needs_input_when for spec in REGISTRY},
             {h["key"]: h["reports_needs_input_when"] for h in data["harnesses"]},
         )
+
+
+class PageHarnessCountTest(unittest.TestCase):
+    """A reader finds the same harness counts on every page as the board has."""
+
+    def _assert_names(self, pages: set[str], stale: dict[str, list[str]]) -> None:
+        lost = ", ".join(sorted(pages - set(stale)))
+        self.assertEqual("", lost, f"no count left on {lost}: this page has to state it")
+
+    def test_every_page_states_the_counts_the_registry_holds(self) -> None:
+        stale = _stale_pages(_reader_pages(), REGISTRY)
+        self.assertEqual({}, stale, _report(stale))
+
+    def test_a_new_harness_names_every_page_that_still_counts_without_it(self) -> None:
+        added = dataclasses.replace(REGISTRY[-1], key="kit", label="Kit")
+        stale = _stale_pages(_reader_pages(), (*REGISTRY, added))
+        self._assert_names(
+            {
+                "README.md",
+                "COMPATIBILITY.md",
+                "docs/how-it-works.md",
+                "docs/promise-map.md",
+                "compass/skills/compass/reference/dashboard.md",
+            },
+            stale,
+        )
+
+    def test_a_harness_that_gains_waits_names_every_page_that_counts_them(self) -> None:
+        blind = next(spec for spec in REGISTRY if not spec.reports_needs_input)
+        registry = tuple(
+            dataclasses.replace(spec, reports_needs_input=True) if spec is blind else spec
+            for spec in REGISTRY
+        )
+        stale = _stale_pages(_reader_pages(), registry)
+        self._assert_names(
+            {
+                "COMPATIBILITY.md",
+                "docs/promise-map.md",
+                "compass/skills/compass/reference/dashboard.md",
+            },
+            stale,
+        )
+
+    def test_a_stale_count_is_caught_however_the_page_words_it(self) -> None:
+        for page in (
+            "It works with ten harnesses.",
+            "Across **ten\nsupported harnesses** on this machine.",
+            "Token rate across ten coding-agent harnesses, on one screen.",
+            "It watches 10 coding agents.",
+            "Two of the [ten harnesses](x.md) copy a command.",
+            "Six of the eleven harnesses can report a wait.",
+            "Six harnesses can report a wait.",
+            "Best effort, and six of the eleven harnesses can report it at all.",
+            "The other five have no gate detection.",
+            "Waiting-on-you detection reaches eleven harnesses.",
+            "Six harnesses report a wait.",
+            "Across six harnesses, on one screen.",
+            "Across ten different harnesses.",
+            "It reads ten local harnesses.",
+            "It works with ten AI coding agents.",
+            "Six of the eleven can report a wait.",
+            "Eleven harnesses cannot report a wait.",
+            "The other five cannot report a wait.",
+        ):
+            with self.subTest(page=page):
+                registry_total, registry_waits = 11, 7
+                wrong = [
+                    found
+                    for sentence in _sentences(page)
+                    for found in _wrong_counts(sentence, registry_total, registry_waits)
+                ]
+                self.assertNotEqual([], wrong)
+
+    def test_a_count_of_something_else_is_left_alone(self) -> None:
+        for page in (
+            "It reads only Claude Code and Codex, the two harnesses it can page through.",
+            "Turn-end events reach only four harnesses.",
+            "Nine or ten terminal tabs.",
+            "Seven of the eleven harnesses can report a wait.",
+            "Two of the eleven harnesses copy a command.",
+            "The other four have no gate detection.",
+            "Waiting-on-you detection reaches seven harnesses.",
+            "Four of the eleven harnesses cannot report a wait.",
+            "The other four cannot report a wait.",
+            "Four harnesses cannot report a wait.",
+            "Three of the eleven harnesses report a wait through an extension.",
+            "Two of the eleven harnesses copy a command from a gate-queue row.",
+            "It helps when ten coding agents run at once.",
+            "Two of the seven harnesses that report a wait need no setup.",
+            "Seven out of eleven harnesses can report a wait.",
+            "Seven of our eleven harnesses can report a wait.",
+            "Five harnesses publish a session title.",
+        ):
+            with self.subTest(page=page):
+                self.assertEqual(
+                    [],
+                    [
+                        found
+                        for sentence in _sentences(page)
+                        for found in _wrong_counts(sentence, 11, 7)
+                    ],
+                )
+
+    def test_a_wrong_count_is_reported_with_both_registry_numbers(self) -> None:
+        (found,) = _wrong_counts("It works with ten harnesses.", 11, 7)
+        for part in ("11 harnesses", "7 report a wait", "drop the number"):
+            self.assertIn(part, found)
+
+    def test_a_page_that_lost_its_count_is_named(self) -> None:
+        pages = {**_reader_pages(), "README.md": "Every harness you use."}
+        result = unittest.TestResult()
+        with mock.patch(f"{__name__}._reader_pages", lambda: pages):
+            PageHarnessCountTest(
+                "test_a_new_harness_names_every_page_that_still_counts_without_it"
+            ).run(result)
+        self.assertIn("no count left on README.md", result.failures[0][1])
 
 
 class JavaScriptGateReachTest(unittest.TestCase):
