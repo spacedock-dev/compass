@@ -196,9 +196,11 @@ same `~/.local/share/kilo/kilo.db` open, and the CLI names that path by default,
 and helper from a copy of it. A plugin in the CLI received `permission.asked` and
 `permission.replied`, and `question.asked` with `question.replied` or `question.rejected`. Each names
 its session, and a helper's request names the helper's. Ctrl+C closes a request as `reject`. A
-killed process sends nothing, so its request never closes. The store cannot stand in for the plugin:
-while a request is open it holds only a tool part at `running`. The reply `always`, a prompt in Kilo
-Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
+killed process sends nothing, so its request never closes. The store
+shows a wait too: while a request or question is open its tool part is `running` with no
+`state.metadata`, and `metadata.approval` appears once a command is allowed. A killed session keeps
+the open shape. Whether a tool that needs no approval passes through it, the reply `always`, a prompt
+in Kilo Desktop or VS Code, the `<channel>` file names and JetBrains are unmeasured.
 
 | File | Provenance |
 |---|---|
