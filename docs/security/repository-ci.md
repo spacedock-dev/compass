@@ -5,15 +5,15 @@ workflows.
 
 ## Dependency checks
 
-The repository's `sast.yml` runs non-mutating dependency audits weekly and on pull requests that
+`sast.yml` runs non-mutating dependency audits weekly and on pull requests that
 change lockfiles, requirements or the checks themselves. npm advisories rated
 high or above fail the check for the project and bootstrap lockfiles. The Python check
 queries OSV for every exact version in `requirements-*.txt`, including conditional dependencies
 for other platforms, and fails on any returned advisory. It installs no audit tool or dependency.
 Only public package names and versions are sent to OSV. npm audit uses the configured public npm
 registry. An unavailable or incomplete advisory response fails the check instead of reporting a
-clean scan. They run in CI with read-only tokens, no secrets and no
-persisted checkout credentials.
+clean scan. Neither check rewrites pins or resolves a fix. They run in CI, not in an installed
+Compass dashboard, with read-only tokens, no secrets and no persisted checkout credentials.
 
 Dependabot proposes weekly npm updates for the root and pnpm bootstrap, and pip and GitHub Actions
 updates. Its fourteen-day cooldown matches the hashed requirements generator's two-week
@@ -80,8 +80,7 @@ The SHA-256 manifest on its own detects download corruption. The attestation tie
 one GitHub Actions run in this repository. A compromised workflow or build dependency could still
 produce signed harmful bytes. The attestation is separate from operating-system code signing, and
 the macOS binaries still carry no developer identity or notarization. GitHub Artifact Attestations
-sign through Sigstore with classical ECDSA; ML-DSA is not available there. [GitHub's verification
-guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+sign through Sigstore with classical ECDSA; ML-DSA is not available there.
 
 The resolve job uses its read-only token to check previously published assets. It streams the
 checksum file over HTTPS after checking the API URL and asset ID against the release metadata.
@@ -93,8 +92,9 @@ authorization when the origin changes.
 The marketplace and Homebrew publish steps use their read-only job tokens to look up GitHub's
 SSH host keys at `https://api.github.com/meta` before cloning. The bearer header reaches curl
 through stdin with shell tracing disabled. This lookup requires HTTPS and TLS 1.2 or newer, ignores
-curl configuration files, and stops on a redirect. It retries refusals, server errors and
-dropped connections a bounded number of times. The helper requires one JSON document with a
+curl configuration files, and stops on a redirect. It retries HTTP 403, 429, 5xx and transient
+transport failures, up to four eight-second attempts, waiting one, two and four seconds.
+Local runs can use the same lookup anonymously. The helper requires one JSON document with a
 nonempty `ssh_keys` array. It checks the format of every entry and verifies each key's SHA-256
 fingerprint with `ssh-keygen` against the pins for Ed25519, ECDSA and RSA. A malformed or unpinned
 key or a missing pinned algorithm stops publishing before any keys reach `known_hosts`. When GitHub
@@ -128,8 +128,8 @@ reviewed entry in the policy, not a wider path.
 
 The jobs of `weekly-tests.yml` that run tests have read-only tokens. One job, `report`, can
 write issues. It installs nothing, restores no cache and takes names and numbers from their
-files, written as inline code so that none mentions anybody. It edits only a marked issue that
-`github-actions[bot]` wrote. No model is used.
+files, written as inline code so that none mentions anybody. It writes only from `main`, and
+edits only a marked issue that `github-actions[bot]` wrote. No model is used.
 
 <a id="no-runner-re-runs"></a>
 

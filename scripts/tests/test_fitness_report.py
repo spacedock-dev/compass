@@ -526,6 +526,23 @@ class AWeek(unittest.TestCase):
                 },
             )
 
+    def frontend(self, suite: str, outcome: str = "passed", **meta: Any) -> None:
+        """One Vitest or Storybook leg that ran one test."""
+        test = f"frontend/a.test.ts::{suite}"
+        tree(
+            self.data / f"times-{suite}-1",
+            {
+                f"{suite}.tests.json": json.dumps([[test, "frontend/a.test.ts"]]),
+                f"{suite}.times.json": json.dumps(
+                    {"tests": {test: {"s": 0.1, "cpu": 0.0, "outcome": outcome}}}
+                ),
+                "meta.json": json.dumps(meta),
+            },
+        )
+
+    def red(self, leg: str) -> None:
+        tree(self.data / f"times-{leg}", {"meta.json": json.dumps({"failed": [leg[:-2]]})})
+
     def faults(self, **found: str) -> None:
         rows = [{"id": name.replace("_", "-"), "status": status} for name, status in found.items()]
         tree(self.data / "faults-1", {"faults.json": json.dumps(rows)})
@@ -542,6 +559,8 @@ class AWeek(unittest.TestCase):
                     "o/r",
                     "--data",
                     str(self.data),
+                    "--ref",
+                    "refs/heads/main",
                     *argv,
                 ],
                 gh=github,
@@ -580,14 +599,9 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
         self.measured(ONE)
         self.dashboard()
         for suite in ("vitest", "storybook"):
-            tree(
-                self.data / f"times-{suite}-1",
-                {
-                    f"{suite}.tests.json": "[]",
-                    f"{suite}.times.json": '{"tests": {}}',
-                    "meta.json": "{}",
-                },
-            )
+            self.frontend(suite)
+            area = {"area": suite, "suite": suite, "modules": ["frontend/*"]}
+            tree(self.root, {f"scripts/fitness/{suite}.json": json.dumps(area)})
         tree(
             self.data / "coverage-python",
             {"coverage.json": '{"statements": 90, "branches": 80}'},
@@ -641,7 +655,74 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
 
     def failed_while_measuring(self) -> GitHub:
         self.measured({"test_a.T.test_x": (0.1, "failed")})
+        self.red("scripts-1")
         return GitHub()
+
+    def still_over(self) -> GitHub:
+        self.over_a_ceiling()
+        return self.again()
+
+    def further_over(self) -> GitHub:
+        github = self.still_over()
+        self.measured({f"test_a.T.test_{n}": (0.1, "passed") for n in range(4)})
+        tree(
+            self.data / "coverage-python",
+            {"coverage.json": json.dumps({"statements": 84.0, "branches": 75.0})},
+        )
+        return github
+
+    def accepted_and_timed_out_faults(self) -> GitHub:
+        self.good_week()
+        for number in range(1, 5):
+            self.data.joinpath(f"faults-{number}/faults.json").write_text(
+                json.dumps([{"id": "tools-one", "status": "noted"}]), encoding="utf-8"
+            )
+        tree(self.data / "faults-4", {"faults.json": '[{"id": "tools-two", "status": "timeout"}]'})
+        return GitHub()
+
+    def partly_measured(self) -> GitHub:
+        """Every leg left its files, and none of the suites is whole."""
+        self.good_week()
+        self.red("vitest-1")
+        self.frontend("storybook")
+        tree(self.data / "times-storybook-1", {"storybook.tests.json": "[]"})
+        # A test no leg left a record of, as when a worker dies.
+        tree(
+            self.data / "times-scripts-1",
+            {"scripts.times.json": '{"tests": {}}'},
+        )
+        (self.data / "times-dashboard-2/dashboard.times.json").unlink()
+        return GitHub()
+
+    def red_coverage(self) -> GitHub:
+        self.good_week()
+        tree(
+            self.data / "coverage-frontend",
+            {
+                "meta.json": '{"failed": ["vitest"], "frontend_coverage": {"lines": 9}}',
+                "vitest.times.json": '{"tests": {}}',
+            },
+        )
+        return GitHub()
+
+    def passed_on_retry(self) -> GitHub:
+        self.good_week()
+        self.measured({"test_a.T.test_x": (0.1, "failed")})
+        return GitHub()
+
+    def slow_after_a_partial_week(self) -> GitHub:
+        """The earlier run never had the whole suite, so it cannot say what is new."""
+        self.measured({SLOW_ID: (2.5, "passed")}, legs=2)
+        github = self.again()
+        self.measured({SLOW_ID: (2.5, "passed")})
+        return github
+
+    def grown(self) -> GitHub:
+        self.measured(ONE)
+        self.dashboard()
+        github = self.again()
+        self.measured({**ONE, "test_a.T.test_y": (0.1, "passed")})
+        return github
 
     def closed_report(self) -> GitHub:
         self.measured(ONE)
@@ -673,6 +754,80 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                 {},
             ),
             (
+                self.still_over,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {
+                    "Ceilings": ["3, still over the ceiling", "84.9%, still more than"],
+                },
+                {"What slipped": ["ceiling", "coverage:"]},
+            ),
+            (
+                self.further_over,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {"What slipped": ["4, still over the ceiling", "84.0%, still more than"]},
+                {"What slipped": ["branches coverage"]},
+            ),
+            (
+                self.accepted_and_timed_out_faults,
+                NEW_ISSUE,
+                {
+                    "Seeded faults": [
+                        "0 no test caught",
+                        "Accepted, with a note (1): `tools-one`",
+                        "Timed out (1): `tools-two`",
+                    ],
+                    "What slipped": ["Not measured: planted faults: 1 of 2 have no result"],
+                    "Not measured": ["planted faults: 1 of 2"],
+                },
+                {"What slipped": ["no test caught"]},
+            ),
+            (
+                self.partly_measured,
+                NEW_ISSUE,
+                {
+                    **{
+                        heading: [
+                            "vitest: it went red with no failed test",
+                            "storybook: its list of tests is empty",
+                            "scripts: 1 of 1 have no result",
+                            "dashboard leg 2 of 2",
+                        ]
+                        for heading in ("What slipped", "Not measured")
+                    },
+                    "Ceilings": ["Vitest tests: not measured", "Python tests: not measured"],
+                    "Areas": ["`tools`: tests not measured"],
+                    "Slow tests": ["Not measured."],
+                },
+                {"": ['"vitest_tests"', '"slow":{"scripts"']},
+            ),
+            (
+                self.red_coverage,
+                NEW_ISSUE,
+                {"What slipped": ["Not measured: Frontend coverage"]},
+                {"": ["9.0%", '"lines":9']},
+            ),
+            (
+                self.passed_on_retry,
+                NEW_ISSUE,
+                {
+                    "Tests that failed": ["`test_a.T.test_x`: passed only on retry"],
+                    "What slipped": ["Tests that passed only on retry: 1."],
+                },
+                {"What slipped": ["failed while measuring"]},
+            ),
+            (
+                self.slow_after_a_partial_week,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {"Slow tests": ["No earlier run to compare with."]},
+                {"What slipped": ["New slow"]},
+            ),
+            (
+                self.grown,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {"What slipped": ["Python tests grew by 1 since the last run, to 2."]},
+                {},
+            ),
+            (
                 self.since_last_week,
                 ("PATCH", "repos/o/r/issues/4", "open"),
                 {"": ["tests 3 (baseline 1, +2; last run 2, +1)"], "What slipped": [SLOW_ID]},
@@ -687,7 +842,7 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                         "Python statements coverage: 84.9%, more than 5 points under",
                     ]
                 },
-                {"What slipped": ["branches coverage: 75.0%, more"]},
+                {"What slipped": ["branches coverage: 75.0%, more", "still"]},
             ),
             (
                 self.uncaught_faults,
@@ -695,6 +850,7 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                 {
                     "": [
                         "2 planted, 1 run, 1 no test caught",
+                        "Planted faults no test caught: 1.",
                         "`tools-one`: `missed`",
                         "Not run (1): `tools-two`",
                     ]
@@ -705,6 +861,7 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                 self.broken_run,
                 ("PATCH", "repos/o/r/issues/4", "open"),
                 {
+                    "What slipped": ["Not measured: scripts leg 2", "Not measured: faults leg 1"],
                     "Not measured": [
                         "scripts leg 2",
                         "dashboard leg 1",
@@ -720,8 +877,11 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
             (
                 self.failed_while_measuring,
                 NEW_ISSUE,
-                {"Tests that failed": ["`test_a.T.test_x`"]},
-                {},
+                {
+                    "Tests that failed": ["`test_a.T.test_x`"],
+                    "What slipped": ["Tests that failed while measuring: 1."],
+                },
+                {"": ["on retry"]},
             ),
             # A closed report is reopened, the older one of two, and no new one is opened.
             (self.closed_report, ("PATCH", "repos/o/r/issues/5", "open"), {"": [MARK]}, {}),
@@ -759,7 +919,9 @@ class TheReportKeepsToItsOwnIssueTest(AWeek):
         self.body(github)
         self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
 
-    def test_a_reader_is_never_pinged_or_given_markup_by_text_a_test_job_left(self) -> None:
+    def test_text_a_test_job_or_an_editor_left_never_pings_marks_up_or_stops_the_report(
+        self,
+    ) -> None:
         ping = "@octocat"
         self.measured({HOSTILE: (9.0, "failed"), "test_a.T.test_x": (0.1, ping)})
         tree(
@@ -782,12 +944,51 @@ class TheReportKeepsToItsOwnIssueTest(AWeek):
         self.assertNotIn("\n# heading", body)
         self.assertNotIn("octocat", re.sub(r"`[^`\n]*`", "", body))
 
+        # An edited block is no history for the field that is wrong, and the report goes out.
+        hexes = ["0" * 12] * 6000
+        for block in (
+            '{"totals":[1]}',
+            '{"totals":{"python_tests":"3"}}',
+            '{"areas":{"tools":5}}',
+            '{"areas":{"tools":{"tests":"about 12"}}}',
+            '{"python_coverage":[90]}',
+            '{"slow":{"scripts":5}}',
+            '{"totals":{"python_tests":1e999}}',
+            "[" * 100_000,
+            json.dumps({"slow": {"vitest": hexes, "storybook": hexes, "dashboard": hexes}}),
+        ):
+            with self.subTest(block[:40]):
+                self.fresh()
+                self.measured(ONE)
+                old = f"{MARK}\n<!-- compass-weekly-data\n{block}\n-->\n"
+                body = self.body(GitHub([issue(4, old)]))
+                self.assertLessEqual(len(body), 65_536)
+                self.assertIn("## Areas", body)
+                self.assertNotIn("Cut to fit", body)
+                self.assertIn("no earlier run", part(body, "Areas"))
+        # One odd file costs only its own section.
+        lone = "test_a.T.\ud83d"
+        for name, path, text in (
+            ("deep nesting", "faults-1/faults.json", "[" * 200_000),
+            ("huge number", "coverage-python/coverage.json", '{"statements": 1' + "0" * 400 + "}"),
+            ("half an emoji", "", ""),
+        ):
+            with self.subTest(name):
+                self.fresh()
+                self.measured({lone: (9.0, "passed")} if not path else ONE)
+                if path:
+                    tree(self.data, {path: text})
+                self.assertIn("## Areas", self.body(GitHub()))
+
     def test_a_dry_run_or_a_failed_listing_writes_nothing(self) -> None:
         github = GitHub()
         code, text = self.publish(github, "--dry-run")
         self.assertEqual((code, github.writes), (0, []), text)
         self.assertIn(MARK, text)
         self.assertIn("## What slipped", text)
+        # Actions compares refs without regard to case; the script does not.
+        code, text = self.publish(github, "--ref", "refs/heads/Main")
+        self.assertEqual((code, github.writes), (0, []), text)
         # A listing that fails must not look like no issue, or a second one appears.
         github = GitHub()
         github.down = True
@@ -795,22 +996,104 @@ class TheReportKeepsToItsOwnIssueTest(AWeek):
         self.assertEqual((code, github.writes), (1, []), text)
 
 
-class TheReportExpectsTheLegsTheWorkflowStartsTest(unittest.TestCase):
+def started(jobs: dict[str, Any], root: Path) -> tuple[dict[str, set[str]], ...]:
+    """What the workflow's steps would write: folders by script, shares by suite, artifacts."""
+    # What the other steps read, so `set -u` does not stop the report step's shell.
+    unused = dict.fromkeys(("REPO", "RUN_URL", "REF", "DRY_RUN"), "x")
+    unused["GITHUB_STEP_SUMMARY"] = os.devnull
+    # The shipped shell, with an interpreter that only says what it was given.
+    echo = 'python3() { printf "%s\\n" "$*"; }\n'
+    opened: dict[str, set[str]] = {}
+    parts: dict[str, set[str]] = {}
+    artifacts: set[str] = set()
+    for job in jobs.values():
+        matrix = job.get("strategy", {}).get("matrix", {})
+        rows = [
+            {"suite": suite, "shard": shard}
+            for suite in matrix.get("suite", [""])
+            for shard in matrix.get("shard", [1])
+            if {"suite": suite, "shard": shard} not in matrix.get("exclude", [])
+        ]
+        for row, step in [(row, step) for row in rows for step in job["steps"]]:
+            where = {"SUITE": row["suite"], "SHARD": str(row["shard"])}
+            if "upload-artifact" in step.get("uses", ""):
+                name = step["with"]["name"]
+                for key, value in where.items():
+                    name = name.replace("${{ matrix." + key.lower() + " }}", value)
+                artifacts.add(name)
+            if "scripts/" not in step.get("run", ""):
+                continue
+            said = subprocess.run(
+                ["bash", "-c", echo + step["run"]],  # noqa: S607 - the system's bash
+                capture_output=True,
+                text=True,
+                check=True,
+                cwd=root,
+                env={**os.environ, **where, **unused},
+            ).stdout.split()
+            for flag in {"--out", "--json", "--data"} & set(said):
+                out = said[said.index(flag) + 1].removeprefix(".test-fitness/weekly")
+                opened.setdefault(said[0], set()).add(out.strip("/"))
+            if "--shard" in said:
+                suite = f"{said[0]} {row['suite']}"
+                parts.setdefault(suite, set()).add(said[said.index("--shard") + 1])
+    return opened, parts, {"all": artifacts}
+
+
+class TheReportExpectsTheLegsTheWorkflowStartsTest(AWeek):
     def test_a_leg_the_workflow_starts_is_never_unread_or_reported_missing(self) -> None:
         text = (
             Path(__file__).resolve().parents[2] / ".github/workflows/weekly-tests.yml"
         ).read_text(encoding="utf-8")
         jobs = yaml.safe_load(text)["jobs"]
-        legs: dict[str, int] = {}
-        for job in ("times", "frontend-times"):
-            matrix = jobs[job]["strategy"]["matrix"]
-            left_out = [(row["suite"], row["shard"]) for row in matrix.get("exclude", [])]
-            for suite in matrix["suite"]:
-                legs[suite] = sum((suite, n) not in left_out for n in matrix.get("shard", [1]))
-        self.assertEqual(legs, fitness_weekly.LEGS)
-        shards = jobs["faults"]["strategy"]["matrix"]["shard"]
-        self.assertEqual(shards, list(range(1, fitness_weekly.FAULT_SHARDS + 1)))
-        self.assertIn(f"$SHARD/{fitness_weekly.FAULT_SHARDS}", json.dumps(jobs["faults"]))
+        opened, parts, found = started(jobs, self.root)
+        artifacts = found["all"]
+
+        def shares(count: int) -> set[str]:
+            return {f"{n}/{count}" for n in range(1, count + 1)}
+
+        legs = fitness_weekly.LEGS
+        self.assertEqual(
+            opened["scripts/test_fitness.py"],
+            {f"times-{suite}-{n}" for suite, last in legs.items() for n in range(1, last + 1)}
+            | {"coverage-frontend"},
+        )
+        self.assertEqual(
+            opened["scripts/seeded_faults.py"],
+            {f"faults-{n}/faults.json" for n in range(1, fitness_weekly.FAULT_SHARDS + 1)},
+        )
+        self.assertEqual(
+            opened["scripts/fitness_weekly.py"],
+            {"coverage-python", "nightly/nightly.json", ""},
+        )
+        for suite in ("dashboard", "scripts"):
+            self.assertEqual(parts[f"scripts/test_fitness.py {suite}"], shares(legs[suite]))
+        self.assertEqual(parts["scripts/seeded_faults.py "], shares(fitness_weekly.FAULT_SHARDS))
+        report = jobs["report"]["steps"][1]["with"]
+        self.assertTrue(report["merge-multiple"])
+        self.assertEqual(
+            {name for name in artifacts if name.startswith("weekly-")},
+            {name for name in artifacts if not name.startswith("coverage-data-")},
+        )
+        self.assertEqual(report["pattern"], "weekly-*")
+        # One folder per leg, named as the artifact, so a leg that sent nothing is seen.
+        fetch = next(
+            step["with"]
+            for step in jobs["python-coverage"]["steps"]
+            if "download-artifact" in step.get("uses", "")
+        )
+        self.assertNotIn("merge-multiple", fetch)
+        self.assertEqual(
+            (fetch["pattern"], fetch["path"]),
+            ("coverage-data-*", ".test-fitness/weekly/coverage-python/coverage"),
+        )
+        expected = {name for name in artifacts if name.startswith("coverage-data-")}
+        for name in sorted(expected)[:-1]:
+            tree(self.data / "coverage" / name, {".coverage.host.pid1.X": ""})
+        code = fitness_weekly.main(
+            ["--root", str(self.root), "coverage", "--out", str(self.data)], gh=GitHub()
+        )
+        self.assertEqual((code, (self.data / "coverage.json").exists()), (1, False))
 
 
 class AReaderAsksAboutTheNightlyGateTest(AWeek):
@@ -832,20 +1115,38 @@ class AReaderAsksAboutTheNightlyGateTest(AWeek):
         )
         self.assertEqual(code, 0)
         self.measured({"test_a.T.test_x": (0.1, "passed")})
-        return self.body(github).split("## Nightly gate on main")[1].split("\n## ")[0]
+        return self.body(github)
 
     def test_a_reader_is_told_how_last_night_s_run_went(self) -> None:
+        def job(name: str, how: str | None, runner: str | None = "r", **more: Any) -> Any:
+            status = "completed" if how else "queued"
+            done = "2027-01-04T07:00:00Z" if how else None
+            return {
+                "name": name,
+                "status": status,
+                "conclusion": how,
+                "runner_name": runner,
+                "completed_at": done,
+                **more,
+            }
+
+        gate = job("quality-gate", "success")
+        red = job("quality-gate", "failure")
         jobs = [
-            {"name": "Type check", "conclusion": "failure", "runner_name": "r1"},
-            {"name": "Tests (macos-latest)", "conclusion": "cancelled", "runner_name": ""},
-            {"name": "Lint", "conclusion": "success", "runner_name": "r2"},
+            red,
+            job("Type check", "failure"),
+            job("Tests (macos-latest)", "cancelled", ""),
+            job("Lint", "success"),
         ]
-        unrun = [
-            {"name": "Frontend (macos-latest)", "conclusion": "cancelled", "runner_name": None}
-        ]
-        stale = {**NIGHT, "created_at": "2027-01-01T06:17:00Z", "conclusion": "success"}
-        # Runs, jobs, and the words present and absent.
-        table: dict[str, tuple[list[Any], list[Any], list[str], list[str]]] = {
+        unrun = [gate, job("Frontend (macos-latest)", "cancelled", None)]
+        old = {**gate, "completed_at": "2027-01-01T06:17:00Z"}
+        skipped = job("quality-gate", "skipped")
+        pending = job("quality-gate", None)
+        # The latest run started long ago and its gate finished lately.
+        early = {**NIGHT, "created_at": "2027-01-01T06:17:00Z"}
+        running = {**NIGHT, "status": "in_progress", "conclusion": None}
+        # Runs, jobs, words in the section, words not in it, and the line under "What slipped".
+        table: dict[str, tuple[list[Any], list[Any], list[str], list[str], str]] = {
             "a failed job beside a macos job that never ran": (
                 [NIGHT],
                 jobs,
@@ -855,26 +1156,63 @@ class AReaderAsksAboutTheNightlyGateTest(AWeek):
                     "Did not run, no runner: `Tests (macos-latest)`",
                 ],
                 ["Failed: `Tests (macos", "Lint"],
+                "quality-gate job on main ended `failure`. Jobs failed or cancelled: 1.",
             ),
             "only unrun macos jobs turned the run red": (
                 [{**NIGHT, "conclusion": "cancelled"}],
                 unrun,
                 ["nothing that ran failed"],
                 ["Failed:"],
+                "",
             ),
-            "no run at all": ([], [], ["missing"], []),
-            "a run from days ago": ([stale], [], ["missing"], []),
+            "the gate passed while a job still waits for a runner": (
+                [running],
+                [gate, job("Frontend (macos-latest)", None, None)],
+                ["`success`", "Did not run, no runner"],
+                ["Failed:"],
+                "",
+            ),
+            "the gate was skipped": (
+                [NIGHT],
+                [skipped],
+                ["`skipped`"],
+                [],
+                "ended `skipped`",
+            ),
+            "the gate has not finished": (
+                [running],
+                [pending],
+                ["has not finished"],
+                [],
+                "has not finished",
+            ),
+            "the run has no gate job": ([NIGHT], [], ["missing"], [], "is missing"),
+            "no run at all": ([], [], ["missing"], [], "is missing"),
+            "a gate from days ago": ([NIGHT], [old], ["missing"], [], "is missing"),
+            "an old start and a late finish": (
+                [early],
+                [gate],
+                ["`success`"],
+                ["missing"],
+                "",
+            ),
         }
-        for name, (runs, ran, present, absent) in table.items():
+        for name, (runs, ran, present, absent, slipped) in table.items():
             with self.subTest(name):
                 self.fresh()
                 github = GitHub()
                 github.runs, github.jobs = runs, ran
-                text = self.nightly(github)
+                body = self.nightly(github)
+                text = part(body, "Nightly gate on main")
                 for word in present:
                     self.assertIn(word, text)
                 for word in absent:
                     self.assertNotIn(word, text)
+                news = part(body, "What slipped")
+                if slipped:
+                    self.assertIn(slipped, news)
+                else:
+                    self.assertNotIn("ightly", news)
 
 
 if __name__ == "__main__":

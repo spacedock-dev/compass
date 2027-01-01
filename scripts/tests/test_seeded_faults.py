@@ -366,6 +366,12 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
                 code, text = seed(root, *argv)
                 self.assertEqual(code, 2, text)
                 self.assertIn(reason, text)
+        # A crash of the tool is not exit 1, which says a fault was not caught.
+        with mock.patch.object(seeded_faults, "run", side_effect=RuntimeError("boom")):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertEqual(seeded_faults.main([]), 2)
+        self.assertIn("boom", said.getvalue())
 
 
 class AFrontendFileThatWillNotLoadIsNotACatchTest(unittest.TestCase):

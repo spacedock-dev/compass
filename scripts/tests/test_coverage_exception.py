@@ -80,22 +80,28 @@ class FailsClosedTest(unittest.TestCase):
         self.assertEqual([], gh.calls)
 
     def test_what_cannot_be_read_is_no_exception_and_a_warning(self) -> None:
-        # Event, pull request, queue ref, what `gh` answers, and what the warning names.
-        for event, pr, ref, answer, named in (
-            ("pull_request", "7", "", None, "#7"),
-            ("pull_request", "7", "", "not json", "#7"),
-            ("pull_request", "7", "", '{"name": "coverage-exception"}', "#7"),
-            ("merge_group", "", "refs/heads/x", None, "refs/heads/x"),
+        # Event, pull request, queue ref, what `gh` answers, the pull requests the run then
+        # names, and what the warning names.
+        for event, pr, ref, answer, asked, named in (
+            ("pull_request", "7", "", None, (7,), "#7"),
+            ("pull_request", "7", "", "not json", (7,), "#7"),
+            ("pull_request", "7", "", '{"name": "coverage-exception"}', (7,), "#7"),
+            ("merge_group", "", "refs/heads/x", None, (), "refs/heads/x"),
         ):
+            calls: list[list[str]] = []
 
-            def gh(_args: list[str], answer: str | None = answer) -> str | None:
+            def gh(
+                args: list[str], answer: str | None = answer, calls: list[list[str]] = calls
+            ) -> str | None:
+                calls.append(args)
                 return answer
 
             with self.subTest(answer=answer, ref=ref):
                 out = io.StringIO()
                 with redirect_stdout(out):
                     found = coverage_exception.decide(event, pr, ref, "o/r", gh)
-                self.assertEqual((), found.labelled)
+                self.assertEqual(coverage_exception.Decision(asked, ()), found)
+                self.assertEqual(len(asked), len(calls))
                 # A broken read must not look like a pull request that simply has no label.
                 self.assertIn("::warning::", out.getvalue())
                 self.assertIn(named, out.getvalue())

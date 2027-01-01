@@ -7,7 +7,8 @@ name: Weekly test report
 
 on:
   schedule:
-    - cron: "23 8 * * 1" # Monday, after the nightly Quality Gate
+    # Monday. The nightly Quality Gate often starts hours late, so this may read Sunday's.
+    - cron: "23 8 * * 1"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -213,12 +214,11 @@ jobs:
       - name: Install toolchain
         run: |
           python3 -m pip install --only-binary=:all: --require-hashes -r requirements-dev.txt
+      # One folder per leg, so the next step can tell that every leg's data arrived.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
         with:
           pattern: coverage-data-*
           path: .test-fitness/weekly/coverage-python/coverage
-          merge-multiple: true
       - name: Combine the legs
         run: python3 scripts/fitness_weekly.py coverage --out .test-fitness/weekly/coverage-python
       # Also after a failure: the report names what a broken leg could not measure.
@@ -276,7 +276,8 @@ jobs:
         timeout-minutes: 20
         env:
           SHARD: ${{ matrix.shard }}
-        # Exit 1 means a fault was not caught, which the report says; 2 means the list is broken.
+        # Exit 1 means a fault was not caught, which the report says; 2 means the list is broken
+        # or the tool crashed.
         run: |
           set -uo pipefail
           code=0
@@ -347,10 +348,11 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DRY_RUN: ${{ inputs.dry_run || github.ref != 'refs/heads/main' }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           mkdir -p .test-fitness/weekly
           flags=()
           if [ "$DRY_RUN" != "false" ]; then flags+=(--dry-run); fi
           python3 scripts/fitness_weekly.py publish --repo "$REPO" --run-url "$RUN_URL" \
-            --data .test-fitness/weekly "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            --ref "$REF" --data .test-fitness/weekly "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

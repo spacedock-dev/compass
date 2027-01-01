@@ -3,13 +3,15 @@
 
     python3 scripts/fitness_weekly.py coverage --out DIR
     python3 scripts/fitness_weekly.py nightly --repo OWNER/NAME --out FILE
-    python3 scripts/fitness_weekly.py publish --repo OWNER/NAME --data DIR [--dry-run]
+    python3 scripts/fitness_weekly.py publish --repo OWNER/NAME --data DIR --ref REF [--dry-run]
 
 `.github/workflows/weekly-tests.yml` runs `test_fitness.py` and `seeded_faults.py` in legs with a
 read-only token, and `publish` reads what they left. It holds the issue token, so it runs nothing
 from those legs and treats every file as data: it takes names and numbers from them, never text,
-and writes each name as inline code, where Markdown is not read and nobody is mentioned. A leg that
-left nothing readable is listed as not measured, never counted as zero.
+and writes each name as inline code, where Markdown is not read and nobody is mentioned.
+
+A figure is shown, and kept for the next comparison, only when the run that made it proves it was
+complete (`unwhole`). Otherwise it reads "not measured".
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_fitness
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     GitHub = Callable[..., str]
 
@@ -43,6 +45,7 @@ TITLE = "Weekly test report"
 LEGS = {"dashboard": 2, "scripts": 3, "vitest": 1, "storybook": 1}
 FAULT_SHARDS = 4
 NIGHTLY_HOURS = 36
+GATE = "quality-gate"  # the one job of the nightly run that every other one reports to
 BODY_LIMIT = 60_000  # GitHub refuses a body over 65,536 characters
 SHOWN = 30
 COUNTS = (
@@ -51,8 +54,9 @@ COUNTS = (
     ("storybook_tests", "Storybook tests", ("storybook",)),
 )
 COVERAGE = (("python_coverage", "Python"), ("frontend_coverage", "Frontend"))
-# What a malformed file from a leg raises.
-BAD = (test_fitness.FitnessError, OSError, ValueError, KeyError, TypeError, AttributeError)
+# What a malformed file from a leg raises: a number too big is arithmetic, deep JSON recursion.
+BAD: tuple[type[Exception], ...] = (test_fitness.FitnessError, OSError, ValueError, KeyError)
+BAD += (TypeError, AttributeError, ArithmeticError, RecursionError)
 
 
 class GitHubError(Exception):
@@ -102,7 +106,7 @@ def code(name: object) -> str:
 
 
 def key(test: str) -> str:
-    return hashlib.sha256(test.encode()).hexdigest()[:12]
+    return hashlib.sha256(test.encode(errors="replace")).hexdigest()[:12]
 
 
 def names(found: list[str]) -> str:
@@ -113,8 +117,17 @@ def names(found: list[str]) -> str:
 # ---------------------------------------------------------------------------- what the legs left
 
 
+def unwhole(planned: Collection[str], have: Collection[str], *, red: bool = False) -> str:
+    """Why what came back is not the whole of what was planned, or "". Every figure asks this."""
+    if red:
+        return "it went red with no failed test to say why"
+    lost = sum(name not in have for name in planned)
+    return f"{lost} of {len(planned)} have no result" if lost else ""
+
+
 def load_leg(root: Path, data: Path, suite: str, leg: int) -> dict[str, Any]:
     folder = data / f"times-{suite}-{leg}"
+    (folder / f"{suite}.times.json").stat()  # `load_run` reads a missing one as no tests run
     run = test_fitness.load_run(root, str(folder), with_lines=False)
     tests = [[str(test), str(module)] for test, module in run["tests"][suite]]
     times = {
@@ -125,34 +138,49 @@ def load_leg(root: Path, data: Path, suite: str, leg: int) -> dict[str, Any]:
         }
         for test, row in run["times"].items()
     }
-    meta = {str(k): str(v) for k, v in read(folder / "meta.json").items() if k != "failed"}
-    return {"tests": tests, "times": times, "meta": meta}
+    about = read(folder / "meta.json")
+    meta = {str(k): str(v) for k, v in about.items() if k != "failed"}
+    return {"tests": tests, "times": times, "meta": meta, "red": suite in about.get("failed", [])}
 
 
 def gather_times(root: Path, data: Path, found: dict[str, Any]) -> None:
     run: dict[str, Any] = {"tests": {}, "times": {}, "lines": {}, "outcomes": {}}
     for suite, legs in LEGS.items():
+        parts = []
         for leg in range(1, legs + 1):
             try:
-                part = load_leg(root, data, suite, leg)
+                parts.append(load_leg(root, data, suite, leg))
             except BAD:
                 found["missing"].append(f"{suite} leg {leg} of {legs}: its tests and times")
-                continue
+        times: dict[str, dict[str, float]] = {}
+        unexplained = False
+        for part in parts:
             found["meta"] = found["meta"] or part["meta"]
-            # Every leg discovers the whole suite and runs its share of it.
-            run["tests"][suite] = part["tests"]
-            found["legs"][suite] = found["legs"].get(suite, 0) + 1
+            failed = [t for t, row in part["times"].items() if row["outcome"] == "failed"]
+            # A test that failed while its suite passed did so once, and passed on the retry.
+            found["failed" if part["red"] else "retried"].update(failed)
+            unexplained = unexplained or (part["red"] and not failed)
             for test, row in part["times"].items():
-                total = run["times"].setdefault(test, {"s": 0.0, "cpu": 0.0})
+                total = times.setdefault(test, {"s": 0.0, "cpu": 0.0})
                 total["s"] += row["s"]
                 total["cpu"] += row["cpu"]
-                run["outcomes"][test] = row["outcome"]
+        if len(parts) < legs:
+            continue
+        # Every leg discovers the whole suite and runs its share of it.
+        listed = parts[0]["tests"]
+        why = unwhole([test for test, _ in listed], times, red=unexplained)
+        if not listed and suite not in test_fitness.PYTHON_SUITES:
+            why = why or "its list of tests is empty"
+        if why:
+            found["missing"].append(f"{suite}: {why}")
+            continue
+        run["tests"][suite] = listed
+        run["times"].update(times)
     found["run"] = run
-    found["whole"] = {suite for suite, legs in LEGS.items() if found["legs"].get(suite) == legs}
-    found["failed"] = sorted(t for t, outcome in run["outcomes"].items() if outcome == "failed")
 
 
 def gather_areas(root: Path, found: dict[str, Any], over: float) -> None:
+    """The figures of the suites measured whole; `found["run"]` holds no other."""
     run = found["run"]
     areas = test_fitness.load_areas(root)
     rows = test_fitness.figures(areas, run, over)
@@ -160,25 +188,18 @@ def gather_areas(root: Path, found: dict[str, Any], over: float) -> None:
     if orphans:
         found["missing"].append(f"test modules with no area: {names(orphans)}")
     for area in areas:
-        name, suite = area["area"], area["suite"]
-        row = rows.get(name)
+        name, row = area["area"], rows.get(area["area"])
         if row is None:
             continue
-        spent = "cpu_seconds" if suite in test_fitness.PYTHON_SUITES else "seconds"
-        measured = {"tests": row["tests"]}
-        if suite in found["whole"]:
-            measured["cpu" if spent == "cpu_seconds" else "seconds"] = row[spent]
-            if row["unrecorded"]:
-                found["missing"].append(
-                    f"the time of {row['unrecorded']} tests in {code(name)}, not in its total"
-                )
-        found["areas"][name] = measured
+        spent = "cpu_seconds" if area["suite"] in test_fitness.PYTHON_SUITES else "seconds"
+        field = "cpu" if spent == "cpu_seconds" else "seconds"
+        found["areas"][name] = {"tests": row["tests"], field: row[spent]}
     for field, _, suites in COUNTS:
         if all(suite in run["tests"] for suite in suites):
             found["totals"][field] = sum(len(run["tests"][suite]) for suite in suites)
     for suite, tests in run["tests"].items():
         # Half the limit, not the limit: see `new_slow`.
-        near = {t for t, _ in tests if run["times"].get(t, {}).get("s", 0.0) > over / 2}
+        near = {t for t, _ in tests if run["times"][t]["s"] > over / 2}
         found["near_slow"][suite] = sorted(near)
 
 
@@ -195,6 +216,10 @@ def gather_coverage(data: Path, found: dict[str, Any]) -> None:
         path, inside = sources[kind]
         try:
             value = read(path)
+            if inside and value.get("failed"):
+                rows = read(path.parent / "vitest.times.json")["tests"].values()
+                if all(row["outcome"] != "failed" for row in rows):
+                    raise ValueError(unwhole((), (), red=True))
             value = value[inside] if inside else value
             # Only the metrics the baseline names: the file's own keys are its text.
             found[kind] = {metric: number(value[metric]) for metric in metrics(found, kind)}
@@ -215,11 +240,16 @@ def gather_faults(root: Path, data: Path, found: dict[str, Any]) -> None:
             ran.update({str(row["id"]): str(row["status"]) for row in rows})
         except BAD:
             found["missing"].append(f"faults leg {leg} of {FAULT_SHARDS}")
+    finished = {name for name, status in ran.items() if status != "timeout"}
+    if why := unwhole(planted, finished):
+        found["missing"].append(f"planted faults: {why}")
+    how = {name: ran.get(name, "not run") for name in planted}
+    apart = ("noted", "timeout", "not run")
     found["faults"] = {
         "planted": len(planted),
-        "ran": len([name for name in planted if name in ran]),
-        "not_caught": {name: ran[name] for name in planted if ran.get(name, "caught") != "caught"},
-        "not_run": [name for name in planted if name not in ran],
+        "ran": sum(name in finished for name in planted),
+        "not_caught": {n: status for n, status in how.items() if status not in ("caught", *apart)},
+        **{status: [n for n in planted if how[n] == status] for status in apart},
     }
 
 
@@ -228,7 +258,8 @@ def gather(root: Path, data: Path) -> dict[str, Any]:
     found: dict[str, Any] = {
         "missing": [],
         "meta": {},
-        "legs": {},
+        "failed": set(),
+        "retried": set(),
         "areas": {},
         "totals": {},
         "near_slow": {},
@@ -247,49 +278,68 @@ def gather(root: Path, data: Path) -> dict[str, Any]:
             "conclusion": str(night["conclusion"]),
             "failed": [(str(name), str(how)) for name, how in night["failed"]],
             "unrun": [str(name) for name in night["unrun"]],
-            "running": bool(night["running"]),
         }
     except BAD:
-        found["missing"].append("the nightly Quality Gate run on main")
         found["nightly"] = None
+    if found["nightly"] is None or found["nightly"]["state"] != "found":
+        found["missing"].append("the nightly Quality Gate run on main")
     return found
 
 
 # ---------------------------------------------------------------------------- the last run
 
 
-def previous_run(body: str) -> dict[str, Any]:
-    """The block this script put at the top of the issue, or nothing."""
+def previous_run(body: str, areas: list[str]) -> dict[str, Any]:
+    """The block this script put at the top of the issue.
+
+    Anyone who can edit the issue can edit it, so only known fields of the right type are read;
+    anything else is no history for that field.
+    """
     match = re.match(rf"{re.escape(MARKER)}\s*{re.escape(DATA)}\s*(.*?)\s*-->", body, re.DOTALL)
     try:
         found = json.loads(match[1]) if match else {}
-    except ValueError:
-        return {}
-    return found if isinstance(found, dict) else {}
+    except (ValueError, RecursionError):
+        found = {}
+
+    def table(value: object) -> dict[str, Any]:
+        return value if isinstance(value, dict) else {}
+
+    def numbers(value: object, *fields: str) -> dict[str, Any]:
+        row = table(value)
+        return {
+            f: row[f] for f in fields if type(row.get(f)) in (int, float) and 0 <= row[f] < 1e12
+        }
+
+    found = table(found)
+    old_areas, slow = table(found.get("areas")), table(found.get("slow"))
+    metric = ("statements", "branches", "lines", "functions")
+    return {
+        "totals": numbers(found.get("totals"), *(field for field, _, _ in COUNTS)),
+        "areas": {name: numbers(old_areas.get(name), "tests", "cpu", "seconds") for name in areas},
+        **{kind: numbers(found.get(kind), *metric) for kind, _ in COVERAGE},
+        "slow": {
+            suite: slow[suite]
+            for suite in LEGS
+            if isinstance(slow.get(suite), list)
+            and all(re.fullmatch("[0-9a-f]{12}", str(k)) for k in slow[suite])
+        },
+    }
 
 
 def remembered(found: dict[str, Any], before: dict[str, Any], date: str) -> dict[str, Any]:
     """This run's figures, with the last measured one kept wherever this run has none."""
-
-    def kept(field: str) -> dict[str, Any]:
-        old = before.get(field)
-        return dict(old) if isinstance(old, dict) else {}
-
-    block: dict[str, Any] = {"v": 1, "date": date, "totals": {**kept("totals"), **found["totals"]}}
-    areas = kept("areas")
+    areas = dict(before["areas"])
     for name, row in found["areas"].items():
         areas[name] = {**areas.get(name, {}), **row}
-    block["areas"] = areas
-    for kind, _ in COVERAGE:
-        block[kind] = {**kept(kind), **found.get(kind, {})}
-    slow = kept("slow")
-    for suite, tests in found["near_slow"].items():
-        keys = {key(test) for test in tests}
-        if suite not in found["whole"]:
-            keys |= set(slow.get(suite, []))
-        slow[suite] = sorted(keys)
-    block["slow"] = slow
-    return block
+    slow = {suite: sorted(map(key, tests)) for suite, tests in found["near_slow"].items()}
+    return {
+        "v": 1,
+        "date": date,
+        "totals": {**before["totals"], **found["totals"]},
+        "areas": {name: row for name, row in areas.items() if row},
+        **{kind: {**before[kind], **found.get(kind, {})} for kind, _ in COVERAGE},
+        "slow": {**before["slow"], **slow},
+    }
 
 
 def new_slow(found: dict[str, Any], before: dict[str, Any]) -> list[str] | None:
@@ -298,8 +348,8 @@ def new_slow(found: dict[str, Any], before: dict[str, Any]) -> list[str] | None:
     Half, because wall times move by a fifth between runs: on 2027-01-01, 445 tests took over 2s
     and 103 more took 1.6s to 2s, so a plain "over now, not before" named dozens every run.
     """
-    old = before.get("slow")
-    if not isinstance(old, dict):
+    old = before["slow"]
+    if not old.keys() & found["near_slow"].keys():
         return None
     return sorted(
         (t for suite, tests in found["near_slow"].items() if suite in old for t in tests
@@ -328,61 +378,76 @@ def nightly_lines(night: dict[str, Any] | None) -> tuple[list[str], str]:
     if night is None:
         return ["Not measured."], ""
     url = night["url"] if re.fullmatch(r"https://github\.com/[\w./-]+", night["url"]) else ""
-    lines = ["A newer run is still going."] if night["running"] else []
     if night["state"] == "missing":
-        lines.append(
-            f"The latest nightly run is missing: none finished in the last {NIGHTLY_HOURS} hours."
-        )
-        if url:
-            lines.append(f"The last one that did: {url}")
-        return lines, "The nightly Quality Gate run on main is missing."
-    lines.append(f"Run {url}: {code(night['conclusion'])}.")
-    lines += [f"- Failed: {code(name)} ({code(how)})" for name, how in night["failed"]]
+        gone = f"no `{GATE}` job finished in the last {NIGHTLY_HOURS} hours."
+        lines = [f"The latest nightly run is missing: {gone}"]
+        lines += [f"The latest run: {url}"] if url else []
+        return lines, f"The nightly Quality Gate run on main is missing. {url}".strip()
+    done = night["state"] == "found"
+    how = code(night["conclusion"]) if done else "has not finished"
+    lines = [f"Run {url}: `{GATE}` {how}."]
+    lines += [f"- Failed: {code(name)} ({code(result)})" for name, result in night["failed"]]
     if night["unrun"]:
         lines.append(f"- Did not run, no runner: {names(night['unrun'])}")
-    slipped = ""
+    slipped = []
+    if not done or night["conclusion"] != "success":
+        slipped.append(
+            f"The nightly {GATE} job on main {'ended ' if done else ''}{how.rstrip('.')}."
+        )
+    elif night["unrun"] and not night["failed"]:
+        lines.append(f"`{GATE}` passed, and nothing that ran failed.")
     if night["failed"]:
-        slipped = f"Nightly Quality Gate jobs failed or cancelled on main: {len(night['failed'])}."
-    elif night["conclusion"] != "success":
-        if night["unrun"]:
-            lines.append("The run is not green, but nothing that ran failed.")
-        else:
-            slipped = f"The nightly Quality Gate on main ended {code(night['conclusion'])}."
-            lines.append("No job is named as failed; open the run.")
-    return lines, f"{slipped} {url}".strip() if slipped else ""
+        slipped.append(f"Jobs failed or cancelled: {len(night['failed'])}.")
+    return lines, f"{' '.join(slipped)} {url}".strip() if slipped else ""
 
 
 def fault_lines(faults: dict[str, Any]) -> list[str]:
     caught = f"{len(faults['not_caught'])} no test caught."
     lines = [f"{faults['planted']} planted, {faults['ran']} run, {caught}"]
     lines += [f"- {code(name)}: {code(status)}" for name, status in faults["not_caught"].items()]
-    if faults["not_run"]:
-        lines.append(f"Not run ({len(faults['not_run'])}): {names(faults['not_run'])}")
+    for status, label in (
+        ("noted", "Accepted, with a note"),
+        ("timeout", "Timed out"),
+        ("not run", "Not run"),
+    ):
+        if faults[status]:
+            lines.append(f"{label} ({len(faults[status])}): {names(faults[status])}")
     return lines
 
 
-def ceiling_lines(found: dict[str, Any], ceilings: dict[str, Any]) -> tuple[list[str], list[str]]:
-    lines, over = [], []
+def ceiling_lines(
+    found: dict[str, Any], before: dict[str, Any], ceilings: dict[str, Any]
+) -> tuple[list[str], list[str]]:
+    """The section, and what is newly over a ceiling or further over it than at the last run."""
+    lines, news = [], []
     for field, label, _ in COUNTS:
         limit, now = ceilings[field], found["totals"].get(field)
+        last = before["totals"].get(field)
         if now is None:
             lines.append(f"- {label}: not measured (ceiling {limit})")
         elif now > limit:
-            over.append(f"{label}: {now}, over the ceiling of {limit}")
-            lines.append(f"- {over[-1]}")
+            still = last is not None and last > limit
+            text = f"{label}: {now}, {'still ' if still else ''}over the ceiling of {limit}"
+            lines.append(f"- {text}")
+            if not still or now > last:
+                news.append(text)
         else:
             lines.append(f"- {label}: {now}, within the ceiling of {limit}")
     points = ceilings["coverage_points_under_baseline"]
     for kind, label in COVERAGE:
         for metric in metrics(found, kind):
             base, now = found["baseline"][kind][metric], found.get(kind, {}).get(metric)
+            last = before[kind].get(metric)
             if now is not None and base - now > points:
-                over.append(
-                    f"{label} {metric} coverage: {now:.1f}%, more than {points} points under the"
-                    f" baseline of {base:.1f}%"
+                still = last is not None and base - last > points
+                text = (
+                    f"{label} {metric} coverage: {now:.1f}%, {'still ' if still else ''}more than"
+                    f" {points} points under the baseline of {base:.1f}%"
                 )
-                lines.append(f"- {over[-1]}")
-    return lines, over
+                lines.append(f"- {text}")
+                if not still or now < last:
+                    news.append(text)
+    return lines, news
 
 
 def slow_lines(found: dict[str, Any], fresh: list[str] | None) -> list[str]:
@@ -409,7 +474,7 @@ def slow_lines(found: dict[str, Any], fresh: list[str] | None) -> list[str]:
 def coverage_lines(found: dict[str, Any], before: dict[str, Any]) -> list[str]:
     lines = []
     for kind, label in COVERAGE:
-        old = before.get(kind, {})
+        old = before[kind]
         for metric in metrics(found, kind):
             base, now = found["baseline"][kind][metric], found.get(kind, {}).get(metric)
             shown = "not measured" if now is None else f"{now:.1f}%"
@@ -424,7 +489,7 @@ def area_lines(root: Path, found: dict[str, Any], before: dict[str, Any]) -> lis
     for area in test_fitness.load_areas(root):
         name, suite = area["area"], area["suite"]
         base, now = area.get("baseline", {}), found["areas"].get(name, {})
-        last = before.get("areas", {}).get(name, {})
+        last = before["areas"].get(name, {})
         python = suite in test_fitness.PYTHON_SUITES
         field, in_base, label = (
             ("cpu", "cpu_seconds", "CPU") if python else ("seconds", "seconds", "wall time")
@@ -457,25 +522,28 @@ def render(
     ceilings = read(root / test_fitness.AREAS / "ceilings.json")
     fresh = new_slow(found, before)
     night, night_slipped = nightly_lines(found["nightly"])
-    ceiling, over = ceiling_lines(found, ceilings)
-    slipped = []
-    if found["missing"]:
-        slipped.append(f"Not measured this run: {len(found['missing'])}. See Not measured.")
+    ceiling, over = ceiling_lines(found, before, ceilings)
+    slipped = [f"Not measured: {line}" for line in found["missing"]]
     slipped += [night_slipped] if night_slipped else []
     faults = found["faults"]
     if faults["not_caught"]:
         slipped.append(f"Planted faults no test caught: {len(faults['not_caught'])}.")
-    if found["failed"]:
-        slipped.append(f"Tests that failed while measuring: {len(found['failed'])}.")
+    failed, retried = found["failed"], found["retried"] - found["failed"]
+    if failed:
+        slipped.append(f"Tests that failed while measuring: {len(failed)}.")
+    if retried:
+        slipped.append(f"Tests that passed only on retry: {len(retried)}.")
     slipped += over
     times = found["run"]["times"]
     slipped += [
         f"New slow test, {times[test]['s']:.1f}s: {code(test)}" for test in (fresh or [])[:10]
     ]
     for field, label, _ in COUNTS:
-        now, last = found["totals"].get(field), before.get("totals", {}).get(field)
+        now, last = found["totals"].get(field), before["totals"].get(field)
         if now is not None and last is not None and now > last:
             slipped.append(f"{label} grew by {now - last} since the last run, to {now}.")
+    tried = [f"- {code(t)}" for t in sorted(failed)]
+    tried += [f"- {code(t)}: passed only on retry" for t in sorted(retried)]
 
     meta = found["meta"]
     run = f" [The run]({run_url})." if run_url else ""
@@ -489,18 +557,29 @@ def render(
         ("Nightly gate on main", night),
         ("Not measured", unmeasured_lines(root, found)),
         ("Seeded faults", fault_lines(faults)),
-        ("Tests that failed", [f"- {code(t)}" for t in found["failed"][:SHOWN]] or ["None."]),
+        ("Tests that failed", tried[:SHOWN] or ["None."]),
         ("Ceilings", ceiling),
         ("Slow tests", slow_lines(found, fresh)),
         ("Coverage", coverage_lines(found, before)),
         ("Areas", area_lines(root, found, before)),
     )
-    block = json.dumps(remembered(found, before, date), separators=(",", ":"), sort_keys=True)
-    head = f"{MARKER}\n{DATA}\n{block}\n-->\n\n{about}\n"
     text = "".join(f"\n## {title}\n\n" + "\n".join(lines) + "\n" for title, lines in sections)
-    if len(head) + len(text) > BODY_LIMIT:
-        text = text[: BODY_LIMIT - len(head)].rsplit("\n", 1)[0] + "\n\nCut to fit an issue.\n"
-    return head + text
+    return fitted(remembered(found, before, date), about, text)
+
+
+def fitted(block: dict[str, Any], about: str, text: str) -> str:
+    """The body within GitHub's limit. What a reader sees wins over the memory of slow tests."""
+
+    def head() -> str:
+        data = json.dumps(block, separators=(",", ":"), sort_keys=True)
+        return f"{MARKER}\n{DATA}\n{data}\n-->\n\n{about}\n"
+
+    if len(head()) + len(text) > BODY_LIMIT:
+        block["slow"] = {}
+    top = head()
+    if len(top) + len(text) > BODY_LIMIT:
+        text = text[: BODY_LIMIT - len(top)].rsplit("\n", 1)[0] + "\n\nCut to fit an issue.\n"
+    return top + text
 
 
 # ---------------------------------------------------------------------------- GitHub
@@ -524,10 +603,12 @@ def own_issue(repo: str, gh: GitHub) -> dict[str, Any] | None:
 def publish(root: Path, args: argparse.Namespace, gh: GitHub) -> int:
     # Listed before anything is written: a listing that fails must not lead to a second issue.
     issue = own_issue(args.repo, gh)
-    before = previous_run(issue["body"]) if issue else {}
+    areas = [area["area"] for area in test_fitness.load_areas(root)]
+    before = previous_run(issue["body"] if issue else "", areas)
     found = gather(root, Path(args.data).resolve())
     body = render(root, found, before, args.now[:10], args.run_url)
-    if args.dry_run:
+    # The workflow's own test of the branch ignores case; this one does not.
+    if args.dry_run or args.ref != "refs/heads/main":
         print(body)
         return 0
     if issue:
@@ -542,36 +623,60 @@ def publish(root: Path, args: argparse.Namespace, gh: GitHub) -> int:
 
 
 def nightly(args: argparse.Namespace, gh: GitHub) -> int:
-    gate = f"repos/{args.repo}/actions/workflows/quality-gate.yml/runs"
-    runs = json.loads(gh(["api", f"{gate}?branch=main&event=schedule&per_page=5"]))["workflow_runs"]
-    done = next((run for run in runs if run["status"] == "completed"), None)
-    now = dt.datetime.fromisoformat(args.now)
-    recent = done is not None and now - dt.datetime.fromisoformat(
-        done["created_at"]
-    ) <= dt.timedelta(hours=NIGHTLY_HOURS)
+    """The latest nightly run, judged by its `quality-gate` job."""
+    gate_runs = f"repos/{args.repo}/actions/workflows/quality-gate.yml/runs"
+    query = f"{gate_runs}?branch=main&event=schedule&per_page=1"
+    runs = json.loads(gh(["api", query]))["workflow_runs"]
+    run, jobs = (runs[0] if runs else None), []
+    if run:
+        path = f"repos/{args.repo}/actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100"
+        pages = json.loads(gh(["api", "--paginate", "--slurp", path]))
+        jobs = [job for page in pages for job in page["jobs"]]
+    gate = next((job for job in jobs if job["name"] == GATE), None)
+    done = gate is not None and gate["status"] == "completed"
+    state = "missing" if gate is None else "found" if done else "unfinished"
+    if run and gate:
+        since = dt.datetime.fromisoformat(gate["completed_at"] if done else run["created_at"])
+        if dt.datetime.fromisoformat(args.now) - since > dt.timedelta(hours=NIGHTLY_HOURS):
+            state = "missing"
     found: dict[str, Any] = {
-        "state": "found" if recent else "missing",
-        "url": done["html_url"] if done else "",
-        "conclusion": (done or {}).get("conclusion") or "",
+        "state": state,
+        "url": run["html_url"] if run else "",
+        "conclusion": (gate["conclusion"] or "") if gate else "",
         "failed": [],
         "unrun": [],
-        "running": bool(runs) and runs[0]["status"] != "completed",
     }
-    if recent and done:
-        path = f"repos/{args.repo}/actions/runs/{int(done['id'])}/jobs?filter=latest&per_page=100"
-        for page in json.loads(gh(["api", "--paginate", "--slurp", path])):
-            for job in page["jobs"]:
-                how = job["conclusion"]
-                if how in ("success", "skipped", "neutral"):
-                    continue
-                # An optional macOS job that GitHub cancelled before any runner took it.
-                if how == "cancelled" and "macos" in job["name"].lower() and not job["runner_name"]:
-                    found["unrun"].append(job["name"])
-                else:
-                    found["failed"].append([job["name"], how or "unfinished"])
+    for job in jobs if state != "missing" else []:
+        how, waiting = job["conclusion"], job["status"] != "completed"
+        if job is gate or how in ("success", "skipped", "neutral"):
+            continue
+        # An optional macOS job that no runner has taken.
+        optional = "macos" in job["name"].lower() and not job["runner_name"]
+        if optional and (waiting or how == "cancelled"):
+            found["unrun"].append(job["name"])
+        elif not waiting:
+            found["failed"].append([job["name"], how])
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     test_fitness.write_json(out, found)
+    return 0
+
+
+def combine(root: Path, out: Path) -> int:
+    """One Python total from every coverage leg, each in the folder named for its artifact."""
+    folder = out / "coverage"
+    planned = [
+        f"coverage-data-{suite}-{leg}"
+        for suite in test_fitness.PYTHON_SUITES
+        for leg in range(1, LEGS[suite] + 1)
+    ]
+    data = {name: list((folder / name).glob(".coverage.*")) for name in planned}
+    if why := unwhole(planned, [name for name in planned if data[name]]):
+        print(f"fitness_weekly: no coverage total: {why}", file=sys.stderr)
+        return 1
+    for path in [path for paths in data.values() for path in paths]:
+        path.rename(folder / path.name)
+    test_fitness.write_json(out / "coverage.json", test_fitness.python_coverage(root, out))
     return 0
 
 
@@ -591,6 +696,7 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument("--data", required=True)
     one.add_argument("--dry-run", action="store_true", help="print the report and write nothing")
     one.add_argument("--run-url", default="")
+    one.add_argument("--ref", default="", help="writes only when exactly refs/heads/main")
     one.add_argument("--now", default=now)
     return top
 
@@ -600,10 +706,7 @@ def main(argv: list[str] | None = None, *, gh: GitHub = call_gh) -> int:
     root = args.root.resolve()
     try:
         if args.command == "coverage":
-            out = Path(args.out).resolve()
-            found = test_fitness.python_coverage(root, out)
-            test_fitness.write_json(out / "coverage.json", found)
-            return 0
+            return combine(root, Path(args.out).resolve())
         if args.command == "nightly":
             return nightly(args, gh)
         return publish(root, args, gh)

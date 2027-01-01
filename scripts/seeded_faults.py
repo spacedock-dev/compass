@@ -15,7 +15,8 @@ edit beside the fault, then with the fault planted. A failure is run once more e
 `unclean` (fails without the fault, or only sometimes), `timeout` (a clock ended it), `broken`
 (the planted text only stopped the code from loading, or no test body ran) or `missing` (no test
 ran). Each catch prints the failing test and its error.
-Exits 1 unless every fault is caught or carries a `note` saying why not.
+Exits 1 unless every fault is caught or carries a `note` saying why not, and 2 when it could not
+run.
 
 Do not add a fault that can loop or grow without bound: the timeout stops the run, not the memory.
 """
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 from pathlib import Path
 from typing import Any
@@ -582,6 +584,9 @@ def main(argv: list[str] | None = None) -> int:
         return run(args.root.resolve(), args)
     except FaultError as error:
         print(f"seeded_faults: {error}", file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001 - a crash must not exit 1, which says a fault was not caught
+        traceback.print_exc()
         return 2
 
 

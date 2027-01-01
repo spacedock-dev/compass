@@ -2105,6 +2105,46 @@ class WeeklyTestReportJobTest(unittest.TestCase):
             "${{ inputs.dry_run || github.ref != 'refs/heads/main' }}", step["env"]["DRY_RUN"]
         )
         self.assertIn("--dry-run", step["run"])
+        # The shipped shell with a `gh` that only records. Actions compares strings without
+        # regard to case, so a branch named `Main` gets DRY_RUN=false.
+        self.assertEqual("${{ github.ref }}", step["env"]["REF"])
+        # The last row's `gh` fails, which the step must not hide behind `tee`.
+        for ref, dry, answer, writes in (
+            ("refs/heads/main", "false", 0, True),
+            ("refs/heads/topic", "true", 0, False),
+            ("refs/heads/Main", "false", 0, False),
+            ("refs/heads/main", "true", 0, False),
+            ("refs/heads/main", "false", 1, False),
+        ):
+            with self.subTest(ref=ref, dry=dry, gh=answer), tempfile.TemporaryDirectory() as folder:
+                fake = Path(folder) / "gh"
+                fake.write_text(
+                    '#!/bin/sh\necho "$*" >>"$CALLS"\necho "[[]]"\nexit "$ANSWER"\n',
+                    encoding="utf-8",
+                )
+                fake.chmod(0o755)
+                calls = Path(folder) / "calls"
+                (Path(folder) / "scripts").symlink_to(ROOT / "scripts")
+                env = {
+                    **os.environ,
+                    "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+                    "CALLS": str(calls),
+                    "ANSWER": str(answer),
+                    "REPO": "o/r",
+                    "RUN_URL": "",
+                    "REF": ref,
+                    "DRY_RUN": dry,
+                    "GITHUB_STEP_SUMMARY": str(Path(folder) / "summary"),
+                }
+                done = subprocess.run(
+                    ["bash", "-c", step["run"]],  # noqa: S607 - the system's bash
+                    cwd=folder,
+                    env=env,
+                    check=False,
+                    capture_output=True,
+                )
+                self.assertEqual(answer, done.returncode, done.stderr)
+                self.assertEqual(writes, "--method" in calls.read_text(encoding="utf-8"))
 
 
 class GateParityTest(unittest.TestCase):
