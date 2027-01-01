@@ -35,6 +35,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -49,6 +50,8 @@ TIMEOUT_SECONDS = 120.0
 # other files changes the bytes. Neither changes what the file does.
 HARMLESS = "_unused_by_the_fault_run = None\n"
 MAX_WORKERS = 4
+# Storybook's browser server takes one fixed port, so story files run one run at a time.
+STORIES = threading.Lock()
 # How a failure reads when a clock ended the test: a loaded machine does that to correct code.
 TIME_LIMIT = re.compile(
     r"(?m)^\s*(Caused by: )?[\w.]*(TimeoutError|Error: (Test|Hook) timed out)\b"
@@ -121,13 +124,29 @@ def copy_tree(root: Path, into: Path) -> None:
     git(into, "init", "-q")
     git(into, "add", "-A", "-f")
     (into / ".git" / "pristine").write_text(git(into, "write-tree"), encoding="utf-8")
-    modules = root / "node_modules"
-    if modules.is_dir():
-        (into / "node_modules").mkdir()
-        for entry in modules.iterdir():
-            # Tools keep their caches in dot folders, and a shared one writes into the checkout.
-            if entry.name == ".pnpm" or not (entry.name.startswith(".") and entry.is_dir()):
-                (into / "node_modules" / entry.name).symlink_to(entry.resolve())
+    copy_modules(root / "node_modules", into / "node_modules")
+
+
+def copy_modules(modules: Path, into: Path) -> None:
+    """The installed packages as the copy's own, so no run writes into the checkout's.
+
+    A link to the checkout's packages would also put them outside the tree Vite serves from. The
+    copy shares disk blocks where the file system can, which takes seconds.
+    """
+    if not modules.is_dir():
+        return
+    into.mkdir()
+    share = "-c" if sys.platform == "darwin" else "--reflink=auto"
+    # Tools keep their caches in dot folders; only `.pnpm` holds packages.
+    kept = [
+        str(entry)
+        for entry in modules.iterdir()
+        if entry.name == ".pnpm" or not (entry.name.startswith(".") and entry.is_dir())
+    ]
+    if kept:
+        # `cp -R` copies pnpm's relative links as links, which then stay inside the copy.
+        subprocess.run(["cp", "-R", share, *kept, str(into)], check=True, capture_output=True)  # noqa: S603, S607
+    (into.parent / ".git" / "modules").write_text("\n".join(os.listdir(into)), encoding="utf-8")
 
 
 def git(cwd: Path, *argv: str) -> str:
@@ -141,9 +160,14 @@ def restore(copy: Path) -> None:
     git(copy, "restore", f"--source={pristine}", "--staged", "--worktree", ".")
     git(copy, "clean", "-qffdx", "-e", "node_modules")
     modules = copy / "node_modules"
-    for entry in modules.iterdir() if modules.is_dir() else ():
-        if not entry.is_symlink():
-            shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+    if modules.is_dir():
+        kept = (copy / ".git" / "modules").read_text(encoding="utf-8").split("\n")
+        for entry in modules.iterdir():
+            if entry.name not in kept:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
 
 
 def run_bounded(argv: list[str], cwd: Path, timeout: float) -> tuple[int, str] | None:
@@ -301,7 +325,12 @@ def judge_vitest(
     if report is None:
         return {"status": "broken", "detail": output.strip()[-400:]}
     # A file that will not load, or a hook that fails, says nothing about what a test noticed.
-    unloaded = [f["message"] for f in report["testResults"] if f["message"]]
+    # Beside a failed test it is a follow-on, such as a recorded answer the failure left unread.
+    unloaded = [
+        f["message"]
+        for f in report["testResults"]
+        if f["message"] and not any(c["status"] == "failed" for c in f["assertionResults"])
+    ]
     absent = [
         name
         for name in files
@@ -333,11 +362,13 @@ def run_frontend(copy: Path, files: list[str], timeout: float) -> Outcome:
     if gone:
         return {"status": "missing", "detail": ", ".join(gone)}
     argv = ["node", "node_modules/vitest/vitest.mjs", "run", "--reporter=json"]
-    if any(name.endswith(".stories.tsx") for name in files):
+    stories = any(name.endswith(".stories.tsx") for name in files)
+    if stories:
         argv += ["--config", STORY_CONFIG, "--project", "storybook", "--maxWorkers=1"]
     with tempfile.TemporaryDirectory(prefix="faults-result-") as folder:
         report = Path(folder) / "report.json"
-        done = run_bounded([*argv, f"--outputFile={report}", *files], copy, timeout)
+        with STORIES if stories else contextlib.nullcontext():
+            done = run_bounded([*argv, f"--outputFile={report}", *files], copy, timeout)
         if done is None:
             return {"status": "timeout", "detail": f"over {timeout:g}s"}
         found = json.loads(report.read_text(encoding="utf-8")) if report.exists() else None

@@ -375,6 +375,8 @@ class AFrontendFileThatWillNotLoadIsNotACatchTest(unittest.TestCase):
             ("timeout", report("failed", why="Error: x\nCaused by: TimeoutError: y"), "", 1),
             ("broken", report("failed", why="ReferenceError: hide is not defined"), "", 1),
             ("broken", report(message="bad"), "", 1),
+            ("failed", report("failed", message="recorded answers never asked for"), "", 1),
+            ("broken", report("passed", message="a hook failed"), "", 1),
             ("broken", report("passed"), "", 1),
             ("broken", report("failed"), "Unhandled Errors", 1),
             ("broken", {"numPassedTests": 0, "testResults": []}, "", 0),

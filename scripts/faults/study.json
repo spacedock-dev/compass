@@ -99,6 +99,7 @@
   "loses": "a rewritten spend ledger passes as the committed one",
   "tests": [
    "scripts.tests.test_abstention_claude.V3eTheChainCoversTheMarksEachCallWasChargedUnder.test_rewriting_marks_digests_in_place_breaks_the_chain"
-  ]
+  ],
+  "note": "No behaviour test fails when only the chain comparison is removed."
  }
 ]
