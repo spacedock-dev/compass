@@ -9,7 +9,6 @@ import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import { fakeBackend } from '../test/storage_backends';
 import { atPageWidth } from './PageFit';
-import { inTurn } from './inTurn';
 
 const PROJECT = 'acme/dashboard';
 const STAMP = new Date(2026, 10, 23, 14).getTime() / 1000;
@@ -325,12 +324,12 @@ function stateStory(row: ReturnType<typeof session>, state: string): Story {
   };
 }
 
-const Working = stateStory(working, 'Working');
-const Waiting = stateStory(waiting, 'Waiting on you');
-const Quiet = stateStory(quiet, 'Quiet');
-const Ended = stateStory(dirty, 'Ended');
-const CodexStateNotPublished = stateStory(unknown, 'Idle, no finished turn seen');
-const EndOutcomeUnavailable: Story = {
+export const Working = stateStory(working, 'Working');
+export const Waiting = stateStory(waiting, 'Waiting on you');
+export const Quiet = stateStory(quiet, 'Quiet');
+export const Ended = stateStory(dirty, 'Ended');
+export const CodexStateNotPublished = stateStory(unknown, 'Idle, no finished turn seen');
+export const EndOutcomeUnavailable: Story = {
   args: { sessions: [noOutcome] },
   play: async ({ canvasElement }) => {
     const end = within(
@@ -387,28 +386,32 @@ const askFor = (row: ReturnType<typeof session>) => ({
   asks: [{ id: 'approval', harness: 'claude', session_id: row.sid, question: 'Approve?' }],
 });
 
-const DirtyEndWithOpenRequest = endStory(
+export const DirtyEndWithOpenRequest = endStory(
   dirty,
   'Ended with uncommitted work (2 changes)',
   askFor(dirty),
 );
-const CleanEndWithOpenRequest = endStory(clean, 'Ended with a clean working tree', askFor(clean));
-const EndWithNoBoardTimestamp = endStory(
+export const CleanEndWithOpenRequest = endStory(
+  clean,
+  'Ended with a clean working tree',
+  askFor(clean),
+);
+export const EndWithNoBoardTimestamp = endStory(
   dirty,
   'Ended with uncommitted work (2 changes)',
   { generated: null },
   'The board has no timestamp to determine which sessions ended today.',
 );
-const EndsUnobservable = endStory(working, 'Session ends are unobservable on this board.', {
+export const EndsUnobservable = endStory(working, 'Session ends are unobservable on this board.', {
   ends_observable: false,
 });
-const NoEndsToday = endStory(working, 'No session ends were reported today.');
+export const NoEndsToday = endStory(working, 'No session ends were reported today.');
 
 const completed = session('Release completed', 'idle', {
   ended_at: STAMP - 10,
   instruction: { label: 'asked', text: 'Archive the release', at: STAMP - 60 },
 });
-const WorkingInstruction: Story = {
+export const WorkingInstruction: Story = {
   args: { sessions: [working, completed] },
   play: async ({ canvasElement }) => {
     const card = within(await within(canvasElement).findByRole('region', { name: 'Working on' }));
@@ -420,7 +423,7 @@ const WorkingInstruction: Story = {
   },
 };
 
-const LastRecordedInstruction: Story = {
+export const LastRecordedInstruction: Story = {
   args: { sessions: [completed] },
   play: async ({ canvasElement }) => {
     const card = within(await within(canvasElement).findByRole('region', { name: 'Working on' }));
@@ -432,7 +435,7 @@ const LastRecordedInstruction: Story = {
   },
 };
 
-const DuplicateAndUnlinkedSessions: Story = {
+export const DuplicateAndUnlinkedSessions: Story = {
   args: {
     sessions: [
       waiting,
@@ -454,7 +457,7 @@ const DuplicateAndUnlinkedSessions: Story = {
   },
 };
 
-const MatchingTitles: Story = {
+export const MatchingTitles: Story = {
   args: {
     sessions: [
       session('Review output', 'working', { sid: 'key-A' }),
@@ -575,7 +578,7 @@ const titled = (sid: string, text: string) => ({
   active: true,
   instruction: { label: 'asked', text, at: STAMP - 240 },
 });
-const InstructionThatOnlyRepeatsTheTitleIsLeftOut: Story = {
+export const InstructionThatOnlyRepeatsTheTitleIsLeftOut: Story = {
   args: {
     sessions: [
       titled('repeats', '# Builder: run `pytest` now'),
@@ -593,29 +596,3 @@ const InstructionThatOnlyRepeatsTheTitleIsLeftOut: Story = {
     );
   },
 };
-
-export const SessionStates: Story = inTurn(meta, {
-  working: Working,
-  waiting: Waiting,
-  quiet: Quiet,
-  ended: Ended,
-  'codex state not published': CodexStateNotPublished,
-  'end outcome unavailable': EndOutcomeUnavailable,
-});
-
-export const HowSessionsEnded: Story = inTurn(meta, {
-  'dirty end with open request': DirtyEndWithOpenRequest,
-  'clean end with open request': CleanEndWithOpenRequest,
-  'end with no board timestamp': EndWithNoBoardTimestamp,
-  'ends unobservable': EndsUnobservable,
-  'no ends today': NoEndsToday,
-});
-
-export const InstructionsAndTitles: Story = inTurn(meta, {
-  'working instruction': WorkingInstruction,
-  'last recorded instruction': LastRecordedInstruction,
-  'duplicate and unlinked sessions': DuplicateAndUnlinkedSessions,
-  'matching titles': MatchingTitles,
-  'instruction that only repeats the title is left out':
-    InstructionThatOnlyRepeatsTheTitleIsLeftOut,
-});

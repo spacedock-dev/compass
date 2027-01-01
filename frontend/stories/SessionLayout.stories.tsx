@@ -17,7 +17,6 @@ import { createFakeClock, createFakeEnvironment } from '../src/transport/testing
 import { fakeBackend } from '../test/storage_backends';
 import { routeOf } from './drift.scenario';
 import { settledLayout, settledRect } from './settled-layout';
-import { inTurn } from './inTurn';
 
 /* The real session page over a scripted backend. */
 
@@ -1486,7 +1485,7 @@ export const CitationLoadsAnOlderEntry: Story = {
 
 /* The Goal cites an entry no record page returns. The press reads to the record's start, then says so where it
    would have landed, and focus goes there rather than staying on a control whose answer is elsewhere. */
-const CitationThatCannotLoadSaysSo: Story = {
+export const CitationThatCannotLoadSaysSo: Story = {
   render: () => <PageExample cites={['ghost']} />,
   play: async ({ canvasElement }) => {
     await openSessionTechnicalTab('Evidence', canvasElement);
@@ -1588,7 +1587,7 @@ export const RetainedReadingCitesBeforeTheWindow: Story = {
 
 /* The Goal cites `e5`, on the older page and from before the window the reading itself read. The press loads it,
    but the reading's own rules set it aside, so no row is marked: the sentence says so and takes focus. */
-const CitationSetAsideByTheReadingSaysSo: Story = {
+export const CitationSetAsideByTheReadingSaysSo: Story = {
   render: () => <PageExample cites={['e5']} readingWindow={G - 60} />,
   play: async ({ canvasElement }) => {
     await openSessionTechnicalTab('Evidence', canvasElement);
@@ -1621,7 +1620,7 @@ async function pollWithNewReading(canvasElement: HTMLElement) {
 
 /* The press's older page is slow, and a new reading arrives while it is read. When the page finally answers,
    the press it served belongs to a reading that is gone, so no "could not be loaded" sentence appears. */
-const SlowReadEndsAfterANewReading: Story = {
+export const SlowReadEndsAfterANewReading: Story = {
   render: () => <PageExample cites={['ghost']} stallOlder />,
   play: async ({ canvasElement }) => {
     await openSessionTechnicalTab('Evidence', canvasElement);
@@ -1644,7 +1643,7 @@ const SlowReadEndsAfterANewReading: Story = {
 
 /* The sentence stands, then a new reading arrives: the sentence and the press it answered go with the old
    reading, and the control it kept drawn goes too, since the record has been read to its start. */
-const NoteLeavesWithItsReading: Story = {
+export const NoteLeavesWithItsReading: Story = {
   render: () => <PageExample cites={['ghost']} />,
   play: async ({ canvasElement }) => {
     await openSessionTechnicalTab('Evidence', canvasElement);
@@ -1723,7 +1722,7 @@ export const ShortenedQuestion: Story = {
 };
 
 /* A question inside every cap carries no note. */
-const UnshortenedQuestionHasNoNote: Story = {
+export const UnshortenedQuestionHasNoNote: Story = {
   render: () => <PageExample asking />,
   play: async ({ canvasElement }) => {
     const asked = await within(canvasElement).findByRole('region', { name: 'Asked you' });
@@ -1818,7 +1817,7 @@ export const FullActivityLinksToGoalHistory: Story = {
 };
 
 /* An exact request keeps its own Asked-you block; the waiting block is for the gate Compass cannot answer. */
-const ExactRequestKeepsItsOwnBlock: Story = {
+export const ExactRequestKeepsItsOwnBlock: Story = {
   render: () => <PageExample asking />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1829,7 +1828,7 @@ const ExactRequestKeepsItsOwnBlock: Story = {
   },
 };
 
-const HarnessGateWithExactRequest: Story = {
+export const HarnessGateWithExactRequest: Story = {
   render: () => <PageExample asking gate />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1863,7 +1862,7 @@ export const WorkingSessionCarriesNoWaitingSign: Story = {
   },
 };
 
-const IdleQuestionPrecedesTurnEnd: Story = {
+export const IdleQuestionPrecedesTurnEnd: Story = {
   render: () => <PageExample idle asking />,
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('heading', {
@@ -1880,7 +1879,7 @@ const IdleQuestionPrecedesTurnEnd: Story = {
   },
 };
 
-const EndedWithAnOpenQuestion: Story = {
+export const EndedWithAnOpenQuestion: Story = {
   render: () => <PageExample idle ended asking />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1893,7 +1892,7 @@ const EndedWithAnOpenQuestion: Story = {
   },
 };
 
-const HelperActivity: Story = {
+export const HelperActivity: Story = {
   render: () => {
     const helpers = sessionSubagents(
       [
@@ -1927,7 +1926,7 @@ const HelperActivity: Story = {
 
 /* A Claude Code helper's own log says which of these it is. The two that a 90-second freshness reading drew
    alike are the second and third: one is minutes into a command, the other has finished. */
-const HelperStates: Story = {
+export const HelperStates: Story = {
   render: () => {
     const helper = (name: string, state: string, seconds: number, active = false) => ({
       name,
@@ -1969,7 +1968,7 @@ const HelperStates: Story = {
   },
 };
 
-const EndedHasNoCurrentNextStep: Story = {
+export const EndedHasNoCurrentNextStep: Story = {
   render: () => <PageExample ended />,
   play: async ({ canvasElement }) => {
     const now = within(await within(canvasElement).findByRole('region', { name: 'Right now' }));
@@ -1991,7 +1990,7 @@ export const IdentifierOnlyTitle: Story = {
   },
 };
 
-const UnnamedHelper: Story = {
+export const UnnamedHelper: Story = {
   render: () => <PageExample sessionOverrides={{ subagents: [{ active: true }] }} />,
   play: async ({ canvasElement }) => {
     const now = within(await within(canvasElement).findByRole('region', { name: 'Right now' }));
@@ -2019,19 +2018,23 @@ function figuresStory(
   };
 }
 
-const FiguresPublished = figuresStory({ entries: [message(1)] }, 'Recorded entries1', 'At least 1');
-const FiguresMeasuredZero = figuresStory(
+export const FiguresPublished = figuresStory(
+  { entries: [message(1)] },
+  'Recorded entries1',
+  'At least 1',
+);
+export const FiguresMeasuredZero = figuresStory(
   { entries: [] },
   'Recorded entries0',
   'No figures published for this session.',
 );
-const FiguresPartial = figuresStory({}, 'Recorded entriesAt least 50', '50');
-const FiguresUnsupported = figuresStory(
+export const FiguresPartial = figuresStory({}, 'Recorded entriesAt least 50', '50');
+export const FiguresUnsupported = figuresStory(
   { recordState: 'unsupported' },
   'No figures published for this session.',
   'Recorded entries',
 );
-const FiguresUnavailable = figuresStory(
+export const FiguresUnavailable = figuresStory(
   { recordState: 'unavailable' },
   'No figures published for this session.',
   'Recorded entries',
@@ -2054,13 +2057,13 @@ export const FailedOlderPageKeepsFiguresPartial: Story = {
   },
 };
 
-const FiguresUnavailableWithRetainedEntry = figuresStory(
+export const FiguresUnavailableWithRetainedEntry = figuresStory(
   { recordState: 'unavailable', contextFacts: [message(1)] },
   'Recorded entriesAt least 1',
   '1',
 );
 
-const PublishedTokenFigures = figuresStory(
+export const PublishedTokenFigures = figuresStory(
   {
     recordState: 'unsupported',
     sessionOverrides: { session_output_tokens: 0, turn_output_tokens: 1234 },
@@ -2086,7 +2089,7 @@ function nowStory(
   };
 }
 
-const RightNowWithoutActivity = nowStory(
+export const RightNowWithoutActivity = nowStory(
   { sessionOverrides: noActivity },
   'Activity not publishedNext stepNo pending step publishedBlocked?No reported block',
   [
@@ -2097,7 +2100,7 @@ const RightNowWithoutActivity = nowStory(
   ],
 );
 
-const RightNowWithoutState = nowStory(
+export const RightNowWithoutState = nowStory(
   { sessionOverrides: { ...noActivity, state: undefined } },
   'No state publishedNext stepNo pending step publishedBlocked?No reported block',
   [
@@ -2108,7 +2111,7 @@ const RightNowWithoutState = nowStory(
   ],
 );
 
-const RightNowWithoutBlockReporting = nowStory(
+export const RightNowWithoutBlockReporting = nowStory(
   { sessionOverrides: noActivity, reportsBlocks: false },
   'Activity not publishedNext stepNo pending step publishedBlocked?This agent does not report blocks',
   [
@@ -2119,54 +2122,14 @@ const RightNowWithoutBlockReporting = nowStory(
   ],
 );
 
-const RightNowWithUnreadableBlock = nowStory(
+export const RightNowWithUnreadableBlock = nowStory(
   { sessionOverrides: { ...noActivity, source_gaps: ['block state'] } },
   'Activity not publishedSome activity could not be read: block state.Next stepNo pending step publishedBlocked?Block state could not be read',
   ['No reported block', 'Waiting on you', 'This agent does not report blocks'],
 );
 
-const RightNowWithReportedBlock = nowStory(
+export const RightNowWithReportedBlock = nowStory(
   { gate: true },
   'Permission prompt: BashNext stepNo pending step publishedBlocked?Waiting on youPermission prompt: Bash',
   ['No reported block', 'Block state could not be read', 'Write the release notes'],
 );
-
-export const RecordFigures: Story = inTurn(meta, {
-  'figures published': FiguresPublished,
-  'figures measured zero': FiguresMeasuredZero,
-  'figures partial': FiguresPartial,
-  'figures unsupported': FiguresUnsupported,
-  'figures unavailable': FiguresUnavailable,
-  'figures unavailable with retained entry': FiguresUnavailableWithRetainedEntry,
-  'published token figures': PublishedTokenFigures,
-});
-
-export const RightNowWhenLittleIsPublished: Story = inTurn(meta, {
-  'right now without activity': RightNowWithoutActivity,
-  'right now without state': RightNowWithoutState,
-  'right now without block reporting': RightNowWithoutBlockReporting,
-  'right now with unreadable block': RightNowWithUnreadableBlock,
-  'right now with reported block': RightNowWithReportedBlock,
-});
-
-export const CitationsThatCannotBeShown: Story = inTurn(meta, {
-  'citation that cannot load says so': CitationThatCannotLoadSaysSo,
-  'citation set aside by the reading says so': CitationSetAsideByTheReadingSaysSo,
-  'slow read ends after a new reading': SlowReadEndsAfterANewReading,
-  'note leaves with its reading': NoteLeavesWithItsReading,
-});
-
-export const QuestionsAndWhereTheyStand: Story = inTurn(meta, {
-  'exact request keeps its own block': ExactRequestKeepsItsOwnBlock,
-  'harness gate with exact request': HarnessGateWithExactRequest,
-  'idle question precedes turn end': IdleQuestionPrecedesTurnEnd,
-  'ended with an open question': EndedWithAnOpenQuestion,
-  'ended has no current next step': EndedHasNoCurrentNextStep,
-  'unshortened question has no note': UnshortenedQuestionHasNoNote,
-});
-
-export const Helpers: Story = inTurn(meta, {
-  'helper activity': HelperActivity,
-  'helper states': HelperStates,
-  'unnamed helper': UnnamedHelper,
-});

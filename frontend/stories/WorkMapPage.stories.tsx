@@ -13,7 +13,6 @@ import { githubPlan } from '../test/plan-fixtures';
 import { fakeBackend } from '../test/storage_backends';
 import { overflowReport } from './a11y.audit';
 import { atPageWidth } from './PageFit';
-import { inTurn } from './inTurn';
 
 function PlanBoard({
   plan,
@@ -244,7 +243,7 @@ export const ReadsItemsDirectlyUnderAGoalWithoutSteps: Story = {
   },
 };
 
-const StartsWithAtMostThreeGoalsThatNeedAttention: Story = {
+export const StartsWithAtMostThreeGoalsThatNeedAttention: Story = {
   args: {
     plan: {
       ...arcadePlan,
@@ -266,7 +265,7 @@ const StartsWithAtMostThreeGoalsThatNeedAttention: Story = {
   },
 };
 
-const StartsWithTheFirstGoalInProgressWhenNoGoalNeedsAttention: Story = {
+export const StartsWithTheFirstGoalInProgressWhenNoGoalNeedsAttention: Story = {
   args: {
     plan: {
       ...arcadePlan,
@@ -341,10 +340,10 @@ function sessionAbsence(index: number, known = false): Story {
     },
   };
 }
-const SeesThatCompassFoundNoMatchingSession = sessionAbsence(0);
-const SeesThatCompassCannotMatchSessions = sessionAbsence(1);
-const SeesThatCompassHasNotCheckedSessions = sessionAbsence(2);
-const FollowsAKnownSessionDespiteAnIncompleteMatch = sessionAbsence(1, true);
+export const SeesThatCompassFoundNoMatchingSession = sessionAbsence(0);
+export const SeesThatCompassCannotMatchSessions = sessionAbsence(1);
+export const SeesThatCompassHasNotCheckedSessions = sessionAbsence(2);
+export const FollowsAKnownSessionDespiteAnIncompleteMatch = sessionAbsence(1, true);
 
 const trackerNotices = [
   'No items found',
@@ -389,11 +388,11 @@ function trackerAbsence(
     },
   };
 }
-const SeesWhenATrackerReadFoundNoItems = trackerAbsence('empty', null, 0);
-const SeesWhenAGitHubSourceIsStillReading = trackerAbsence('refreshing', 'refreshing', 1);
-const SeesWhyATrackerSourceWasRefused = trackerAbsence('refused', 'signed-out', 2);
-const SeesWhenASourceExceedsTheReadLimit = trackerAbsence('refused', 'limit-exceeded', 3);
-const SeesWhenATrackerReadHasExpired = trackerAbsence('expired', 'expired', 4);
+export const SeesWhenATrackerReadFoundNoItems = trackerAbsence('empty', null, 0);
+export const SeesWhenAGitHubSourceIsStillReading = trackerAbsence('refreshing', 'refreshing', 1);
+export const SeesWhyATrackerSourceWasRefused = trackerAbsence('refused', 'signed-out', 2);
+export const SeesWhenASourceExceedsTheReadLimit = trackerAbsence('refused', 'limit-exceeded', 3);
+export const SeesWhenATrackerReadHasExpired = trackerAbsence('expired', 'expired', 4);
 
 export const ClosesTheWaitingOnYouListWhenThereAreNoAsks: Story = {
   args: { board: { ...arcadeBoard, sessions: [], asks: [] } },
@@ -409,7 +408,7 @@ export const ClosesTheWaitingOnYouListWhenThereAreNoAsks: Story = {
   },
 };
 
-const SeesWhyAFileSourceWasRefused: Story = {
+export const SeesWhyAFileSourceWasRefused: Story = {
   args: {
     plan: {
       ...contractPlan,
@@ -434,7 +433,7 @@ const SeesWhyAFileSourceWasRefused: Story = {
   },
 };
 
-const SeesThatNoSourcesAreListed: Story = {
+export const SeesThatNoSourcesAreListed: Story = {
   args: { plan: contractPlan },
   play: async ({ canvasElement }) => {
     const sources = within(await within(canvasElement).findByRole('region', { name: 'Sources' }));
@@ -678,7 +677,7 @@ export const LargeWorkMap: Story = {
     }),
 };
 
-const AnUnfamiliarStateIsUnmeasured: Story = {
+export const AnUnfamiliarStateIsUnmeasured: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -742,10 +741,16 @@ function conflictingItemStates(first: 'done' | 'blocked', second: 'done' | 'bloc
   };
 }
 
-const TheReaderSeesAnUnmeasuredItemWhenDoneComesFirst = conflictingItemStates('done', 'blocked');
-const TheReaderSeesAnUnmeasuredItemWhenBlockedComesFirst = conflictingItemStates('blocked', 'done');
+export const TheReaderSeesAnUnmeasuredItemWhenDoneComesFirst = conflictingItemStates(
+  'done',
+  'blocked',
+);
+export const TheReaderSeesAnUnmeasuredItemWhenBlockedComesFirst = conflictingItemStates(
+  'blocked',
+  'done',
+);
 
-const ProgressCountsOnlyItemsWithAKnownState: Story = {
+export const ProgressCountsOnlyItemsWithAKnownState: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -777,7 +782,7 @@ const ProgressCountsOnlyItemsWithAKnownState: Story = {
   },
 };
 
-const OnlyDroppedWorkHasNoDenominator: Story = {
+export const OnlyDroppedWorkHasNoDenominator: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -798,7 +803,7 @@ const OnlyDroppedWorkHasNoDenominator: Story = {
   },
 };
 
-const EmptyGoalsAndStepsHaveNoDenominator: Story = {
+export const EmptyGoalsAndStepsHaveNoDenominator: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -864,23 +869,23 @@ function coverageStory(
     },
   };
 }
-const AnEmptyReadReportsNoListedWork = coverageStory([reviewSource('goals', 'ok')], false);
-const ARefusedGoalsFileLeavesProgressUnmeasured = coverageStory(
+export const AnEmptyReadReportsNoListedWork = coverageStory([reviewSource('goals', 'ok')], false);
+export const ARefusedGoalsFileLeavesProgressUnmeasured = coverageStory(
   [reviewSource('goals', 'refused', 'over the row cap')],
   false,
   'Counts cover only the work Compass read.',
 );
-const APartialTrackerReadQualifiesTheVisibleTotal = coverageStory(
+export const APartialTrackerReadQualifiesTheVisibleTotal = coverageStory(
   [reviewSource('github project', 'refused', 'partial-result')],
   true,
   'Counts cover only the work Compass read.',
 );
-const ARefusedDiagramQualifiesCoverage = coverageStory(
+export const ARefusedDiagramQualifiesCoverage = coverageStory(
   [reviewSource('diagrams', 'refused', 'private')],
   true,
   'Counts cover only the work Compass read.',
 );
-const ARefusedBriefQualifiesTheVisibleTotal = coverageStory(
+export const ARefusedBriefQualifiesTheVisibleTotal = coverageStory(
   [reviewSource('lane brief', 'refused', 'over the row cap')],
   true,
   'Counts cover only the work Compass read.',
@@ -1021,10 +1026,10 @@ function collapsedAsks(trackerAsksEnabled: boolean, local: boolean, measured: bo
     },
   };
 }
-const FoldingAnUnmeasuredTrackerAskListShowsTheLimit = collapsedAsks(true, false, false);
-const FoldingOneLocalAskShowsTheTrackerLimit = collapsedAsks(true, true, false);
-const FoldingAMeasuredEmptyTrackerAskListShowsNoLimit = collapsedAsks(true, false, true);
-const FoldingWithTrackerAsksDisabledShowsNoLimit = collapsedAsks(false, false, false);
+export const FoldingAnUnmeasuredTrackerAskListShowsTheLimit = collapsedAsks(true, false, false);
+export const FoldingOneLocalAskShowsTheTrackerLimit = collapsedAsks(true, true, false);
+export const FoldingAMeasuredEmptyTrackerAskListShowsNoLimit = collapsedAsks(true, false, true);
+export const FoldingWithTrackerAsksDisabledShowsNoLimit = collapsedAsks(false, false, false);
 
 const searchPlan = {
   ...contractPlan,
@@ -1168,7 +1173,7 @@ const fileResults = {
   ],
   diagrams: [],
 };
-const ConfiguredFileResultsFollowGoalsAndStayOutOfAllWork: Story = {
+export const ConfiguredFileResultsFollowGoalsAndStayOutOfAllWork: Story = {
   args: {
     plan: {
       ...contractPlan,
@@ -1197,7 +1202,7 @@ const ConfiguredFileResultsFollowGoalsAndStayOutOfAllWork: Story = {
   },
 };
 
-const ATrackerOnlyMapHasNoFileSections: Story = {
+export const ATrackerOnlyMapHasNoFileSections: Story = {
   args: {
     plan: {
       ...contractPlan,
@@ -1227,7 +1232,7 @@ const ATrackerOnlyMapHasNoFileSections: Story = {
   },
 };
 
-const AWaitingOnlyGoalStartsOpen: Story = {
+export const AWaitingOnlyGoalStartsOpen: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -1279,7 +1284,7 @@ export const WaitsOnShowsUnfinishedDependenciesForOpenItems: Story = {
   },
 };
 
-const AConfiguredDiagramShowsItsCaptionAndLinkHosts: Story = {
+export const AConfiguredDiagramShowsItsCaptionAndLinkHosts: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -1622,7 +1627,7 @@ export const TheReaderScrollsStatusColumnsInsideThePhonePage: Story = {
     }),
 };
 
-const TheReaderSeesWhenNoSummaryWasPublished: Story = {
+export const TheReaderSeesWhenNoSummaryWasPublished: Story = {
   args: { plan: detailsPlan({ summary: null }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1632,7 +1637,7 @@ const TheReaderSeesWhenNoSummaryWasPublished: Story = {
   },
 };
 
-const TheReaderSeesWhenNoChecklistWasPublished: Story = {
+export const TheReaderSeesWhenNoChecklistWasPublished: Story = {
   args: { plan: detailsPlan({ checklist: [] }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1642,7 +1647,7 @@ const TheReaderSeesWhenNoChecklistWasPublished: Story = {
   },
 };
 
-const TheReaderSeesNoReasonWhenNoneWasPublished: Story = {
+export const TheReaderSeesNoReasonWhenNoneWasPublished: Story = {
   args: { plan: detailsPlan({ state: 'blocked', reason: null }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1657,7 +1662,7 @@ const TheReaderSeesNoReasonWhenNoneWasPublished: Story = {
   },
 };
 
-const TheReaderCanOpenASessionWithoutAnExplanation: Story = {
+export const TheReaderCanOpenASessionWithoutAnExplanation: Story = {
   args: { plan: detailsPlan({ sessions: ['session:["claude","shell-layout"]'] }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1671,7 +1676,7 @@ const TheReaderCanOpenASessionWithoutAnExplanation: Story = {
   },
 };
 
-const TheReaderSeesWhenCompassCouldNotReadDependencies: Story = {
+export const TheReaderSeesWhenCompassCouldNotReadDependencies: Story = {
   args: { plan: detailsPlan({ waitsOn: null, waitsOnOmitted: 2 }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1681,7 +1686,7 @@ const TheReaderSeesWhenCompassCouldNotReadDependencies: Story = {
   },
 };
 
-const TheReaderSeesWhenNoBlockersWereFound: Story = {
+export const TheReaderSeesWhenNoBlockersWereFound: Story = {
   args: { plan: detailsPlan({ waitsOn: [], waitsOnOmitted: -1 }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1691,7 +1696,7 @@ const TheReaderSeesWhenNoBlockersWereFound: Story = {
 };
 
 /* A tracker item has no plan file to link, so its absence goes unsaid. */
-const TheReaderSeesWhenNoPlanFileLinkWasPublished = {
+export const TheReaderSeesWhenNoPlanFileLinkWasPublished = {
   args: { plan: detailsPlan({ planFile: { href: 'https://example.com/docs/frame.md' } }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1701,7 +1706,7 @@ const TheReaderSeesWhenNoPlanFileLinkWasPublished = {
   },
 } satisfies Story;
 
-const TheReaderSeesWhenNoIssueLinkWasPublished = {
+export const TheReaderSeesWhenNoIssueLinkWasPublished = {
   args: { plan: detailsPlan({ link: null }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1711,7 +1716,7 @@ const TheReaderSeesWhenNoIssueLinkWasPublished = {
   },
 } satisfies Story;
 
-const TheReaderSeesWhenTheChangeDateIsUnknown = {
+export const TheReaderSeesWhenTheChangeDateIsUnknown = {
   args: { plan: detailsPlan({ additionalDates: [{ label: 'Changed', at: 'not a date' }] }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1720,7 +1725,7 @@ const TheReaderSeesWhenTheChangeDateIsUnknown = {
   },
 } satisfies Story;
 
-const TheReaderSeesWhenNoItemIsShownWaitingOnThis = {
+export const TheReaderSeesWhenNoItemIsShownWaitingOnThis = {
   args: {
     plan: {
       ...detailsPlan(),
@@ -1787,26 +1792,26 @@ function reverseLookup(
   };
 }
 
-const TheReaderSeesAnUnreadReverseLookup = reverseLookup(
+export const TheReaderSeesAnUnreadReverseLookup = reverseLookup(
   null,
   0,
   false,
   'Compass could not tell which items wait on this.',
 );
-const TheReaderSeesACappedReverseLookup = reverseLookup(
+export const TheReaderSeesACappedReverseLookup = reverseLookup(
   [],
   2,
   false,
   'Compass could not check every item.',
 );
-const TheReaderSeesAKnownDependentDuringAPartialRead = reverseLookup(
+export const TheReaderSeesAKnownDependentDuringAPartialRead = reverseLookup(
   null,
   0,
   true,
   'Other items may also wait on this.',
 );
 
-const TheReaderSeesAnOmittedCountWithoutDisplayedBlockers: Story = {
+export const TheReaderSeesAnOmittedCountWithoutDisplayedBlockers: Story = {
   args: { plan: detailsPlan({ waitsOn: [], waitsOnOmitted: 2 }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1816,7 +1821,7 @@ const TheReaderSeesAnOmittedCountWithoutDisplayedBlockers: Story = {
   },
 };
 
-const TheReaderSeesASelfReferenceWithoutASelfLink: Story = {
+export const TheReaderSeesASelfReferenceWithoutASelfLink: Story = {
   args: { plan: detailsPlan({ waitsOn: ['arcade:7'] }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -1838,7 +1843,7 @@ async function openStatus(canvasElement: HTMLElement) {
   return { canvas, status: within(canvas.getByRole('region', { name: 'By status' })) };
 }
 
-const TheReaderSeesIncompleteSessionMatchesBesideWaiting: Story = {
+export const TheReaderSeesIncompleteSessionMatchesBesideWaiting: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -1874,14 +1879,16 @@ function statusWithoutMeasurement(plan: unknown): Story {
   };
 }
 
-const TheReaderSeesWhenAStatusSourceIsUnread = statusWithoutMeasurement(githubPlan('refused'));
-const TheReaderSeesWhenItemStatesAreUnmeasured = statusWithoutMeasurement({
+export const TheReaderSeesWhenAStatusSourceIsUnread = statusWithoutMeasurement(
+  githubPlan('refused'),
+);
+export const TheReaderSeesWhenItemStatesAreUnmeasured = statusWithoutMeasurement({
   ...contractPlan,
   goals: [reviewGoal(['a'])],
   lanes: [reviewItem('a', 'Read the gauge', null)],
 });
 
-const TheReaderSeesMeasuredEmptyStatusColumns: Story = {
+export const TheReaderSeesMeasuredEmptyStatusColumns: Story = {
   args: { plan: { ...contractPlan, goals: [], lanes: [], sources: [] }, board: quietBoard },
   play: async ({ canvasElement }) => {
     const { status } = await openStatus(canvasElement);
@@ -1893,7 +1900,7 @@ const TheReaderSeesMeasuredEmptyStatusColumns: Story = {
   },
 };
 
-const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
+export const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
   play: async ({ canvasElement }) => {
     const { canvas, status } = await openStatus(canvasElement);
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), 'not-a-listed-title');
@@ -1904,7 +1911,7 @@ const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
   },
 };
 
-const TheReaderFindsNoStatusCardsForADroppedItem: Story = {
+export const TheReaderFindsNoStatusCardsForADroppedItem: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -1992,12 +1999,12 @@ export const TheReaderCountsOnlyReadableChecklistEntries: Story = {
   },
 };
 
-const TheReaderSeesNoChecklistWhenAllItsEntriesAreBlank: Story = {
+export const TheReaderSeesNoChecklistWhenAllItsEntriesAreBlank: Story = {
   ...TheReaderSeesWhenNoChecklistWasPublished,
   args: { plan: detailsPlan({ checklist: [{ text: ' \u0007\u202e\u2067 ', checked: true }] }) },
 };
 
-const TheReaderSeesNoReasonOnAnItemInProgress: Story = {
+export const TheReaderSeesNoReasonOnAnItemInProgress: Story = {
   args: { plan: detailsPlan({ reason: 'The tracker status is Blocked' }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -2007,7 +2014,7 @@ const TheReaderSeesNoReasonOnAnItemInProgress: Story = {
   },
 };
 
-const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
+export const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
   args: { plan: detailsPlan({ sessionsReason: 'cannot-match' }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -2023,7 +2030,7 @@ const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
   },
 };
 
-const TheReaderGetsTheSameSessionAnswerInTheRowAndDetails: Story = {
+export const TheReaderGetsTheSameSessionAnswerInTheRowAndDetails: Story = {
   args: { plan: detailsPlan({ sessions: [], sessionsReason: undefined }) },
   play: async ({ canvasElement }) => {
     const { opener, panel } = await openFrame(canvasElement);
@@ -2039,7 +2046,7 @@ const TheReaderGetsTheSameSessionAnswerInTheRowAndDetails: Story = {
   },
 };
 
-const TheReaderSeesIncompleteSessionMatchesInBothViews: Story = {
+export const TheReaderSeesIncompleteSessionMatchesInBothViews: Story = {
   args: {
     board: quietBoard,
     plan: {
@@ -2068,12 +2075,12 @@ const TheReaderSeesIncompleteSessionMatchesInBothViews: Story = {
   },
 };
 
-const TheReaderSeesNoPlanFileLinkWhenTheAddressHasAQuery: Story = {
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressHasAQuery: Story = {
   ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
   args: { plan: detailsPlan({ planFile: { href: `${file}?plain=1` } }) },
 };
 
-const TheReaderSeesNoPlanFileLinkWhenTheAddressIsAnIssue: Story = {
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressIsAnIssue: Story = {
   ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
   args: { plan: detailsPlan({ planFile: { href: 'https://github.com/example/arcade/issues/7' } }) },
 };
@@ -2544,7 +2551,7 @@ export const ByStatusKeepsSessionPillsInsideTheirCards: Story = {
   },
 };
 
-const TheReaderSeesOnceWhenNeitherLinkWasPublished: Story = {
+export const TheReaderSeesOnceWhenNeitherLinkWasPublished: Story = {
   args: { plan: detailsPlan({ link: null, planFile: null }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
@@ -2596,125 +2603,3 @@ export const TheDetailsPanelKeepsLongTitlesInsideIt: Story = {
     ).toBeVisible();
   },
 };
-
-export const SourcesThatGaveNothing: Story = inTurn(meta, {
-  'sees when a tracker read found no items': SeesWhenATrackerReadFoundNoItems,
-  'sees when a git hub source is still reading': SeesWhenAGitHubSourceIsStillReading,
-  'sees why a tracker source was refused': SeesWhyATrackerSourceWasRefused,
-  'sees when a source exceeds the read limit': SeesWhenASourceExceedsTheReadLimit,
-  'sees when a tracker read has expired': SeesWhenATrackerReadHasExpired,
-  'sees why a file source was refused': SeesWhyAFileSourceWasRefused,
-  'sees that no sources are listed': SeesThatNoSourcesAreListed,
-});
-
-export const SessionMatchingAbsences: Story = inTurn(meta, {
-  'sees that compass found no matching session': SeesThatCompassFoundNoMatchingSession,
-  'sees that compass cannot match sessions': SeesThatCompassCannotMatchSessions,
-  'sees that compass has not checked sessions': SeesThatCompassHasNotCheckedSessions,
-  'follows a known session despite an incomplete match':
-    FollowsAKnownSessionDespiteAnIncompleteMatch,
-});
-
-export const FoldingTheWaitingList: Story = inTurn(meta, {
-  'folding an unmeasured tracker ask list shows the limit':
-    FoldingAnUnmeasuredTrackerAskListShowsTheLimit,
-  'folding one local ask shows the tracker limit': FoldingOneLocalAskShowsTheTrackerLimit,
-  'folding a measured empty tracker ask list shows no limit':
-    FoldingAMeasuredEmptyTrackerAskListShowsNoLimit,
-  'folding with tracker asks disabled shows no limit': FoldingWithTrackerAsksDisabledShowsNoLimit,
-});
-
-export const ProgressOnlyCountsWhatWasMeasured: Story = inTurn(meta, {
-  'an unfamiliar state is unmeasured': AnUnfamiliarStateIsUnmeasured,
-  'the reader sees an unmeasured item when done comes first':
-    TheReaderSeesAnUnmeasuredItemWhenDoneComesFirst,
-  'the reader sees an unmeasured item when blocked comes first':
-    TheReaderSeesAnUnmeasuredItemWhenBlockedComesFirst,
-  'progress counts only items with a known state': ProgressCountsOnlyItemsWithAKnownState,
-  'only dropped work has no denominator': OnlyDroppedWorkHasNoDenominator,
-  'empty goals and steps have no denominator': EmptyGoalsAndStepsHaveNoDenominator,
-});
-
-export const CountsThatCoverOnlyWhatWasRead: Story = inTurn(meta, {
-  'an empty read reports no listed work': AnEmptyReadReportsNoListedWork,
-  'a refused goals file leaves progress unmeasured': ARefusedGoalsFileLeavesProgressUnmeasured,
-  'a partial tracker read qualifies the visible total': APartialTrackerReadQualifiesTheVisibleTotal,
-  'a refused diagram qualifies coverage': ARefusedDiagramQualifiesCoverage,
-  'a refused brief qualifies the visible total': ARefusedBriefQualifiesTheVisibleTotal,
-});
-
-export const WhichGoalStartsOpen: Story = inTurn(meta, {
-  'starts with at most three goals that need attention':
-    StartsWithAtMostThreeGoalsThatNeedAttention,
-  'starts with the first goal in progress when no goal needs attention':
-    StartsWithTheFirstGoalInProgressWhenNoGoalNeedsAttention,
-  'a waiting only goal starts open': AWaitingOnlyGoalStartsOpen,
-});
-
-export const DetailsNothingPublished: Story = inTurn(meta, {
-  'the reader sees when no summary was published': TheReaderSeesWhenNoSummaryWasPublished,
-  'the reader sees when no checklist was published': TheReaderSeesWhenNoChecklistWasPublished,
-  'the reader sees no reason when none was published': TheReaderSeesNoReasonWhenNoneWasPublished,
-  'the reader can open a session without an explanation':
-    TheReaderCanOpenASessionWithoutAnExplanation,
-  'the reader sees when the change date is unknown': TheReaderSeesWhenTheChangeDateIsUnknown,
-  'the reader sees no checklist when all its entries are blank':
-    TheReaderSeesNoChecklistWhenAllItsEntriesAreBlank,
-  'the reader sees no reason on an item in progress': TheReaderSeesNoReasonOnAnItemInProgress,
-});
-
-export const DetailsLinksNotShown: Story = inTurn(meta, {
-  'the reader sees when no plan file link was published':
-    TheReaderSeesWhenNoPlanFileLinkWasPublished,
-  'the reader sees when no issue link was published': TheReaderSeesWhenNoIssueLinkWasPublished,
-  'the reader sees no plan file link when the address has a query':
-    TheReaderSeesNoPlanFileLinkWhenTheAddressHasAQuery,
-  'the reader sees no plan file link when the address is an issue':
-    TheReaderSeesNoPlanFileLinkWhenTheAddressIsAnIssue,
-  'the reader sees once when neither link was published':
-    TheReaderSeesOnceWhenNeitherLinkWasPublished,
-});
-
-export const WhatAnItemWaitsOn: Story = inTurn(meta, {
-  'the reader sees when compass could not read dependencies':
-    TheReaderSeesWhenCompassCouldNotReadDependencies,
-  'the reader sees when no blockers were found': TheReaderSeesWhenNoBlockersWereFound,
-  'the reader sees when no item is shown waiting on this':
-    TheReaderSeesWhenNoItemIsShownWaitingOnThis,
-  'the reader sees an unread reverse lookup': TheReaderSeesAnUnreadReverseLookup,
-  'the reader sees a capped reverse lookup': TheReaderSeesACappedReverseLookup,
-  'the reader sees a known dependent during a partial read':
-    TheReaderSeesAKnownDependentDuringAPartialRead,
-  'the reader sees an omitted count without displayed blockers':
-    TheReaderSeesAnOmittedCountWithoutDisplayedBlockers,
-  'the reader sees a self reference without a self link':
-    TheReaderSeesASelfReferenceWithoutASelfLink,
-});
-
-export const IncompleteSessionMatches: Story = inTurn(meta, {
-  'the reader keeps a known session with incomplete matches':
-    TheReaderKeepsAKnownSessionWithIncompleteMatches,
-  'the reader gets the same session answer in the row and details':
-    TheReaderGetsTheSameSessionAnswerInTheRowAndDetails,
-  'the reader sees incomplete session matches in both views':
-    TheReaderSeesIncompleteSessionMatchesInBothViews,
-  'the reader sees incomplete session matches beside waiting':
-    TheReaderSeesIncompleteSessionMatchesBesideWaiting,
-});
-
-export const ByStatusWithNoCards: Story = inTurn(meta, {
-  'the reader sees when a status source is unread': TheReaderSeesWhenAStatusSourceIsUnread,
-  'the reader sees when item states are unmeasured': TheReaderSeesWhenItemStatesAreUnmeasured,
-  'the reader sees measured empty status columns': TheReaderSeesMeasuredEmptyStatusColumns,
-  'the reader sees when filters hide every status card':
-    TheReaderSeesWhenFiltersHideEveryStatusCard,
-  'the reader finds no status cards for a dropped item': TheReaderFindsNoStatusCardsForADroppedItem,
-});
-
-export const FileSections: Story = inTurn(meta, {
-  'configured file results follow goals and stay out of all work':
-    ConfiguredFileResultsFollowGoalsAndStayOutOfAllWork,
-  'a tracker only map has no file sections': ATrackerOnlyMapHasNoFileSections,
-  'a configured diagram shows its caption and link hosts':
-    AConfiguredDiagramShowsItsCaptionAndLinkHosts,
-});

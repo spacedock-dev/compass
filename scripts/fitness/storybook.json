@@ -1,8 +1,8 @@
 {
  "area": "storybook",
  "baseline": {
-  "seconds": 208.7,
-  "tests": 1245
+  "seconds": 201.5,
+  "tests": 1436
  },
  "modules": [
   "frontend/stories/*.stories.tsx"

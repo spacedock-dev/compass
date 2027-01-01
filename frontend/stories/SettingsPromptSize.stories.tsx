@@ -9,7 +9,6 @@ import { atPageWidth } from './PageFit';
 import { settled } from './a11y.audit';
 import { auditCalm } from './calm.audit';
 import { settledLayout, settledRect } from './settled-layout';
-import { inTurn } from './inTurn';
 
 const LIMITS = [
   { key: 'analyze_prompt_bytes', default: 524288, minimum: 16384, maximum: 2097152 },
@@ -235,7 +234,7 @@ export const ChangedFitsCodexCapacity: Story = {
   },
 };
 
-const ARefusedWriteRevertsTheSlider: Story = {
+export const ARefusedWriteRevertsTheSlider: Story = {
   args: { scenario: 'refused' },
   play: async ({ canvasElement }) => {
     const limits = await customize(canvasElement);
@@ -258,7 +257,7 @@ const ARefusedWriteRevertsTheSlider: Story = {
   },
 };
 
-const AnUnwritableStoreKeepsTheLastAnswer: Story = {
+export const AnUnwritableStoreKeepsTheLastAnswer: Story = {
   args: { scenario: 'unwritable' },
   play: async ({ canvasElement }) => {
     const limits = await customize(canvasElement);
@@ -274,7 +273,7 @@ const AnUnwritableStoreKeepsTheLastAnswer: Story = {
   },
 };
 
-const ReadingCurrentSettings: Story = {
+export const ReadingCurrentSettings: Story = {
   args: { scenario: 'loading' },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Reading the settings in force.')).toBeVisible();
@@ -285,7 +284,7 @@ const ReadingCurrentSettings: Story = {
   },
 };
 
-const UnreadableSettings: Story = {
+export const UnreadableSettings: Story = {
   args: { scenario: 'unreadable' },
   play: async ({ canvas }) => {
     await expect(
@@ -303,8 +302,8 @@ const unknown: Story['play'] = async ({ canvasElement }) => {
     limits.queryByText(/Estimated capacity:|exceeds the Codex estimate|Private sentinel/),
   ).toBeNull();
 };
-const MissingCapacity: Story = { args: { scenario: 'missing-capacity' }, play: unknown };
-const MalformedCapacity: Story = { args: { scenario: 'malformed-capacity' }, play: unknown };
+export const MissingCapacity: Story = { args: { scenario: 'missing-capacity' }, play: unknown };
+export const MalformedCapacity: Story = { args: { scenario: 'malformed-capacity' }, play: unknown };
 
 function blocked(block: Block): Story {
   return {
@@ -323,12 +322,12 @@ function blocked(block: Block): Story {
   };
 }
 
-const BlockedCapacity = blocked('context-config');
-const NoRoomForThePrompt = blocked('context-no-room');
-const ManagedMcpRefusesThePrompt = blocked('settings-refused');
-const CompactionConflictsWithThePrompt = blocked('context-compaction');
-const ModelFallbackConflictsWithThePrompt = blocked('context-fallback');
-const NoProgressCheckRoute = blocked('unavailable');
+export const BlockedCapacity = blocked('context-config');
+export const NoRoomForThePrompt = blocked('context-no-room');
+export const ManagedMcpRefusesThePrompt = blocked('settings-refused');
+export const CompactionConflictsWithThePrompt = blocked('context-compaction');
+export const ModelFallbackConflictsWithThePrompt = blocked('context-fallback');
+export const NoProgressCheckRoute = blocked('unavailable');
 
 export const DynamicCapacity: Story = {
   args: { scenario: 'dynamic' },
@@ -346,7 +345,7 @@ export const DynamicCapacity: Story = {
   },
 };
 
-const CapacityBelowTheMinimum: Story = {
+export const CapacityBelowTheMinimum: Story = {
   args: { scenario: 'tiny' },
   play: async ({ canvasElement }) => {
     const limits = await customize(canvasElement);
@@ -464,25 +463,3 @@ function fit(width: number): Story {
 export const CustomizeAt390 = fit(390);
 export const CustomizeAt375 = fit(375);
 export const CustomizeAt320 = fit(320);
-
-export const SettingsNotReadable: Story = inTurn(meta, {
-  'reading current settings': ReadingCurrentSettings,
-  'unreadable settings': UnreadableSettings,
-  'missing capacity': MissingCapacity,
-  'malformed capacity': MalformedCapacity,
-});
-
-export const RoutesThatCannotRunACheck: Story = inTurn(meta, {
-  'blocked capacity': BlockedCapacity,
-  'no room for the prompt': NoRoomForThePrompt,
-  'managed mcp refuses the prompt': ManagedMcpRefusesThePrompt,
-  'compaction conflicts with the prompt': CompactionConflictsWithThePrompt,
-  'model fallback conflicts with the prompt': ModelFallbackConflictsWithThePrompt,
-  'no progress check route': NoProgressCheckRoute,
-  'capacity below the minimum': CapacityBelowTheMinimum,
-});
-
-export const WritesThatWereNotKept: Story = inTurn(meta, {
-  'a refused write reverts the slider': ARefusedWriteRevertsTheSlider,
-  'an unwritable store keeps the last answer': AnUnwritableStoreKeepsTheLastAnswer,
-});

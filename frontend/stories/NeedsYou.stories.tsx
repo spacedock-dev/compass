@@ -17,7 +17,6 @@ import { createFakeEnvironment } from '../src/transport/testing';
 import { atPageWidth } from './PageFit';
 import { fakeBackend } from '../test/storage_backends';
 import { settledRect } from './settled-layout';
-import { inTurn } from './inTurn';
 
 const retryUndo = 'The board declined Undo. You can try Undo again now.';
 const refreshBoard = 'The board may be out of date. To update it, press Refresh.';
@@ -376,7 +375,7 @@ function lane(canvasElement: HTMLElement, name: string) {
   return within(section);
 }
 
-const FirstBoardPending: Story = {
+export const FirstBoardPending: Story = {
   args: { waitingForBoard: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -398,7 +397,7 @@ const FirstBoardPending: Story = {
   },
 };
 
-const FirstBoardFailed: Story = {
+export const FirstBoardFailed: Story = {
   args: { firstReadFails: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -440,14 +439,17 @@ function collectionState(collection: 'empty' | 'missing' | 'failed', words: stri
   };
 }
 
-const EmptyCollection = collectionState('empty', 'No sessions in this 24-hour payload');
-const MissingCollection = collectionState('missing', 'The board published no session collection.');
-const UnreadableCollection = collectionState(
+export const EmptyCollection = collectionState('empty', 'No sessions in this 24-hour payload');
+export const MissingCollection = collectionState(
+  'missing',
+  'The board published no session collection.',
+);
+export const UnreadableCollection = collectionState(
   'failed',
   'Session counts are unavailable because the sources could not be read.',
 );
 
-const PartialCollection: Story = {
+export const PartialCollection: Story = {
   args: { collection: 'partial' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -460,7 +462,7 @@ const PartialCollection: Story = {
   },
 };
 
-const WaitingWithDirtyEnd: Story = {
+export const WaitingWithDirtyEnd: Story = {
   args: { collection: 'wait-and-dirty' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -473,7 +475,7 @@ const WaitingWithDirtyEnd: Story = {
   },
 };
 
-const EndedWithSharedLabel: Story = {
+export const EndedWithSharedLabel: Story = {
   args: { collection: 'ended-collision' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -494,7 +496,7 @@ const openLaunch = {
   delegated_latest_launch_at: generated - 3600,
 };
 
-const EndedSessionIsNotChasedForALaunch: Story = {
+export const EndedSessionIsNotChasedForALaunch: Story = {
   args: {
     rows: [
       { ...openLaunch, sid: 'open', title: 'Run the dev server' },
@@ -510,7 +512,7 @@ const EndedSessionIsNotChasedForALaunch: Story = {
   },
 };
 
-const LongQuietLaunchReadsInHours: Story = {
+export const LongQuietLaunchReadsInHours: Story = {
   args: {
     rows: [
       {
@@ -536,7 +538,7 @@ const failedRun = {
 };
 const workedAgain = { ...failedRun, loop: { ...failedRun.loop, recovered: true } };
 
-const RecoveredFailuresSayLaterCallsWorked: Story = {
+export const RecoveredFailuresSayLaterCallsWorked: Story = {
   args: {
     rows: [
       { ...workedAgain, sid: 'open', title: 'Run the checks' },
@@ -561,7 +563,7 @@ const RecoveredFailuresSayLaterCallsWorked: Story = {
 
 /* A transcript read from partway through a turn has no turn total, so calls sent together are
    counted only as tries. */
-const PartlyReadTurnCountsOnlyTries: Story = {
+export const PartlyReadTurnCountsOnlyTries: Story = {
   args: {
     rows: [
       {
@@ -872,7 +874,7 @@ export const DismissAndUndo: Story = {
   },
 };
 
-const DismissFails: Story = {
+export const DismissFails: Story = {
   args: { writeFails: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -894,7 +896,7 @@ const DismissFails: Story = {
   },
 };
 
-const ReaderCanRetryARejectedUndo: Story = {
+export const ReaderCanRetryARejectedUndo: Story = {
   play: async ({ canvasElement, mount }) => {
     let reject = true;
     let enabled = true;
@@ -936,7 +938,7 @@ const ReaderCanRetryARejectedUndo: Story = {
   },
 };
 
-const MarkReadWasNotSaved: Story = {
+export const MarkReadWasNotSaved: Story = {
   args: { persisted: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -965,7 +967,7 @@ export const KeyboardDismissMovesToUndo: Story = {
   },
 };
 
-const DismissalSaving: Story = {
+export const DismissalSaving: Story = {
   play: async ({ canvasElement, mount }) => {
     let release: () => void = () => undefined;
     const hold = new Promise<void>((resolve) => {
@@ -991,7 +993,7 @@ const DismissalSaving: Story = {
   },
 };
 
-const DismissalsOff: Story = {
+export const DismissalsOff: Story = {
   args: { canDismiss: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1158,9 +1160,9 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
     }
   },
 });
-const ReaderSeesSavingThroughRefresh = savingBelowFold('slow');
-const ReaderSeesEvenAFastSave = savingBelowFold('fast');
-const ReaderCanRefreshAfterASavedDismissal = savingBelowFold('failed');
+export const ReaderSeesSavingThroughRefresh = savingBelowFold('slow');
+export const ReaderSeesEvenAFastSave = savingBelowFold('fast');
+export const ReaderCanRefreshAfterASavedDismissal = savingBelowFold('failed');
 
 export const ReaderCanRetryUndoAfterAnotherSave: Story = {
   play: async ({ canvasElement, mount }) => {
@@ -1197,7 +1199,7 @@ export const ReaderCanRetryUndoAfterAnotherSave: Story = {
   },
 };
 
-const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
+export const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
   play: async ({ canvasElement, mount }) => {
     let writes = 0;
     let refresh: (() => Promise<void>) | undefined;
@@ -1256,7 +1258,7 @@ export const ReaderCanTellSameTitledUndosApart: Story = {
   },
 };
 
-const ReaderChecksTheBoardAfterALostReply: Story = {
+export const ReaderChecksTheBoardAfterALostReply: Story = {
   play: async ({ mount, canvasElement }) => {
     let refresh: (() => Promise<void>) | undefined;
     await mount(
@@ -1288,7 +1290,7 @@ const ReaderChecksTheBoardAfterALostReply: Story = {
   },
 };
 
-const ReaderCanRetryWhenRefreshStillShowsTheRow: Story = {
+export const ReaderCanRetryWhenRefreshStillShowsTheRow: Story = {
   play: async ({ mount, canvasElement }) => {
     let refresh: (() => Promise<void>) | undefined;
     await mount(
@@ -1316,7 +1318,7 @@ const ReaderCanRetryWhenRefreshStillShowsTheRow: Story = {
   },
 };
 
-const ReaderReturnsToUndoAfterRefreshFails: Story = {
+export const ReaderReturnsToUndoAfterRefreshFails: Story = {
   play: async ({ mount, canvasElement }) => {
     await mount(<Example beforeRefresh={async () => false} />);
     const canvas = within(canvasElement);
@@ -1341,7 +1343,7 @@ const ReaderReturnsToUndoAfterRefreshFails: Story = {
   },
 };
 
-const ReaderKeepsUndoAfterOnlineRejection: Story = {
+export const ReaderKeepsUndoAfterOnlineRejection: Story = {
   play: async ({ mount, canvasElement }) => {
     let writes = 0;
     await mount(<Example removeOnWrite persisted={() => ++writes !== 2} />);
@@ -1425,17 +1427,17 @@ const uncommittedSays =
     await expect(line).toBeVisible();
   };
 
-const UncommittedWorkNamesOneFile: Story = {
+export const UncommittedWorkNamesOneFile: Story = {
   args: { rows: [dirtyEnd], files: namesFor('notes.txt') },
   play: uncommittedSays('1 change: notes.txt'),
 };
 
-const UncommittedWorkNamesTheFirstFiles: Story = {
+export const UncommittedWorkNamesTheFirstFiles: Story = {
   args: { rows: [{ ...dirtyEnd, changed: 5 }], files: namesFor('a.txt', 'b.py', 'c.md') },
   play: uncommittedSays('5 changes: a.txt, b.py, c.md and 2 more'),
 };
 
-const UnreadableCheckoutGivesItsAge: Story = {
+export const UnreadableCheckoutGivesItsAge: Story = {
   args: {
     rows: [{ ...dirtyEnd, git_reading: { read_at: generated - 10_800, state: 'unreadable' } }],
     files: namesFor('notes.txt'),
@@ -1445,7 +1447,7 @@ const UnreadableCheckoutGivesItsAge: Story = {
   ),
 };
 
-const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
+export const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
   args: {
     rows: [
       {
@@ -1468,7 +1470,7 @@ const WaitingAfterUncommittedEndNamesFilesAndAge: Story = {
   },
 };
 
-const OldReadingSaysWhenItWasRead: Story = {
+export const OldReadingSaysWhenItWasRead: Story = {
   args: { rows: [{ ...dirtyEnd, git_reading: { read_at: generated - 300, state: 'read' } }] },
   play: uncommittedSays('1 change · read 5 minutes ago'),
 };
@@ -1480,7 +1482,7 @@ const noLongerListed: NonNullable<Story['play']> = async ({ canvasElement }) => 
   await expect(canvas.queryByText(/with uncommitted work|\d changes?\b|\bsaved\b/i)).toBeNull();
 };
 
-const GoneCheckoutIsNotListed: Story = {
+export const GoneCheckoutIsNotListed: Story = {
   args: {
     rows: [
       {
@@ -1494,57 +1496,7 @@ const GoneCheckoutIsNotListed: Story = {
   play: noLongerListed,
 };
 
-const CleanCheckoutIsNotListed: Story = {
+export const CleanCheckoutIsNotListed: Story = {
   args: { rows: [{ ...dirtyEnd, dirty: false, changed: 0 }] },
   play: noLongerListed,
 };
-
-export const BoardNotReadableYet: Story = inTurn(meta, {
-  'first board pending': FirstBoardPending,
-  'first board failed': FirstBoardFailed,
-  'empty collection': EmptyCollection,
-  'missing collection': MissingCollection,
-  'unreadable collection': UnreadableCollection,
-  'partial collection': PartialCollection,
-});
-
-export const EndedAndQuietRows: Story = inTurn(meta, {
-  'waiting with dirty end': WaitingWithDirtyEnd,
-  'ended with shared label': EndedWithSharedLabel,
-  'ended session is not chased for a launch': EndedSessionIsNotChasedForALaunch,
-  'long quiet launch reads in hours': LongQuietLaunchReadsInHours,
-  'recovered failures say later calls worked': RecoveredFailuresSayLaterCallsWorked,
-  'partly read turn counts only tries': PartlyReadTurnCountsOnlyTries,
-});
-
-export const UncommittedWorkRows: Story = inTurn(meta, {
-  'uncommitted work names one file': UncommittedWorkNamesOneFile,
-  'uncommitted work names the first files': UncommittedWorkNamesTheFirstFiles,
-  'unreadable checkout gives its age': UnreadableCheckoutGivesItsAge,
-  'waiting after uncommitted end names files and age': WaitingAfterUncommittedEndNamesFilesAndAge,
-  'old reading says when it was read': OldReadingSaysWhenItWasRead,
-  'gone checkout is not listed': GoneCheckoutIsNotListed,
-  'clean checkout is not listed': CleanCheckoutIsNotListed,
-});
-
-export const DismissingThatCannotBeDone: Story = inTurn(meta, {
-  'dismiss fails': DismissFails,
-  'mark read was not saved': MarkReadWasNotSaved,
-  'dismissal saving': DismissalSaving,
-  'dismissals off': DismissalsOff,
-});
-
-export const UndoAfterSomethingWentWrong: Story = inTurn(meta, {
-  'reader can retry a rejected undo': ReaderCanRetryARejectedUndo,
-  'reader keeps undo when mark as read fails': ReaderKeepsUndoWhenMarkAsReadFails,
-  'reader checks the board after a lost reply': ReaderChecksTheBoardAfterALostReply,
-  'reader can retry when refresh still shows the row': ReaderCanRetryWhenRefreshStillShowsTheRow,
-  'reader returns to undo after refresh fails': ReaderReturnsToUndoAfterRefreshFails,
-  'reader keeps undo after online rejection': ReaderKeepsUndoAfterOnlineRejection,
-});
-
-export const SavingADismissalBelowTheFold: Story = inTurn(meta, {
-  'reader sees saving through refresh': ReaderSeesSavingThroughRefresh,
-  'reader sees even a fast save': ReaderSeesEvenAFastSave,
-  'reader can refresh after a saved dismissal': ReaderCanRefreshAfterASavedDismissal,
-});

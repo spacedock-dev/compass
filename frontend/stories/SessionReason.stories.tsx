@@ -9,7 +9,6 @@ import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import { fakeBackend } from '../test/storage_backends';
 import { healthyRoute } from './drift.scenario';
-import { inTurn } from './inTurn';
 
 /* Why "Needs you" listed a session, on the session's own page. The page is the real one: which sessions
    carry the card, and its words, come from the selector the list uses. */
@@ -231,7 +230,7 @@ export const AnUnreadableFolder: Story = {
     ]),
 };
 
-const RepeatedFailuresThatRecovered: Story = {
+export const RepeatedFailuresThatRecovered: Story = {
   render: () => (
     <Page session={{ ...WORKING, loop: { errors: 5, tool: 'Bash', recovered: true } }} />
   ),
@@ -247,7 +246,7 @@ const RepeatedFailuresThatRecovered: Story = {
   },
 };
 
-const FailuresFromDifferentTools: Story = {
+export const FailuresFromDifferentTools: Story = {
   render: () => (
     <Page
       session={{ ...WORKING, loop: { errors: 5, failures: 8, tool: 'Read', recovered: true } }}
@@ -263,7 +262,7 @@ const FailuresFromDifferentTools: Story = {
 };
 
 /* The long turn beside it needs only an entry, so its button says the record has arrived. */
-const FailuresTheLogDoesNotHold: Story = {
+export const FailuresTheLogDoesNotHold: Story = {
   render: () => (
     <Page
       session={{ ...WORKING, ...FAILURES, turn: { long: true, elapsed_h: '47m' } }}
@@ -285,7 +284,7 @@ const FailuresTheLogDoesNotHold: Story = {
   },
 };
 
-const NoRecordToOpen: Story = {
+export const NoRecordToOpen: Story = {
   render: () => <Page session={{ ...STOPPED, ...FAILURES }} facts={[]} />,
   play: ({ canvasElement }) =>
     says(canvasElement, [
@@ -473,7 +472,7 @@ export const TheRowAndThePageSayTheSame: Story = {
 const QUESTION = 'Should a job that times out count as a failure?';
 
 /* The page already leads with the question and its answers. */
-const AWaitingQuestionAddsNoCard: Story = {
+export const AWaitingQuestionAddsNoCard: Story = {
   render: () => (
     <Page
       session={{ ...WORKING, ...FAILURES }}
@@ -500,12 +499,12 @@ const AWaitingQuestionAddsNoCard: Story = {
   },
 };
 
-const ReadyToWrapUpAddsNoCard: Story = {
+export const ReadyToWrapUpAddsNoCard: Story = {
   render: () => <Page session={{ ...ENDED, dirty: false }} />,
   play: ({ canvasElement }) => saysNothing(canvasElement),
 };
 
-const NotListedShowsNoCard: Story = {
+export const NotListedShowsNoCard: Story = {
   render: () => <Page session={WORKING} />,
   play: ({ canvasElement }) => saysNothing(canvasElement),
 };
@@ -547,16 +546,3 @@ export const OnAWideScreenItLeadsTheRightColumn: Story = {
     await expect(region).toBeVisible();
   },
 };
-
-export const FailureReasons: Story = inTurn(meta, {
-  'repeated failures that recovered': RepeatedFailuresThatRecovered,
-  'failures from different tools': FailuresFromDifferentTools,
-  'failures the log does not hold': FailuresTheLogDoesNotHold,
-  'no record to open': NoRecordToOpen,
-});
-
-export const SessionsThatAddNoCard: Story = inTurn(meta, {
-  'a waiting question adds no card': AWaitingQuestionAddsNoCard,
-  'ready to wrap up adds no card': ReadyToWrapUpAddsNoCard,
-  'not listed shows no card': NotListedShowsNoCard,
-});
