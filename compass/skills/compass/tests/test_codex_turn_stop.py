@@ -90,109 +90,69 @@ class CodexTurnStopTest(RuntimeTestCase):
                 (session,) = codex_collector.collect(config, state, self.now, 24, False)
         return session
 
-    def test_a_reader_whose_codex_session_finished_a_turn_has_that_finish_as_its_stop(self) -> None:
-        session = self._collect(self._head())
-        self.assertAlmostEqual(self.stop, session["turn_end_at"], delta=1.0)
-        self.assertEqual("idle", session["state"])
+    def test_a_finished_turn_stays_the_stop_through_records_that_are_not_new_work(self) -> None:
+        stop = self.stop
+        untimed = {"type": "response_item", "payload": {"type": "function_call", "name": "exec"}}
+        second = [_started(stop + 20, "t2"), _complete(stop + 40, "t2")]
+        # label, records after the finished turn, when the stop is read
+        rows = (
+            ("finished", [], stop),
+            ("settings-later", [_settings(stop + 200)], stop),
+            ("own-command-later", [_command_done(stop + 200, "t1")], stop),
+            ("same-instant", [_settings(stop), _command_done(stop, "t1")], stop),
+            ("settings-in-grace", [_settings(stop + 5)], stop),
+            ("newest-finish", second, stop + 40),
+            ("later-finish-after-untimed", [untimed, _complete(stop + 40, "t2")], stop + 40),
+        )
+        for label, later, at in rows:
+            with self.subTest(label):
+                session = self._collect([*self._head(), *later])
+                self.assertAlmostEqual(at, session["turn_end_at"], delta=1.0)
+                self.assertEqual("idle", session["state"])
+                if at == stop:
+                    self.assertAlmostEqual(stop, session["work_activity"], delta=1.0)
 
-    def test_a_stop_survives_codex_recording_a_settings_change_after_it(self) -> None:
-        entries = [*self._head(), _settings(self.stop + 200)]
-        session = self._collect(entries)
-        self.assertAlmostEqual(self.stop, session["turn_end_at"], delta=1.0)
-        self.assertAlmostEqual(self.stop, session["work_activity"], delta=1.0)
-
-    def test_a_stop_survives_a_command_the_stopped_turn_left_running_finishing_after_it(
-        self,
-    ) -> None:
-        entries = [*self._head(), _command_done(self.stop + 200, "t1")]
-        session = self._collect(entries)
-        self.assertAlmostEqual(self.stop, session["turn_end_at"], delta=1.0)
-        self.assertAlmostEqual(self.stop, session["work_activity"], delta=1.0)
-
-    def test_a_stop_is_retired_when_codex_writes_another_turns_output_after_it(self) -> None:
-        # The measured start-less continuation: a later turn's item before its `task_started`.
-        entries = [*self._head(), _command_done(self.stop + 200, "t2")]
-        session = self._collect(entries)
-        self.assertIsNone(session["turn_end_at"])
-        self.assertAlmostEqual(self.stop + 200, session["work_activity"], delta=1.0)
-
-    def test_a_stop_is_retired_when_the_model_writes_output_after_it(self) -> None:
-        session = self._collect([*self._head(), _model_output(self.stop + 200)])
-        self.assertIsNone(session["turn_end_at"])
-
-    def test_a_stop_is_retired_when_a_new_turn_starts_after_it(self) -> None:
-        session = self._collect([*self._head(), _started(self.stop + 200, "t2")])
-        self.assertIsNone(session["turn_end_at"])
-
-    def test_a_turn_record_inside_the_activity_grace_still_retires_the_stop(self) -> None:
-        # Work newer than the stop by less than the grace does not retire it, but a turn record does:
-        # the abort and the new turn below are 5 s after the finish, inside the 10 s grace.
-        for newer in (_started(self.stop + 5, "t2"), _aborted(self.stop + 5, "t2")):
-            with self.subTest(record=newer["payload"]["type"]):
-                self.assertIsNone(self._collect([*self._head(), newer])["turn_end_at"])
-
-    def test_a_same_timestamp_abort_or_turn_activity_retires_the_stop(self) -> None:
-        for record in (_aborted(self.stop), _started(self.stop, "t2"), _model_output(self.stop)):
-            with self.subTest(kind=record["payload"]["type"]):
-                entries = [*self._head(), record]
-                entries[0]["payload"]["source"] = "exec"
+    def test_new_or_unknown_work_and_an_abort_leave_no_stop(self) -> None:
+        stop = self.stop
+        head, meta = (
+            self._head(),
+            {"type": "session_meta", "payload": {"id": SID, "cwd": "/tmp/project"}},
+        )
+        exec_head = [{**head[0], "payload": {**head[0]["payload"], "source": "exec"}}, *head[1:]]
+        untimed = {"type": "response_item", "payload": {"type": "function_call", "name": "exec"}}
+        # label, records, work read since the stop time, headless
+        rows = (
+            ("other-turn-command", [*head, _command_done(stop + 200, "t2")], 200, None),
+            ("model-output", [*head, _model_output(stop + 200)], 200, None),
+            ("new-turn", [*head, _started(stop + 200, "t2")], 200, None),
+            ("inside-grace", [*head, _started(stop + 5, "t2")], 5, None),
+            ("inside-grace", [*head, _aborted(stop + 5, "t2")], 5, None),
+            ("same-instant", [*exec_head, _aborted(stop)], 0, True),
+            ("same-instant", [*exec_head, _started(stop, "t2")], 0, True),
+            ("same-instant", [*exec_head, _model_output(stop)], 0, True),
+            (
+                "unknown-record",
+                [*head, _record(stop + 200, "event_msg", {"type": "a_future_record"})],
+                200,
+                None,
+            ),
+            ("unknown-record", [*head, untimed], 0, None),
+            ("aborted-only", [meta, _started(stop - 60), _aborted(stop)], 0, None),
+            (
+                "abort-after",
+                [*head, _started(stop + 20, "t2"), _aborted(stop + 40, "t2")],
+                40,
+                None,
+            ),
+            ("no-finish", [meta, _started(stop)], 0, None),
+        )
+        for label, entries, worked, headless in rows:
+            with self.subTest(label, last=entries[-1]["payload"].get("type")):
                 session = self._collect(entries)
-                self.assertTrue(session["headless"])
                 self.assertIsNone(session["turn_end_at"])
                 self.assertNotEqual("run finished", session["state_detail"])
-
-    def test_same_timestamp_settings_and_a_closed_turns_completion_keep_the_stop(self) -> None:
-        for record in (_settings(self.stop), _command_done(self.stop, "t1")):
-            with self.subTest(kind=record["payload"]["type"]):
-                self.assertAlmostEqual(
-                    self.stop, self._collect([*self._head(), record])["turn_end_at"], delta=1.0
-                )
-
-    def test_a_non_turn_record_inside_the_activity_grace_leaves_the_stop(self) -> None:
-        session = self._collect([*self._head(), _settings(self.stop + 5)])
-        self.assertAlmostEqual(self.stop, session["turn_end_at"], delta=1.0)
-
-    def test_a_record_type_nobody_has_measured_retires_the_stop(self) -> None:
-        # The closed list of two non-turn shapes is the safe direction: an unknown one retires.
-        unknown = _record(self.stop + 200, "event_msg", {"type": "a_future_record"})
-        self.assertIsNone(self._collect([*self._head(), unknown])["turn_end_at"])
-
-    def test_an_aborted_turn_is_not_a_stop(self) -> None:
-        entries = [
-            {"type": "session_meta", "payload": {"id": SID, "cwd": "/tmp/project"}},
-            _started(self.stop - 60),
-            _aborted(self.stop),
-        ]
-        self.assertIsNone(self._collect(entries)["turn_end_at"])
-
-    def test_an_abort_after_a_finished_turn_retires_that_stop(self) -> None:
-        entries = [*self._head(), _started(self.stop + 20, "t2"), _aborted(self.stop + 40, "t2")]
-        self.assertIsNone(self._collect(entries)["turn_end_at"])
-
-    def test_the_newest_finish_is_the_stop_when_several_turns_ended(self) -> None:
-        entries = [
-            *self._head(),
-            _started(self.stop + 20, "t2"),
-            _complete(self.stop + 40, "t2"),
-        ]
-        self.assertAlmostEqual(self.stop + 40, self._collect(entries)["turn_end_at"], delta=1.0)
-
-    def test_a_turn_record_with_no_timestamp_retires_the_stop(self) -> None:
-        # Codex stamps every record measured, but a record that cannot be placed in time may be
-        # newer than the stop, so it retires it; a later dated finish publishes one again.
-        untimed = {"type": "response_item", "payload": {"type": "function_call", "name": "exec"}}
-        self.assertIsNone(self._collect([*self._head(), untimed])["turn_end_at"])
-        later = [untimed, _complete(self.stop + 40, "t2")]
-        self.assertAlmostEqual(
-            self.stop + 40, self._collect([*self._head(), *later])["turn_end_at"], delta=1.0
-        )
-
-    def test_a_session_with_no_finished_turn_publishes_no_stop(self) -> None:
-        entries = [
-            {"type": "session_meta", "payload": {"id": SID, "cwd": "/tmp/project"}},
-            _started(self.stop),
-        ]
-        self.assertIsNone(self._collect(entries)["turn_end_at"])
+                self.assertAlmostEqual(stop + worked, session["work_activity"], delta=1.0)
+            self.assertIs(headless, session["headless"])
 
 
 class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
@@ -205,37 +165,21 @@ class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
             config, _ = make_runtime()
             return codex_transcripts.analyze_codex_transcript(config, str(path))
 
-    def test_a_settings_record_does_not_move_the_newest_turn_record(self) -> None:
-        info = self._analyze([_started(100), _complete(200), _settings(900)])
-        self.assertAlmostEqual(200, info["last_turn_ts"], delta=1.0)
-        self.assertAlmostEqual(200, info["turn_stop_ts"], delta=1.0)
-
-    def test_a_closed_turns_late_item_does_not_move_it_but_an_open_turns_does(self) -> None:
-        closed = self._analyze([_started(100), _complete(200), _command_done(900, "t1")])
-        self.assertAlmostEqual(200, closed["last_turn_ts"], delta=1.0)
-        other = self._analyze([_started(100), _complete(200), _command_done(900, "t2")])
-        self.assertAlmostEqual(900, other["last_turn_ts"], delta=1.0)
-
-    def test_an_item_before_its_turns_close_is_the_turns_own_work(self) -> None:
-        info = self._analyze([_started(100), _command_done(150, "t1"), _complete(200)])
-        self.assertAlmostEqual(200, info["last_turn_ts"], delta=1.0)
-
-    def test_an_abort_is_a_turn_record_and_not_a_stop(self) -> None:
-        info = self._analyze(
-            [_started(100), _complete(200), _started(300, "t2"), _aborted(400, "t2")]
+    def test_the_newest_turn_record_and_the_stop_follow_the_turns_not_the_file(self) -> None:
+        head = [_started(100), _complete(200)]
+        # label, records, newest turn record, stop
+        rows = (
+            ("settings", [*head, _settings(900)], 200, 200),
+            ("late-items", [*head, _command_done(900, "t1")], 200, 200),
+            ("late-items", [*head, _command_done(900, "t2")], 900, 0),
+            ("own-item", [_started(100), _command_done(150, "t1"), _complete(200)], 200, 200),
+            ("abort", [*head, _started(300, "t2"), _aborted(400, "t2")], 400, 0),
+            ("abort-same-instant", [*head, _aborted(200)], 200, 0),
+            ("restored", [*head, _aborted(200), _complete(200, "t2")], 200, 200),
+            ("empty", [], 0, 0),
         )
-        self.assertAlmostEqual(400, info["last_turn_ts"], delta=1.0)
-        self.assertEqual(0, info["turn_stop_ts"])
-
-    def test_an_abort_at_the_finish_timestamp_leaves_no_standing_stop(self) -> None:
-        info = self._analyze([_started(100), _complete(200), _aborted(200)])
-        self.assertEqual(0, info["turn_stop_ts"])
-        self.assertAlmostEqual(200, info["last_turn_ts"], delta=1.0)
-
-    def test_a_later_completion_can_restore_a_stop_at_the_same_timestamp(self) -> None:
-        info = self._analyze([_started(100), _complete(200), _aborted(200), _complete(200, "t2")])
-        self.assertAlmostEqual(200, info["turn_stop_ts"], delta=1.0)
-
-    def test_a_rollout_with_no_record_reports_zero(self) -> None:
-        info = self._analyze([])
-        self.assertEqual((0, 0), (info["last_turn_ts"], info["turn_stop_ts"]))
+        for label, entries, newest, stop in rows:
+            with self.subTest(label, last=len(entries)):
+                info = self._analyze(entries)
+                self.assertAlmostEqual(newest, info["last_turn_ts"], delta=1.0)
+            self.assertAlmostEqual(stop, info["turn_stop_ts"], delta=1.0)
