@@ -275,8 +275,12 @@ class ARunThatNoLongerFitsTheSourceTest(unittest.TestCase):
                     "scripts/fitness/tools.json": area("tools", "test_a"),
                 },
             )
+            measured(root, "--lines")
+            times = (root / ".test-fitness/scripts.times.json").read_bytes()
             code, text = measured(root, "--coverage")
             self.assertEqual(code, 0, text)
+            # Coverage slows a test, so its times do not stand in for the ones already there.
+            self.assertEqual((root / ".test-fitness/scripts.times.json").read_bytes(), times)
             found = ask_json(root, "report")["meta"]["python_coverage"]
             self.assertEqual((found["statements"], found["branches"]), (75.0, 50.0))
             self.assertEqual((root / ".coverage.mine").read_text(encoding="utf-8"), "kept")

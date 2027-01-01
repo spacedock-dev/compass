@@ -329,8 +329,10 @@ def measure_python(
     times, lines = read_records(raw)
     saved = read_json(out / f"{suite}.times.json")
     mark = fingerprint(source)
-    # Line recording slows a test, so a recording run does not replace plain times of this source.
-    if not args.lines or saved is None or saved["with_lines"] or saved.get("source") != mark:
+    # Line recording and coverage both slow a test. Neither replaces plain times of this source,
+    # and coverage, the slower of the two, replaces no times of it at all.
+    stale = saved is None or saved.get("source") != mark
+    if stale or (not args.coverage and (not args.lines or saved["with_lines"])):
         found = {"with_lines": args.lines, "source": mark, "tests": times}
         write_json(out / f"{suite}.times.json", found)
     if args.lines:
