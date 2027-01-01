@@ -471,5 +471,5 @@ The limits are part of the promise, not a disclaimer under it. The reason a read
 first four paragraphs of a section is that the fifth one tells them where it ends.
 
 To see the board in use, open the [Sample session](../sample-session/README.md) or use the
-[Storybook examples with synthetic data](../CONTRIBUTING.md#component-stories). The
+[Storybook examples with synthetic data](contributing/frontend.md#component-stories). The
 [Calm Compass design record](design-calm-compass.md) explains the redesign.

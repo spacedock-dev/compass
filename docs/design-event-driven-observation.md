@@ -360,7 +360,7 @@ sufficient as the source of truth:
 The last two objections are objections to a *native* watcher, not to a cheap one. Compass's runtime
 has a deliberate stdlib-only, no-dependencies contract; the Python floor is owned by
 [`COMPATIBILITY.md`](../COMPATIBILITY.md) and the implementation constraint by
-[`CONTRIBUTING.md`](../CONTRIBUTING.md). A watcher library would overturn that contract and three
+[the server guide](contributing/server.md). A watcher library would overturn that contract and three
 native backends would be substantial maintenance. The coarse probe described above needs
 neither. It captures most of the latency win at a fraction of the surface area. Every notification,
 from a probe or a native watcher, remains a hint followed by reconciliation.

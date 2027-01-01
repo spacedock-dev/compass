@@ -130,7 +130,8 @@ shipped skill body, lives in the `sync-docs` skill at `.claude/skills/sync-docs/
 | `HOW_TO_USE_TERMINAL.md` | Using Compass from a terminal: the everyday commands, what their output means, what costs a model call, and what only the board does. It links to `MANUAL.md` for options, the `docs/how-to/` guides for setup procedures and `SECURITY.md` for what is sent. |
 | `AGENTS.md` | **This file.** The repository contract for agents, the canonical pre-PR command list, the parallel-worktree hazards measured while burning down the roadmap, and how much review a change is worth (**Calibrating Effort**). |
 | `CLAUDE.md` | Claude-Code-only addenda; imports this file. |
-| `CONTRIBUTING.md` | The human contributor journey, and the dashboard implementation constraints. |
+| `CONTRIBUTING.md` | The human contributor journey: what every pull request needs, setup, checks, commits and opening the pull request. Keep it short; detail for one kind of change goes in a `docs/contributing/` guide. |
+| `docs/contributing/*.md` | Contributor guides for one kind of change each: `server` (the dashboard implementation constraints and its tests), `frontend` (the React page, stories, package updates, shadcn), `harnesses` (a collector or quota source) and `scripts` (the measurement scripts outside the gate). |
 | `COMPATIBILITY.md` | The cross-harness and cross-platform contract, and the Python floor. |
 | `SECURITY.md` | Security invariants, accepted exposures, the summary of what launches and what sends, and private reporting. Each section about one feature moved to a `docs/security/` page and left its heading behind with a link, so old anchors still land. |
 | `docs/security/*.md` | The per-feature security sections, one page per area: `goal-checks`, `integrations`, `local-state`, `model-calls`, `outbound-lookups`, `reaching-sessions`, `readings`, `repository-ci`, `repository-reads` and `work-map`. Sections moved here whole from `SECURITY.md`, which links each one from its contents list. User-facing: no tracker keys. |
@@ -161,7 +162,7 @@ shipped skill body, lives in the `sync-docs` skill at `.claude/skills/sync-docs/
 | `tests/README.md` | The pushback session fixtures under `tests/raw_sessions/` and `tests/annotated_sessions/`: what is committed (steering excerpts and annotations), why the full sanitized session logs stay local and gitignored, the redaction tags, and how the sessions were chosen. |
 | `docs/drift-replay/` | The committed half of the drift replay check: a README saying what the files may hold, the run order (blind marks before any output) and how to argue with a result, plus the marks digest and, once scored, the outcome summary. The study is retired (owner, 2026-11-01) and the tooling that produced these records was removed, so the folder is a record rather than a procedure; the cases, marks and outputs it describes stayed under `~/.compass/drift-replay/` (or `COMPASS_HOME`), and the spend ledger under `~/.cargento/drift-replay/`. |
 | `docs/visibility-2x2/` | The Visibility 2x2 prioritisation board and the blind-panel evidence behind its scores. A local working tool, opened by the `visibility-2x2` skill. |
-| `docs/screenshots/` | Default local staging for browser or screen captures. Git ignores its contents apart from `.gitkeep`. Use descriptive filenames. Real-session captures may be attached only to issues in this project's Linear workspace. Never commit them or put them in a pull request, an artifact, a public doc or an externally shared review. Use the [Sample session route](sample-session/README.md) or [Storybook with synthetic data](CONTRIBUTING.md#component-stories) for committed evidence and all other sharing. The [removal ruling](docs/design-calm-compass.md#drc-5506-owner-ruling-2026-11-22) directs removal of the earlier real-session captures from `main`. |
+| `docs/screenshots/` | Default local staging for browser or screen captures. Git ignores its contents apart from `.gitkeep`. Use descriptive filenames. Real-session captures may be attached only to issues in this project's Linear workspace. Never commit them or put them in a pull request, an artifact, a public doc or an externally shared review. Use the [Sample session route](sample-session/README.md) or [Storybook with synthetic data](docs/contributing/frontend.md#component-stories) for committed evidence and all other sharing. The [removal ruling](docs/design-calm-compass.md#drc-5506-owner-ruling-2026-11-22) directs removal of the earlier real-session captures from `main`. |
 | `docs/reference_shots/` | Gitignored local reference captures from real sessions. Follow the [screenshot evidence policy](docs/design-calm-compass.md#screenshot-evidence-policy) before sharing any capture. |
 
 `scripts/validate_plugins.py` gates the docs as well as the plugin: across the files above it
@@ -894,10 +895,10 @@ lockfile edits with the manifest pins. The project lock can stay byte-identical 
 finds no dependency change. Never type hashes by hand. Update the offline proofs' expected binary
 version with the pins. Run the workflow guards, the offline bootstrap proofs
 (`COMPASS_PNPM_TEST_CACHE` names an isolated npm cache populated by the bootstrap install), and the
-canonical pre-PR checks. See [frontend development](CONTRIBUTING.md#frontend-development) for
+canonical pre-PR checks. See [frontend development](docs/contributing/frontend.md#everyday-commands) for
 contributors' toolchain setup.
 
-Every other frontend package follows [Updating frontend packages](CONTRIBUTING.md#updating-frontend-packages),
+Every other frontend package follows [Updating frontend packages](docs/contributing/frontend.md#updating-frontend-packages),
 a Dependabot proposal included: the bot rewrites the manifest and lockfile and cannot rebuild the page.
 
 Every frontend job, `frontend-contract`, `frontend-docs` and

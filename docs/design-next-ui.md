@@ -26,7 +26,7 @@ whoever changes this interface next. What the interface promises a user, and wha
 promise, is owned by [promise-map.md](promise-map.md). The
 [Calm Compass record](design-calm-compass.md#how-it-is-enforced) explains how to verify the
 redesign. Use the [Sample session](../sample-session/README.md) or
-[Storybook with synthetic data](../CONTRIBUTING.md#component-stories) for visual evidence.
+[Storybook with synthetic data](contributing/frontend.md#component-stories) for visual evidence.
 
 The v2 project-level design this interface was built to is kept as the artifact it was
 designed in, not as a description of it:
