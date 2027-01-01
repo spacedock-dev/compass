@@ -7,9 +7,10 @@ import graph, and its allowlist changes only with a reviewed decision about owne
 
 ## Write the tests
 
-Every behavior change needs a regression test in `compass/skills/compass/tests/`. Use only the
-standard library, with temporary directories and in-memory SQLite databases. There are three kinds,
-and a change often needs more than one:
+Every behavior change needs a regression test in `compass/skills/compass/tests/`. Read
+[Writing tests worth keeping](testing.md) first: look for a test to change before you add one. Use
+only the standard library, with temporary directories and in-memory SQLite databases. There are three
+kinds, and a change often needs more than one:
 
 - Pure functions. Pass the platform and the clock as arguments, so one machine can test the Linux,
   macOS and Windows branches.
@@ -22,13 +23,6 @@ and a change often needs more than one:
 Derive test classes from `support.RuntimeTestCase`, which blocks real desktop notifications. The few
 tests that must run the notification code derive from `unittest.TestCase` and call
 `support.short_circuit_native_notifications`, which stops only the final process.
-
-Then break the behavior on purpose and confirm the test fails. Changing one `<` to `<=`, or one
-`and` to `or`, is a quick way. Watch for two kinds of test that can't fail:
-
-- `assertIn(word, text)` also matches part of a longer word.
-- Comparing a function's output with the table it reads moves both sides together. Assert literal
-  values instead.
 
 ## Rules for reading files
 

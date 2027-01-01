@@ -19,8 +19,8 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 
 ## How to work
 
-1. Write a failing test for each behaviour you change, named as a sentence about the reader, that
-   asserts published or rendered output. Watch it fail, then make it pass. A changed component or
+1. Answer the three questions in `docs/contributing/testing.md`, then write a failing test for each
+   behaviour you change, as it says. Watch it fail, then pass. A changed component or
    view updates its story, with one story per answer and absence state.
 2. For each new guard, break the code it defends, watch a test go red, and restore it by file copy.
 3. Run the modules you touch while iterating, and one story file at a time
@@ -73,7 +73,7 @@ Write it to `{{RUN_DIR}}/out/{{LABEL}}.handback.md` with these sections:
 
 - **Commits**: SHA and subject of each, the last one being the branch head.
 - **What changed for the reader**, in plain words.
-- **Tests**: each new test and the mutation that turned it red.
+- **Tests**: those three answers, each new test and the mutation that turned it red.
 - **Suites**: exact counts, and any module rerun alone.
 - **Unexplained failures**: every failure you could not explain, with its module, or `None`.
 - **Deferred and pre-existing**: what you left and why.
