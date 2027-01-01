@@ -4,7 +4,8 @@ The owner's 2026-10-30 funding allows one corrected retry of at most 31 more cal
 fails. Its numbers follow from what the tenth spent. With P native calls when result 10 is
 recorded, the retry carries 99 - P, renews P - 68, and may reach P + 31 native and
 279 + (P - 68) shared. Here the tenth measures its thirty and leaves its retry unused, so P is 98:
-ceilings of 129 native and 309 shared. Every test clones one real tenth predecessor.
+ceilings of 129 native and 309 shared. Every test clones one written and validated tenth
+predecessor.
 """
 
 from __future__ import annotations
@@ -51,14 +52,12 @@ class QualificationRetry(unittest.TestCase):
         tenth = cls.template.activate()
         native = cls.template.native(tenth)
         slots = tenth.manifest["slots"]["qualification"]
-        statuses = dict(zip(slots, TENTH_STATUSES, strict=True))
-        for index, group in enumerate(tenth.manifest["batches"]["qualification"]):
-            for slot in group:
-                case, repeat = slot.split(":r")
-                charge = native.charge(case, repeat=int(repeat), request_binding="a" * 64)
-                native.settle(charge, "ok")
-                native.finish_exposure(charge, statuses[slot])
-            tenth.review_batch("qualification", index, cls.template.measurement(tenth, index))
+        fixtures.seed_measured(
+            tenth,
+            native,
+            dict(zip(slots, TENTH_STATUSES, strict=True)),
+            lambda index: cls.template.measurement(tenth, index),
+        )
         failed = {
             "verdict": "failed",
             "producer": "claude",

@@ -3,19 +3,23 @@
 The ninth continuation measured all thirty registered readings and failed (result 9, not
 stopped). The owner funded a tenth of 31 calls on 2026-10-30: the ninth's one unused retry
 carried and thirty renewed, so the native ledger may rise from 68 to 99 and the shared one
-from 249 to 279. Every test clones one real ninth predecessor and revalidates it with the
-production validators; none rebuilds the receipt chain.
+from 249 to 279. Every test clones one ninth predecessor, written once with its thirty measured
+calls and checked by the production validators; none rebuilds the receipt chain.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
+import itertools
 import json
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
@@ -25,6 +29,8 @@ import abstention_ledger as ledger
 import analyze_campaign as campaigns
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from tests import test_analyze_campaign as fixtures
     from tests import test_qualification_conditional_priority as predecessors
 else:
@@ -51,6 +57,37 @@ RECEIPTS = {
 NINTH_STATUSES = ("usable",) * 23 + ("semantic-failed",) * 7
 
 
+@contextlib.contextmanager
+def same_ids_and_times() -> Iterator[None]:
+    """Two runs of one history then write the same ids, times and digests.
+
+    Each id gets its own fractional time: a whole or a shared one would hide a writer that
+    rounds it or takes another call's.
+    """
+    ids = itertools.count(1)
+    last = 0
+
+    def next_id() -> uuid.UUID:
+        nonlocal last
+        last = next(ids)
+        return uuid.UUID(int=last)
+
+    with (
+        mock.patch.object(uuid, "uuid4", next_id),
+        mock.patch.object(time, "time", lambda: last + 0.25),
+    ):
+        yield
+
+
+def written(roots: tuple[Path, ...]) -> dict[str, Any]:
+    return {
+        str(path): json.loads(data) if (data := path.read_bytes()) else None
+        for root in roots
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
 class QualificationTenth(unittest.TestCase):
     template: ClassVar[Any]
     snapshot_dirs: ClassVar[tuple[Path, Path]]
@@ -69,14 +106,12 @@ class QualificationTenth(unittest.TestCase):
         ninth = cls.template.activate()
         native = cls.template.native(ninth)
         slots = ninth.manifest["slots"]["qualification"]
-        statuses = dict(zip(slots, NINTH_STATUSES, strict=True))
-        for index, group in enumerate(ninth.manifest["batches"]["qualification"]):
-            for slot in group:
-                case, repeat = slot.split(":r")
-                charge = native.charge(case, repeat=int(repeat), request_binding="a" * 64)
-                native.settle(charge, "ok")
-                native.finish_exposure(charge, statuses[slot])
-            ninth.review_batch("qualification", index, cls.template.measurement(ninth, index))
+        fixtures.seed_measured(
+            ninth,
+            native,
+            dict(zip(slots, NINTH_STATUSES, strict=True)),
+            lambda index: cls.template.measurement(ninth, index),
+        )
         failed = {
             "verdict": "failed",
             "producer": "claude",
@@ -348,17 +383,42 @@ class QualificationTenth(unittest.TestCase):
         current = self.activate()
         native = self.native(current)
         slots = current.manifest["slots"]["qualification"]
-        first = native.charge(slots[0].split(":")[0], request_binding="a" * 64)
-        native.settle(first, "failed")
-        for index, group in enumerate(current.manifest["batches"]["qualification"]):
-            for slot in group:
-                case, repeat = slot.split(":r")
-                charge = native.charge(
-                    case, repeat=int(repeat), retry=slot == slots[0], request_binding="a" * 64
-                )
-                native.settle(charge, "ok")
-                native.finish_exposure(charge, "semantic-failed")
-            current.review_batch("qualification", index, self.measurement(current, index))
+        # The opening slot's retry is measured as a semantic failure, which must not hold the run.
+        statuses = dict(zip(slots, reversed(NINTH_STATUSES), strict=True))
+        roots = (self.root, self.native_root)
+        unspent = self.root.parent / "unspent"
+        for root in roots:
+            shutil.copytree(root, unspent / root.name)
+        with same_ids_and_times():
+            first = native.charge(slots[0].split(":")[0], request_binding="a" * 64)
+            native.settle(first, "failed")
+            for index, group in enumerate(current.manifest["batches"]["qualification"]):
+                for slot in group:
+                    case, repeat = slot.split(":r")
+                    charge = native.charge(
+                        case, repeat=int(repeat), retry=slot == slots[0], request_binding="a" * 64
+                    )
+                    native.settle(charge, "ok")
+                    native.finish_exposure(charge, statuses[slot])
+                current.review_batch("qualification", index, self.measurement(current, index))
+        called = written(roots)
+        # The class fixtures seed their thirty calls: hold that writer to these files.
+        for root in roots:
+            shutil.rmtree(root)
+            shutil.copytree(unspent / root.name, root)
+        with same_ids_and_times():
+            fixtures.seed_measured(
+                current,
+                native,
+                statuses,
+                lambda index: self.measurement(current, index),
+                failed_first=True,
+            )
+        seeded = written(roots)
+        self.assertEqual(sorted(called), sorted(seeded))
+        for path, body in called.items():
+            with self.subTest(file=path):
+                self.assertEqual(body, seeded[path])
         self.assertEqual(99, native.used())
         self.assertEqual(31, len(current._state()["calls"]))
         with self.assertRaises(ledger.SpendCapError):
