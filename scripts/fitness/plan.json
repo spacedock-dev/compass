@@ -1,15 +1,18 @@
 {
  "area": "plan",
  "baseline": {
-  "cpu_seconds": 159.1,
-  "lines_only_here": 5614,
-  "lines_reached": 37166,
-  "no_line_reached": 0,
-  "no_own_line": 1118,
+  "cpu_seconds": 137.3,
+  "failed": 0,
+  "lines_only_here": 5615,
+  "lines_reached": 36523,
+  "no_line_reached": 1,
+  "no_own_line": 1114,
   "over_cpu_limit": 5,
-  "same_lines_as_another": 75,
-  "seconds": 514.5,
-  "tests": 1415
+  "same_lines_as_another": 99,
+  "seconds": 389.9,
+  "skipped": 2,
+  "tests": 1415,
+  "unrecorded": 0
  },
  "modules": [
   "test_model_lane_boundaries",

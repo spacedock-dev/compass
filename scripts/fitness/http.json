@@ -1,15 +1,18 @@
 {
  "area": "http",
  "baseline": {
-  "cpu_seconds": 71.0,
-  "lines_only_here": 3272,
-  "lines_reached": 45714,
-  "no_line_reached": 15,
-  "no_own_line": 1336,
-  "over_cpu_limit": 6,
-  "same_lines_as_another": 266,
-  "seconds": 258.4,
-  "tests": 1532
+  "cpu_seconds": 60.7,
+  "failed": 0,
+  "lines_only_here": 3134,
+  "lines_reached": 44593,
+  "no_line_reached": 72,
+  "no_own_line": 1278,
+  "over_cpu_limit": 4,
+  "same_lines_as_another": 252,
+  "seconds": 218.8,
+  "skipped": 2,
+  "tests": 1532,
+  "unrecorded": 0
  },
  "modules": [
   "test_analyze_diagnostics",

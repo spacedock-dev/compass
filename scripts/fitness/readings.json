@@ -1,15 +1,18 @@
 {
  "area": "readings",
  "baseline": {
-  "cpu_seconds": 258.0,
-  "lines_only_here": 3615,
-  "lines_reached": 30981,
-  "no_line_reached": 11,
-  "no_own_line": 1338,
+  "cpu_seconds": 232.5,
+  "failed": 0,
+  "lines_only_here": 3613,
+  "lines_reached": 30154,
+  "no_line_reached": 16,
+  "no_own_line": 1332,
   "over_cpu_limit": 30,
-  "same_lines_as_another": 181,
-  "seconds": 344.2,
-  "tests": 1587
+  "same_lines_as_another": 203,
+  "seconds": 266.2,
+  "skipped": 1,
+  "tests": 1587,
+  "unrecorded": 0
  },
  "modules": [
   "test_annotations_long_receipts",

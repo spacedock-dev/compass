@@ -1,15 +1,18 @@
 {
  "area": "skills",
  "baseline": {
-  "cpu_seconds": 151.7,
-  "lines_only_here": 11000,
-  "lines_reached": 27474,
-  "no_line_reached": 11,
-  "no_own_line": 1005,
+  "cpu_seconds": 144.5,
+  "failed": 0,
+  "lines_only_here": 11377,
+  "lines_reached": 27172,
+  "no_line_reached": 78,
+  "no_own_line": 946,
   "over_cpu_limit": 5,
-  "same_lines_as_another": 409,
-  "seconds": 680.8,
-  "tests": 1439
+  "same_lines_as_another": 405,
+  "seconds": 503.9,
+  "skipped": 1,
+  "tests": 1457,
+  "unrecorded": 0
  },
  "modules": [
   "test_arc",

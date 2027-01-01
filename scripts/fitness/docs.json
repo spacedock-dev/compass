@@ -1,15 +1,18 @@
 {
  "area": "docs",
  "baseline": {
-  "cpu_seconds": 30.3,
-  "lines_only_here": 32,
-  "lines_reached": 20607,
-  "no_line_reached": 83,
-  "no_own_line": 463,
-  "over_cpu_limit": 2,
-  "same_lines_as_another": 391,
-  "seconds": 56.6,
-  "tests": 549
+  "cpu_seconds": 37.3,
+  "failed": 0,
+  "lines_only_here": 34,
+  "lines_reached": 19895,
+  "no_line_reached": 424,
+  "no_own_line": 120,
+  "over_cpu_limit": 5,
+  "same_lines_as_another": 65,
+  "seconds": 67.9,
+  "skipped": 4,
+  "tests": 551,
+  "unrecorded": 0
  },
  "modules": [
   "test_documentation",

@@ -1,15 +1,18 @@
 {
  "area": "redaction",
  "baseline": {
-  "cpu_seconds": 354.2,
-  "lines_only_here": 952,
-  "lines_reached": 40420,
-  "no_line_reached": 40,
-  "no_own_line": 1066,
-  "over_cpu_limit": 41,
-  "same_lines_as_another": 117,
-  "seconds": 403.9,
-  "tests": 1170
+  "cpu_seconds": 319.6,
+  "failed": 0,
+  "lines_only_here": 945,
+  "lines_reached": 39523,
+  "no_line_reached": 28,
+  "no_own_line": 1077,
+  "over_cpu_limit": 36,
+  "same_lines_as_another": 119,
+  "seconds": 323.0,
+  "skipped": 3,
+  "tests": 1170,
+  "unrecorded": 0
  },
  "modules": [
   "test_authorization_redaction",

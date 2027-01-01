@@ -1,15 +1,18 @@
 {
  "area": "sessions",
  "baseline": {
-  "cpu_seconds": 255.6,
-  "lines_only_here": 2846,
-  "lines_reached": 41616,
-  "no_line_reached": 11,
-  "no_own_line": 2397,
+  "cpu_seconds": 229.8,
+  "failed": 0,
+  "lines_only_here": 2557,
+  "lines_reached": 39843,
+  "no_line_reached": 33,
+  "no_own_line": 2376,
   "over_cpu_limit": 18,
-  "same_lines_as_another": 352,
-  "seconds": 375.4,
-  "tests": 2665
+  "same_lines_as_another": 371,
+  "seconds": 308.7,
+  "skipped": 1,
+  "tests": 2665,
+  "unrecorded": 0
  },
  "modules": [
   "test_agent_words",

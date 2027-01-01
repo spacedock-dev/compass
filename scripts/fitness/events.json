@@ -1,15 +1,18 @@
 {
  "area": "events",
  "baseline": {
-  "cpu_seconds": 62.6,
-  "lines_only_here": 1667,
-  "lines_reached": 33725,
-  "no_line_reached": 38,
-  "no_own_line": 1374,
+  "cpu_seconds": 56.6,
+  "failed": 0,
+  "lines_only_here": 1663,
+  "lines_reached": 33098,
+  "no_line_reached": 64,
+  "no_own_line": 1346,
   "over_cpu_limit": 7,
-  "same_lines_as_another": 475,
-  "seconds": 128.9,
-  "tests": 1582
+  "same_lines_as_another": 490,
+  "seconds": 109.7,
+  "skipped": 1,
+  "tests": 1582,
+  "unrecorded": 0
  },
  "modules": [
   "test_asks",

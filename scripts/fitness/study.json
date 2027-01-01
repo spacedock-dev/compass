@@ -1,15 +1,18 @@
 {
  "area": "study",
  "baseline": {
-  "cpu_seconds": 1577.3,
-  "lines_only_here": 12510,
-  "lines_reached": 28322,
-  "no_line_reached": 9,
-  "no_own_line": 1041,
-  "over_cpu_limit": 131,
-  "same_lines_as_another": 233,
-  "seconds": 1979.9,
-  "tests": 1374
+  "cpu_seconds": 960.9,
+  "failed": 0,
+  "lines_only_here": 12022,
+  "lines_reached": 25928,
+  "no_line_reached": 38,
+  "no_own_line": 1008,
+  "over_cpu_limit": 103,
+  "same_lines_as_another": 239,
+  "seconds": 1070.2,
+  "skipped": 1,
+  "tests": 1372,
+  "unrecorded": 0
  },
  "modules": [
   "test_abstention_acceptance",
