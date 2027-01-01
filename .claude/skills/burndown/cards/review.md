@@ -19,7 +19,7 @@ Recheck packet impact on each fix before pushing.
   `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`.
 - Use those SHAs for every `{{BASE}}`, `{{HEAD}}` and
   `dispatch.py launch --kind lens --group <g> --probe <dir> --base-ref <base>`. Keep ancestry checks.
-- Fill the [lens template](../templates/lens.md); it checks testing-guide answers.
+- Fill the [lens template](../templates/lens.md); name the hand-back to check.
 - **Freeze the group while a lens reads:** no rebase, restack, amend or stack on top
   (`checkpoint.py status` lists frozen groups).
 - **While lenses read**, run the suites in the background: `sized_suites.py run <wt> --base

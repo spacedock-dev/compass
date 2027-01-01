@@ -28,8 +28,8 @@ Add a new test when the first two answers are no. Say what you found in the pull
 - A test that restates source text: a string matched in a source file, or a class name.
 - A second copy of a check another test already makes.
 
-Test the wording of a document only when it protects security or consent, or states a number that
-must match the code.
+Test a document only when it protects security or consent, or states a fact that must match the code,
+such as a number, a setting's name or a path. Don't test how a sentence is phrased.
 
 ## Which level to use
 
@@ -37,9 +37,9 @@ must match the code.
 |---|---|---|
 | Unit | A rule with inputs and an answer, such as parsing or a threshold | `compass/skills/compass/tests/`, `scripts/tests/`, `frontend/src/**/*.test.ts` |
 | Component | What a component does with a reader's action: what it calls, saves or requests | `frontend/src/**/*.test.tsx` |
-| Story | Anything a reader can see. Every visible change needs one. | `frontend/stories/` |
+| Story | What a reader sees on the page. A changed component or view updates its story, or adds one. | `frontend/stories/` |
 
-Pick the lowest level that sees the behavior. The good examples are real, and the bad ones made up.
+Pick the lowest level that sees the behavior. Good examples are shortened real tests; bad ones are made up.
 
 ### Python unit test
 
@@ -56,9 +56,9 @@ def test_a_reader_does_not_share_a_limit_with_another_model_or_destination(self)
             self.assertIsNone(context_windows.lookup(self.config, key))
 
 
-# Bad: a constant compared with itself fails only when someone means to change it.
+# Bad: both sides read the same constant, so a wrong value passes.
 def test_default_limit(self) -> None:
-    self.assertEqual(200_000, DEFAULT_LIMIT)
+    self.assertEqual(DEFAULT_LIMIT, limit_for("unknown-model"))
 ```
 
 ### Component test
@@ -77,6 +77,7 @@ it('saves exactly once after an arrow key held across repeated keydowns is relea
 // Bad: "a mock was called" passes whatever was saved, and however many times.
 it('saves', () => {
   const { save, thumb } = mount();
+  fireEvent.keyDown(thumb, { key: 'ArrowRight' });
   fireEvent.keyUp(thumb, { key: 'ArrowRight' });
   expect(save).toHaveBeenCalled();
 });

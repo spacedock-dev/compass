@@ -27,8 +27,7 @@ The [builder template](../templates/builder.md) carries these to a delegate or s
    directory.
 4. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
    <run-dir>/suite.lock` (profile, Checks).
-   On macOS keep `TMPDIR` outside `/private/tmp`. The reading workdir check rejects that
-   shared ancestor.
+   On macOS keep `TMPDIR` outside `/private/tmp`, at the system default.
    Time a nightly-only check the change can slow on base and head, and raise its limit in this layer.
    Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the
    profile's `fingerprint_run`.
