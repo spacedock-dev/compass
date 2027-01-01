@@ -839,9 +839,10 @@ The script suite legs pass the answer to `run_tests.py --study`, which leaves th
 for the exact value `false` and prints how many tests it skipped and why, in the log and the job
 summary. A study module that fails to import still fails the run. A class in a study module that
 reads the whole tree, by walking it or through `runtime_source_digest`, sets `EVERY_CHANGE = True`
-and always runs. The push to main, the nightly run and a manual run include all of them. A merge
-queue entry is answered from its diff against the base branch, which holds every pull request queued
-ahead of it, so it never leaves out tests that one of them could affect.
+and always runs. A study test that only binds the runtime digest takes a fixed one from
+`scripts/tests/runtime_stub.py`. The push to main, the nightly run and a manual run include all of
+them. A merge queue entry is answered from its diff against the base branch, which holds every pull
+request queued ahead of it, so it never leaves out tests that one of them could affect.
 
 A pull request that skips them measures less of the study scripts, and its coverage comment says
 so. A new study module goes in `STUDY_MODULES`; one that is not listed always runs.
