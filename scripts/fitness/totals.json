@@ -1,0 +1,22 @@
+{
+ "commit": "3bf27af895422d6e68f227139abe1eb4028e73a4 (Python), a3b0bdeee030acd39a89aeb88919a576199ad9b6 (frontend; same tests)",
+ "conditions": "Python times: 5 workers on a busy 10-core Mac, load average about 12 to 38. Lines and coverage: a second run at the same commit with 5 workers, load about 13 to 31. Vitest and Storybook: load about 7 to 12.",
+ "cpu_limit_seconds": 2.0,
+ "frontend_coverage": {
+  "branches": 88.32,
+  "functions": 94.27,
+  "lines": 95.06,
+  "statements": 93.47
+ },
+ "note": "One scripts test removed after the Python run is left out of the figures.",
+ "platform": "Darwin arm64",
+ "python": "3.12.13",
+ "python_coverage": {
+  "branches": 89.4,
+  "statements": 93.71,
+  "suites": [
+   "dashboard",
+   "scripts"
+  ]
+ }
+}

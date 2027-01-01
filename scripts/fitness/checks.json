@@ -1,5 +1,16 @@
 {
  "area": "checks",
+ "baseline": {
+  "cpu_seconds": 141.9,
+  "lines_only_here": 2139,
+  "lines_reached": 37673,
+  "no_line_reached": 16,
+  "no_own_line": 2188,
+  "over_cpu_limit": 14,
+  "same_lines_as_another": 351,
+  "seconds": 249.6,
+  "tests": 2407
+ },
  "modules": [
   "test_analysis_result",
   "test_analyze_admission",

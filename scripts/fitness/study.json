@@ -1,5 +1,16 @@
 {
  "area": "study",
+ "baseline": {
+  "cpu_seconds": 1577.3,
+  "lines_only_here": 12510,
+  "lines_reached": 28322,
+  "no_line_reached": 9,
+  "no_own_line": 1041,
+  "over_cpu_limit": 131,
+  "same_lines_as_another": 233,
+  "seconds": 1979.9,
+  "tests": 1374
+ },
  "modules": [
   "test_abstention_acceptance",
   "test_abstention_claude",

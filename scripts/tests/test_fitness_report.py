@@ -182,7 +182,7 @@ class AModuleBelongsToOneAreaTest(unittest.TestCase):
 
 
 class AReaderAsksAboutAFrontendFileTest(unittest.TestCase):
-    def test_the_tests_that_import_it_are_named_nearest_first(self) -> None:
+    def test_the_tests_that_import_it_are_named_and_no_cpu_time_is_made_up(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = tree(
                 Path(folder).resolve(),
@@ -194,8 +194,12 @@ class AReaderAsksAboutAFrontendFileTest(unittest.TestCase):
                     "frontend/src/ui/card.ts": "import { word } from '../lib/word';",
                     "frontend/src/ui/card.test.ts": "import './card';",
                     "frontend/src/lib/word.test.ts": "import { word } from '@/lib/word';",
+                    "run/vitest.tests.json": '[["a test", "frontend/src/ui/card.test.ts"]]',
                 },
             )
+            measured = ask_json(root, "report", "--from", "run")["areas"]["ui"]
+            # Vitest reports no CPU time, so the reader is shown none rather than zero.
+            self.assertNotIn("cpu_seconds", measured)
             found = ask_json(root, "reach", "frontend/src/lib/word.ts")["tests"]
         self.assertEqual(
             [(row["test"], row["imports_away"]) for row in found],

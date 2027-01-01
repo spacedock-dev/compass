@@ -417,6 +417,7 @@ def figures(areas: list[dict[str, Any]], run: dict[str, Any], over: float) -> di
     lines: Lines = run["lines"]
     shared = reached_twice(lines.values())
     footprints = collections.Counter(frozenset(r.items()) for r in lines.values() if r)
+    python = {a["area"] for a in areas if a["suite"] in PYTHON_SUITES}
     report: dict[str, Any] = {}
     for area, tests in sorted(grouped.items()):
         ids = list(dict.fromkeys(tests))
@@ -425,10 +426,12 @@ def figures(areas: list[dict[str, Any]], run: dict[str, Any], over: float) -> di
         row: dict[str, Any] = {
             "tests": len(tests),
             "seconds": round(sum(t["s"] for t in times.values()), 1),
-            "cpu_seconds": round(sum(t["cpu"] for t in times.values()), 1),
-            "over_cpu_limit": sum(t["cpu"] > over for t in times.values()),
             "slowest": [{"test": t, "seconds": round(times[t]["s"], 2)} for t in slowest],
         }
+        # Vitest reports no CPU time, and a zero here would read as a measured one.
+        if area in python:
+            row["cpu_seconds"] = round(sum(t["cpu"] for t in times.values()), 1)
+            row["over_cpu_limit"] = sum(t["cpu"] > over for t in times.values())
         recorded = [test for test in ids if test in lines]
         if recorded:
             mine = union(lines[test] for test in recorded)
@@ -461,7 +464,8 @@ def report_command(root: Path, areas: list[dict[str, Any]], args: argparse.Names
         if kind in run["meta"]:
             print(f"{kind.replace('_', ' ')}: {run['meta'][kind]}")
     for area, row in result["areas"].items():
-        print(f"\n{area}: {row['tests']} tests, {row['seconds']}s, {row['cpu_seconds']}s CPU")
+        cpu = f", {row['cpu_seconds']}s CPU" if "cpu_seconds" in row else ""
+        print(f"\n{area}: {row['tests']} tests, {row['seconds']}s{cpu}")
         if "lines_reached" in row:
             print(
                 f"  reaches {row['lines_reached']} lines, {row['lines_only_here']} no other area"

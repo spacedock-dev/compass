@@ -1,5 +1,16 @@
 {
  "area": "readings",
+ "baseline": {
+  "cpu_seconds": 258.0,
+  "lines_only_here": 3615,
+  "lines_reached": 30981,
+  "no_line_reached": 11,
+  "no_own_line": 1338,
+  "over_cpu_limit": 30,
+  "same_lines_as_another": 181,
+  "seconds": 344.2,
+  "tests": 1587
+ },
  "modules": [
   "test_annotations_long_receipts",
   "test_annotations_long_target",

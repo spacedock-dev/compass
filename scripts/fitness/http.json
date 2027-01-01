@@ -1,5 +1,16 @@
 {
  "area": "http",
+ "baseline": {
+  "cpu_seconds": 71.0,
+  "lines_only_here": 3272,
+  "lines_reached": 45714,
+  "no_line_reached": 15,
+  "no_own_line": 1336,
+  "over_cpu_limit": 6,
+  "same_lines_as_another": 266,
+  "seconds": 258.4,
+  "tests": 1532
+ },
  "modules": [
   "test_analyze_diagnostics",
   "test_annotations_long_diagnostics",

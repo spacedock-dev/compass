@@ -1,5 +1,16 @@
 {
  "area": "skills",
+ "baseline": {
+  "cpu_seconds": 151.7,
+  "lines_only_here": 11000,
+  "lines_reached": 27474,
+  "no_line_reached": 11,
+  "no_own_line": 1005,
+  "over_cpu_limit": 5,
+  "same_lines_as_another": 409,
+  "seconds": 680.8,
+  "tests": 1439
+ },
  "modules": [
   "test_arc",
   "test_arc_candidate",

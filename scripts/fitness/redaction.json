@@ -1,5 +1,16 @@
 {
  "area": "redaction",
+ "baseline": {
+  "cpu_seconds": 354.2,
+  "lines_only_here": 952,
+  "lines_reached": 40420,
+  "no_line_reached": 40,
+  "no_own_line": 1066,
+  "over_cpu_limit": 41,
+  "same_lines_as_another": 117,
+  "seconds": 403.9,
+  "tests": 1170
+ },
  "modules": [
   "test_authorization_redaction",
   "test_credential_cues",

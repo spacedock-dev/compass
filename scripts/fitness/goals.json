@@ -1,5 +1,16 @@
 {
  "area": "goals",
+ "baseline": {
+  "cpu_seconds": 129.6,
+  "lines_only_here": 2726,
+  "lines_reached": 38442,
+  "no_line_reached": 20,
+  "no_own_line": 1715,
+  "over_cpu_limit": 10,
+  "same_lines_as_another": 301,
+  "seconds": 241.7,
+  "tests": 2057
+ },
  "modules": [
   "test_annotation_privacy",
   "test_annotations",
