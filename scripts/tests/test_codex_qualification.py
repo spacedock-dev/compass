@@ -2653,7 +2653,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
             mock.patch.object(
                 campaign,
                 "runtime_source_digest",
-                side_effect=lambda root: "0" * 64 if approved else digest(root),
+                side_effect=lambda root: (
+                    authority.digest(digest(root)) if approved else digest(root)
+                ),
             ),
             mock.patch.object(scorer, "_codex_owner_approval", side_effect=approve),
         ):
