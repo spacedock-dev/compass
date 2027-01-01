@@ -51,6 +51,7 @@ from compass_runtime.plan import (
 )
 from compass_runtime.redaction import flags as redaction_flags
 
+from . import steps
 from . import test_plan_linear as linear
 from .support import make_config
 from .test_history import stub_application
@@ -5121,67 +5122,68 @@ class KnownLinkOffsetsTest(unittest.TestCase):
 
 
 class LinkProjectionTimingTest(unittest.TestCase):
-    # Measures elapsed time on adversarial input, to keep every link matcher linear.
-    REAL_TIME_TESTS = True
+    # Steps and characters searched on every run; elapsed time nightly, to keep matchers linear.
+    REAL_TIME_TESTS = steps.TIMED
+
+    def projected(self, head: str, unit: str, tail: str, *, seconds: float | None = None) -> None:
+        steps.linear(
+            self,
+            lambda size: steps.Scanned(head + unit * ((size - len(head)) // len(unit)) + tail),
+            link_hosts.hosts_only,
+            small=4_000,
+            big=125_000,
+            seconds=seconds,
+        )
 
     def test_adversarial_text_is_projected_in_linear_time(self) -> None:
-        size = 250_000
-        cases = {
-            name: head + unit * ((size - len(head)) // len(unit)) + tail
-            for name, head, unit, tail in (
-                ("ascii and non-ascii letters", "", "aä", "!"),
-                ("non-ascii letters and hyphens", "", "ä-a", "!"),
-                ("scheme characters after plus signs", "", "a+", "!"),
-                ("ideographic dots", "", "a。", "!"),
-                ("full-width dotted labels", "", "ab\uff0e", "!"),
-                ("non-ascii labels", "", "äb.", "!"),
-                ("dashes", "", "-", "!"),
-                ("scp-like remotes", "", "a@b:", "!"),
-                ("userinfo", "", "a@", "!"),
-                ("cyrillic", "", "п", "!"),
-                ("digits and dots", "", "1.", "!"),
-                ("glued data", "", "adata:", "!"),
-                ("backslashes", "", "a.bc\\", "!"),
-                ("brackets", "", "[", "!"),
-                ("markdown destination", "[x](", "aä", ")"),
-                ("markdown glued hosts", "", "[x](a-localhost/ ", "!"),
-                ("userinfo before many glued hosts", "@", " x-localhost/", "!"),
-                ("long s labels", "", "\u017f" * 63 + ".", "!"),
-                ("kelvin labels", "", "\u212a" * 63 + ".", "!"),
-                ("long s labels before a path", "", "\u017f" * 63 + ".", "com/"),
-                ("overlong long s labels before a path", "", "\u017f" * 64 + ".", "com/"),
-                ("repeated known links", "", "https://a.test/x ", "!"),
-                ("repeated added links", "", "a.рф/x ", "!"),
-                ("known links with no added form ahead", "", "//x ", "!"),
-                ("bracketed addresses", "", "[::1]/ ", "!"),
-                ("unclosed brackets of colons", "", "[1:", "!"),
-                ("bracketed zones", "", "[::1%", "!"),
-                ("full-width solidi after labels", "", "a.bc\uff0f", "!"),
-                ("wide labels before solidi", "", "ab\uff0e\uff0f", "!"),
-                ("zero-width characters after labels", "", "a.bc\u200b", "!"),
-                ("a zero-width run before a path", "a.bc", "\u200b", "/"),
-                ("scp-like remotes with colons", "", "a@b:c:", "!"),
-                ("scp-like remotes before a far slash", "", "a@b:", "/x.git"),
-                ("scp-like remotes with at signs", "", "a@b:c@", "/"),
-                ("slashes, queries and hashes in userinfo", "", "a/?#", "@b.test/"),
-                ("userinfo before www hosts", "", "a:b@www.", "!"),
-                ("full-width solidi before quotes", "", "a.bc\uff0f'", "!"),
-                ("quotes after a known link", "https://a.test/", "x'", "!"),
-                ("quoted addresses before an opaque link", "", "'[::1]/webcal:x' ", "!"),
-            )
-        }
-        for name, text in cases.items():
+        for name, head, unit, tail in (
+            ("ascii and non-ascii letters", "", "aä", "!"),
+            ("non-ascii letters and hyphens", "", "ä-a", "!"),
+            ("scheme characters after plus signs", "", "a+", "!"),
+            ("ideographic dots", "", "a。", "!"),
+            ("full-width dotted labels", "", "ab\uff0e", "!"),
+            ("non-ascii labels", "", "äb.", "!"),
+            ("dashes", "", "-", "!"),
+            ("scp-like remotes", "", "a@b:", "!"),
+            ("userinfo", "", "a@", "!"),
+            ("cyrillic", "", "п", "!"),
+            ("digits and dots", "", "1.", "!"),
+            ("glued data", "", "adata:", "!"),
+            ("backslashes", "", "a.bc\\", "!"),
+            ("brackets", "", "[", "!"),
+            ("markdown destination", "[x](", "aä", ")"),
+            ("markdown glued hosts", "", "[x](a-localhost/ ", "!"),
+            ("userinfo before many glued hosts", "@", " x-localhost/", "!"),
+            ("long s labels", "", "\u017f" * 63 + ".", "!"),
+            ("kelvin labels", "", "\u212a" * 63 + ".", "!"),
+            ("long s labels before a path", "", "\u017f" * 63 + ".", "com/"),
+            ("overlong long s labels before a path", "", "\u017f" * 64 + ".", "com/"),
+            ("repeated known links", "", "https://a.test/x ", "!"),
+            ("repeated added links", "", "a.рф/x ", "!"),
+            ("known links with no added form ahead", "", "//x ", "!"),
+            ("bracketed addresses", "", "[::1]/ ", "!"),
+            ("unclosed brackets of colons", "", "[1:", "!"),
+            ("bracketed zones", "", "[::1%", "!"),
+            ("full-width solidi after labels", "", "a.bc\uff0f", "!"),
+            ("wide labels before solidi", "", "ab\uff0e\uff0f", "!"),
+            ("zero-width characters after labels", "", "a.bc\u200b", "!"),
+            ("a zero-width run before a path", "a.bc", "\u200b", "/"),
+            ("scp-like remotes with colons", "", "a@b:c:", "!"),
+            ("scp-like remotes before a far slash", "", "a@b:", "/x.git"),
+            ("scp-like remotes with at signs", "", "a@b:c@", "/"),
+            ("slashes, queries and hashes in userinfo", "", "a/?#", "@b.test/"),
+            ("userinfo before www hosts", "", "a:b@www.", "!"),
+            ("full-width solidi before quotes", "", "a.bc\uff0f'", "!"),
+            ("quotes after a known link", "https://a.test/", "x'", "!"),
+            ("quoted addresses before an opaque link", "", "'[::1]/webcal:x' ", "!"),
+        ):
             with self.subTest(name=name):
-                started = time.monotonic()
-                link_hosts.hosts_only(text)
                 # The slow shapes took 90 to 105 s before; linear projection takes under 0.4 s
                 # here and up to 1.1 s on CI's 3.12 runner (measured 2026-11-27), so 5 s separates
                 # them without failing on a slow runner.
-                self.assertLess(time.monotonic() - started, 5.0)
+                self.projected(head, unit, tail, seconds=5.0)
 
     def test_an_added_link_before_a_known_one_scans_in_linear_time(self) -> None:
-        # Linear time quadruples from 250 KB to 1 MB; a rescan to the line end for each added
-        # link grows sixteenfold.
         for head, unit, tail in (
             ("", "a.рф/< //x ", "!"),
             ("", "x-localhost/< https://k.test/ ", ">"),
@@ -5195,14 +5197,7 @@ class LinkProjectionTimingTest(unittest.TestCase):
             ("", "'[::1]/webcal:x' ", "!"),
         ):
             with self.subTest(unit=unit):
-                took = []
-                for size in (250_000, 1_000_000):
-                    text = head + unit * (size // len(unit)) + tail
-                    started = time.monotonic()
-                    link_hosts.hosts_only(text)
-                    took.append(time.monotonic() - started)
-                self.assertLess(took[0], 5.0)
-                self.assertLess(took[1], 8 * took[0])
+                self.projected(head, unit, tail)
 
     def test_a_long_userinfo_after_many_added_links_is_read_once(self) -> None:
         # Reading the userinfo back again for each added link before it was quadratic: 20 KB
@@ -5213,11 +5208,13 @@ class LinkProjectionTimingTest(unittest.TestCase):
             ("a.рф/x ", 14, "a", "@b.test/"),
             ("//x ", 8, "!", "a.bc\uff0f"),
         ):
-            took = []
-            for size in (250_000, 1_000_000):
-                text = links * (size // link) + token * (size // 2) + tail
-                started = time.monotonic()
-                link_hosts.hosts_only(text)
-                took.append(time.monotonic() - started)
-            self.assertLess(took[0], 5.0)
-            self.assertLess(took[1], 8 * took[0])
+            with self.subTest(links=links):
+                steps.linear(
+                    self,
+                    lambda size: steps.Scanned(
+                        links * (size // link) + token * (size // 2) + tail  # noqa: B023
+                    ),
+                    link_hosts.hosts_only,
+                    small=4_000,
+                    big=250_000,
+                )

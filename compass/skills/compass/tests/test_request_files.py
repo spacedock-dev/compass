@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
-import time
 import unittest
 from urllib.parse import quote
 
@@ -12,6 +10,7 @@ from compass_runtime import value_scrub
 from compass_runtime.redaction import patterns, rows
 from compass_runtime.redaction import words as redaction_words
 
+from . import steps
 from .redaction_surfaces import render_text
 
 
@@ -330,11 +329,9 @@ class RequestFileTest(unittest.TestCase):
 
 
 class RequestTimeTest(unittest.TestCase):
-    REAL_TIME_TESTS = True
+    REAL_TIME_TESTS = steps.TIMED
 
     def test_readers_can_open_long_runs_of_incomplete_requests_in_linear_time(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
         for unit in (
             "cookies: [{name: x, value: y}, {data: {k: v}}] ",
             "Cookie: id=x, y; a=z; ",
@@ -355,10 +352,11 @@ class RequestTimeTest(unittest.TestCase):
             "Example " + END,
             "Cookie%3A%20!id%3Dx ",
         ):
-            elapsed = []
-            for size in (100000, 200000):
-                raw = unit * (size // len(unit))
-                start = time.process_time()
-                rows.redact_secrets(raw)
-                elapsed.append(time.process_time() - start)
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            with self.subTest(unit=unit):
+                steps.linear(
+                    self,
+                    steps.repeat(unit),
+                    rows.redact_secrets,
+                    small=2_000,
+                    big=100_000,
+                )

@@ -6,9 +6,7 @@ from __future__ import annotations
 
 import itertools
 import json
-import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -25,6 +23,7 @@ from compass_runtime.redaction import prose, rows
 from compass_runtime.redaction.words import mask_words, masked_values
 
 from . import redaction_compositions as compositions
+from . import steps
 from .support import make_config
 from .test_header_redaction import HeaderCase, made
 from .test_header_redaction import word as made_word
@@ -491,12 +490,10 @@ class CodexAnswerTest(unittest.TestCase):
 
 
 class HeaderShapeTimeTest(unittest.TestCase):
-    # Measures process CPU time for long runs of these shapes and of short masked values.
-    REAL_TIME_TESTS = True
+    # Steps on every run; process CPU for long runs of these shapes and short values nightly.
+    REAL_TIME_TESTS = steps.TIMED
 
     def test_a_reader_can_open_a_long_run_of_these_headers_promptly(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
         value = key()
         for unit in (
             f"Cookie: {value}=\n",
@@ -506,13 +503,17 @@ class HeaderShapeTimeTest(unittest.TestCase):
             "Authorization: a=1, b=2, c=3, ",
             f"password={value[:9]} ",
         ):
-            text = unit * (100_000 // len(unit))
             for clean in (rows.redact_secrets, prose.mask_prose, lambda t: mask_words(t.split())):
                 with self.subTest(unit=unit.replace(value, "{}").replace(value[:9], "{}")):
-                    started = time.process_time()
-                    clean(text)
-                    # Linear measured under 2 s for the slowest; quadratic is minutes.
-                    self.assertLess(time.process_time() - started, 6.0)
+                    steps.linear(
+                        self,
+                        steps.repeat(unit),
+                        clean,
+                        small=2_000,
+                        big=50_000,
+                        # Linear measured under 2 s for the slowest; quadratic is minutes.
+                        seconds=6.0,
+                    )
 
 
 if __name__ == "__main__":

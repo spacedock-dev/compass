@@ -17,7 +17,7 @@ import time
 import unittest
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -48,6 +48,7 @@ from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
 from compass_runtime.redaction.spans import _marked_view
 from compass_runtime.redaction.view import _OPERAND_END, _cue_view, _CueView
 
+from . import steps
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 from .support import make_config
 
@@ -403,12 +404,10 @@ class ReaderOperands(unittest.TestCase):
 
 
 class ReaderOperandTime(unittest.TestCase):
-    # Process CPU for long assignments and repeated header candidates.
-    REAL_TIME_TESTS = True
+    # Steps on every run; process CPU for long assignments and repeated headers nightly.
+    REAL_TIME_TESTS = steps.TIMED
 
     def test_a_reader_can_double_a_long_assignment_without_rescanning_each_suffix(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
         _, plant, parts = spelling("b00000")
         for unit in (
             "password=",
@@ -420,23 +419,24 @@ class ReaderOperandTime(unittest.TestCase):
             r'password="value\ncontinued" ',
             "x",
         ):
-            elapsed = []
-            for size in (100_000, 200_000):
-                mark = '"' if unit == "x" else ""
-                tail = (
-                    "password=" + plant
-                    if "$" in unit
-                    or unit.endswith(" ")
-                    or unit in ("sort_key=", "Authorization: Basic\n")
-                    else plant
+            mark = '"' if unit == "x" else ""
+            tail = (
+                "password=" + plant
+                if "$" in unit
+                or unit.endswith(" ")
+                or unit in ("sort_key=", "Authorization: Basic\n")
+                else plant
+            )
+            with self.subTest(unit=unit):
+                steps.linear(
+                    self,
+                    steps.repeat(unit, "password=" + mark, tail + mark),
+                    rows.redact_secrets,
+                    small=4_000,
+                    big=100_000,
+                    seconds=4.0,
+                    check=lambda _, shown: self.assertTrue(hidden(shown, parts)),
                 )
-                raw = "password=" + mark + unit * (size // len(unit)) + tail + mark
-                start = time.process_time()
-                shown = rows.redact_secrets(raw)
-                elapsed.append(time.process_time() - start)
-                self.assertTrue(hidden(shown, parts))
-            self.assertLess(elapsed[1], 4.0)
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
 
 COMMAND_JOINS = (
@@ -1758,30 +1758,37 @@ class CommandReaders(unittest.TestCase):
                     self.assertIn("Done.", shown)
 
     def test_readers_can_double_line_end_and_header_scans(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
         _, value, parts = spelling("b00000")
         for unit, tail in (
             ("--service-key 'word\n", "--service-key '" + value + "\nNever deploy."),
             ("AccountKey=example; ", "X-Api-Key: Custom " + value),
         ):
-            elapsed = []
-            for size in (100_000, 200_000):
-                raw = unit * (size // len(unit)) + tail
-                start = time.process_time()
-                shown = (
-                    redaction_prose.mask_prose(raw, direction=True)
-                    if "\n" in unit
-                    else check_results._scrubbed_tail(raw, [])
+            with self.subTest(unit=unit):
+                steps.linear(
+                    self,
+                    steps.repeat(unit, tail=tail),
+                    (
+                        (lambda raw: redaction_prose.mask_prose(raw, direction=True))
+                        if "\n" in unit
+                        else (lambda raw: check_results._scrubbed_tail(raw, []))
+                    ),
+                    small=4_000,
+                    big=100_000,
+                    check=lambda _, shown: self.assertTrue(hidden(shown, parts)),
                 )
-                elapsed.append(time.process_time() - start)
-                self.assertTrue(hidden(shown, parts))
-            self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
 
     def test_readers_can_double_the_size_of_a_pasted_command(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
         _, value, parts = spelling("b00000")
+
+        def run(raw: str) -> tuple[str, Any]:
+            return rows.redact_secrets(raw), word_masks.masked_values(raw.split())
+
+        def check(raw: str, answer: tuple[str, Any]) -> None:
+            shown, aliases = answer
+            self.assertTrue(hidden(shown, parts))
+            self.assertTrue(hidden(value_scrub.scrub_values(value, aliases), parts))
+            self.assertLess(sum(map(len, aliases)), 20 * len(raw))
+
         for unit in (
             "--auth=$x/",
             "Try `redis-cli -a example` ",
@@ -1806,17 +1813,17 @@ class CommandReaders(unittest.TestCase):
             "--token%1B[1m%1B[39m demo ",
             "(https://hooks.slack.com/services/T/B/demo-route)]; ",
         ):
-            times = []
-            for size in (100_000, 200_000):
-                raw = (unit * (size // len(unit))).ljust(size) + " --service-key ,= " + value
-                start = time.process_time()
-                shown = rows.redact_secrets(raw)
-                aliases = word_masks.masked_values(raw.split())
-                times.append(time.process_time() - start)
-                self.assertTrue(hidden(shown, parts))
-                self.assertTrue(hidden(value_scrub.scrub_values(value, aliases), parts))
-                self.assertLess(sum(map(len, aliases)), 20 * len(raw))
-            self.assertLess(times[1], times[0] * 3 + 0.1)
+            with self.subTest(unit=unit):
+                steps.linear(
+                    self,
+                    lambda size: (
+                        (unit * (size // len(unit))).ljust(size) + " --service-key ,= " + value  # noqa: B023
+                    ),
+                    run,
+                    small=2_000,
+                    big=100_000,
+                    check=check,
+                )
 
 
 class RequestCorpus(unittest.TestCase):
