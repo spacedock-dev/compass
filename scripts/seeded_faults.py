@@ -32,10 +32,10 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -50,8 +50,6 @@ TIMEOUT_SECONDS = 120.0
 # other files changes the bytes. Neither changes what the file does.
 HARMLESS = "_unused_by_the_fault_run = None\n"
 MAX_WORKERS = 4
-# Storybook's browser server takes one fixed port, so story files run one run at a time.
-STORIES = threading.Lock()
 # How a failure reads when a clock ended the test: a loaded machine does that to correct code.
 TIME_LIMIT = re.compile(
     r"(?m)^\s*(Caused by: )?[\w.]*(TimeoutError|Error: (Test|Hook) timed out)\b"
@@ -357,6 +355,25 @@ def judge_vitest(
     return {"status": "passed", "detail": f"{report['numPassedTests']} tests passed"}
 
 
+def own_port(copy: Path) -> str:
+    """A story config beside the real one with a port of its own.
+
+    Vitest starts every browser run on one strict default port, and reads another only from the
+    project's own config, so workers would refuse each other.
+    """
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    config = Path(STORY_CONFIG).with_name("faults.config.mts")
+    (copy / config).write_text(
+        f"import base from './{Path(STORY_CONFIG).name}';\n"
+        f"base.test.projects[0].test.api.port = {port};\n"
+        "export default base;\n",
+        encoding="utf-8",
+    )
+    return str(config)
+
+
 def run_frontend(copy: Path, files: list[str], timeout: float) -> Outcome:
     gone = [name for name in files if not (copy / name).is_file()]
     if gone:
@@ -364,11 +381,10 @@ def run_frontend(copy: Path, files: list[str], timeout: float) -> Outcome:
     argv = ["node", "node_modules/vitest/vitest.mjs", "run", "--reporter=json"]
     stories = any(name.endswith(".stories.tsx") for name in files)
     if stories:
-        argv += ["--config", STORY_CONFIG, "--project", "storybook", "--maxWorkers=1"]
+        argv += ["--config", own_port(copy), "--project", "storybook", "--maxWorkers=1"]
     with tempfile.TemporaryDirectory(prefix="faults-result-") as folder:
         report = Path(folder) / "report.json"
-        with STORIES if stories else contextlib.nullcontext():
-            done = run_bounded([*argv, f"--outputFile={report}", *files], copy, timeout)
+        done = run_bounded([*argv, f"--outputFile={report}", *files], copy, timeout)
         if done is None:
             return {"status": "timeout", "detail": f"over {timeout:g}s"}
         found = json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
