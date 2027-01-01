@@ -11,6 +11,8 @@ change, and CI only runs their tests, never a live measurement. Run them from th
 | `scripts/observe_journey.py` | What does a Compass server launch and connect to? |
 | `scripts/derive_prompt_shapes.py` | Which prompts did a harness write rather than a person? |
 | `scripts/mark_abstention.py`, `scripts/score_abstention.py` | Does a reading hold back when it should? |
+| `scripts/test_fitness.py` | How many tests does each area have, how long do they take and what do they reach? |
+| `scripts/seeded_faults.py` | Do the tests fail when a known mistake is planted? |
 
 ## Collection cost
 
@@ -64,6 +66,35 @@ model calls, so each has a Claude call budget and the recorder refuses any launc
 stores. It reads every prompt, so it prints only counts, short tag names and labels already in the
 source, and raises an error on anything else. It can't discover a new prose prefix, because that
 would mean printing prose.
+
+## Test fitness
+
+```bash
+python3 scripts/test_fitness.py measure --lines --coverage
+python3 scripts/test_fitness.py report
+```
+
+`measure` runs the suites and writes what it saw under `.test-fitness/`, which Git ignores. Limit it
+with `--suite`. Then `report` prints each area, `slow` lists the tests over two seconds of CPU,
+`reach` takes a source file or a test and names the tests that run the same lines, and `compare` sets
+two measured folders side by side. Each command takes `--json`. Code a test runs in a subprocess is
+not seen, and the report says so.
+
+An area is one file under `scripts/fitness/`, holding its test modules and its baseline. A new test
+module goes in exactly one of them, or the command stops and names it. `baseline` records the last
+measurement there.
+
+## Seeded faults
+
+```bash
+python3 scripts/seeded_faults.py --area redaction
+```
+
+Each area's list is in `scripts/faults/`. The run plants one mistake at a time in a copy of the tree,
+never in your checkout, and runs the tests named for it. It exits 1 unless every fault is caught or
+has a `note` saying why not. A fault whose text no longer matches the source exits 2 and is named:
+update the entry with the code you changed. Before you delete or merge tests, run their area. Don't
+add a fault that can loop or grow without bound, because the time limit doesn't stop memory use.
 
 ## Abstention study
 
