@@ -43,29 +43,24 @@ def decide(
 
 
 class WhichPullRequestTest(unittest.TestCase):
-    def test_a_pull_request_answers_for_itself(self) -> None:
-        gh = FakeGh({7: ["coverage-exception"]})
-        found, _ = decide("pull_request", "7", "", gh)
-        self.assertEqual(coverage_exception.Decision((7,), (7,)), found)
-        self.assertEqual(
-            [["pr", "view", "7", "--repo", "o/r", "--json", "labels"]],
-            [call[:7] for call in gh.calls],
-        )
-
-    def test_a_queue_entry_answers_for_its_own_pull_request(self) -> None:
-        gh = FakeGh({12: ["coverage-exception"]})
-        found, _ = decide("merge_group", "", QUEUE_REF, gh)
-        self.assertEqual(coverage_exception.Decision((12,), (12,)), found)
-
-    def test_a_labelled_pull_request_ahead_in_the_queue_does_not_exempt_the_entry(self) -> None:
-        # #9 is labelled and queued ahead of #12, so #12's entry is measured on a tree that
-        # includes #9. Before the queue, #12 would have needed its own label once #9 landed; the
-        # queue keeps that rule rather than letting queue timing decide it. The only pull request
-        # asked about is the one the queue ref names.
-        gh = FakeGh({9: ["coverage-exception"], 12: []})
-        found, _ = decide("merge_group", "", QUEUE_REF, gh)
-        self.assertEqual(coverage_exception.Decision((12,), ()), found)
-        self.assertEqual([["pr", "view", "12"]], [call[:3] for call in gh.calls])
+    def test_a_run_answers_for_its_own_pull_request_and_no_other(self) -> None:
+        # In the last row #9 is labelled and queued ahead of #12, so #12's entry is measured on a
+        # tree that includes #9. Before the queue, #12 would have needed its own label once #9
+        # landed; the queue keeps that rule rather than letting queue timing decide it.
+        for event, pr, ref, labels, expected in (
+            ("pull_request", "7", "", {7: ["coverage-exception"]}, ((7,), (7,))),
+            ("merge_group", "", QUEUE_REF, {12: ["coverage-exception"]}, ((12,), (12,))),
+            ("merge_group", "", QUEUE_REF, {9: ["coverage-exception"], 12: []}, ((12,), ())),
+        ):
+            with self.subTest(event=event, labels=labels):
+                gh = FakeGh(labels)
+                found, _ = decide(event, pr, ref, gh)
+                self.assertEqual(coverage_exception.Decision(*expected), found)
+                # The only pull request asked about is the one the run names.
+                self.assertEqual(
+                    [["pr", "view", str(expected[0][0]), "--repo", "o/r", "--json", "labels"]],
+                    [call[:7] for call in gh.calls],
+                )
 
     def test_a_base_branch_with_a_slash_still_names_the_entry(self) -> None:
         ref = f"refs/heads/gh-readonly-queue/release/1.x/pr-31-{SHA}"
@@ -84,27 +79,32 @@ class FailsClosedTest(unittest.TestCase):
         self.assertEqual(coverage_exception.Decision((), ()), found)
         self.assertEqual([], gh.calls)
 
-    def test_an_unreadable_or_garbled_label_list_is_no_exception_and_a_warning(self) -> None:
-        for answer in (None, "not json", '{"name": "coverage-exception"}'):
+    def test_what_cannot_be_read_is_no_exception_and_a_warning(self) -> None:
+        # Event, pull request, queue ref, what `gh` answers, the pull requests the run then
+        # names, and what the warning names.
+        for event, pr, ref, answer, asked, named in (
+            ("pull_request", "7", "", None, (7,), "#7"),
+            ("pull_request", "7", "", "not json", (7,), "#7"),
+            ("pull_request", "7", "", '{"name": "coverage-exception"}', (7,), "#7"),
+            ("merge_group", "", "refs/heads/x", None, (), "refs/heads/x"),
+        ):
+            calls: list[list[str]] = []
 
-            def gh(_args: list[str], answer: str | None = answer) -> str | None:
+            def gh(
+                args: list[str], answer: str | None = answer, calls: list[list[str]] = calls
+            ) -> str | None:
+                calls.append(args)
                 return answer
 
-            with self.subTest(answer=answer):
+            with self.subTest(answer=answer, ref=ref):
                 out = io.StringIO()
                 with redirect_stdout(out):
-                    found = coverage_exception.decide("pull_request", "7", "", "o/r", gh)
-                self.assertEqual((), found.labelled)
+                    found = coverage_exception.decide(event, pr, ref, "o/r", gh)
+                self.assertEqual(coverage_exception.Decision(asked, ()), found)
+                self.assertEqual(len(asked), len(calls))
                 # A broken read must not look like a pull request that simply has no label.
                 self.assertIn("::warning::", out.getvalue())
-                self.assertIn("#7", out.getvalue())
-
-    def test_a_queue_entry_nothing_names_is_no_exception_and_a_warning(self) -> None:
-        gh = FakeGh({})
-        found, printed = decide("merge_group", "", "refs/heads/x", gh)
-        self.assertEqual(coverage_exception.Decision((), ()), found)
-        self.assertIn("::warning::", printed)
-        self.assertIn("refs/heads/x", printed)
+                self.assertIn(named, out.getvalue())
 
     def test_a_label_that_is_simply_absent_is_not_a_warning(self) -> None:
         _, printed = decide("pull_request", "7", "", FakeGh({7: ["documentation"]}))

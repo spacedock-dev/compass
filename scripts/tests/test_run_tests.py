@@ -485,31 +485,29 @@ class RetryTest(unittest.TestCase):
         env.__enter__()
         self.addCleanup(env.__exit__, None, None, None)
 
-    def test_a_test_that_passes_on_its_retry_passes_the_run_and_is_listed(self) -> None:
-        write_suite(self.root, {"test_flaky.py": flaky_suite("once"), "test_fine.py": PASSING})
-        with mock_env({"RUNNER_PID_LOG": str(self.root / "pids.log")}):
-            code, out = run(self.root)
+    def test_a_test_that_fails_or_errors_once_and_passes_on_its_retry_passes_the_run(
+        self,
+    ) -> None:
+        for first, shown, heading in (
+            (None, "AssertionError: 0 not greater than 0", "FAIL: test_once"),
+            ('raise FileNotFoundError("gone")', "FileNotFoundError: gone", "ERROR: test_once"),
+        ):
+            with self.subTest(heading):
+                for marker in self.markers.iterdir():
+                    marker.unlink()
+                flaky = flaky_suite("once") if first is None else flaky_suite("once", first=first)
+                write_suite(self.root, {"test_flaky.py": flaky, "test_fine.py": PASSING})
+                with mock_env({"RUNNER_PID_LOG": str(self.root / "pids.log")}):
+                    code, out = run(self.root)
 
-        self.assertEqual(0, code, out)
-        self.assertIn("Passed only on retry", out)
-        self.assertIn("AssertionError: 0 not greater than 0", out)
-        self.assertEqual(["FLAKY-RETRY-PASSED: test_flaky.Flaky.test_once"], flaky_lines(out))
-        self.assertNotIn("FAIL: test_once", out)
-        self.assertTrue(out.rstrip().endswith("OK (passed on retry=1)"), out)
-
-    def test_a_test_that_errors_once_and_passes_on_its_retry_passes_the_run(self) -> None:
-        write_suite(
-            self.root,
-            {"test_flaky.py": flaky_suite("once", first='raise FileNotFoundError("gone")')},
-        )
-
-        code, out = run(self.root)
-
-        self.assertEqual(0, code, out)
-        self.assertIn("FileNotFoundError: gone", out)
-        self.assertEqual(["FLAKY-RETRY-PASSED: test_flaky.Flaky.test_once"], flaky_lines(out))
-        self.assertNotIn("ERROR: test_once", out)
-        self.assertTrue(out.rstrip().endswith("OK (passed on retry=1)"), out)
+                self.assertEqual(0, code, out)
+                self.assertIn("Passed only on retry", out)
+                self.assertIn(shown, out)
+                self.assertEqual(
+                    ["FLAKY-RETRY-PASSED: test_flaky.Flaky.test_once"], flaky_lines(out)
+                )
+                self.assertNotIn(heading, out)
+                self.assertTrue(out.rstrip().endswith("OK (passed on retry=1)"), out)
 
     def test_a_test_that_skips_itself_on_its_retry_fails_the_run(self) -> None:
         write_suite(
@@ -525,25 +523,24 @@ class RetryTest(unittest.TestCase):
         self.assertIn("FAIL: test_once", out)
         self.assertEqual([], flaky_lines(out))
 
-    def test_a_test_that_fails_twice_fails_the_run_as_before(self) -> None:
-        write_suite(self.root, {"test_broken.py": ALWAYS_FAILS})
+    def test_a_test_that_fails_twice_or_is_not_retried_fails_the_run(self) -> None:
+        for name, suite, argv, retried in (
+            ("fails twice", {"test_broken.py": ALWAYS_FAILS}, (), True),
+            ("no retry", {"test_flaky.py": flaky_suite("once")}, ("--no-retry",), False),
+        ):
+            with self.subTest(name):
+                # A folder of its own, so a row that fails leaves nothing for the next.
+                root = self.root / name.replace(" ", "-")
+                root.mkdir()
+                write_suite(root, suite)
 
-        code, out = run(self.root)
+                code, out = run(root, *argv)
 
-        self.assertEqual(1, code, out)
-        self.assertIn("FAIL: test_always", out)
-        self.assertIn("Failed again on retry", out)
-        self.assertEqual([], flaky_lines(out))
-        self.assertTrue(out.rstrip().endswith("FAILED (failures=1)"), out)
-
-    def test_no_retry_leaves_a_first_failure_failing(self) -> None:
-        write_suite(self.root, {"test_flaky.py": flaky_suite("once")})
-
-        code, out = run(self.root, "--no-retry")
-
-        self.assertEqual(1, code, out)
-        self.assertIn("FAIL: test_once", out)
-        self.assertEqual([], flaky_lines(out))
+                self.assertEqual(1, code, out)
+                self.assertIn("FAIL: test_always" if retried else "FAIL: test_once", out)
+                self.assertEqual(retried, "Failed again on retry" in out, out)
+                self.assertEqual([], flaky_lines(out))
+                self.assertTrue(out.rstrip().endswith("FAILED (failures=1)"), out)
 
     def test_the_retry_limit_is_inclusive_and_more_failures_retry_nothing(self) -> None:
         limit = run_tests.RETRY_LIMIT

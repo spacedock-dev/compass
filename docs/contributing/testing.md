@@ -16,6 +16,10 @@ To see which tests already reach a line, run `python3 scripts/test_fitness.py me
 then `python3 scripts/test_fitness.py reach FILE:LINE`. Treat the answer as a place to look.
 Lines run in a child process, for a value an earlier test cached, or by a thread that outlives its test are not seen, so no test recorded on a line does not mean no test covers it.
 
+A weekly workflow (`weekly-tests.yml`) keeps one GitHub issue, "Weekly test report", saying
+what grew, what got slow and which planted mistakes no test caught. The ceilings it holds the
+counts to are in `scripts/fitness/ceilings.json`.
+
 ## What stops a pull request
 
 `scripts/test_guard.py` fails a pull request that adds a Python, Vitest or story test which:

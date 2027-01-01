@@ -559,6 +559,8 @@ class WriteCredentialRestoresNoCacheTest(unittest.TestCase):
                 ("requeue-after-ejection.yml", "enqueue"),
                 # pull_request_target again: corrects the comment when the enqueue fails.
                 ("requeue-after-ejection.yml", "report"),
+                # The one job of the weekly report that can write issues.
+                ("weekly-tests.yml", "report"),
             },
             seen,
         )

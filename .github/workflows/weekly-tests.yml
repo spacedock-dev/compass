@@ -1,0 +1,358 @@
+name: Weekly test report
+
+# Measures the tests, plants the seeded faults and keeps one issue saying what slipped.
+# scripts/fitness_weekly.py owns the words. Every job that runs tests has a read-only token.
+# `report` alone can write issues: it installs nothing, restores no cache and reads the other
+# jobs' files as data. A run from a branch, or a dry run, prints the report and writes nothing.
+
+on:
+  schedule:
+    # Monday. The nightly Quality Gate often starts hours late, so this may read Sunday's.
+    - cron: "23 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the report and write nothing
+        type: boolean
+        default: false
+
+# Two runs at once could each find no issue and open one.
+concurrency:
+  group: weekly-test-report
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  times:
+    name: Time the tests (${{ matrix.suite }} ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [dashboard, scripts]
+        shard: [1, 2, 3]
+        exclude:
+          - suite: dashboard
+            shard: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install validation requirements
+        run: |
+          python3 -m pip install --only-binary=:all: --require-hashes -r requirements-release.txt
+      - name: Measure one share of the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          parts=3
+          if [ "$SUITE" = "dashboard" ]; then parts=2; fi
+          python3 scripts/test_fitness.py measure --suite "$SUITE" --shard "$SHARD/$parts" \
+            --out ".test-fitness/weekly/times-$SUITE-$SHARD"
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-times-${{ matrix.suite }}-${{ matrix.shard }}
+          path: .test-fitness/weekly
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  frontend-times:
+    name: Time the tests (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [vitest, storybook]
+    # pnpm's script-denied wrapper must never download a missing optional binary.
+    env:
+      COREPACK_ENABLE_NETWORK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          check-latest: false
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --prefix tools/pnpm-bootstrap
+          echo "$GITHUB_WORKSPACE/tools/pnpm-bootstrap/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Frozen install with dependency scripts denied
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned Chromium
+        timeout-minutes: 3
+        run: pnpm exec playwright install chromium
+      - name: Measure the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: python3 scripts/test_fitness.py measure --suite "$SUITE" --out ".test-fitness/weekly/times-$SUITE-1"
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-times-${{ matrix.suite }}
+          path: .test-fitness/weekly
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  frontend-coverage:
+    name: Frontend coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # pnpm's script-denied wrapper must never download a missing optional binary.
+    env:
+      COREPACK_ENABLE_NETWORK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          check-latest: false
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --prefix tools/pnpm-bootstrap
+          echo "$GITHUB_WORKSPACE/tools/pnpm-bootstrap/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Frozen install with dependency scripts denied
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Measure coverage
+        run: python3 scripts/test_fitness.py measure --suite vitest --coverage --out .test-fitness/weekly/coverage-frontend
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-coverage-frontend
+          path: |
+            .test-fitness/weekly
+            !.test-fitness/weekly/coverage-frontend/frontend-coverage
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  coverage-legs:
+    name: Python coverage (${{ matrix.suite }} ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [dashboard, scripts]
+        shard: [1, 2, 3]
+        exclude:
+          - suite: dashboard
+            shard: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install toolchain
+        run: |
+          python3 -m pip install --only-binary=:all: --require-hashes -r requirements-dev.txt -r requirements-release.txt
+      - name: Dashboard suite under coverage
+        if: matrix.suite == 'dashboard'
+        env:
+          COVERAGE_CORE: sysmon
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/run_tests.py --coverage --shard "$SHARD/2" -s compass/skills/compass/tests -t .
+      - name: Script suite under coverage
+        if: matrix.suite == 'scripts'
+        env:
+          COVERAGE_CORE: sysmon
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/run_tests.py --coverage -s scripts/tests -t scripts/tests --shard "$SHARD/3"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-${{ matrix.suite }}-${{ matrix.shard }}
+          path: .coverage.*
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # Only when every leg passed: a total from part of the legs would read as coverage lost.
+  python-coverage:
+    name: Combine Python coverage
+    needs: coverage-legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install toolchain
+        run: |
+          python3 -m pip install --only-binary=:all: --require-hashes -r requirements-dev.txt
+      # One folder per leg, so the next step can tell that every leg's data arrived.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-*
+          path: .test-fitness/weekly/coverage-python/coverage
+      - name: Combine the legs
+        run: python3 scripts/fitness_weekly.py coverage --out .test-fitness/weekly/coverage-python
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-coverage-python
+          path: |
+            .test-fitness/weekly
+            !.test-fitness/weekly/coverage-python/coverage
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  faults:
+    name: Plant the seeded faults (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # pnpm's script-denied wrapper must never download a missing optional binary.
+    env:
+      COREPACK_ENABLE_NETWORK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install validation requirements
+        run: |
+          python3 -m pip install --only-binary=:all: --require-hashes -r requirements-release.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          check-latest: false
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --prefix tools/pnpm-bootstrap
+          echo "$GITHUB_WORKSPACE/tools/pnpm-bootstrap/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Frozen install with dependency scripts denied
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned Chromium
+        timeout-minutes: 3
+        run: pnpm exec playwright install chromium
+      - name: Plant one share of the faults
+        timeout-minutes: 20
+        env:
+          SHARD: ${{ matrix.shard }}
+        # Exit 1 means a fault was not caught, which the report says; 2 means the list is broken
+        # or the tool crashed.
+        run: |
+          set -uo pipefail
+          code=0
+          python3 scripts/seeded_faults.py --shard "$SHARD/4" \
+            --json ".test-fitness/weekly/faults-$SHARD/faults.json" || code=$?
+          [ "$code" -le 1 ]
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-faults-${{ matrix.shard }}
+          path: .test-fitness/weekly
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  nightly:
+    name: Read the latest nightly gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record the run and its jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 scripts/fitness_weekly.py nightly --repo "$REPO" --out .test-fitness/weekly/nightly/nightly.json
+      # Also after a failure: the report names what a broken leg could not measure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: weekly-nightly
+          path: .test-fitness/weekly
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  report:
+    name: Update the report issue
+    needs: [times, frontend-times, frontend-coverage, python-coverage, faults, nightly]
+    # A broken leg must still reach the issue.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: weekly-*
+          path: .test-fitness/weekly
+          merge-multiple: true
+      - name: Write the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run || github.ref != 'refs/heads/main' }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p .test-fitness/weekly
+          flag=--dry-run
+          if [ "$DRY_RUN" = "false" ]; then flag=; fi
+          python3 scripts/fitness_weekly.py publish --repo "$REPO" --run-url "$RUN_URL" \
+            --ref "$REF" --data .test-fitness/weekly ${flag:+"$flag"} | tee -a "$GITHUB_STEP_SUMMARY"
