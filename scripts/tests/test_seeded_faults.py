@@ -60,8 +60,10 @@ class T(unittest.TestCase):
 
 
 WAITS = """
+import os
 import unittest
 
+import beside  # found only with the scripts tests' folder on the path, as their suite has it
 import lib
 
 
@@ -69,6 +71,11 @@ class T(unittest.TestCase):
     def test_the_answer_arrives(self):
         if lib.unused() != 1:
             raise TimeoutError("no answer")
+
+    def test_the_output_is_left_open(self):
+        if lib.unused() == 7:
+            os.close(1)
+            self.fail("closed")
 """
 
 
@@ -95,6 +102,7 @@ def tree(root: Path, faults: list[dict[str, object]], suite: str = SUITE + CATCH
         "lib.recorded": LIB,
         "test_pinned.py": PINNED,
         "test_waits.py": WAITS,
+        "scripts/tests/beside.py": "",
         "test_red.py": "import unittest\n\nclass T(unittest.TestCase):\n    def test_red(self):\n        self.fail()\n",
         "scripts/faults/tools.json": json.dumps(faults),
     }.items():
@@ -125,7 +133,14 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             # Red on any edit at all, so red with this one planted says nothing.
             fault("fingerprint", "return 1", "return 5", tests=["test_pinned"]),
             # A test's own time limit says the machine was slow, not that it saw the mistake.
-            fault("waited", "return 1", "return 6", tests=["test_waits"]),
+            fault("waited", "return 1", "return 6", tests=["test_waits.T.test_the_answer_arrives"]),
+            # The result still arrives from a test that closes standard output.
+            fault(
+                "closed",
+                "return 1",
+                "return 7",
+                tests=["test_waits.T.test_the_output_is_left_open"],
+            ),
         ]
         expected = {
             "shown": "caught",
@@ -136,6 +151,7 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             "already-red": "unclean",
             "fingerprint": "unclean",
             "waited": "timeout",
+            "closed": "caught",
         }
         with tempfile.TemporaryDirectory() as folder:
             root = tree(Path(folder), faults)

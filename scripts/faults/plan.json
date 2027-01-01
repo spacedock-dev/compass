@@ -2,11 +2,11 @@
  {
   "id": "plan-quadratic-line-ends",
   "file": "compass/skills/compass/compass_runtime/link_hosts.py",
-  "find": "        if self._breaks is None:\n            self._breaks",
-  "replace": "        if True:\n            self._breaks",
+  "find": "        if self._breaks is None:\n            self._breaks = [found.start() for found in _LINE_BREAK.finditer(self.text)]\n        index = bisect_left(self._breaks, position)",
+  "replace": "        found = self.text.find(\"\\n\", position)\n        return found if 0 <= found < bound else bound\n        index = 0",
   "loses": "a plan file with many quoted links takes quadratic time to read",
   "tests": [
-   "compass.skills.compass.tests.test_plan_publish.LinkProjectionTimingTest"
+   "compass.skills.compass.tests.test_plan_publish.LinkProjectionTimingTest.test_an_added_link_before_a_known_one_scans_in_linear_time"
   ]
  },
  {

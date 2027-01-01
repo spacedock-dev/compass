@@ -36,7 +36,7 @@
   "replace": "",
   "loses": "an unpublished draft is reported as a finished release",
   "tests": [
-   "scripts.tests.test_release_transition.PublishedReleaseTest"
+   "scripts.tests.test_release_transition.PublishedReleaseTest.test_a_draft_or_missing_github_release_still_resumes"
   ]
  },
  {

@@ -149,15 +149,18 @@ def verdict(failed: list[tuple[str, str]]) -> Outcome:
 
 
 def run_python(copy: Path, names: list[str], timeout: float) -> Outcome:
-    argv = [sys.executable, str(copy / "scripts/seeded_faults.py"), "_run", *names]
+    # A file, not standard output: a test may close or replace that.
+    found = copy / ".fault-result.json"
+    found.unlink(missing_ok=True)
+    argv = [sys.executable, str(copy / "scripts/seeded_faults.py"), "_run", str(found), *names]
     if not (copy / "scripts/seeded_faults.py").is_file():  # a fixture tree
         argv[1] = str(HERE / "seeded_faults.py")
     done = run_bounded(argv, copy, timeout)
     if done is None:
         return {"status": "timeout", "detail": f"over {timeout:g}s"}
     try:
-        result = json.loads(done[1].rstrip().splitlines()[-1])
-    except (ValueError, IndexError):
+        result = json.loads(found.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {"status": "broken", "detail": done[1].strip()[-400:]}
     if result["failed"]:
         return verdict(result["failed"])
@@ -175,7 +178,8 @@ class Reasons(unittest.TestResult):
 
 def run_here(names: list[str]) -> dict[str, Any]:
     """Run unittest names in this process. A name that does not load is missing, not a failure."""
-    sys.path.insert(0, str(Path.cwd()))
+    # The two places the suites import from: the tree, and the top folder of the scripts tests.
+    sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "scripts/tests")]
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromNames(names)
     if loader.errors:
@@ -338,8 +342,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["_run"]:
         with contextlib.redirect_stdout(io.StringIO()):
-            result = run_here(argv[1:])
-        print(json.dumps(result))
+            result = run_here(argv[2:])
+        Path(argv[1]).write_text(json.dumps(result), encoding="utf-8")
         return 0
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT)

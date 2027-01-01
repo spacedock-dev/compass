@@ -76,7 +76,7 @@
   "replace": "while dropped < len(others) and total > config.annotation_read_cap_bytes * 10:",
   "loses": "the goal store grows past what can be read back",
   "tests": [
-   "compass.skills.compass.tests.test_unasked_spend_caps.UnaskedSpendCapsTest"
+   "compass.skills.compass.tests.test_outcome_lines.TheStoreNeverOutgrowsItsReadLimitTest"
   ]
  },
  {

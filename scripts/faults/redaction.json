@@ -136,7 +136,7 @@
   "replace": "        i = sum(1 for start in self.starts if start <= at)\n        if i and self.starts[i - 1] > at:",
   "loses": "a long pasted message with many hidden characters takes quadratic time to read",
   "tests": [
-   "compass.skills.compass.tests.test_redaction_corpus.CommandReaders"
+   "compass.skills.compass.tests.test_redaction_corpus.CommandReaders.test_readers_can_double_line_end_and_header_scans"
   ]
  }
 ]
