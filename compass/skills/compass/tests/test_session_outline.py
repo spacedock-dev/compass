@@ -37,7 +37,7 @@ from compass_runtime import (
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
-from . import test_record_pages, test_session_source
+from . import steps, test_record_pages, test_session_source
 from .support import make_server, poll_fast
 from .test_claude_checks import Transcript, hook_stdout
 from .test_project_script_checks import git, package
@@ -4050,7 +4050,10 @@ class OutlineResumeTest(unittest.TestCase):
     def test_many_helpers_that_made_calls_do_not_refuse_the_outline(self) -> None:
         self.large(1)
         directory = self.path.with_suffix("") / "subagents"
-        for index in range(160):
+        # 160 helpers filled the state limit when each kept its own call filters. A few show
+        # that none keeps them; the nightly run has all 160.
+        helpers = 160 if steps.NIGHTLY else 12
+        for index in range(helpers):
             child = Transcript(self.root)
             child.bash(f"pytest tests/helper_{index}.py", "1 passed")
             for row in child.rows:
@@ -4058,7 +4061,7 @@ class OutlineResumeTest(unittest.TestCase):
             child.save(directory / f"agent-{index:04x}.jsonl")
         final = self.settle(polls=200)
         self.assertIsNone(final.get("reason"))
-        self.assertEqual(160, sum(b["counts"]["subagent_entries"] for b in final["blocks"]))
+        self.assertEqual(helpers, sum(b["counts"]["subagent_entries"] for b in final["blocks"]))
         # The call filters are the outline's, held once on the main record.
         self.assertTrue(all(child.calls_since == 0 for _, child in self.kept().children))
 
