@@ -32,6 +32,8 @@ touched, run every Vitest file in it (`pnpm exec vitest run <dir>`), `*.differen
 included: they hold the retired page's recorded answers, and running only your own files misses
 them. Run static checks. Unless the findings waive full suites, run the dashboard suite
 through the lock and the scripts suite only if you touched `scripts/`.
+If you touched `compass/`, always run
+`python3 -m unittest scripts.tests.test_owned_observer scripts.tests.test_validate_plugins`.
 Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only
 `python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp`.
 Report any expected raw-stamp failure separately.
@@ -56,8 +58,9 @@ Report what you checked for each class in the hand-back.
    older saved data, JSON output and model text must give the same answer for the same input.
 4. **Every spelling and entry point.** Launchers, wrappers, `--` terminators, absolute paths, short
    and long options, encoded and quoted forms, other harnesses: apply the rule to all, not the first.
-5. **Ordering and late replies.** Where two requests, a pause, a save or a page can overlap, decide
-   what wins under one lock and test the late arrival, including when nothing else is happening.
+5. **Ordering and late replies.** Where requests, events, a save or a page can overlap, decide
+   what wins under one lock. Write the full grid, each arrival against each newer kind: a test or a
+   reason per cell.
 
 ## Hand-back
 

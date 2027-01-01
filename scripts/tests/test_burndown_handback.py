@@ -102,6 +102,32 @@ class AssessTest(TempDirTest):
                 self.assertFalse(verdict.ok, line)
                 self.assertIn("history", verdict.reasons[0])
 
+    def test_saying_nothing_passed_on_retry_is_not_a_load_excuse(self) -> None:
+        # 2026-12-31: a clean hand-back was refused for the sentence that says it had no flakes.
+        touched = ["compass/skills/compass/compass_runtime/history.py"]
+        for line in (
+            "test_history: 41 tests, OK, 2 expected failures. Nothing passed only on retry.",
+            "test_history: 41 tests, OK; no test passed on retry",
+            "test_history: 41 tests, OK (none passed only on retry).",
+        ):
+            with self.subTest(line=line):
+                text = f"{line}\n\n## Unexplained failures\n\nNone.\n"
+                verdict = check_handback.assess(text, touched)
+                self.assertTrue(verdict.ok, verdict.reasons)
+
+    def test_a_named_exception_to_no_retries_still_refuses(self) -> None:
+        touched = ["compass/skills/compass/compass_runtime/history.py"]
+        for line in (
+            "Nothing passed only on retry except test_history.",
+            "Nothing passed only on retry, apart from test_history.",
+            "Nothing passed only on retry: test_history.",
+            "Nothing passed only on retry. test_history flaked under load.",
+            "Nothing passed only on retry. test_history passed only on retry in the second run.",
+        ):
+            with self.subTest(line=line):
+                text = f"{line}\n\n## Unexplained failures\n\nNone.\n"
+                self.assertFalse(check_handback.assess(text, touched).ok, line)
+
     def test_a_timing_test_name_alone_is_not_a_load_excuse(self) -> None:
         text = "Added test_timing_bounds for summary_source.\n\n## Unexplained failures\nNone\n"
         self.assertTrue(check_handback.assess(text, ["plan/summary_source.py"]).ok)

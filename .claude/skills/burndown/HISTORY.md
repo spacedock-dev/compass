@@ -722,3 +722,17 @@ A 15-issue run closed 13 issues in 8.8 hours of work against an estimate of 7.
   more. The templates already asked that model text agree; they now say to search for later filters.
 - The profile said a missing parser stamp turns only merge groups red. The pull request was red too, and
   that hid whether the same run had other failures.
+
+## [Prompts](templates/builder.md) and the [hand-back check](scripts/check_handback.py), 2026-12-31
+
+A nine-issue run took 9.5 hours of work against an estimate of 7.5 and closed all nine.
+
+- A rule for hooks that arrive late was tested for some orders and missed others, which cost a second
+  fix round. The templates asked for "the late arrival"; they now ask for every pair.
+- A fix round touched only `compass/`, skipped the scripts suite as told, and turned CI red on a script
+  test that guards the shipped folder. That took about 9 minutes and a CI cycle; the two modules take
+  47 seconds.
+- A reviewer removed the check that ends a loop, and the run reached 18 GB before it was killed after
+  20 minutes. The rule named only caps. `ulimit -v`, the usual guard, is refused on macOS.
+- The hand-back check refused "Nothing passed only on retry" as a flake, and the coordinator deleted the
+  sentence to pass. The check now reads it as no flake, unless an exception follows.

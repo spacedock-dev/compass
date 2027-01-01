@@ -13,8 +13,8 @@ These bind you whatever the task file says. The run directory is `{{RUN_DIR}}`.
   ancestor under `/private/tmp`, and tests that build long temporary paths fail with it set.
 - Before any other heavy step (fuzzing, many git subprocesses), check `memory_pressure | tail -1`;
   under 30% free, wait.
-- Never run a mutant that removes a memory, size, count or work cap against input that can grow
-  without bound. Test such a guard with a small bounded input.
+- Never run a mutant that removes a memory, size, count or work cap, or the check that ends a loop,
+  where it can run without bound. Use a small bounded input. `ulimit -v` fails on macOS.
 - Bound fuzz and real-git loops; at most two git subprocesses at once.
 - Throwaway repositories, probes and scripts go under `{{RUN_DIR}}/tmp-{{LABEL}}/`. Delete them and
   stop every process you started before you finish.

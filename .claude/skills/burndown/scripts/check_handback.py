@@ -35,6 +35,11 @@ FAILURE_RE = re.compile(
     r"|traceback|exception|assert|in use|passed (alone|on its own|when rerun)",
     re.IGNORECASE,
 )
+# "Nothing passed only on retry" reports no flake. It must end its clause: "nothing ... except
+# test_history" names one.
+NO_RETRY_RE = re.compile(
+    r"\b(nothing|none|no tests?) passed (only )?on retry(?=\s*(?:[.;)]|$))", re.IGNORECASE
+)
 # Test and file names: a token with an underscore, or a dot between two letters.
 NAME_RE = re.compile(r"[\w./-]*(?:_|\w\.\w)[\w./-]*")
 TOKEN_RE = re.compile(r"[A-Za-z_][\w./-]*")
@@ -90,7 +95,7 @@ def touched_names(line: str, touched: set[str]) -> set[str]:
 
 def blames_load(line: str) -> bool:
     """True when the line reports a failure and puts it down to load or flakiness."""
-    prose = NAME_RE.sub(" ", line)
+    prose = NO_RETRY_RE.sub(" ", NAME_RE.sub(" ", line))
     return bool(LOAD_RE.search(prose) and FAILURE_RE.search(prose))
 
 
