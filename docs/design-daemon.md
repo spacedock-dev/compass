@@ -272,7 +272,7 @@ keydown listener therefore returns on `serverStopped` before anything else, whic
 calling `preventDefault()` and swallowing page scrolling on a page that is no longer live.
 
 `stopArmed` lives in a module variable and is reapplied after each render, which is the rule
-`CONTRIBUTING.md` already states for anything a reader set: `#app` is rebuilt from scratch every five
+[the frontend guide](contributing/frontend.md#rules-for-the-page) already states for anything a reader set: `#app` is rebuilt from scratch every five
 seconds, so state that is not reapplied is state the refresh eats. Here that rule has teeth: a
 button that disarmed itself on the next poll would arm and disarm under the reader's cursor.
 
@@ -300,7 +300,7 @@ A single `c` brought the whole dashboard back. Both failures repainted a live-lo
 stale needs-input count in the title, for a server that was gone, with the interval already cleared
 so not even the stalled banner was left to contradict it.
 
-The rule that generalises, and that `CONTRIBUTING.md` now carries: guard the sink, not the caller you
+The rule that generalises, and that [the server guide](contributing/server.md#rules-for-starting-and-stopping) now carries: guard the sink, not the caller you
 happened to be looking at. The `refresh()` checks stay anyway, because they also skip `recordRates()`
 on stale data and the `latestSettledRefresh` bookkeeping, neither of which runs through `render()`.
 The one in the failure arm carries its own point: a stop the reader asked for is not a

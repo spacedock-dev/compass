@@ -392,7 +392,7 @@ override; subsequent layers use that new base. There is no label or head-side op
 
 The package includes the configuration, entry and any later vendored files in provenance. Copied
 shadcn source gets the full upstream MIT notice in `react-licenses.txt`. The component CLI procedure
-and upstream-header fields are in [Contributing](../CONTRIBUTING.md#adding-a-shadcn-component).
+and upstream-header fields are in [the frontend guide](contributing/frontend.md#adding-a-shadcn-component).
 
 Measured on 2026-10-10: the page grows from 1,376,448 to 1,376,752 bytes, an increase of 304. JavaScript
 stays byte for byte at 701,374 bytes; CSS grows by 229 bytes for layers and bridged variables, with no
@@ -1076,7 +1076,7 @@ changes reviewable in isolation. They do not replace the application browser pro
 board refreshes, backend routes, installed packaging or fluidity. `pnpm build:check` is the proof that
 the built page matches its recorded source provenance. It hashes the complete package manifest
 and lockfile, so dependency edits require a new integrity record even when HTML and licenses
-remain identical. See [Component stories](../CONTRIBUTING.md#component-stories)
+remain identical. See [Component stories](contributing/frontend.md#component-stories)
 for contributor commands and the current prompt-select fixture boundary.
 
 ## Icons and tooltips

@@ -754,7 +754,7 @@ retried on the next collection. `popup_cooldown_sec`, the per-session re-emissio
 consumes: retrying past it would re-pop the same standing gate every minute. The ask lane keeps its
 own floor key either way (D-3 in [design-cross-platform.md](design-cross-platform.md)).
 
-Adding a harness is therefore: a module under `collectors/`, and a row. `CONTRIBUTING.md` owns the
+Adding a harness is therefore: a module under `collectors/`, and a row. [Adding a harness](contributing/harnesses.md) owns the
 walkthrough, and [design-harness-registry.md](design-harness-registry.md) owns the judgement of what
 earns a row of its own, including the one time that judgement had to be revisited.
 
@@ -942,7 +942,7 @@ Rejected:
 
 ## Testing strategy
 
-Three layers, described in `CONTRIBUTING.md`. Two habits specific to this architecture:
+Three layers, described in [the server guide](contributing/server.md#write-the-tests). Two habits specific to this architecture:
 
 - Prefer pure functions that take their environment as an argument. It is what keeps a new platform
   branch from being dead code on the runner that gates the merge.

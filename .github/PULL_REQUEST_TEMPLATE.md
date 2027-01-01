@@ -4,15 +4,19 @@
 
 ## Test plan
 
-- [ ] Ran the focused tests for the files this change touches (and the changed story files for a UI change); CI runs the rest of `AGENTS.md` § Pre-PR Checks, and `python3 scripts/pre_pr.py` runs that part locally when you want the answer before pushing
-- [ ] For UI changes, the first layer uses plain words from the [Calm Compass glossary](../docs/design-calm-compass.md#glossary), technical detail is one step down, and a Storybook `play` assertion proves what the reader sees.
-- [ ] Preserved Python 3.12 compatibility; CI's `runtime-floor` job launches the shipped entry point on that floor
-- [ ] Invoked the `sync-docs` skill — the doc updates for this change ride in this PR, or there was nothing to reconcile
-- [ ] Behavior changes to `server.py` or `compass_runtime/` include a regression test
-- [ ] No version field was touched (`version-guard` fails any PR that bumps one)
-- [ ] The hand-written CSS record matches the rules and respects the actual PR base
-- [ ] PR title, user-facing docs and proposed release text follow the [public documentation rule](../AGENTS.md#public-documentation-and-release-notes), including copied or generated sections. Internal traceability stays in this PR body or development records.
-- [ ] Commits are signed off (`git commit -s`, DCO)
+<!-- Commands you ran, what they printed, and anything you could not run. -->
+
+## Checklist
+
+Tick what applies and write "n/a" after anything that doesn't.
+
+- [ ] I ran the [checks for the files I changed](../CONTRIBUTING.md#before-you-open-a-pr).
+- [ ] A change in behavior has a regression test.
+- [ ] A visible change has a Storybook story that proves what the reader sees, and uses words from the [glossary](../docs/design-calm-compass.md#glossary).
+- [ ] Docs this change made wrong are updated here, by the `sync-docs` skill or by hand.
+- [ ] No version field changed.
+- [ ] The title and user-facing docs follow the [public documentation rule](../AGENTS.md#public-documentation-and-release-notes).
+- [ ] Every commit is signed off and signed (`git commit -s -S`).
 
 <!-- If this closes an issue, one line per issue — a comma-separated list does not autoclose: -->
 <!-- Closes #NNN -->

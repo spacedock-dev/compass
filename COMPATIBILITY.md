@@ -137,9 +137,9 @@ interpreter they ship long after it (Debian patches its own Python 3.11 through 
 leaves some users' `python3` too old. A new floor lands in the same change that uses what it allows.
 
 The floor is restated in these places, which must all move together: `README.md`, `MANUAL.md`,
-`CONTRIBUTING.md` (in the prerequisites, in the `runtime-floor` bullet of the quality-gate list, in the
-frontend test note and in the dashboard implementation constraints), `compass/skills/compass/SKILL.md`,
-`docs/promise-map.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`'s quality-gate paragraph and
+`CONTRIBUTING.md` (in the setup and in the rules for every change), `docs/contributing/frontend.md`
+(twice), `compass/skills/compass/SKILL.md`,
+`docs/promise-map.md`, `AGENTS.md`'s quality-gate paragraph and
 its `runtime-floor` row, `pyproject.toml` (`[tool.ruff] target-version` and `[tool.mypy]
 python_version`), `scripts/package-cli.sh` (which refuses an older build interpreter),
 `frontend/dev/supervisor.mjs` (which refuses an older interpreter for `pnpm dev`), and in
