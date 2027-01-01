@@ -12,6 +12,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -369,25 +370,41 @@ if __name__ == "__main__":
 
 class ShardTest(unittest.TestCase):
     def test_every_module_lands_in_exactly_one_shard_and_the_heavy_ones_are_spread(self) -> None:
-        modules = [
-            "test_analyze_campaign",
-            "test_release_transition",
-            "test_quick_a",
-            "test_quick_b",
-        ]
-        modules += ["test_qualification_conditional_priority", "test_closure_qualification"]
-        for count in (1, 2, 3, 4):
-            with self.subTest(count=count):
-                owner = run_tests.assign_shards(modules, count)
-                self.assertEqual(set(modules), set(owner))
-                self.assertTrue(all(0 <= index < count for index in owner.values()))
-        three = run_tests.assign_shards(modules, 3)
-        heavy = [
-            "test_analyze_campaign",
-            "test_qualification_conditional_priority",
-            "test_closure_qualification",
-        ]
+        heavy = ["test_slow_a", "test_slow_b", "test_slow_c"]
+        modules = [*heavy, "test_quick_a", "test_quick_b", "test_quick_c"]
+        with mock.patch.dict(run_tests.MODULE_COST, dict.fromkeys(heavy, 100.0), clear=True):
+            for count in (1, 2, 3, 4):
+                with self.subTest(count=count):
+                    owner = run_tests.assign_shards(modules, count)
+                    self.assertEqual(set(modules), set(owner))
+                    self.assertTrue(all(0 <= index < count for index in owner.values()))
+            three = run_tests.assign_shards(modules, 3)
         self.assertEqual(3, len({three[name] for name in heavy}))
+        # The runner reads the costs beside it, so one slow module gets a leg to itself.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copy(run_tests.__file__, root / "run_tests.py")
+            (root / "suite").mkdir()
+            # Last by name, so without its cost it would not be placed first.
+            for name, tests in (("test_a", 2), ("test_b", 2), ("test_z", 1)):
+                body = "".join(
+                    f"    def test_{index}(self):\n        pass\n" for index in range(tests)
+                )
+                write_suite(
+                    root / "suite",
+                    {f"{name}.py": f"import unittest\n\nclass T(unittest.TestCase):\n{body}"},
+                )
+            (root / "shard_costs.json").write_text('{"scripts": {"test_z": 900.0}}')
+            done = subprocess.run(
+                [sys.executable, "run_tests.py", "-s", "suite", "-j", "1", "--shard", "1/2"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("Ran 1 tests", done.stderr)
 
     def test_assignment_does_not_depend_on_the_order_modules_are_found_in(self) -> None:
         modules = [f"test_m{index}" for index in range(12)] + ["test_analyze_campaign"]

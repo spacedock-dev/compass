@@ -509,12 +509,21 @@ class EachEventRunsItsModeTest(unittest.TestCase):
     def on(self, scope: ci_scope.Scope) -> set[str]:
         return {job for job, run in scope.jobs().items() if run}
 
-    def test_a_pull_request_runs_every_job_its_lanes_turn_on(self) -> None:
+    def test_a_pull_request_runs_every_job_its_lanes_turn_on_but_the_newest_python(self) -> None:
         # Every lane but contract, which the whole frontend lane already covers.
         found = self.on(every_lane(ci_scope.PULL_REQUEST))
-        self.assertEqual(set(JOBS) - {"frontend-contract", "frontend-docs"}, found)
-        self.assertEqual(found, self.on(ci_scope.EVERYTHING))
+        left_out = {"frontend-contract", "frontend-docs", "platform-tests-current"}
+        self.assertEqual(set(JOBS) - left_out, found)
         self.assertEqual(found - MACOS, self.on(every_lane(ci_scope.PULL_REQUEST, platform=False)))
+        # Failing open turns every lane on, and a pull request still waits for no 3.15 leg.
+        unknown = ci_scope.decide("pull_request", "", "", ROOT)
+        self.assertEqual("true", unknown.outputs()["python"])
+        self.assertNotIn("platform-tests-current", self.on(unknown))
+        # It runs after the merge, nightly and on a manual run.
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                run = self.on(ci_scope.decide(event, "", "", ROOT))
+                self.assertIn("platform-tests-current", run)
 
     def test_the_contract_lane_on_platform_code_keeps_a_macos_run(self) -> None:
         # Its own job is required and runs on Linux.
@@ -742,14 +751,13 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         )
         # Real SHAs, so only the event can be what turns every lane on.
         self.assertIs(ci_scope.MAIN_RUN, ci_scope.decide("push", base, head, self.tmp))
-        for event, b, h in (
-            ("schedule", base, head),
-            ("workflow_dispatch", base, head),
-            ("pull_request", "", head),
-            ("pull_request", "nope", head),
-        ):
-            with self.subTest(event=event, base=b):
-                self.assertIs(ci_scope.EVERYTHING, ci_scope.decide(event, b, h, self.tmp))
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertIs(ci_scope.EVERYTHING, ci_scope.decide(event, base, head, self.tmp))
+        unscoped = replace(ci_scope.EVERYTHING, mode=ci_scope.PULL_REQUEST)
+        for b in ("", "nope"):
+            with self.subTest(event="pull_request", base=b):
+                self.assertEqual(unscoped, ci_scope.decide("pull_request", b, head, self.tmp))
 
     def test_a_merge_queue_entry_is_classified_against_its_base_branch(self) -> None:
         # Two entries queued one behind the other. The queue builds the second on the first's group

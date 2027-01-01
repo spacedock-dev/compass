@@ -415,11 +415,9 @@ class FrontendWiringControlsTest(unittest.TestCase):
     def test_runtime_floor_runs_as_parallel_legs_with_one_smoke_launch(self) -> None:
         floor = jobs()["runtime-floor"]
         matrix = floor["strategy"]["matrix"]
-        # The dashboard suite in two shards and the script suite in three, one runner each, like
-        # `platform-tests`: serial in one job they took 557 s, and the script suite set the wall clock.
+        # Both suites split into legs, one runner each: serial in one job they took 557 s, and the
+        # script suite set the wall clock. The count is CoverageShardsTest's to hold.
         self.assertEqual(["dashboard", "scripts"], matrix["suite"])
-        self.assertEqual([1, 2, 3], matrix["shard"])
-        self.assertEqual([{"suite": "dashboard", "shard": 3}], matrix["exclude"])
         self.assertFalse(floor["strategy"]["fail-fast"])
         by_name = {step["name"]: step for step in floor["steps"] if "name" in step}
         smoke = by_name["Direct-launch smoke on the supported floor"]
@@ -433,16 +431,10 @@ class FrontendWiringControlsTest(unittest.TestCase):
         self.assertEqual("matrix.suite == 'scripts'", scripts["if"])
         # The shard reaches the shell through env, never interpolated into `run`.
         self.assertEqual("${{ matrix.shard }}", scripts["env"]["SCRIPT_SHARD"])
-        self.assertIn('--shard "$SCRIPT_SHARD/3"', scripts["run"])
         self.assertEqual("${{ matrix.shard }}", dashboard["env"]["DASHBOARD_SHARD"])
-        self.assertIn('--shard "$DASHBOARD_SHARD/2"', dashboard["run"])
         # Together the legs run the same two suites the single job ran, with nothing left out.
         self.assertIn("-s compass/skills/compass/tests -t .", dashboard["run"])
         self.assertIn("-s scripts/tests -t scripts/tests", scripts["run"])
-        # The shard count in the command is the count in the matrix, or a shard would never run.
-        self.assertEqual(
-            len(matrix["shard"]), int(scripts["run"].split("$SCRIPT_SHARD/")[1].split('"')[0])
-        )
         # One job id, so the aggregator reads one result for every leg and a failed leg fails it.
         self.assertIn("runtime-floor", jobs()["quality-gate"]["needs"])
 
@@ -682,7 +674,7 @@ class FrontendWiringControlsTest(unittest.TestCase):
 
     def test_storybook_job_builds_and_tests_offline_in_pinned_chromium(self) -> None:
         job = jobs()["storybook"]
-        self.assertEqual("Storybook (ubuntu-latest)", job["name"])
+        self.assertEqual("Storybook (ubuntu-latest, ${{ matrix.part }})", job["name"])
         self.assertEqual("ubuntu-latest", job["runs-on"])
         # The steps took about 4 minutes a run with nothing installed from apt.
         self.assertLessEqual(job["timeout-minutes"], 15)
@@ -694,14 +686,12 @@ class FrontendWiringControlsTest(unittest.TestCase):
             "pnpm exec playwright install chromium",
             "pnpm test:parser",
             "pnpm test:installed",
-            "pnpm test:stories",
+            "pnpm test:stories --offline",
+            "pnpm test:stories --shard=",
         ]
         self.assertEqual(len(ordered), len(commands), commands)
         for fragment, command in zip(ordered, commands, strict=True):
             self.assertIn(fragment, command)
-        # The job also runs on the contract lane for the release's two browser proofs; only the
-        # Storybook steps wait for the frontend lane, and nothing else may be skipped.
-        frontend_only = {"pnpm build:storybook", "pnpm test:stories"}
         # No host packages: the image carries every library Chromium needs (owner ruling, 2026-11-06).
         self.assertNotIn("--with-deps", json.dumps(job))
         self.assertNotIn("install-deps", json.dumps(job))
@@ -709,10 +699,6 @@ class FrontendWiringControlsTest(unittest.TestCase):
         for step in job["steps"]:
             if "run" in step:
                 self.assertGreater(step.get("timeout-minutes", 0), 0)
-                if step["run"] in frontend_only:
-                    self.assertEqual("needs.changes.outputs.frontend == 'true'", step["if"])
-                else:
-                    self.assertNotIn("if", step)
 
 
 @unittest.skipUnless(detector.BASH, "the shipped steps use Bash")
@@ -762,7 +748,9 @@ class StorybookChromiumInstallTest(unittest.TestCase):
         node = next(s for s in steps if s.get("uses", "").startswith("actions/setup-node@"))
         self.assertIs(False, node["with"]["package-manager-cache"])
         browser = self.step_running("pnpm exec playwright install chromium")
-        self.assertLess(steps.index(browser), steps.index(self.step_running("pnpm test:stories")))
+        self.assertLess(
+            steps.index(browser), steps.index(self.step_running("pnpm test:stories --shard="))
+        )
 
     def test_nothing_is_installed_from_apt(self) -> None:
         for step in self.steps():

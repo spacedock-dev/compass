@@ -359,7 +359,7 @@ Read which job failed first:
   then Re-run all jobs.
 - **`resolve` failed to read published assets or download checksums.** Check the GitHub error
   in the log. Re-run all jobs to rebuild and reattach the assets after access recovers.
-- **`verify-frontend`, `verify-tree` or `verify-tree-2` failed.** Nothing was pushed, tagged or published; the tree
+- **`verify-frontend` or a `verify-tree` leg failed.** Nothing was pushed, tagged or published; the tree
   that was verified is not releasable. Fix it on `main` through a PR, then Re-run all jobs on the
   same run: `resolve` takes the new main tip and every verifier covers it. The run uses the workflow
   file of the tagged commit, so a fix to `release.yml` itself cannot be picked up by a re-run and

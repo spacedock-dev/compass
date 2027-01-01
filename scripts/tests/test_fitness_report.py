@@ -74,6 +74,8 @@ import lib
 
 
 class Prepared(unittest.TestCase):
+    REAL_TIME_TESTS = True
+
     @classmethod
     def setUpClass(cls):
         cls.found = lib.prepare()
@@ -154,7 +156,7 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
         code, text = ask(cls.root, "measure", "--suite", "scripts", "--lines", "-j", "1")
         assert code == 0, text
 
-    def test_the_slow_test_and_the_repeated_test_both_show_up(self) -> None:
+    def test_the_slow_and_repeated_tests_show_up_and_each_module_gets_a_shard_cost(self) -> None:
         tools = ask_json(self.root, "report")["areas"]["tools"]
         self.assertEqual(tools["tests"], 3)
         self.assertEqual(tools["slowest"][0]["test"], IDS[0])
@@ -162,6 +164,27 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
         self.assertEqual(tools["no_own_line"], 2)
         slow = ask_json(self.root, "slow", "--over", "0.01")
         self.assertEqual([row["test"] for row in slow], [IDS[0]])
+        # A shard runs its one-at-a-time tests alone and the rest on four cores.
+        seconds = dict.fromkeys(IDS, 4.0) | {PREPARED: 3.0}
+        measured = self.root / ".test-fitness"
+        tree(
+            self.root / "known",
+            {
+                "scripts.tests.json": (measured / "scripts.tests.json").read_text(),
+                "scripts.times.json": json.dumps(
+                    {"tests": {t: {"s": s, "cpu": s} for t, s in seconds.items()}}
+                ),
+            },
+        )
+        costs = self.root / "scripts/shard_costs.json"
+        costs.write_text('{"dashboard": {"test_kept": 7.0}}')
+        code, text = ask(self.root, "shard-costs", "--from", "known")
+        self.assertEqual(code, 0, text)
+        # Three 4 s tests over four cores, and one 3 s test alone; a suite not measured is kept.
+        self.assertEqual(
+            {"dashboard": {"test_kept": 7.0}, "scripts": {"test_a": 3.0, "test_b": 3.0}},
+            json.loads(costs.read_text()),
+        )
 
     def test_a_source_file_a_line_and_a_test_each_name_the_tests_already_there(self) -> None:
         table = {
