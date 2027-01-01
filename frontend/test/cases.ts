@@ -11,14 +11,15 @@ export function eachCase(
 ): () => Promise<void> {
   return async () => {
     if (rows.length === 0) throw new Error('A table test was given no rows');
+    const spread = rows.every(Array.isArray);
     const page =
       typeof document === 'undefined' ? undefined : await import('@testing-library/react');
     for (const [index, row] of rows.entries()) {
       try {
-        await run(...(Array.isArray(row) ? row : [row]));
+        await run(...(spread ? (row as unknown[]) : [row]));
       } catch (error) {
-        if (error instanceof Error) error.message = `case ${index} ${label(row)}: ${error.message}`;
-        throw error;
+        // A new error, because a DOMException's message is a getter and assigning to it throws.
+        throw new Error(`case ${index} ${label(row)}: ${String(error)}`, { cause: error });
       } finally {
         page?.cleanup();
       }
