@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,8 +20,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import fitness_weekly
 import test_fitness
 
 SUITE = """
@@ -406,6 +410,352 @@ class AReaderAsksAboutAFrontendFileTest(unittest.TestCase):
             [(row["test"], row["imports_away"]) for row in found],
             [("frontend/src/lib/word.test.ts", 1), ("frontend/src/ui/card.test.ts", 2)],
         )
+
+
+BOT = {"login": "github-actions[bot]", "type": "Bot"}
+MARK = "<!-- compass-weekly-test-report -->"
+SLOW_ID = "test_a.T.test_planted_slow"
+HOSTILE = "test_a.T.test_@octocat `x` <!-- y --> [z](http://evil) \n# heading"
+NIGHT = {
+    "id": 7,
+    "html_url": "https://github.com/o/r/actions/runs/7",
+    "status": "completed",
+    "conclusion": "failure",
+    "created_at": "2027-01-04T06:17:00Z",
+}
+
+
+class GitHub:
+    """Answers the calls the weekly report makes, and keeps what it was asked to write."""
+
+    def __init__(self, issues: list[dict[str, Any]] | None = None) -> None:
+        self.issues = issues or []
+        self.writes: list[tuple[str, str, dict[str, Any]]] = []
+        self.runs: list[dict[str, Any]] = [NIGHT]
+        self.jobs: list[dict[str, Any]] = []
+        self.down = False
+
+    def __call__(self, args: list[str], body: str | None = None) -> str:
+        if self.down:
+            raise fitness_weekly.GitHubError("gh: HTTP 500")
+        path = next(a for a in args if a.startswith("repos/"))
+        if body is not None:
+            method = args[args.index("--method") + 1]
+            self.writes.append((method, path, json.loads(body)))
+            return "{}"
+        if "/runs/" in path:
+            return json.dumps([{"jobs": self.jobs}])
+        if "/runs" in path:
+            return json.dumps({"workflow_runs": self.runs})
+        return json.dumps([self.issues])
+
+
+def issue(number: int, body: str, **more: Any) -> dict[str, Any]:
+    return {"number": number, "body": body, "user": BOT, "state": "open", **more}
+
+
+class AWeek(unittest.TestCase):
+    """A data folder as the measuring legs leave it, and the issue the publisher would write."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = tree(
+            Path(folder.name).resolve(),
+            {
+                "scripts/fitness/tools.json": json.dumps(
+                    {
+                        "area": "tools",
+                        "suite": "scripts",
+                        "modules": ["test_a"],
+                        "baseline": {"tests": 1, "cpu_seconds": 1.0},
+                    }
+                ),
+                "scripts/fitness/totals.json": json.dumps(
+                    {
+                        "platform": "Darwin arm64",
+                        "python_coverage": {"statements": 90.0, "branches": 80.0},
+                        "frontend_coverage": {"lines": 90.0},
+                    }
+                ),
+                "scripts/fitness/ceilings.json": json.dumps(
+                    {
+                        "python_tests": 2,
+                        "vitest_tests": 5,
+                        "storybook_tests": 5,
+                        "coverage_points_under_baseline": 5,
+                    }
+                ),
+                "scripts/faults/tools.json": json.dumps([{"id": "tools-one"}, {"id": "tools-two"}]),
+            },
+        )
+        self.data = self.root / "data"
+
+    def measured(self, tests: dict[str, tuple[float, str]], *, legs: int = 3) -> None:
+        for number in range(1, legs + 1):
+            mine = tests if number == 1 else {}
+            tree(
+                self.data / f"times-scripts-{number}",
+                {
+                    "scripts.tests.json": json.dumps([[t, "test_a"] for t in tests]),
+                    "scripts.times.json": json.dumps(
+                        {
+                            "tests": {
+                                t: {"s": s, "cpu": s, "outcome": outcome}
+                                for t, (s, outcome) in mine.items()
+                            }
+                        }
+                    ),
+                    "meta.json": json.dumps({"commit": "abc123", "platform": "Linux x86_64"}),
+                },
+            )
+
+    def dashboard(self) -> None:
+        """Both legs of the other Python suite, with no tests of their own."""
+        for number in (1, 2):
+            tree(
+                self.data / f"times-dashboard-{number}",
+                {
+                    "dashboard.tests.json": "[]",
+                    "dashboard.times.json": '{"tests": {}}',
+                    "meta.json": "{}",
+                },
+            )
+
+    def faults(self, **found: str) -> None:
+        rows = [{"id": name.replace("_", "-"), "status": status} for name, status in found.items()]
+        tree(self.data / "faults-1", {"faults.json": json.dumps(rows)})
+
+    def publish(self, github: GitHub, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = fitness_weekly.main(
+                [
+                    "--root",
+                    str(self.root),
+                    "publish",
+                    "--repo",
+                    "o/r",
+                    "--data",
+                    str(self.data),
+                    *argv,
+                ],
+                gh=github,
+            )
+        return code, out.getvalue()
+
+    def body(self, github: GitHub) -> str:
+        code, text = self.publish(github)
+        self.assertEqual(code, 0, text)
+        (write,) = github.writes
+        return str(write[2]["body"])
+
+
+class AReaderOpensTheWeeklyReportTest(AWeek):
+    def test_a_reader_of_the_first_report_is_told_there_is_no_earlier_run(self) -> None:
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+        github = GitHub()
+        body = self.body(github)
+        self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
+        self.assertTrue(body.startswith(MARK))
+        self.assertIn("`tools`: tests 1 (baseline 1, +0; no earlier run)", body)
+        self.assertIn("CPU 0.1s (baseline 1.0s, -0.9s; no earlier run)", body)
+
+    def test_a_reader_sees_what_changed_since_last_week_and_which_slow_test_is_new(self) -> None:
+        self.measured({"test_a.T.test_old_slow": (3.0, "passed")})
+        first = self.body(GitHub())
+        self.measured({"test_a.T.test_old_slow": (3.0, "passed"), SLOW_ID: (2.5, "passed")})
+        github = GitHub([issue(4, first)])
+        body = self.body(github)
+        self.assertEqual(github.writes[0][:2], ("PATCH", "repos/o/r/issues/4"))
+        self.assertIn("tests 2 (baseline 1, +1; last run 1, +1)", body)
+        slipped = body.split("## What slipped")[1].split("\n## ")[0]
+        self.assertIn(SLOW_ID, slipped)
+        self.assertNotIn("test_old_slow", slipped)
+
+    def test_a_reader_is_told_which_ceiling_is_passed(self) -> None:
+        self.measured({f"test_a.T.test_{n}": (0.1, "passed") for n in range(3)})
+        self.dashboard()
+        tree(
+            self.data / "coverage-python",
+            {"coverage.json": json.dumps({"statements": 84.9, "branches": 75.0})},
+        )
+        body = self.body(GitHub())
+        slipped = body.split("## What slipped")[1].split("\n## ")[0]
+        self.assertIn("Python tests: 3, over the ceiling of 2", slipped)
+        self.assertIn("Python statements coverage: 84.9%, more than 5 points under", slipped)
+        self.assertNotIn("branches coverage: 75.0%, more", slipped)
+
+    def test_a_reader_sees_each_fault_no_test_caught_and_each_one_not_run(self) -> None:
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+        self.faults(tools_one="missed")
+        body = self.body(GitHub())
+        self.assertIn("2 planted, 1 run, 1 no test caught", body)
+        self.assertIn("`tools-one`: `missed`", body)
+        self.assertIn("Not run (1): `tools-two`", body)
+
+    def test_a_reader_of_a_broken_run_still_gets_a_report_that_says_so(self) -> None:
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+        first = self.body(GitHub())
+        # One leg of three, and nothing else: CPU would be a part of the truth.
+        for number in (2, 3):
+            for path in (self.data / f"times-scripts-{number}").iterdir():
+                path.unlink()
+        (self.data / "coverage-python").mkdir()
+        (self.data / "coverage-python/coverage.json").write_text("not json", encoding="utf-8")
+        github = GitHub([issue(4, first)])
+        body = self.body(github)
+        missing = body.split("## Not measured")[1].split("\n## ")[0]
+        for name in ("scripts leg 2", "dashboard leg 1", "vitest", "Python coverage", "faults"):
+            self.assertIn(name, missing)
+        self.assertIn("CPU not measured (baseline 1.0s; last run 0.1s)", body)
+        # The figure it could not take stays for the next comparison.
+        self.assertIn('"cpu":0.1', body)
+
+    def test_a_reader_is_never_pinged_or_given_markup_by_a_test_name(self) -> None:
+        self.measured({HOSTILE: (9.0, "failed")})
+        body = self.body(GitHub())
+        line = next(x for x in body.splitlines() if "octocat" in x)
+        self.assertRegex(line, r"`test_a\.T\.test_@octocat 'x' [^`]*`")
+        self.assertNotIn("\n# heading", body)
+
+    def test_a_reader_is_never_pinged_by_any_other_text_a_test_job_left(self) -> None:
+        ping = "@octocat"
+        self.measured({"test_a.T.test_x": (0.1, ping)})
+        tree(
+            self.data / "faults-1",
+            {"faults.json": json.dumps([{"id": "tools-one", "status": ping}])},
+        )
+        tree(
+            self.data / "coverage-python",
+            {"coverage.json": json.dumps({"statements": 90, "branches": 80, ping: 1})},
+        )
+        night = {"state": "found", "url": ping, "conclusion": ping, "running": False}
+        tree(
+            self.data / "nightly",
+            {"nightly.json": json.dumps({**night, "failed": [[ping, ping]], "unrun": [ping]})},
+        )
+        body = self.body(GitHub())
+        self.assertIn(f"`{ping}`", body)
+        self.assertNotIn("octocat", re.sub(r"`[^`\n]*`", "", body))
+
+    def test_a_reader_is_told_which_tests_failed_while_measuring(self) -> None:
+        self.measured({"test_a.T.test_x": (0.1, "failed")})
+        body = self.body(GitHub())
+        self.assertIn("`test_a.T.test_x`", body.split("## Tests that failed")[1].split("\n## ")[0])
+
+
+class TheReportKeepsToItsOwnIssueTest(AWeek):
+    def setUp(self) -> None:
+        super().setUp()
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+
+    def test_someone_elses_issue_is_never_taken_over(self) -> None:
+        stranger = {"login": "mallory", "type": "User"}
+        github = GitHub(
+            [
+                issue(1, f"{MARK}\nmine", user=stranger, title="Weekly test report"),
+                issue(2, f"quoting {MARK}", title="Weekly test report"),
+                issue(3, f"{MARK}\n", pull_request={"url": "x"}),
+            ]
+        )
+        self.body(github)
+        self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
+
+    def test_a_closed_report_is_reopened_and_no_second_one_is_opened(self) -> None:
+        github = GitHub([issue(9, f"{MARK}\n"), issue(5, f"{MARK}\n", state="closed")])
+        self.body(github)
+        ((method, path, sent),) = github.writes
+        self.assertEqual((method, path, sent["state"]), ("PATCH", "repos/o/r/issues/5", "open"))
+
+    def test_a_listing_that_fails_writes_nothing_so_no_second_issue_appears(self) -> None:
+        github = GitHub()
+        github.down = True
+        code, text = self.publish(github)
+        self.assertEqual((code, github.writes), (1, []), text)
+
+    def test_a_dry_run_prints_the_report_and_writes_nothing(self) -> None:
+        github = GitHub()
+        code, text = self.publish(github, "--dry-run")
+        self.assertEqual((code, github.writes), (0, []), text)
+        self.assertIn(MARK, text)
+        self.assertIn("## What slipped", text)
+
+
+class TheReportExpectsTheLegsTheWorkflowStartsTest(unittest.TestCase):
+    def test_a_leg_the_workflow_starts_is_never_unread_or_reported_missing(self) -> None:
+        text = (
+            Path(__file__).resolve().parents[2] / ".github/workflows/weekly-tests.yml"
+        ).read_text(encoding="utf-8")
+        jobs = yaml.safe_load(text)["jobs"]
+        legs: dict[str, int] = {}
+        for job in ("times", "frontend-times"):
+            matrix = jobs[job]["strategy"]["matrix"]
+            left_out = [(row["suite"], row["shard"]) for row in matrix.get("exclude", [])]
+            for suite in matrix["suite"]:
+                legs[suite] = sum((suite, n) not in left_out for n in matrix.get("shard", [1]))
+        self.assertEqual(legs, fitness_weekly.LEGS)
+        shards = jobs["faults"]["strategy"]["matrix"]["shard"]
+        self.assertEqual(shards, list(range(1, fitness_weekly.FAULT_SHARDS + 1)))
+        self.assertIn(f"$SHARD/{fitness_weekly.FAULT_SHARDS}", json.dumps(jobs["faults"]))
+
+
+class AReaderAsksAboutTheNightlyGateTest(AWeek):
+    def nightly(self, github: GitHub) -> str:
+        out = self.data / "nightly/nightly.json"
+        code = fitness_weekly.main(
+            [
+                "--root",
+                str(self.root),
+                "nightly",
+                "--repo",
+                "o/r",
+                "--out",
+                str(out),
+                "--now",
+                "2027-01-04T08:00:00Z",
+            ],
+            gh=github,
+        )
+        self.assertEqual(code, 0)
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+        return self.body(github).split("## Nightly gate on main")[1].split("\n## ")[0]
+
+    def test_a_reader_sees_the_failed_job_and_a_macos_job_that_never_ran_is_not_a_failure(
+        self,
+    ) -> None:
+        github = GitHub()
+        github.jobs = [
+            {"name": "Type check", "conclusion": "failure", "runner_name": "r1"},
+            {"name": "Tests (macos-latest)", "conclusion": "cancelled", "runner_name": ""},
+            {"name": "Lint", "conclusion": "success", "runner_name": "r2"},
+        ]
+        text = self.nightly(github)
+        self.assertIn("https://github.com/o/r/actions/runs/7", text)
+        self.assertIn("Failed: `Type check` (`failure`)", text)
+        self.assertIn("Did not run, no runner: `Tests (macos-latest)`", text)
+        self.assertNotIn("Failed: `Tests (macos", text)
+        self.assertNotIn("Lint", text)
+
+    def test_a_reader_is_told_when_only_unrun_macos_jobs_turned_the_run_red(self) -> None:
+        github = GitHub()
+        github.runs = [{**NIGHT, "conclusion": "cancelled"}]
+        github.jobs = [
+            {"name": "Frontend (macos-latest)", "conclusion": "cancelled", "runner_name": None}
+        ]
+        text = self.nightly(github)
+        self.assertIn("nothing that ran failed", text)
+        self.assertNotIn("Failed:", text)
+
+    def test_a_reader_is_told_when_the_nightly_is_missing(self) -> None:
+        for runs in (
+            [],
+            [{**NIGHT, "created_at": "2027-01-01T06:17:00Z", "conclusion": "success"}],
+        ):
+            with self.subTest(runs=len(runs)):
+                github = GitHub()
+                github.runs = runs
+                self.assertIn("missing", self.nightly(github))
 
 
 if __name__ == "__main__":

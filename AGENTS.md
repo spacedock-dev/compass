@@ -946,6 +946,18 @@ skipped result passes only when its lane is off. The required status
 checks on main remain `validate`, `version-guard` and `quality-gate`. Native harness canary Node
 requirements remain independent of this build toolchain.
 
+<a id="weekly-test-report"></a>
+
+**The weekly test report only reports.** `weekly-tests.yml` runs every Monday and on request,
+measures the four suites in legs with `test_fitness.py`, plants the faults in `scripts/faults/`
+with `seeded_faults.py`, reads the latest nightly Quality Gate on `main`, and
+`scripts/fitness_weekly.py` keeps one issue with the result. It compares each figure with
+`scripts/fitness/` (the area baselines, and the ceilings in `ceilings.json`) and with the last run,
+whose figures it keeps in a comment at the top of the issue. It is not a required check. A dry run,
+or a run from another branch, prints the report and writes nothing. A leg added to or removed from
+the workflow changes `LEGS` or `FAULT_SHARDS` with it. What holds the issue token is in
+[docs/security/repository-ci.md](docs/security/repository-ci.md#weekly-test-report-the-issue-token).
+
 ## Measured Invariants
 
 Three rules the code keeps that a green suite does not enforce. Each was learned by shipping the

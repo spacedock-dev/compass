@@ -2,6 +2,7 @@
 """Report how fit the tests are, by area. It reports, and removes no test and no file of yours.
 
     python3 scripts/test_fitness.py measure [--suite NAME ...] [--lines] [--coverage] [-j N]
+                                            [--shard K/N]
     python3 scripts/test_fitness.py report
     python3 scripts/test_fitness.py compare BEFORE AFTER
     python3 scripts/test_fitness.py reach FILE[:FIRST[-LAST]] | TEST-ID
@@ -47,6 +48,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 AREAS = "scripts/fitness"
 TOTALS = "totals.json"
+# What `fitness_weekly.py` holds the counts to. With `totals.json`, not an area.
+NOT_AREAS = (TOTALS, "ceilings.json")
 # Where each suite's tests are: (start folder, top folder) for unittest, patterns for Vitest.
 PYTHON_SUITES = {
     "dashboard": ("compass/skills/compass/tests", "."),
@@ -90,7 +93,7 @@ def load_areas(root: Path) -> list[dict[str, Any]]:
     areas = [
         json.loads(path.read_text(encoding="utf-8"))
         for path in sorted((root / AREAS).glob("*.json"))
-        if path.name != TOTALS
+        if path.name not in NOT_AREAS
     ]
     if not areas:
         message = f"no area files under {root / AREAS}"
@@ -322,6 +325,7 @@ def measure_python(
     command = [sys.executable, str(HERE / "run_tests.py"), "-s", start, "-t", top]
     command += ["-j", str(args.jobs)] if args.jobs else []
     command += ["--coverage"] if args.coverage else []
+    command += ["--shard", args.shard] if args.shard else []
     # Coverage writes where it always does: a test that checks the runner's own data files would
     # follow a COVERAGE_FILE set here, and fail. What this run wrote is moved out afterwards.
     before = set(root.glob(".coverage.*"))
@@ -974,6 +978,7 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument("--suite", action="append", choices=SUITES, help="default: all four")
     one.add_argument("--lines", action="store_true", help="record each Python test's lines")
     one.add_argument("--coverage", action="store_true")
+    one.add_argument("--shard", metavar="K/N", help="run one share of each Python suite")
     one.add_argument("-j", "--jobs", type=int)
     one.add_argument("--out", default=".test-fitness")
 

@@ -1,20 +1,19 @@
 # Security: repository CI and releases
 
-This page is part of Compass's [security policy](../../SECURITY.md): the sections on this
-repository's CI and release workflows. SECURITY.md keeps the invariants, the accepted exposures,
-what launches and what sends, and how to report a vulnerability.
+The part of Compass's [security policy](../../SECURITY.md) on this repository's CI and release
+workflows.
 
 ## Dependency checks
 
 The repository's `sast.yml` runs non-mutating dependency audits weekly and on pull requests that
-change lockfiles, requirements or the checks themselves. npm advisories at
-high severity or above fail the check for the project and bootstrap lockfiles. The Python check
+change lockfiles, requirements or the checks themselves. npm advisories rated
+high or above fail the check for the project and bootstrap lockfiles. The Python check
 queries OSV for every exact version in `requirements-*.txt`, including conditional dependencies
 for other platforms, and fails on any returned advisory. It installs no audit tool or dependency.
 Only public package names and versions are sent to OSV. npm audit uses the configured public npm
 registry. An unavailable or incomplete advisory response fails the check instead of reporting a
-clean scan. Neither check rewrites pins or resolves a fix. They run in CI, not in an installed
-Compass dashboard, with read-only tokens, no secrets and no persisted checkout credentials.
+clean scan. They run in CI with read-only tokens, no secrets and no
+persisted checkout credentials.
 
 Dependabot proposes weekly npm updates for the root and pnpm bootstrap, and pip and GitHub Actions
 updates. Its fourteen-day cooldown matches the hashed requirements generator's two-week
@@ -69,8 +68,8 @@ It uses an ephemeral signing key. The uploader requires its own `checksums.txt` 
 attested digest before it uploads any of the five files. The Homebrew job fetches the published
 manifest over HTTPS and requires the digest reported by the uploader before it writes the formula.
 
-To verify a downloaded archive or the `checksums.txt` manifest, run
-`gh attestation verify <file> --repo spacedock-dev/compass` with its filename.
+To verify a downloaded archive or `checksums.txt`, run
+`gh attestation verify <file> --repo spacedock-dev/compass`.
 Check that the result names `.github/workflows/release.yml` as the signer workflow, or require it
 with `--signer-workflow spacedock-dev/compass/.github/workflows/release.yml`.
 The default provenance predicate names the triggering event's commit. The commit
@@ -94,9 +93,8 @@ authorization when the origin changes.
 The marketplace and Homebrew publish steps use their read-only job tokens to look up GitHub's
 SSH host keys at `https://api.github.com/meta` before cloning. The bearer header reaches curl
 through stdin with shell tracing disabled. This lookup requires HTTPS and TLS 1.2 or newer, ignores
-curl configuration files, and stops on a redirect. It retries HTTP 403, 429, 5xx and transient
-transport failures, up to four eight-second attempts, waiting one, two and four seconds.
-Local runs can use the same lookup anonymously. The helper requires one JSON document with a
+curl configuration files, and stops on a redirect. It retries refusals, server errors and
+dropped connections a bounded number of times. The helper requires one JSON document with a
 nonempty `ssh_keys` array. It checks the format of every entry and verifies each key's SHA-256
 fingerprint with `ssh-keygen` against the pins for Ed25519, ECDSA and RSA. A malformed or unpinned
 key or a missing pinned algorithm stops publishing before any keys reach `known_hosts`. When GitHub
@@ -126,11 +124,17 @@ allows only `pull_request_target`, and only for `.github/workflows/requeue-after
 Every other workflow stays under GitHub's default. A new workflow on that event needs its own
 reviewed entry in the policy, not a wider path.
 
+## Weekly test report (the issue token)
+
+The jobs of `weekly-tests.yml` that run tests have read-only tokens. One job, `report`, can
+write issues. It installs nothing, restores no cache and takes names and numbers from their
+files, written as inline code so that none mentions anybody. It edits only a marked issue that
+`github-actions[bot]` wrote. No model is used.
+
 <a id="no-runner-re-runs"></a>
 
 ## Jobs that get no runner
 
-The automatic retry workflow and its `actions: write` token are gone. The macOS jobs are
-optional: the Quality Gate aggregator neither waits for them nor reads them, and its token
-can only read contents. A pull request can merge without those checks. The push to main
+The macOS jobs are optional: the Quality Gate aggregator neither waits for them nor reads
+them, and its token can only read contents. A pull request can merge without those checks. The push to main
 and the nightly run still queue them.

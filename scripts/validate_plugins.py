@@ -314,7 +314,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/security/outbound-lookups.md": 15950,
     "docs/security/reaching-sessions.md": 49069,
     "docs/security/readings.md": 158496,
-    "docs/security/repository-ci.md": 10378,
+    "docs/security/repository-ci.md": 10176,
     "docs/security/repository-reads.md": 23481,
     "docs/security/work-map.md": 65688,
     "docs/abstention/qualification-authorizations.md": 51888,

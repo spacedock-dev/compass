@@ -2079,6 +2079,38 @@ class PublisherScriptBoundaryTest(unittest.TestCase):
                 )
 
 
+class WeeklyTestReportJobTest(unittest.TestCase):
+    """The weekly report's issue token never shares a job with a test or an installed package."""
+
+    def test_only_the_report_job_can_write_and_it_runs_one_script_of_this_repository(self) -> None:
+        workflow = load(WORKFLOWS / "weekly-tests.yml")
+        self.assertEqual({"contents": "read"}, workflow["permissions"])
+        writers = [
+            name for name, job in workflow["jobs"].items() if holds_write_credential(workflow, job)
+        ]
+        self.assertEqual(["report"], writers)
+        report = workflow["jobs"]["report"]
+        self.assertEqual({"contents": "read", "issues": "write"}, report["permissions"])
+        self.assertEqual(
+            ["actions/checkout", "actions/download-artifact"],
+            [step["uses"].split("@")[0] for step in report["steps"] if "uses" in step],
+        )
+        (run,) = [step["run"] for step in report["steps"] if "run" in step]
+        self.assertIn("python3 scripts/fitness_weekly.py publish", run)
+        self.assertNotRegex(run, r"\b(?:pip|pnpm|npm|node|run_tests)\b")
+
+    def test_a_broken_leg_still_reaches_the_report_and_a_branch_run_writes_nothing(self) -> None:
+        jobs_by_name = load(WORKFLOWS / "weekly-tests.yml")["jobs"]
+        report = jobs_by_name["report"]
+        self.assertEqual(set(jobs_by_name) - {"report", "coverage-legs"}, set(report["needs"]))
+        self.assertEqual("${{ !cancelled() }}", report["if"])
+        (step,) = [step for step in report["steps"] if "run" in step]
+        self.assertEqual(
+            "${{ inputs.dry_run || github.ref != 'refs/heads/main' }}", step["env"]["DRY_RUN"]
+        )
+        self.assertIn("--dry-run", step["run"])
+
+
 class GateParityTest(unittest.TestCase):
     """What the credential-free jobs run, pinned beyond the `uses:` lines."""
 

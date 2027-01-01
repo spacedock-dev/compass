@@ -2,6 +2,7 @@
 """Plant known mistakes one at a time and say whether the tests catch each one.
 
     python3 scripts/seeded_faults.py [--area NAME ...] [--id ID ...] [--workers N] [--timeout S]
+                                     [--shard K/N] [--json FILE]
 
 The list is `scripts/faults/<area>.json`. Each entry names a file, the exact text to replace (it
 must occur once), the replacement, what a reader would lose, and the tests expected to fail:
@@ -511,12 +512,16 @@ def run_area(
 
 def run(root: Path, args: argparse.Namespace) -> int:
     faults = load_faults(root, args.area or [], args.id or [])
+    if args.shard:
+        part, parts = args.shard
+        faults = faults[part - 1 :: parts]
     if args.list:
         for fault in faults:
             print(f"{fault['id']}  {fault['file']}  {fault['loses']}")
         return 0
     workers = max(1, min(args.workers, MAX_WORKERS))
     failures = 0
+    record: list[dict[str, str]] = []
     with tempfile.TemporaryDirectory(prefix="faults-") as scratch:
         copies: queue.Queue[Path] = queue.Queue()
         for number in range(workers):
@@ -538,9 +543,22 @@ def run(root: Path, args: argparse.Namespace) -> int:
             for fault, outcome, seconds in results:
                 print(f"  {outcome['status']:7} {fault['id']} ({seconds:.1f}s): {fault['loses']}")
                 print(f"          {outcome['detail']}")
+                record.append({"id": fault["id"], "status": outcome["status"]})
+            # After each area, so a run that is cut short keeps what it finished. No detail:
+            # it holds what the tests printed.
+            if args.json:
+                args.json.parent.mkdir(parents=True, exist_ok=True)
+                args.json.write_text(json.dumps(record), encoding="utf-8")
             sys.stdout.flush()
     print(f"\n{len(faults)} faults, {failures} not caught")
     return 1 if failures else 0
+
+
+def shard(text: str) -> tuple[int, int]:
+    part, parts = (int(n) for n in text.split("/"))
+    if not 1 <= part <= parts:
+        raise ValueError(text)
+    return part, parts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -557,6 +575,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="print the faults and run nothing")
     parser.add_argument("--workers", type=int, default=min(MAX_WORKERS, (os.cpu_count() or 2) // 2))
     parser.add_argument("--timeout", type=float, default=TIMEOUT_SECONDS, help="per fault, seconds")
+    parser.add_argument("--shard", type=shard, metavar="K/N", help="every Nth fault from the Kth")
+    parser.add_argument("--json", type=Path, help="write each fault's id and status to this file")
     args = parser.parse_args(argv)
     try:
         return run(args.root.resolve(), args)
