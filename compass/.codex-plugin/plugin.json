@@ -1,7 +1,7 @@
 {
   "name": "compass",
   "version": "3.14.0",
-  "description": "See which coding agents are working, which sessions are waiting on you, and how their work lines up with your goals. A local dashboard for Claude Code, Codex, Pi, Gemini, Antigravity, Copilot, OpenCode, Cursor, Goose, and Droid.",
+  "description": "See which coding agents are working, which sessions are waiting on you, and how their work lines up with your goals. A local dashboard for Claude Code, Codex, Pi, OMP, Gemini, Antigravity, Copilot, OpenCode, Cursor, Goose, Droid, Kilo Code, Kimi Code, and Qwen Code.",
   "author": {
     "name": "DataRecce",
     "email": "dev@reccehq.com",
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Compass",
     "shortDescription": "Agent cartography and visualization",
-    "longDescription": "Compass maps live coding-agent activity on this machine into a single local dashboard — sessions, subagents, task progress, turn ETAs, and token output rate across Claude Code, Codex, Pi, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, and Factory Droid.",
+    "longDescription": "Compass maps live coding-agent activity on this machine into a single local dashboard — sessions, subagents, task progress, turn ETAs, and token output rate across Claude Code, Codex, Pi, OMP, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, OpenCode, Cursor CLI, Goose, Factory Droid, Kilo Code, Kimi Code, and Qwen Code.",
     "developerName": "DataRecce",
     "category": "Development",
     "capabilities": [

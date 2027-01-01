@@ -21,13 +21,14 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import event_hook
 import statusline_hook
-from compass_runtime import collectors as collector_package
 from compass_runtime import (
+    cli,
     harness_registry,
     reading_route,
     terminal_sessions,
     transcript_lookup,
 )
+from compass_runtime import collectors as collector_package
 
 from .fixtures import _iso, _jsonl, build_codex, build_copilot, build_pi
 from .support import SERVER_PATH, HarnessContractTestCase
@@ -391,6 +392,59 @@ class PagesLinkTheMatrixTest(unittest.TestCase):
         ):
             with self.subTest(page=relative):
                 self.assertIsNone(stale.search(read(relative)))
+
+
+class EverySupportedToolIsNamedTest(unittest.TestCase):
+    """What a person reads before installing names each tool in the registry, and no other."""
+
+    MANIFESTS = (
+        "compass/.claude-plugin/plugin.json",
+        "compass/.codex-plugin/plugin.json",
+        "compass/plugin.json",
+        "compass-gemini/gemini-extension.json",
+        "compass-droid/.factory-plugin/plugin.json",
+    )
+
+    def assert_names_every_tool(self, text: str) -> None:
+        names = [
+            name.removeprefix("and ").strip()
+            for name in re.sub(r"\s*\([^)]*\)", "", text).split(",")
+        ]
+        labels = [spec.label for spec in harness_registry.default_harnesses()]
+        # Whole words: a label may be the short form of a name ("Copilot" in "GitHub Copilot
+        # CLI"), and a bare substring would let "Pi" pass on some other word.
+        named = {
+            label: [name for name in names if re.search(rf"\b{re.escape(label)}\b", name)]
+            for label in labels
+        }
+        self.assertEqual({}, {label: found for label, found in named.items() if len(found) != 1})
+        self.assertEqual(len(labels), len(names), names)
+
+    def listed(self, text: str, before: str, after: str) -> str:
+        text = " ".join(text.split())  # argparse wraps --help to the terminal's width
+        self.assertIn(before, text)
+        listed, end, _ = text.partition(before)[2].partition(after)
+        self.assertTrue(end, f"no {after!r} after the list")
+        return listed
+
+    def test_every_manifest_description_names_them(self) -> None:
+        for relative in self.MANIFESTS:
+            with self.subTest(manifest=relative):
+                description = json.loads(read(relative))["description"]
+                self.assert_names_every_tool(
+                    self.listed(description, "A local dashboard for ", ".")
+                )
+
+    def test_the_long_description_codex_shows_names_them(self) -> None:
+        interface = json.loads(read("compass/.codex-plugin/plugin.json"))["interface"]
+        self.assert_names_every_tool(
+            self.listed(interface["longDescription"], "token output rate across ", ".")
+        )
+
+    def test_the_help_text_names_them(self) -> None:
+        self.assert_names_every_tool(
+            self.listed(cli.build_parser().format_help(), "data is discovered): ", ". Serves")
+        )
 
 
 if __name__ == "__main__":
