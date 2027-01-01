@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import copy
 import dataclasses
@@ -48,6 +49,61 @@ def setUpModule() -> None:
 
 
 @functools.cache
+def _study_home() -> Path:
+    """One folder per process for every qualification test.
+
+    The sealed packet's receipts and digests name absolute paths, so a saved study can only be
+    put back where it was built.
+    """
+    home = Path(tempfile.mkdtemp(prefix="codex-study-")).resolve()
+    atexit.register(shutil.rmtree, home, ignore_errors=True)
+    return home
+
+
+@dataclasses.dataclass(frozen=True)
+class _Saved:
+    """A study folder as real code left it, and what the test object held at that moment."""
+
+    folder: Path
+    state: dict[str, Any]
+
+
+# Only ever copied out of: each test gets its own files and its own objects.
+_SAVED: dict[str, _Saved] = {}
+
+
+# The fake CLI installation, which `setUp` writes afresh for each test. The verified binary is
+# pinned to its files' times, so a restore must not write over them.
+_INSTALLATION = ("node_modules", "bin")
+
+
+def _copy_study(source: Path, destination: Path) -> None:
+    def installation(folder: str, names: list[str]) -> list[str]:
+        return [name for name in names if Path(folder) == source and name in _INSTALLATION]
+
+    shutil.copytree(source, destination, symlinks=True, dirs_exist_ok=True, ignore=installation)
+
+
+def _files(folder: Path) -> dict[Path, tuple[str, bytes]]:
+    """What is in a study folder: each file's kind and contents, each link's target."""
+    return {
+        path.relative_to(folder): ("link", os.fsencode(path.readlink()))
+        if path.is_symlink()
+        else ("file", path.read_bytes())
+        for path in folder.rglob("*")
+        if (path.is_symlink() or not path.is_dir())
+        and path.relative_to(folder).parts[0] not in _INSTALLATION
+    }
+
+
+def _save(name: str, home: Path, state: dict[str, Any]) -> None:
+    keep = Path(tempfile.mkdtemp(prefix="codex-saved-")).resolve()
+    atexit.register(shutil.rmtree, keep, ignore_errors=True)
+    _copy_study(home, keep)
+    _SAVED[name] = _Saved(keep, copy.deepcopy(state))
+
+
+@functools.cache
 def _parser() -> str:
     """The real digest, read once per process.
 
@@ -58,10 +114,13 @@ def _parser() -> str:
 
 
 class _CodexInstallationFixture(unittest.TestCase):
-    def setUp(self) -> None:
+    def new_home(self) -> Path:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name).resolve()
+        return Path(temp.name).resolve()
+
+    def setUp(self) -> None:
+        self.home = self.new_home()
         self.package = self.home / "node_modules/@openai/codex"
         self.launcher = self.package / "bin/codex.js"
         self.node = self.home / "bin/node"
@@ -422,6 +481,12 @@ process.exit(child.status ?? 1);
 
 @unittest.skipIf(sys.platform == "win32", "Codex account authority refuses Windows")
 class CodexQualificationTest(_CodexInstallationFixture):
+    def new_home(self) -> Path:
+        home = _study_home()
+        shutil.rmtree(home)
+        home.mkdir(mode=0o700)
+        return home
+
     def setUp(self) -> None:
         super().setUp()
         self.config = config(self.home)
@@ -431,7 +496,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.addCleanup(parser_patch.stop)
         # A CODEX_HOME must exist, be this account's and be writable by no other before the
         # route names OpenAI (`claude_settings.verified_folder`).
-        (self.home / "codex").mkdir(mode=0o700)
+        (self.home / "codex").mkdir(mode=0o700, exist_ok=True)
         for patch in (
             mock.patch.object(authority, "real_home", return_value=str(self.home)),
             mock.patch.object(authority, "codex_reviews", return_value=self.reviews),
@@ -449,6 +514,33 @@ class CodexQualificationTest(_CodexInstallationFixture):
             patch.start()
             self.addCleanup(patch.stop)
         self.verified = self.verify()
+        self.results = str(self.home / "packet/abstention-codex-results.json")
+        self.summary = str(self.home / "codex-results.json")
+        self.grant_path = self.home / "grant.json"
+        self.launches: list[dict[str, Any]] = []
+        self.output = io.StringIO()
+        self.status = "ok"
+        self.interrupt = False
+        self.semantic = False
+        self.before_launch: Any = None
+        sealed = _SAVED.get("sealed")
+        if sealed is None:
+            self._build_sealed_study()
+            _save("sealed", self.home, self._sealed_state())
+        else:
+            _copy_study(sealed.folder, self.home)
+            vars(self).update(copy.deepcopy(sealed.state))
+            self.reviews.update(self.sealed_reviews)
+        self.binding = scorer.codex_result_binding(self.transport, self.verified)
+        self.sealed_files = _files(self.home)
+
+    def _sealed_state(self) -> dict[str, Any]:
+        self.sealed_reviews = dict(self.reviews)
+        names = ("transport", "corpus", "requests", "inputs", "grant", "sealed_reviews")
+        return {name: getattr(self, name) for name in names}
+
+    def _build_sealed_study(self) -> None:
+        """Freeze, mark, prepare and seal thirty exposures through the real producers."""
         self.transport = scorer.codex_transport(self.config, self.verified)
         cases = []
         reviews = {}
@@ -516,14 +608,6 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.requests = scorer.prepare_codex_requests(self.corpus, self.config, self.transport)
         self.inputs = scorer.codex_bindings(self.corpus)
         self._seal_grant()
-        self.results = str(self.home / "packet/abstention-codex-results.json")
-        self.summary = str(self.home / "codex-results.json")
-        self.launches: list[dict[str, Any]] = []
-        self.status = "ok"
-        self.interrupt = False
-        self.semantic = False
-        self.before_launch: Any = None
-        self.binding = scorer.codex_result_binding(self.transport, self.verified)
 
     def _seal_grant(self) -> None:
         self.grant = {
@@ -542,7 +626,6 @@ class CodexQualificationTest(_CodexInstallationFixture):
             "activation_anchor": "",
             "genesis_review": "",
         }
-        self.grant_path = self.home / "grant.json"
         self.write_grant()
         study = self.study()
         anchor = study.initialize()
@@ -552,8 +635,79 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.grant.update(phase="sealed", activation_anchor=anchor, genesis_review=proof)
         self.write_grant()
 
+    def saved(self, name: str, build: Callable[[], str]) -> str:
+        """The state `build` leaves behind: run once for real, then copied.
+
+        Call it before patching anything `build` runs through, and before the test writes a file of
+        its own. Whichever test arrives first does the building, so anything else in the folder
+        would reach every later one.
+        """
+        self.assertEqual(self.sealed_files, _files(self.home), "the study is no longer as set up")
+        held = _SAVED.get(name)
+        if held is None:
+            value = build()
+            _save(
+                name,
+                self.home,
+                {
+                    "value": value,
+                    "launches": self.launches,
+                    "reviews": self.reviews,
+                    "output": self.output.getvalue(),
+                },
+            )
+            return value
+        for gone in self.sealed_files.keys() - _files(held.folder).keys():
+            (self.home / gone).unlink(missing_ok=True)
+        _copy_study(held.folder, self.home)
+        state = copy.deepcopy(held.state)
+        self.launches = state["launches"]
+        self.reviews.update(state["reviews"])
+        self.output = io.StringIO(state["output"])
+        self.output.seek(0, io.SEEK_END)
+        return cast("str", state["value"])
+
+    def first_batch(self) -> None:
+        """The first ten calls made, checkpointed and awaiting their batch review."""
+
+        def build() -> str:
+            self.assertEqual(2, self.run_one(), self.output.getvalue())
+            self.assertEqual(10, len(self.launches))
+            return ""
+
+        self.saved("first-batch", build)
+
     def write_grant(self) -> None:
         self.grant_path.write_text(json.dumps(self.grant))
+
+    def test_a_person_never_inherits_a_study_an_earlier_test_changed(self) -> None:
+        sealed = self.grant_path.read_bytes()
+
+        def unexpected_build() -> str:
+            self.fail("a changed study was built into a shared state")
+
+        def refused() -> None:
+            with self.assertRaisesRegex(AssertionError, "no longer as set up"):
+                self.saved("never-saved", unexpected_build)
+
+        extra = self.home / "extra-file"
+        with self.subTest("added"):
+            extra.write_text("left behind")
+            refused()
+            extra.unlink()
+        with self.subTest("rewritten"):
+            self.grant_path.write_bytes(sealed + b"\n")
+            refused()
+            self.grant_path.write_bytes(sealed)
+        with self.subTest("changed kind"):
+            cases = self.home / "cases.json"
+            original = cases.read_bytes()
+            cases.unlink()
+            cases.symlink_to(self.grant_path)
+            refused()
+            cases.unlink()
+            cases.write_bytes(original)
+        self.assertNotIn("never-saved", _SAVED)
 
     def test_a_person_can_publish_only_a_grant_that_binds_the_key_under_the_charge_lock(
         self,
@@ -1405,47 +1559,51 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(1, len(self.launches))
         self.assertIn("charged", Path(self.results).read_text())
 
-    def test_resume_republishes_verified_summary_at_batch_and_final_boundaries(self) -> None:
+    def republish_batch(self, batch: int, *, reconcile_final: bool = False) -> None:
+        """One batch whose last summary write fails, then the resume that publishes it."""
         write = marker._write
+        boundary = batch * 10
+
+        def fail_publication(path: str, body: dict[str, Any]) -> None:
+            if path == self.summary and body["counts"]["attempts"] == boundary:
+                raise OSError("injected boundary summary write failure")
+            write(path, body)
+
+        with mock.patch.object(marker, "_write", side_effect=fail_publication):
+            if reconcile_final:
+                self._interrupt_final_settlement()
+            else:
+                self.assertEqual(2, self.run_one(resume=batch > 1))
+            self.assertEqual(boundary, self.study().used())
+            self.assertEqual(
+                boundary - 1,
+                json.loads(Path(self.summary).read_bytes())["counts"]["attempts"],
+            )
+            self.assertEqual(2, self.run_one(resume=True, approve=False))
+            self.assertIn("injected boundary summary write failure", self.output.getvalue())
+        with mock.patch.object(scorer, "_codex_owner_approval", side_effect=AssertionError):
+            self.assertEqual(0 if batch == 3 else 2, self.run_one(resume=True))
+        summary = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(boundary, summary["counts"]["attempts"])
+        self.assertEqual(boundary, summary["spend"]["charged"])
+        self.assertEqual("passed" if batch == 3 else "blocked", summary["verdict"])
+        self.assertEqual(boundary, len(self.launches))
+        if batch < 3:
+            self.review_batch(batch)
+
+    def test_resume_republishes_verified_summary_at_batch_and_final_boundaries(self) -> None:
+        def build() -> str:
+            for batch in (1, 2):
+                self.republish_batch(batch)
+            return ""
+
         for reconcile_final in (False, True):
             with self.subTest(reconcile_final=reconcile_final):
                 self.doCleanups()
                 self.setUp()
-                for batch in (1, 2, 3):
-                    boundary = batch * 10
-
-                    def fail_publication(
-                        path: str, body: dict[str, Any], attempts: int = boundary
-                    ) -> None:
-                        if path == self.summary and body["counts"]["attempts"] == attempts:
-                            raise OSError("injected boundary summary write failure")
-                        write(path, body)
-
-                    with mock.patch.object(marker, "_write", side_effect=fail_publication):
-                        if reconcile_final and batch == 3:
-                            self._interrupt_final_settlement()
-                        else:
-                            self.assertEqual(2, self.run_one(resume=batch > 1))
-                        self.assertEqual(boundary, self.study().used())
-                        self.assertEqual(
-                            boundary - 1,
-                            json.loads(Path(self.summary).read_bytes())["counts"]["attempts"],
-                        )
-                        self.assertEqual(2, self.run_one(resume=True, approve=False))
-                        self.assertIn(
-                            "injected boundary summary write failure", self.output.getvalue()
-                        )
-                    with mock.patch.object(
-                        scorer, "_codex_owner_approval", side_effect=AssertionError
-                    ):
-                        self.assertEqual(0 if batch == 3 else 2, self.run_one(resume=True))
-                    summary = json.loads(Path(self.summary).read_bytes())
-                    self.assertEqual(boundary, summary["counts"]["attempts"])
-                    self.assertEqual(boundary, summary["spend"]["charged"])
-                    self.assertEqual("passed" if batch == 3 else "blocked", summary["verdict"])
-                    self.assertEqual(boundary, len(self.launches))
-                    if batch < 3:
-                        self.review_batch(batch)
+                # Both endings start from the same two published batches.
+                self.saved("two-batches-republished", build)
+                self.republish_batch(3, reconcile_final=reconcile_final)
 
     def _fail_summary_from(self, attempts: int) -> Any:
         write = marker._write
@@ -1485,7 +1643,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, summary["counts"]["attempts"])
 
     def test_boundary_republication_counts_spend_from_the_verified_calls(self) -> None:
-        self.assertEqual(2, self.run_one())
+        self.first_batch()
         read_state = authority.CodexLedger._state
         interleaved: list[str] = []
 
@@ -1510,6 +1668,11 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, summary["spend"]["charged"])
 
     def _second_client_reserves_before_checkpoint(self, *, stop: bool) -> str:
+        return self.saved(
+            f"second-client-{stop}", functools.partial(self._reserve_beside_the_tenth, stop=stop)
+        )
+
+    def _reserve_beside_the_tenth(self, *, stop: bool) -> str:
         save = scorer._codex_save_attempt
         other: list[str] = []
 
@@ -1610,6 +1773,13 @@ class CodexQualificationTest(_CodexInstallationFixture):
     def _reserve_after_interrupted_refund(
         self, *, pending_tenth: bool, extra_refund: bool = False
     ) -> tuple[str, str]:
+        def build() -> str:
+            return " ".join(self._interrupt_a_refund(pending_tenth, extra_refund))
+
+        refunded, tail = self.saved(f"refund-{pending_tenth}-{extra_refund}", build).split()
+        return refunded, tail
+
+    def _interrupt_a_refund(self, pending_tenth: bool, extra_refund: bool) -> tuple[str, str]:
         refunded = self._second_client_reserves_before_checkpoint(stop=pending_tenth)
         study = self.study()
         approval = study._state()[2][-1]["approval"]
@@ -1646,6 +1816,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
         return refunded, reopened[0]
 
     def checkpoint_refunded_charge(self) -> str:
+        return self.saved("refunded-before-launch", self._refund_before_launch)
+
+    def _refund_before_launch(self) -> str:
         save = scorer._codex_checkpoint
 
         def stop_before_launch(*args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -1834,7 +2007,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_a_resume_that_scores_nothing_keeps_the_recorded_scoring_time(self) -> None:
-        self.assertEqual(2, self.run_one())
+        self.first_batch()
         private = Path(self.results).read_bytes()
         first = json.loads(Path(self.summary).read_bytes())
         with mock.patch.object(sys.modules[__name__], "AT", AT + 86400):
@@ -1853,7 +2026,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         return public["scored_at"], [r["summary"]["scored_at"] for r in public["repetitions"]]
 
     def test_an_edited_checkpoint_date_moves_no_public_date(self) -> None:
-        self.assertEqual(2, self.run_one())
+        self.first_batch()
         first = self._public_dates()
         private = json.loads(Path(self.results).read_bytes())
         Path(self.results).write_text(json.dumps(dict(private, scored_at=1, legacy_scored_at=1)))
@@ -1925,7 +2098,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
 
     def test_a_qualification_charge_is_not_a_levels_replay_charge(self) -> None:
         # Replay allowance accounting remains independent from qualification.
-        self.assertEqual(2, self.run_one())
+        self.first_batch()
         calls = self.study()._state()[2]
         replay = levels_cases.ReplayLedger(str(self.home / "replay-allowance.json"))
         committed: dict[str, Any] = {}
@@ -2061,10 +2234,16 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
         return str(self.launches[0]["charge"])
 
+    def saved_first_charge(self) -> str:
+        """The same charge from the saved batch, whose reply is older than nothing a test commits:
+        `levels_packet` dates its marks from `AT`, before any real reply."""
+        self.first_batch()
+        return str(self.launches[0]["charge"])
+
     def test_levels_reuses_qualification_obtained_after_blind_marks(self) -> None:
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(3)
         allowance = self.levels_allow_zero(root)
-        charge = self.first_qualification_charge()
         selection = self.levels_selection(root, case["id"], charge)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(
@@ -2088,6 +2267,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_levels_refuses_same_prompt_from_another_frozen_revision(self) -> None:
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(4)
         self.levels_allow_zero(root)
         qualified = self.corpus.cases["cases"][0]
@@ -2097,7 +2277,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
             qualified["production_reading"]["prompt_digest"],
             case["production_reading"]["prompt_digest"],
         )
-        selection = self.levels_selection(root, case["id"], self.first_qualification_charge())
+        selection = self.levels_selection(root, case["id"], charge)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
         self.assertIn("its inputs differ from the case's", out.getvalue())
@@ -2238,13 +2418,11 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertIn("no verified qualification reading", out.getvalue())
         self.assertFalse(self.levels_attached(root).exists())
 
-    def assert_levels_refuses_repeated_key_before_lookup(
-        self, spec: Callable[[str, str, str], str], repeated: Callable[[str], str]
-    ) -> None:
-        """A repeated key at any level of the owner's spec refuses by name, before any read."""
+    def test_levels_refuses_a_repeated_key_at_any_level_before_lookup(self) -> None:
+        """A repeated key in the owner's spec refuses by name, before any read."""
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(3)
         self.levels_allow_zero(root)
-        charge = self.first_qualification_charge()
         selection = self.levels_selection(root, case["id"], charge)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(
@@ -2252,69 +2430,72 @@ class CodexQualificationTest(_CodexInstallationFixture):
             )
         attached = self.levels_attached(root)
         original = attached.read_bytes()
-        selection.write_text(
-            spec(json.dumps(case["id"]), json.dumps(self.launches[1]["charge"]), json.dumps(charge))
+        key, wrong, good = (
+            json.dumps(value) for value in (case["id"], self.launches[1]["charge"], charge)
         )
-        with (
-            mock.patch.object(
-                levels_cases, "_allowance_charges", wraps=levels_cases._allowance_charges
-            ) as allowance,
-            mock.patch.object(
-                authority, "codex_reusable_readings", wraps=authority.codex_reusable_readings
-            ) as qualification,
-            contextlib.redirect_stdout(io.StringIO()) as out,
+        for shape, spec, repeated in (
+            (
+                "duplicate case keys",
+                f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}}}}',
+                case["id"],
+            ),
+            (
+                # The first map selects the wrong charge; json would keep only the second.
+                "repeated qualification maps",
+                f'{{"v":1,"qualification":{{{key}:{wrong}}},"qualification":{{{key}:{good}}}}}',
+                "qualification",
+            ),
+            (
+                "duplicate case keys in a shadowed qualification map",
+                (
+                    f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}},'
+                    f'"qualification":{{{key}:{good}}}}}'
+                ),
+                case["id"],
+            ),
+            (
+                # The first readings map names the case the qualification map also selects.
+                "repeated readings map hiding an overlap",
+                (
+                    f'{{"v":1,"readings":{{{key}:null}},"readings":{{}},'
+                    f'"qualification":{{{key}:{good}}}}}'
+                ),
+                "readings",
+            ),
         ):
-            self.assertEqual(
-                1, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
-            )
-        self.assertIn(
-            f"the attachment spec names {json.dumps(repeated(case['id']))} more than once",
-            out.getvalue(),
-        )
-        self.assertIn("Nothing was attached.", out.getvalue())
-        allowance.assert_not_called()
-        qualification.assert_not_called()
-        self.assertEqual(original, attached.read_bytes())
-
-    def test_levels_refuses_duplicate_qualification_case_keys_before_lookup(self) -> None:
-        self.assert_levels_refuses_repeated_key_before_lookup(
-            lambda key, wrong, good: f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}}}}',
-            lambda case_id: case_id,
-        )
-
-    def test_levels_refuses_repeated_qualification_maps_before_lookup(self) -> None:
-        # The first map selects the wrong charge; json would keep only the second.
-        self.assert_levels_refuses_repeated_key_before_lookup(
-            lambda key, wrong, good: (
-                f'{{"v":1,"qualification":{{{key}:{wrong}}},"qualification":{{{key}:{good}}}}}'
-            ),
-            lambda _case_id: "qualification",
-        )
-
-    def test_levels_refuses_duplicate_case_keys_in_a_shadowed_qualification_map(self) -> None:
-        self.assert_levels_refuses_repeated_key_before_lookup(
-            lambda key, wrong, good: (
-                f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}},'
-                f'"qualification":{{{key}:{good}}}}}'
-            ),
-            lambda case_id: case_id,
-        )
-
-    def test_levels_refuses_repeated_readings_map_hiding_an_overlap(self) -> None:
-        # The first readings map names the case the qualification map also selects.
-        self.assert_levels_refuses_repeated_key_before_lookup(
-            lambda key, _wrong, good: (
-                f'{{"v":1,"readings":{{{key}:null}},"readings":{{}},'
-                f'"qualification":{{{key}:{good}}}}}'
-            ),
-            lambda _case_id: "readings",
-        )
+            selection.write_text(spec)
+            with (
+                self.subTest(shape=shape),
+                mock.patch.object(
+                    levels_cases, "_allowance_charges", wraps=levels_cases._allowance_charges
+                ) as allowance,
+                mock.patch.object(
+                    authority,
+                    "codex_reusable_readings",
+                    wraps=authority.codex_reusable_readings,
+                ) as qualification,
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                self.assertEqual(
+                    1,
+                    self.levels_command(root, "--attach-readings", str(selection)),
+                    out.getvalue(),
+                )
+                self.assertIn(
+                    f"the attachment spec names {json.dumps(repeated)} more than once",
+                    out.getvalue(),
+                )
+                self.assertIn("Nothing was attached.", out.getvalue())
+                allowance.assert_not_called()
+                qualification.assert_not_called()
+                self.assertEqual(original, attached.read_bytes())
 
     def test_levels_checks_allowance_before_qualification_lookup_or_attachment(self) -> None:
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(3)
         allowance = self.levels_allow_zero(root)
         good = allowance.read_bytes()
-        selection = self.levels_selection(root, case["id"], self.first_qualification_charge())
+        selection = self.levels_selection(root, case["id"], charge)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(
                 0, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
@@ -2344,9 +2525,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
         allowance.write_bytes(good)
 
     def test_levels_verifies_qualification_without_repairing_or_quarantining(self) -> None:
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(3)
         self.levels_allow_zero(root)
-        charge = self.first_qualification_charge()
         selection = self.levels_selection(root, case["id"], charge)
         study = self.study()
         index, witness = Path(study.path), Path(study.progress_path)
@@ -2378,9 +2559,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
                 )
 
     def test_levels_rechecks_qualification_attempt_when_scoring(self) -> None:
+        charge = self.saved_first_charge()
         root, case = self.levels_packet(3)
         self.levels_allow_zero(root)
-        charge = self.first_qualification_charge()
         selection = self.levels_selection(root, case["id"], charge)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(
@@ -2459,7 +2640,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual("usable", self.study()._state()[2][-1]["status"])
 
     def test_a_person_cannot_rewrite_earlier_results_or_start_over(self) -> None:
-        self.run_one()
+        self.first_batch()
         before = Path(self.results).read_bytes()
         self.assertEqual(2, self.run_one())
         self.assertEqual(before, Path(self.results).read_bytes())
@@ -2469,7 +2650,29 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(2, self.run_one(resume=True))
         self.assertEqual(10, len(self.launches))
 
-    def test_a_person_cannot_launch_when_the_cli_changes_after_approval(self) -> None:
+    def test_a_person_cannot_launch_when_the_cli_or_runtime_changes_after_approval(self) -> None:
+        digest = campaign.runtime_source_digest
+        approved: list[bool] = []
+
+        def approve(_report: Any, _approve: Any) -> bool:
+            approved.append(True)
+            return True
+
+        with (
+            mock.patch.object(
+                campaign,
+                "runtime_source_digest",
+                side_effect=lambda root: (
+                    authority.digest(digest(root)) if approved else digest(root)
+                ),
+            ),
+            mock.patch.object(scorer, "_codex_owner_approval", side_effect=approve),
+        ):
+            self.assertEqual(2, self.run_one())
+        self.assertTrue(approved)
+        self.assertIn("Codex inputs changed during approval", self.output.getvalue())
+        self.assertEqual([], self.launches)
+
         def swap(_report: Any, _approve: Any) -> bool:
             self.native.write_bytes(self.native.read_bytes() + b"changed")
             return True
@@ -2683,7 +2886,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual("charged", call["status"])
 
     def test_a_person_cannot_redirect_an_immutable_attempt_receipt(self) -> None:
-        self.run_one()
+        self.first_batch()
         call = self.study()._state()[2][0]
         receipt = Path(self.study().path + ".results") / (call["id"] + ".json")
         copied = self.home / "copied-result.json"
@@ -2696,7 +2899,8 @@ class CodexQualificationTest(_CodexInstallationFixture):
     def test_a_person_cannot_overwrite_a_historical_result_with_codex_output(self) -> None:
         protected = self.home / "prior-claude-results.json"
         protected.write_text("earlier result stays fixed")
-        self.run_one()
+        self.assertEqual(2, self.run_one(), self.output.getvalue())
+        self.assertEqual("earlier result stays fixed", protected.read_text())
         self.summary = str(protected)
         with mock.patch.object(scorer, "CLAUDE_SUMMARY_PATH", str(protected)):
             self.assertEqual(2, self.run_one(resume=True))
@@ -2704,7 +2908,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_a_person_does_not_publish_native_paths_or_retain_prompt_files(self) -> None:
-        self.run_one()
+        self.first_batch()
         summary = Path(self.summary).read_text()
         self.assertNotIn(str(self.home), summary)
         self.assertNotIn("00000000-0000-4000", summary)
@@ -2929,7 +3133,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_a_person_cannot_continue_a_changed_or_pending_checkpoint(self) -> None:
-        self.run_one()
+        self.first_batch()
         path = Path(self.results)
         before = json.loads(path.read_text())
         for field, value in (
@@ -2949,7 +3153,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         path.write_text(json.dumps(before))
 
     def test_a_person_cannot_resume_after_an_earlier_attempt_record_changes(self) -> None:
-        self.run_one()
+        self.first_batch()
         call = self.study()._state()[2][0]
         receipt = Path(self.study().path + ".results") / (call["id"] + ".json")
         before = json.loads(receipt.read_text())
