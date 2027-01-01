@@ -352,7 +352,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .test-fitness/weekly
-          flags=()
-          if [ "$DRY_RUN" != "false" ]; then flags+=(--dry-run); fi
+          flag=--dry-run
+          if [ "$DRY_RUN" = "false" ]; then flag=; fi
           python3 scripts/fitness_weekly.py publish --repo "$REPO" --run-url "$RUN_URL" \
-            --ref "$REF" --data .test-fitness/weekly "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            --ref "$REF" --data .test-fitness/weekly ${flag:+"$flag"} | tee -a "$GITHUB_STEP_SUMMARY"
