@@ -325,9 +325,9 @@ def judge_vitest(
     # A file that will not load, or a hook that fails, says nothing about what a test noticed.
     # Beside a failed test it is a follow-on, such as a recorded answer the failure left unread.
     unloaded = [
-        f["message"]
+        f.get("message", "")
         for f in report["testResults"]
-        if f["message"] and not any(c["status"] == "failed" for c in f["assertionResults"])
+        if f.get("message", "") and not any(c["status"] == "failed" for c in f["assertionResults"])
     ]
     absent = [
         name
