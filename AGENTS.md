@@ -231,10 +231,10 @@ in [development tracking](docs/development-tracking.md).
 ## Commit Conventions
 
 ```bash
-git commit -s -m "feat(skill): add new capability to compass"
+git commit -s -S -m "feat(skill): add new capability to compass"
 ```
 
-**Format:** `<type>(<scope>): <description>` with sign-off (DCO required)
+**Format:** `<type>(<scope>): <description>` with sign-off (DCO required) and a signature
 
 - For multi-line commit messages with backticks, apostrophes, or special characters, write to a temp file and use `git commit -F <file>` instead of heredocs to avoid shell escaping issues.
 - **Sign off with `-s` only** (`git commit -s -F <file>`, or `git commit --amend -s`), which takes
