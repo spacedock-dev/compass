@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from './drift.scenario';
 import { goalCheckState } from './goalCheck.scenario';
+import { auditState } from './story.audit';
 import { GoalCheckCard, type GoalCheckProps, type SentCheck } from '../src/sessions/GoalCheckCard';
 
 /* Every state of the goal check on a session's page. The check and the message to copy are the exact texts
@@ -232,7 +233,7 @@ export const ThisSessionCannotReceiveChecks: Story = {
     ['no-hook', { situation: { kind: 'unreachable', why: 'no-hook', message: MESSAGE } }],
     ['no-events', { situation: { kind: 'unreachable', why: 'no-events', message: MESSAGE } }],
   ]),
-  play: async ({ canvasElement, args, step }) => {
+  play: async ({ canvasElement, args, id, step }) => {
     await step('no-hook', async () => {
       const card = inCase(canvasElement, 'no-hook');
       const canvas = within(card);
@@ -240,11 +241,13 @@ export const ThisSessionCannotReceiveChecks: Story = {
       await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
       await press(card, 'Copy message');
       await expect(args.onCopy).toHaveBeenCalledOnce();
+      await auditState(id);
     });
     await step('no-events', async () => {
       await expect(
         within(inCase(canvasElement, 'no-events')).getByText(/started with --no-events/),
       ).toBeVisible();
+      await auditState(id);
     });
   },
 };

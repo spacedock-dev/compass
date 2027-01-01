@@ -191,15 +191,12 @@ export const Tones: Story = {
   render: () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {tones.map((tone) => (
-        <Card
-          key={tone}
-          variant="session-current"
-          tone={tone}
-          as="article"
-          aria-label={`${tone} session`}
-        >
-          Current session
-        </Card>
+        <div key={tone}>
+          <p>{tone}</p>
+          <Card variant="session-current" tone={tone} as="article" aria-label={`${tone} session`}>
+            Current session
+          </Card>
+        </div>
       ))}
     </div>
   ),
@@ -209,6 +206,7 @@ export const Tones: Story = {
         await expect(
           within(canvasElement).getByRole('article', { name: `${tone} session` }),
         ).toBeVisible();
+        await expect(within(canvasElement).getByText(tone)).toBeVisible();
       });
     }
   },

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { Textarea } from '../src/ui/textarea';
+import { auditState } from './story.audit';
 const meta = { title: 'UI/Textarea', component: Textarea } satisfies Meta<typeof Textarea>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -23,19 +24,19 @@ function inState(state: (typeof states)[number]): Story {
         ))}
       </div>
     ),
-    play: async ({ canvasElement, step }) => {
+    play: async ({ canvasElement, id, step }) => {
       for (const appearance of appearances) {
         await step(appearance, async () => {
           const node = within(canvasElement).getByRole('textbox', {
             name: `${appearance}${state}`,
           });
-          if (state === 'Disabled') {
-            await expect(node).toBeDisabled();
-            return;
+          if (state === 'Disabled') await expect(node).toBeDisabled();
+          else {
+            await userEvent.type(node, 'Reader words');
+            await expect(node).toHaveValue('Reader words');
           }
-          await userEvent.type(node, 'Reader words');
-          await expect(node).toHaveValue('Reader words');
           if (state === 'Invalid') await expect(node).toHaveAttribute('aria-invalid', 'true');
+          await auditState(id);
         });
       }
     },

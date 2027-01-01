@@ -2,18 +2,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { useState } from 'react';
 import { Button } from '../src/ui/button';
-import { auditContrast, contrastOf, formatFailures, rgbOf } from './a11y.audit';
+import { contrastOf, rgbOf } from './a11y.audit';
 import { settledRect } from './settled-layout';
+import { auditState } from './story.audit';
 const meta = { title: 'UI/Button', component: Button } satisfies Meta<typeof Button>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-
-/* Holds the state a step leaves behind to the contrast floor, which the after-story audit sees only
-   for the last one. */
-async function expectReadable(root: HTMLElement) {
-  const report = auditContrast(root);
-  await expect(report.failures, formatFailures(report)).toEqual([]);
-}
 
 const emphasis = {
   primary: ['rgb(47, 125, 91)', 'rgb(47, 125, 91)', 'rgb(255, 255, 255)'],
@@ -59,11 +53,19 @@ export const EmphasisWeights: Story = {
   render: () => (
     <>
       {['var(--panel)', 'var(--bg)'].map((surface) => (
-        <div key={surface} style={{ background: surface, padding: 8, display: 'flex', gap: 8 }}>
+        <div
+          key={surface}
+          data-surface
+          style={{ background: surface, padding: 8, display: 'flex', flexWrap: 'wrap', gap: 8 }}
+        >
           {weights.map(([kind, label]) => (
-            <Button key={kind} emphasis={kind}>
-              {label}
-            </Button>
+            <div
+              key={kind}
+              style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}
+            >
+              <span>{kind}</span>
+              <Button emphasis={kind}>{label}</Button>
+            </div>
           ))}
         </div>
       ))}
@@ -75,13 +77,17 @@ export const EmphasisWeights: Story = {
         const [backgroundColor, borderColor, color] = emphasis[kind];
         const buttons = within(canvasElement).getAllByRole('button', { name: label });
         await expect(buttons).toHaveLength(2);
+        for (const caption of within(canvasElement).getAllByText(kind))
+          await expect(caption).toBeVisible();
         for (const button of buttons) {
           await expect(button).toHaveStyle({ backgroundColor, borderColor, color });
           const { height, width } = button.getBoundingClientRect();
           await expect(height).toBeGreaterThanOrEqual(44);
           await expect(width).toBeGreaterThanOrEqual(44);
           const style = getComputedStyle(button);
-          const surface = getComputedStyle(button.parentElement as HTMLElement).backgroundColor;
+          const surface = getComputedStyle(
+            button.closest('[data-surface]') as HTMLElement,
+          ).backgroundColor;
           const fill = kind === 'quiet' ? surface : style.backgroundColor;
           await expect(contrastOf(rgbOf(style.color), rgbOf(fill))).toBeGreaterThanOrEqual(4.5);
           if (kind === 'secondary' || kind === 'danger') {
@@ -97,6 +103,13 @@ export const EmphasisWeights: Story = {
   },
 };
 
+const modifiers = [
+  ['Save draft', { color: 'rgb(82, 96, 109)' }],
+  ['Allow', { paddingBlockStart: '6px', paddingBlockEnd: '6px' }],
+  ['Strong border', { borderWidth: '2px' }],
+  ['Accent border', { borderColor: 'rgb(47, 125, 91)' }],
+] as const;
+
 export const DefaultModifiers: Story = {
   render: () => (
     <>
@@ -106,23 +119,14 @@ export const DefaultModifiers: Story = {
       <Button accentBorder>Accent border</Button>
     </>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    for (const name of ['Save draft', 'Allow', 'Strong border', 'Accent border'])
-      await expect(canvas.getByRole('button', { name })).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Save draft' })).toHaveStyle({
-      color: 'rgb(82, 96, 109)',
-    });
-    await expect(canvas.getByRole('button', { name: 'Allow' })).toHaveStyle({
-      paddingBlockStart: '6px',
-      paddingBlockEnd: '6px',
-    });
-    await expect(canvas.getByRole('button', { name: 'Strong border' })).toHaveStyle({
-      borderWidth: '2px',
-    });
-    await expect(canvas.getByRole('button', { name: 'Accent border' })).toHaveStyle({
-      borderColor: 'rgb(47, 125, 91)',
-    });
+  play: async ({ canvasElement, step }) => {
+    for (const [name, style] of modifiers) {
+      await step(name, async () => {
+        const button = within(canvasElement).getByRole('button', { name });
+        await expect(button).toBeVisible();
+        await expect(button).toHaveStyle(style);
+      });
+    }
   },
 };
 
@@ -140,14 +144,10 @@ export const UnavailableEmphasis: Story = {
       </Button>
     </>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, id, step }) => {
     const canvas = within(canvasElement);
-    const native = canvas.getByRole('button', { name: 'Check progress' });
-    const focusable = canvas.getByRole('button', { name: 'Clear filters' });
-    await expect(native).toBeDisabled();
-    await expect(focusable).toHaveAttribute('aria-disabled', 'true');
     /* Calm, not hatched (owner, 2026-11-24): the muted fill, a solid outline and muted ink, still a button. */
-    for (const button of [native, focusable]) {
+    const expectCalm = async (button: HTMLElement) => {
       const style = getComputedStyle(button);
       await expect(style.backgroundImage).toBe('none');
       await expect(style.borderTopStyle).toBe('solid');
@@ -160,10 +160,25 @@ export const UnavailableEmphasis: Story = {
       await expect(
         contrastOf(rgbOf(style.borderTopColor), rgbOf(style.backgroundColor)),
       ).toBeGreaterThan(3);
-    }
-    focusable.focus();
-    await expect(focusable).toHaveFocus();
-    await expect(canvas.getByRole('button', { name: 'Try again' })).toBeVisible();
+    };
+    await step('Check progress', async () => {
+      const button = canvas.getByRole('button', { name: 'Check progress' });
+      await expect(button).toBeDisabled();
+      await expectCalm(button);
+      await auditState(id);
+    });
+    await step('Clear filters', async () => {
+      const button = canvas.getByRole('button', { name: 'Clear filters' });
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+      await expectCalm(button);
+      button.focus();
+      await expect(button).toHaveFocus();
+      await auditState(id);
+    });
+    await step('Try again', async () => {
+      await expect(canvas.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await auditState(id);
+    });
   },
 };
 
@@ -234,7 +249,7 @@ export const Variants: Story = {
       ))}
     </div>
   ),
-  play: async ({ canvasElement, step }) => {
+  play: async ({ canvasElement, id, step }) => {
     for (const [variant, label] of variants) {
       await step(variant, async () => {
         const name = variant === 'filter-chip' ? 'Remove Project: compass' : label;
@@ -246,7 +261,7 @@ export const Variants: Story = {
         await userEvent.hover(node);
         node.focus();
         await expect(node).toHaveFocus();
-        await expectReadable(canvasElement);
+        await auditState(id);
       });
     }
   },
@@ -348,7 +363,7 @@ export const Raise: Story = {
       </Button>
     </div>
   ),
-  play: async ({ canvasElement, step }) => {
+  play: async ({ canvasElement, id, step }) => {
     const canvas = within(canvasElement);
     for (const name of ['Button raise', 'Button raise-primary']) {
       await step(name, async () => {
@@ -359,12 +374,13 @@ export const Raise: Story = {
         await userEvent.hover(node);
         node.focus();
         await expect(node).toHaveFocus();
-        await expectReadable(canvasElement);
+        await auditState(id);
       });
     }
     for (const state of raiseStates) {
       await step(state, async () => {
         await expect(canvas.getByRole('button', { name: `RAISE ${state}` })).toBeVisible();
+        await auditState(id);
       });
     }
     await step('declined, filled', async () => {
@@ -372,6 +388,7 @@ export const Raise: Story = {
         backgroundColor: 'rgb(238, 241, 244)',
         color: 'rgb(82, 96, 109)',
       });
+      await auditState(id);
     });
   },
 };

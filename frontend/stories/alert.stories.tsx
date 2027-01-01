@@ -6,6 +6,12 @@ const meta = { title: 'UI/Alert', component: Alert } satisfies Meta<typeof Alert
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/* Looked up inside its own case, so a failure names the variant it belongs to. */
+const statusOf = (canvas: HTMLElement, variant: string) =>
+  within(canvas.querySelector<HTMLElement>(`[data-case="${variant}"]`) as HTMLElement).getByRole(
+    'status',
+  );
+
 const tinted = [
   ['notice', 'New to Compass? See a sample session.', [230, 242, 236]],
   ['warning', 'Waiting on you. The session needs a reply.', [254, 243, 226]],
@@ -16,18 +22,19 @@ export const TintedWithoutAStripe: Story = {
   render: () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {tinted.map(([variant, message]) => (
-        <Alert key={variant} variant={variant}>
-          {message}
-        </Alert>
+        <div key={variant} data-case={variant}>
+          <p>{variant}</p>
+          <Alert variant={variant}>{message}</Alert>
+        </div>
       ))}
     </div>
   ),
   play: async ({ canvasElement, step }) => {
-    const alerts = within(canvasElement).getAllByRole('status');
     const reading = auditContrast(canvasElement).measured;
-    for (const [index, [variant, message, tint]] of tinted.entries()) {
+    for (const [variant, message, tint] of tinted) {
       await step(variant, async () => {
-        const alert = alerts[index] as HTMLElement;
+        const alert = statusOf(canvasElement, variant);
+        await expect(within(canvasElement).getByText(variant)).toBeVisible();
         await expect(alert).toHaveTextContent(message);
         await expect(alert).toHaveStyle({ borderWidth: '1px' });
         await expect(rgbOf(getComputedStyle(alert).backgroundColor)).toEqual([...tint]);
@@ -52,20 +59,19 @@ export const PlainVariants: Story = {
   render: () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {plain.map((variant) => (
-        <Alert key={variant} variant={variant}>
-          Alert {variant}
-        </Alert>
+        <div key={variant} data-case={variant}>
+          <Alert variant={variant}>Alert {variant}</Alert>
+        </div>
       ))}
     </div>
   ),
   play: async ({ canvasElement, step }) => {
-    const alerts = within(canvasElement).getAllByRole('status');
-    await expect(alerts).toHaveLength(plain.length);
-    for (const [index, variant] of plain.entries()) {
+    for (const variant of plain) {
       await step(variant, async () => {
-        await expect(alerts[index]).toHaveTextContent(`Alert ${variant}`);
+        await expect(statusOf(canvasElement, variant)).toHaveTextContent(`Alert ${variant}`);
       });
     }
+    await expect(within(canvasElement).getAllByRole('status')).toHaveLength(plain.length);
   },
 };
 export const ReadingCap: Story = {
