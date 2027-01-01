@@ -262,7 +262,9 @@ class Guard(unittest.TestCase):
 
 class StudyTestsTest(unittest.TestCase):
     def test_only_the_detectors_false_skips_them_and_the_run_says_so(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
+        # The stand-in has a real study module's name, which the same process may have loaded.
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(sys.modules):
+            sys.modules.pop("test_score_abstention", None)
             root = Path(temp)
             summary = root / "summary.md"
             write_suite(root, {"test_score_abstention.py": STUDY, "test_plain.py": PASSING_ONE})
