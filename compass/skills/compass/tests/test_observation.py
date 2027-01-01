@@ -2719,49 +2719,29 @@ class GitProbeDispatchTest(ObservationTestCase):
         self.assertTrue(done.wait(timeout=30.0), "the probe never ran")
         self.assertEqual([False], held, "the probe ran while the lock was held")
 
-    def test_one_probe_per_session_end_and_on_no_other_edge(self) -> None:
-        # Bound 3: one-shot on `session_ended`. The falsifier is hanging the probe
-        # off `_mark_finished`, which pops on every working overlay and so re-arms
-        # every turn — this sequence would produce two invocations there, both at
-        # the wrong moment.
-        calls: list[str] = []
-        coordinator = self.build()
-        coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
-        for event in ("turn_stopped", "turn_started", "turn_stopped"):
-            coordinator.submit("claude", self.envelope(event=event, cwd="/repo/somewhere"))
-        self.assertEqual([], calls, "a turn edge fired the probe")
-        coordinator.submit("claude", self.end_envelope())
-        self.assertEqual(["/repo/somewhere"], calls)
-
-    def test_two_session_ends_probe_once_each_and_never_a_third(self) -> None:
-        # Claude fires `session_ended` on `/clear` as well as on exit, so "once
-        # per session" is not observable and must not be asserted. Once per edge is.
-        calls: list[str] = []
-        coordinator = self.build()
-        coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
-        coordinator.submit("claude", self.end_envelope())
-        coordinator.submit("claude", self.end_envelope())
-        self.assertEqual(2, len(calls))
-
-    def test_no_git_stops_the_probe_running_at_all(self) -> None:
-        calls: list[str] = []
-        coordinator = self.build(git_probe_enabled=False)
-        coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
-        coordinator.submit("claude", self.end_envelope())
-        self.assertEqual([], calls)
-        self.assertIsNone(coordinator.git_for("claude", PREFIX))
-
-    def test_an_event_with_no_cwd_is_not_probed(self) -> None:
-        calls: list[str] = []
-        coordinator = self.build()
-        coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
-        coordinator.submit("claude", self.envelope(event="session_ended"))
-        self.assertEqual([], calls)
-        self.assertIsNone(coordinator.git_for("claude", PREFIX))
+    def test_git_is_asked_once_per_session_end_and_not_at_all_when_it_cannot_help(self) -> None:
+        turns = [
+            self.envelope(event=name, cwd="/repo/somewhere")
+            for name in ("turn_stopped", "turn_started", "turn_stopped")
+        ]
+        end = self.end_envelope()
+        rows = (
+            ("turn-edges", [*turns, end], {}, [end["cwd"]]),
+            ("two-ends", [end, end], {}, [end["cwd"]] * 2),
+            ("no-git", [end], {"git_probe_enabled": False}, []),
+            ("no-cwd", [self.envelope(event="session_ended")], {}, []),
+        )
+        for label, sent, changes, asked in rows:
+            with self.subTest(label):
+                self.setUp()
+                calls: list[str] = []
+                coordinator = self.build(**changes)
+                coordinator._spawn = lambda run: run()
+                coordinator._git_prober = lambda cwd: calls.append(cwd) or None
+                for envelope in sent:
+                    coordinator.submit("claude", envelope)
+                self.assertEqual(asked, calls)
+                self.assertIsNone(coordinator.git_for("claude", PREFIX))
 
     def test_a_reading_is_published_and_bounded_by_the_overlay_cap(self) -> None:
         coordinator = self.build()
