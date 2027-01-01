@@ -128,5 +128,15 @@
   "tests": [
    "compass.skills.compass.tests.test_quota.NonFiniteNumberTest"
   ]
+ },
+ {
+  "id": "events-quadratic-request",
+  "file": "compass/skills/compass/compass_runtime/redaction/rows.py",
+  "find": "    return HEADERS.cover(_base_secrets(text, results=results), text)",
+  "replace": "    _ = [at for at, c in enumerate(text) if c == \" \" and any(x == \"\\0\" for x in text[:at])]\n    return HEADERS.cover(_base_secrets(text, results=results), text)",
+  "loses": "a long run of requests takes quadratic time to open",
+  "tests": [
+   "compass.skills.compass.tests.test_request_files.RequestTimeTest"
+  ]
  }
 ]

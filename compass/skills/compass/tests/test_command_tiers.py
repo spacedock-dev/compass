@@ -50,6 +50,7 @@ from compass_runtime import (
 )
 from compass_runtime.redaction import words as redaction_words
 
+from . import steps
 from . import test_levels as lv
 from . import test_reading as base
 from .test_check_line_edges import scheme_cases
@@ -1736,16 +1737,23 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
 
 
 class CommandListingTimeTest(ClaudeChecksTestCase):
-    # Measures the elapsed bound for listing six thousand command segments.
-    REAL_TIME_TESTS = True
+    # Steps on every run; process CPU for six and twelve thousand segments nightly.
+    REAL_TIME_TESTS = steps.TIMED
 
     def test_listing_many_segments_stays_linear(self) -> None:
-        command = "make x; " * 6000
-        started = time.monotonic()
-        call = shell_calls._ShellCall(0.0, "/", {"command": command})
-        masked = [call.status_masked(i) for i in range(len(call.parts))]
-        self.assertLess(time.monotonic() - started, 5.0)
-        self.assertFalse(any(masked[-1:]))
+        def listed(command: str) -> list[bool]:
+            call = shell_calls._ShellCall(0.0, "/", {"command": command})
+            return [call.status_masked(i) for i in range(len(call.parts))]
+
+        steps.linear(
+            self,
+            lambda segments: "make x; " * segments,
+            listed,
+            small=200,
+            big=6_000,
+            seconds=5.0,
+            check=lambda _, masked: self.assertFalse(any(masked[-1:])),
+        )
 
 
 class CommandErrorShapeTimeTest(ClaudeChecksTestCase):
