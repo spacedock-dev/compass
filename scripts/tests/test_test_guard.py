@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -11,13 +12,18 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import test_fitness
 import test_guard
 
 SUPPORT = """
-class Case:
+import unittest
+
+
+class Case(unittest.TestCase):
     def expect_words(self, page):
         self.assertIn("words", page)
 
@@ -31,6 +37,19 @@ def assert_saved(found):
 
 def read_page():
     return "words"
+
+
+class Contract(unittest.TestCase):
+    def test_left_empty(self):
+        pass
+
+
+class Hooked(unittest.TestCase):
+    def test_by_hook(self):
+        self.hook()
+
+    def hook(self):
+        pass
 
 
 class World:
@@ -48,7 +67,7 @@ BODIES = {
     "two_literals": ("self.assertEqual(1, 1)", "constants-only"),
     "a_constant_and_its_value": ("self.assertEqual(config.LIMIT, 5)", "constants-only"),
     "a_bare_assert_of_a_table": ("assert 'a' in config.NAMES", "constants-only"),
-    "a_mock_was_called": ("send = Mock()\nrun(send)\nsend.assert_called_once()", "mock-only"),
+    "a_mock_was_called": ("send = Mock()\nrun(send)\nsend.assert_called()", "mock-only"),
     "a_mock_has_the_called_flag": ("send = Mock()\nself.assertTrue(send.called)", "mock-only"),
     "a_helper_only_checks_a_mock": ("self.sent(Mock())", "mock-only"),
     "output_of_a_call": ("self.assertEqual('words', read_page())", None),
@@ -66,6 +85,15 @@ BODIES = {
     "a_helper_handed_to_cleanup": ("self.addCleanup(self.expect_words, 'words')", None),
     "a_helper_it_cannot_find": ("self.from_a_mixin()", None),
     "a_function_handed_the_case": ("elsewhere.run_table(self)", None),
+    "a_call_it_cannot_read": ("open_board()", None),
+    "a_count_of_one": ("send = Mock()\nsend.assert_called_once()", None),
+    "a_constant_worked_out_by_a_call": ("self.assertIn('words', DOC)", None),
+    "only_plain_calls": ("os.getcwd().upper()", "no-assertion"),
+    "an_action_and_then_true": ("read_page()\nself.assertTrue(True)", "constants-only"),
+    "a_literal_held_in_a_name": (
+        "found = 'words'\nread_page()\nself.assertEqual(found, 'words')",
+        "constants-only",
+    ),
 }
 
 
@@ -79,8 +107,20 @@ def python_tree(root: Path) -> None:
         for name, (body, _) in BODIES.items()
     ]
     methods.append("    def sent(self, send):\n        send.assert_called()\n")
-    head = "from shared import Case, World, assert_saved, read_page\n\n\nclass T(Case):\n"
-    (tests / "test_rows.py").write_text(head + "\n".join(methods), encoding="utf-8")
+    head = "import os\nimport shared\nfrom shared import Case, World, assert_saved, read_page\n"
+    head += "\nDOC = read_page()\n\nclass T(Case):\n"
+    # Listed twice under two names, with a teardown that checks, and never listed at all.
+    more = (
+        "\n\nclass Reopened(shared.Contract):\n    pass\n"
+        "\nclass Closing(unittest.IsolatedAsyncioTestCase):\n"
+        "    async def asyncTearDown(self):\n        self.assertEqual(self.seen, 1)\n\n"
+        "    async def test_it(self):\n        self.seen = 1\n"
+        "\nclass Bare(shared.Hooked):\n    pass\n"
+        "\nclass Checked(shared.Hooked):\n    def hook(self):\n        self.assertEqual(os.sep, 1)\n"
+        "\nclass NotACase:\n    def test_it(self):\n        pass\n"
+    )
+    body = "import unittest\n" + head + "\n".join(methods) + more
+    (tests / "test_rows.py").write_text(body, encoding="utf-8")
 
 
 class PatternTest(unittest.TestCase):
@@ -90,7 +130,12 @@ class PatternTest(unittest.TestCase):
             found = test_guard.python_findings(Path(temp))
         for name, (_, pattern) in BODIES.items():
             with self.subTest(name):
-                self.assertEqual(pattern, found.get(f"scripts/tests/test_rows.py::T.test_{name}"))
+                self.assertEqual(
+                    pattern, found.pop(f"scripts/tests/test_rows.py::T.test_{name}", None)
+                )
+        self.assertEqual(
+            {"scripts/tests/shared.py::Contract.test_left_empty": "no-assertion"}, found
+        )
 
 
 AREA = {"area": "small", "suite": "scripts", "modules": ["test_*"]}
@@ -124,7 +169,10 @@ class GuardRunTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.write("scripts/tests/lib.py", "def save_goal(g):\n    return g\n\nclock = int\n")
+        self.write(
+            "scripts/tests/lib.py",
+            "def save_goal(g):\n    return g\n\ndef clock():\n    return 0\n",
+        )
         self.write("scripts/tests/test_goals.py", FIRST)
         self.write(
             "scripts/tests/test_old.py",
@@ -150,10 +198,10 @@ class GuardRunTest(unittest.TestCase):
         found = {"before_the_check": {"small": before}, "reasons": reasons or {}}
         self.write("scripts/test_guard_exceptions.json", json.dumps(found))
 
-    def guard(self) -> tuple[int, str]:
+    def guard(self, base: str = "HEAD") -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = test_guard.main(["--root", str(self.root), "python", "--base", "HEAD"])
+            code = test_guard.main(["--root", str(self.root), "python", "--base", base])
         return code, out.getvalue()
 
     def test_a_writer_is_told_which_existing_tests_to_merge_with_when_over_budget(self) -> None:
@@ -168,6 +216,40 @@ class GuardRunTest(unittest.TestCase):
         self.assertNotIn("sees_the_clock", said)
         self.assertIn("Merge, adjust or remove", said)
         self.assertNotIn("raise", said.lower())
+        # A figure that moved, or stands above its count, is said and fails nothing.
+        self.write("scripts/tests/test_goals.py", FIRST)
+        for figure, words in ((4, "its figure went up from 3 to 4"), (4, "lower its figure to 3")):
+            self.budget(figure)
+            code, said = self.guard()
+            self.assertEqual(0, code, said)
+            self.assertIn(words, said)
+        self.budget(3)
+        self.write("frontend/unclaimed.test.ts", "")
+        self.assertIn("unclaimed.test.ts has no area", self.guard()[1])
+        # Vitest is asked to expand its tables; its static parse counts each table once.
+        row = {"name": "rows > one", "file": str(self.root.resolve() / "frontend/a.test.ts")}
+
+        def vitest(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            rows = [row, row] if "--staticParse=false" in argv else [row]
+            return subprocess.CompletedProcess(argv, 0, json.dumps(rows, indent=1), "")
+
+        with mock.patch("subprocess.run", vitest):
+            listed = test_guard.vitest_listing(self.root.resolve())
+        self.assertEqual(2, len(listed))
+        # The record the figures come from leaves out what that listing leaves out.
+        cases = [{"fullName": s, "status": s} for s in ("passed", "skipped", "pending", "todo")]
+        report = {"testResults": [{"name": row["file"], "assertionResults": cases}]}
+
+        def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            out = next(a.split("=", 1)[1] for a in argv if a.startswith("--outputFile="))
+            Path(out).write_text(json.dumps(report), encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        root = self.root.resolve()
+        with mock.patch("subprocess.run", run):
+            test_fitness.measure_frontend(root, root, "vitest", argparse.Namespace(coverage=False))
+        recorded = json.loads((root / "vitest.tests.json").read_text(encoding="utf-8"))
+        self.assertEqual([["frontend/a.test.ts::passed", "frontend/a.test.ts"]], recorded)
 
     def test_the_exception_list_can_only_shrink_unless_an_entry_says_why(self) -> None:
         added = "scripts/tests/test_goals.py::Saving.test_a_reader_sees_nothing"
@@ -189,6 +271,9 @@ class GuardRunTest(unittest.TestCase):
                 found, said = self.guard()
                 self.assertEqual(code, found, said)
                 self.assertIn(words, said)
+        code, said = self.guard("no-such-base")
+        self.assertEqual(2, code, said)
+        self.assertIn("git fetch origin no-such-base", said)
 
 
 class TimeTest(unittest.TestCase):
@@ -204,6 +289,30 @@ class TimeTest(unittest.TestCase):
             with self.subTest(case):
                 found = dict(zip(budgets, map(float, measured), strict=True))
                 self.assertEqual(over, [row[0] for row in test_guard.over_time(found, budgets)])
+        one, two = "test_a.T.test_works", "test_a.T.test_waits"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "scripts/fitness").mkdir(parents=True)
+            area = {**AREA, "baseline": {"tests": 2, "cpu_seconds": 1.0}}
+            (root / "scripts/fitness/small.json").write_text(json.dumps(area), encoding="utf-8")
+            (root / "run").mkdir()
+            listed = json.dumps([[one, "test_a"], [two, "test_a"]])
+            (root / "run/scripts.tests.json").write_text(listed, encoding="utf-8")
+            for case, cpu, wanted, words in (
+                ("only wall time is long", {one: 0.1, two: 0.1}, 0, ""),
+                ("CPU time is long", {one: 9.0, two: 0.1}, 1, f"9.00s CPU  {one}"),
+                ("a test has no record", {one: 0.1}, 1, two),
+                ("nothing was recorded", {}, 1, "check is incomplete"),
+            ):
+                times = {t: {"s": 100.0, "cpu": s, "outcome": "passed"} for t, s in cpu.items()}
+                (root / "run/scripts.times.json").write_text(
+                    json.dumps({"tests": times}), encoding="utf-8"
+                )
+                out = io.StringIO()
+                with self.subTest(case), contextlib.redirect_stdout(out):
+                    got = test_guard.main(["--root", temp, "time", "--from", "run", "--strict"])
+                    self.assertEqual(wanted, got, out.getvalue())
+                    self.assertIn(words, out.getvalue())
 
 
 if __name__ == "__main__":

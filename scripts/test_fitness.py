@@ -395,11 +395,13 @@ def measure_frontend(root: Path, out: Path, suite: str, args: argparse.Namespace
         for file in json.loads(report.read_text(encoding="utf-8"))["testResults"]:
             path = Path(file["name"]).resolve().relative_to(root).as_posix()
             for case in file["assertionResults"]:
+                # A skipped test did not run, and `vitest list` leaves it out too.
+                if case.get("status") in ("skipped", "pending", "todo"):
+                    continue
                 test = f"{path}::{case['fullName']}"
                 tests.append([test, path])
                 status = case.get("status", "passed")
-                outcome = status if status in ("passed", "failed") else "skipped"
-                total = times.setdefault(test, {"s": 0.0, "cpu": 0.0, "outcome": outcome})
+                total = times.setdefault(test, {"s": 0.0, "cpu": 0.0, "outcome": status})
                 total["s"] += (case.get("duration") or 0) / 1000
         report.unlink()
     write_json(out / f"{suite}.tests.json", sorted(tests))

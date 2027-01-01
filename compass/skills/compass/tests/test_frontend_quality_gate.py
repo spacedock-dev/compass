@@ -925,6 +925,19 @@ class StorybookChromiumInstallTest(unittest.TestCase):
         guard = 'python3 scripts/test_guard.py frontend --base "$BASE"'
         for command in ("pnpm lint", "pnpm typecheck", guard):
             self.assertIn(command, frontend)
+        # Each half runs whenever its job does, knows its base and has the history to read it.
+        for name in ("lint", "frontend"):
+            steps = jobs()[name]["steps"]
+            check = next(step for step in steps if "test_guard.py" in step.get("run", ""))
+            self.assertNotIn("if", check)
+            self.assertIn("pull_request.base.sha", check["env"]["BASE"])
+            self.assertIn("merge_group.base_sha", check["env"]["BASE"])
+            self.assertEqual(0, steps[0]["with"]["fetch-depth"])
+        # The nightly time check comes last, so its failure hides no test of its leg.
+        last = jobs()["runtime-floor"]["steps"][-1]
+        self.assertIn("test_guard.py time --strict", last.get("run", ""))
+        self.assertIn("!cancelled()", last["if"])
+        self.assertIn("'schedule'", last["if"])
 
 
 if __name__ == "__main__":

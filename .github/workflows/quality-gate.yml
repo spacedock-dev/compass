@@ -234,19 +234,6 @@ jobs:
         env:
           SEED: ${{ github.run_id }}
         run: python3 -m compass.skills.compass.tests.test_redaction_compositions --seed "$SEED"
-      # CPU time needs a run that records it, which no pull request makes, so the nightly run holds
-      # each area's budget. One leg per suite measures that whole suite. `measure` exits non-zero
-      # for a failed test, which the legs above report; `time` fails if nothing was recorded.
-      - name: Check each area's CPU time against its budget
-        if: >-
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          ((matrix.suite == 'dashboard' && matrix.shard == 2) || (matrix.suite == 'scripts' && matrix.shard == 3))
-        timeout-minutes: 20
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: |
-          python scripts/test_fitness.py measure --suite "$SUITE" || echo "::warning::the measured run failed"
-          python scripts/test_guard.py time --strict
       # Plain unittest, not `coverage run`. The threshold is owned by the `test`
       # job below and is enforced there once; a second `coverage report` on a
       # second interpreter measured nothing new, because nothing in the product
@@ -270,6 +257,21 @@ jobs:
           SCRIPT_SHARD: ${{ matrix.shard }}
           STUDY: ${{ needs.changes.outputs.study }}
         run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY"
+      # CPU time needs a run that records it, which no pull request makes, so the nightly run holds
+      # each area's budget. One leg per suite measures that whole suite. `measure` exits non-zero
+      # for a failed test, which the test steps report; `time` fails if nothing was recorded.
+      - name: Check each area's CPU time against its budget
+        # Last, and after a failure too: a red time check must not hide the leg's tests.
+        if: >-
+          !cancelled() &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          ((matrix.suite == 'dashboard' && matrix.shard == 2) || (matrix.suite == 'scripts' && matrix.shard == 3))
+        timeout-minutes: 20
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          python scripts/test_fitness.py measure --suite "$SUITE" || echo "::warning::the measured run failed"
+          python scripts/test_guard.py time --strict
 
   # The coverage run in parallel legs, split as runtime-floor splits the suites. In one job it was the
   # longest in every gate run on 2026-11-06 (574 s on #803: the dashboard suite 166 s, then the script

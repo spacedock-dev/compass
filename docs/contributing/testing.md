@@ -21,24 +21,33 @@ Lines run in a child process, for a value an earlier test cached, or by a thread
 `scripts/test_guard.py` fails a pull request that adds a Python, Vitest or story test which:
 
 - asserts nothing (a story with no `play` asserts nothing);
-- only compares values written in the source, such as a constant with its value;
+- only compares values written in the source, such as a constant with its value. Two values written
+  out in the test, as in `assert True`, are refused whatever the test calls first;
 - only checks that a mock was called, without what it was called with. Checking that nothing was
   called, or how many times, is let through.
 
-It reads the source and follows helpers in the same file and in the test support modules. Where it
-cannot tell, it lets the test through, so passing it does not make a test worth keeping.
+It reads the source of the tests unittest lists and the Vitest files and stories, and follows helpers
+in the test files and their support modules. It says "no assertion" only when it understands every
+call in the test and its hooks: one it followed, or a plain one such as rendering, clicking, product
+code or the standard library. Any other call lets the test through, so passing the check does not
+make a test worth keeping. A skipped Vitest test is neither judged nor counted.
 
 It also fails when an area holds more tests than the `tests` figure in `scripts/fitness/<area>.json`.
 Merge, adjust or remove tests in that area, and it names the ones that look like yours. A budget is a
-ceiling, not a goal.
+ceiling, not a goal. The check also prints, without failing, each figure that went up or whose area
+file was removed or claims other modules, and each figure that is above its area's count.
 
 Tests that broke a pattern before the check are listed in `scripts/test_guard_exceptions.json` and
 `frontend/build/test-exceptions.json`. Remove an entry once it no longer applies. `before_the_check`
 only shrinks. If a test has to break a pattern, add it under `reasons` with one line saying why.
 
+With `--base`, the figures and the lists are compared with the commit your branch started from. A
+base that cannot be read stops the check; fetch it first.
+
 CPU time needs a run, so no pull request is checked for it. The nightly run fails an area whose CPU
-time passes its `cpu_seconds` figure, allowing for a slower machine. To see the same as a warning,
-run `python3 scripts/test_fitness.py measure`, then `python3 scripts/test_guard.py time`.
+time passes its `cpu_seconds` figure, allowing for a slower machine, and fails when a Python test has
+no recorded time. To see the same as a warning, run `python3 scripts/test_fitness.py measure`, then
+`python3 scripts/test_guard.py time`.
 
 ## What a good test checks
 

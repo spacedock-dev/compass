@@ -46,12 +46,10 @@
     ],
     "sessions": [
       "compass/skills/compass/tests/test_claude.py::ClaudeInstructionTest.test_a_malformed_transcript_reads_as_nothing_rather_than_raising",
-      "compass/skills/compass/tests/test_observation.py::WiringTest.test_serve_falls_back_to_the_producer_without_a_coordinator",
       "compass/skills/compass/tests/test_transcripts.py::CodexInstructionTest.test_a_malformed_rollout_reads_as_nothing_rather_than_raising"
     ],
     "skills": [
       "scripts/tests/test_capture_focus_raise.py::ArmTableTest.test_every_arm_the_issue_names_is_implemented",
-      "scripts/tests/test_validate_plugins.py::DocBudgetTests.test_main_runs_the_doc_budget_check",
       "scripts/tests/test_validate_plugins.py::JavaScriptAdapterContractTest.test_a_missing_javascript_adapter_is_an_installed_runtime_failure"
     ],
     "study": [
