@@ -219,6 +219,10 @@ describe('the level the monitor draws', () => {
     expect(source()).toMatch(/^Live estimate/);
     expect(source()).toMatch(/reads test and build results and file paths/);
     expect(document.querySelector('[data-next-live-reason-line]')).toBeNull();
+    await openSessionTechnicalTab('Evidence');
+    expect(detail()).toContain(
+      'Live estimate: reads test and build results and file paths, not what your goal says. Files written by shell commands, such as a build, are not seen.',
+    );
   });
 
   it('turns the switch off, and draws nothing live, when the server says the lease is off', async () => {

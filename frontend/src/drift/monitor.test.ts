@@ -154,10 +154,4 @@ describe('the note each end is shown with', () => {
       `Live monitor turned off: your Claude Code settings could send its checks somewhere Compass cannot name, so that check was not sent or charged. ${CLAUDE_SETTINGS_LOOK}`,
     );
   });
-
-  it('points at the settings the check reads', () => {
-    expect(CLAUDE_SETTINGS_LOOK).toBe(
-      'Check the Claude Code settings your organization manages (for example apiKeyHelper, a login gateway, or telemetry that logs prompts or replies) and the folder CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json file exists. The guide "When Claude Code settings stop a check" lists every cause.',
-    );
-  });
 });

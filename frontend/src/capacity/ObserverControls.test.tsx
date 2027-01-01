@@ -228,6 +228,7 @@ describe('reader-started goal summaries', () => {
       page.state.requests.filter((r) => r.method === 'POST' && r.path === '/api/reading')[0]?.body,
     ).toEqual({ consent: 'off', press: true, observer_model: 1 });
     expect(text()).toContain('AI use is paused. Nothing is sent until you resume.');
+    expect(text()).toContain('cannot undo charges for text already sent');
     expect(action('request')).toBeNull();
   });
 
