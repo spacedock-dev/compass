@@ -63,8 +63,8 @@ the one yes or no per gate job that both the job's ``if:`` and the aggregator re
 - A push to main runs only those portability legs, every lane and macOS included. The queue has
   just run everything else on that exact commit, which is what lands.
 - The nightly schedule and a manual dispatch run every job, so a fail-open gap surfaces within a
-  day. A pull request the detector cannot read runs every job too, and a queue entry every lane,
-  still without the portability legs.
+  day. A pull request the detector cannot read runs every lane too, macOS included but not the
+  3.15 leg, and a queue entry every lane without the portability legs.
 
 It FAILS OPEN. Anything it cannot compute, and any path it does not recognise, turns every lane
 on: a wrong "off" skips a job that could catch a regression, and a wrong "on" costs a runner. A

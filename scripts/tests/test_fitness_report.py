@@ -167,10 +167,13 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
         # A shard runs its one-at-a-time tests alone and the rest on four cores.
         seconds = dict.fromkeys(IDS, 4.0) | {PREPARED: 3.0}
         measured = self.root / ".test-fitness"
+        # A test another module imports is listed once for each; its recorded time is already
+        # the sum of both runs.
+        inventory = json.loads((measured / "scripts.tests.json").read_text())
         tree(
             self.root / "known",
             {
-                "scripts.tests.json": (measured / "scripts.tests.json").read_text(),
+                "scripts.tests.json": json.dumps([*inventory, inventory[0]]),
                 "scripts.times.json": json.dumps(
                     {"tests": {t: {"s": s, "cpu": s} for t, s in seconds.items()}}
                 ),
@@ -185,6 +188,13 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
             {"dashboard": {"test_kept": 7.0}, "scripts": {"test_a": 3.0, "test_b": 3.0}},
             json.loads(costs.read_text()),
         )
+        # A file the runner refuses is replaced, not carried into the new one.
+        for broken in ("", '{"dashboard": []}', '{"dashboard": {"test_kept": NaN}}'):
+            costs.write_text(broken)
+            code, text = ask(self.root, "shard-costs", "--from", "known")
+            with self.subTest(broken=broken):
+                self.assertEqual(code, 0, text)
+                self.assertEqual(["scripts"], list(json.loads(costs.read_text())))
 
     def test_a_source_file_a_line_and_a_test_each_name_the_tests_already_there(self) -> None:
         table = {

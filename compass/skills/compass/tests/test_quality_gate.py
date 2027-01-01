@@ -319,12 +319,14 @@ class CoverageShardsTest(unittest.TestCase):
         self.assertEqual("${{ matrix.shard }}", scripts["env"]["SCRIPT_SHARD"])
         # The shard count in each command is the count of that suite's legs, or a shard never runs.
         matrix = legs["strategy"]["matrix"]
-        for suite, step in (("dashboard", dashboard), ("scripts", scripts)):
-            left_out = {e["shard"] for e in matrix["exclude"] if e["suite"] == suite}
-            shards = [shard for shard in matrix["shard"] if shard not in left_out]
-            count = int(step["run"].split("_SHARD/")[1].split('"')[0])
-            with self.subTest(suite=suite):
-                self.assertEqual(list(range(1, count + 1)), shards)
+        for job in (floor, legs):
+            commands = " ".join(step.get("run", "") for step in job["steps"])
+            for suite, variable in (("dashboard", "DASHBOARD"), ("scripts", "SCRIPT")):
+                left_out = {e["shard"] for e in matrix["exclude"] if e["suite"] == suite}
+                shards = [shard for shard in matrix["shard"] if shard not in left_out]
+                count = int(commands.split(f"${variable}_SHARD/")[1].split('"')[0])
+                with self.subTest(job=job["name"], suite=suite):
+                    self.assertEqual(list(range(1, count + 1)), shards)
         python = next(s for s in legs["steps"] if "setup-python" in s.get("uses", ""))
         self.assertEqual("3.14", python["with"]["python-version"], "sysmon needs 3.14")
         self.assertNotIn("permissions", legs, "the legs run tests with the read-only token")

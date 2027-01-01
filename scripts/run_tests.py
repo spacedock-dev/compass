@@ -109,15 +109,26 @@ DEFAULT_COST = 2.0
 
 
 def load_costs(path: Path) -> dict[str, float]:
-    """The recorded seconds by module, over both suites; none when no file is beside the runner."""
+    """The recorded seconds by module, over both suites; none when no file is beside the runner.
+
+    A file that cannot be read stops the run, so a broken committed one turns CI red. A cost
+    with no place in the order, NaN above all, would let two legs disagree about who runs a
+    module and leave it run by neither.
+    """
     try:
         suites = json.loads(path.read_text(encoding="utf-8"))
+        entries = [(module, cost) for found in suites.values() for module, cost in found.items()]
     except FileNotFoundError:
         return {}
-    return {module: float(cost) for found in suites.values() for module, cost in found.items()}
+    except (OSError, ValueError, AttributeError) as error:
+        message = f"{path.name} cannot be read as shard costs: {error}"
+        raise SystemExit(message) from error
+    for module, cost in entries:
+        if type(cost) not in (int, float) or not 0 <= cost <= sys.float_info.max:
+            message = f"{path.name}: {module} costs {cost!r}, not a finite number of zero or more"
+            raise SystemExit(message)
+    return dict(entries)
 
-
-MODULE_COST: dict[str, float] = load_costs(COSTS_FILE)
 
 # The qualification study's test modules, over half the script suite's time. `--study false` leaves
 # them out; scripts/ci_scope.py decides when, from what they import and read. A class in one of them
@@ -193,13 +204,14 @@ def parse_shard(text: str) -> tuple[int, int]:
 
 def assign_shards(modules: Iterable[str], count: int) -> dict[str, int]:
     """Give each module one shard, heaviest first onto the lightest shard (zero-based)."""
+    costs = load_costs(COSTS_FILE)
     load = [0.0] * count
     shard_of: dict[str, int] = {}
-    ranked = sorted(set(modules), key=lambda name: (-MODULE_COST.get(name, DEFAULT_COST), name))
+    ranked = sorted(set(modules), key=lambda name: (-costs.get(name, DEFAULT_COST), name))
     for module in ranked:
         lightest = min(range(count), key=lambda index: (load[index], index))
         shard_of[module] = lightest
-        load[lightest] += MODULE_COST.get(module, DEFAULT_COST)
+        load[lightest] += costs.get(module, DEFAULT_COST)
     return shard_of
 
 

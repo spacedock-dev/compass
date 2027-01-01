@@ -668,11 +668,33 @@ class CiBrowserProofTest(unittest.TestCase):
         assert found is not None
         shards = int(found[1])
         legs = ["proofs", *(str(index) for index in range(1, shards + 1))]
-        matrix = job["strategy"]["matrix"]["part"]
-        frontend_on, frontend_off = re.findall(r"'(\[[^']*\])'", matrix)
-        self.assertEqual(legs, json.loads(frontend_on))
-        self.assertEqual(["proofs"], json.loads(frontend_off))
-        self.assertIn(frontend, matrix)
+        # The legs each kind of change gets: the detector says whether the job runs and what
+        # `frontend` is, and the shipped expression says which legs that answer starts.
+        expression = job["strategy"]["matrix"]["part"].removeprefix("${{ ").removesuffix(" }}")
+        python_form = expression.replace("needs.changes.outputs.frontend", "frontend")
+        python_form = python_form.replace("&&", "and").replace("||", "or")
+        ci_scope = _ci_scope()
+        for change, (on, contract, expected) in {
+            "frontend": (True, False, legs),
+            "contract only": (False, True, ["proofs"]),
+            "neither": (False, False, []),
+        }.items():
+            scope = ci_scope.Scope(
+                python=False,
+                frontend=on,
+                contract=contract,
+                reasons=(),
+                mode=ci_scope.PULL_REQUEST,
+            )
+            names = {"fromJSON": json.loads, "false": False, "true": True}
+            names["frontend"] = "true" if on else "false"
+            with self.subTest(change=change):
+                started = (
+                    eval(python_form, {"__builtins__": {}}, names)  # noqa: S307 - our workflow
+                    if scope.jobs()["storybook"]
+                    else []
+                )
+                self.assertEqual(expected, started)
         stories = run_steps[f'pnpm test:stories --shard="$PART/{shards}"']
         self.assertEqual("matrix.part != 'proofs'", stories["if"])
         python = next(step for step in job["steps"] if step.get("id") == "python")
@@ -2282,8 +2304,9 @@ class GateParityTest(unittest.TestCase):
         expected = gate.replace("python ", "python3 ", 1).replace("--slowest 10 ", "")
         expected = expected.replace("$DASHBOARD_SHARD/", "$SHARD/")
         self.assertEqual([expected], dashboard_commands(jobs()))
-        # As many legs as the gate has dashboard shards, and the command names that many.
-        self.assertEqual(gate_shards, jobs()["verify-tree"]["strategy"]["matrix"]["shard"])
+        # As many legs as the gate has dashboard shards, and the command names that many. With no
+        # other key, no `exclude` can drop a leg, the validator's among them.
+        self.assertEqual({"shard": gate_shards}, jobs()["verify-tree"]["strategy"]["matrix"])
         self.assertIn(f'"$SHARD/{len(gate_shards)}"', expected)
 
     def test_the_tree_is_validated_on_a_resume_as_well(self) -> None:

@@ -834,9 +834,9 @@ exit watch takes kqueue there on 3.12 and `os.waitid` on 3.13 or newer.
 **Shards are balanced by measured time.** `scripts/shard_costs.json` holds the seconds each test
 module adds to a shard: its one-at-a-time tests at their own time, plus its other tests over the
 runner's four cores. To refresh it, run `python3 scripts/test_fitness.py measure --suite dashboard
---suite scripts` and then `python3 scripts/test_fitness.py shard-costs`, and commit the file. A
-module it does not list counts as 2 seconds, so a stale file makes one leg slower and never drops a
-test. `release.yml`'s dashboard legs are held equal to the gate's by `test_release_workflow.py`.
+--suite scripts` and then `python3 scripts/test_fitness.py shard-costs`, and commit the file.
+Refresh it when one leg runs well past the others. A module it does not list counts as 2 seconds,
+so a stale file makes one leg slower and never drops a test. `release.yml`'s dashboard legs are held equal to the gate's by `test_release_workflow.py`.
 
 <a id="study-tests"></a>
 

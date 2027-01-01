@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import signal
@@ -20,6 +21,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
@@ -372,14 +374,35 @@ class ShardTest(unittest.TestCase):
     def test_every_module_lands_in_exactly_one_shard_and_the_heavy_ones_are_spread(self) -> None:
         heavy = ["test_slow_a", "test_slow_b", "test_slow_c"]
         modules = [*heavy, "test_quick_a", "test_quick_b", "test_quick_c"]
-        with mock.patch.dict(run_tests.MODULE_COST, dict.fromkeys(heavy, 100.0), clear=True):
-            for count in (1, 2, 3, 4):
-                with self.subTest(count=count):
-                    owner = run_tests.assign_shards(modules, count)
-                    self.assertEqual(set(modules), set(owner))
-                    self.assertTrue(all(0 <= index < count for index in owner.values()))
-            three = run_tests.assign_shards(modules, 3)
-        self.assertEqual(3, len({three[name] for name in heavy}))
+        with tempfile.TemporaryDirectory() as tmp:
+            costs = Path(tmp) / "shard_costs.json"
+            costs.write_text(json.dumps({"scripts": dict.fromkeys(heavy, 100)}))
+            with mock.patch.object(run_tests, "COSTS_FILE", costs):
+                for count in (1, 2, 3, 4):
+                    with self.subTest(count=count):
+                        owner = run_tests.assign_shards(modules, count)
+                        self.assertEqual(set(modules), set(owner))
+                        self.assertTrue(all(0 <= index < count for index in owner.values()))
+                three = run_tests.assign_shards(modules, 3)
+                self.assertEqual(3, len({three[name] for name in heavy}))
+                # A value with no place in the order would let two legs disagree about who runs
+                # a module, so it is refused before any module is placed.
+                for value in ('"NaN"', "NaN", "Infinity", "-1", '"4"', "true", "null", "1e999"):
+                    costs.write_text(f'{{"scripts": {{"test_slow_a": {value}}}}}')
+                    with (
+                        self.subTest(value=value),
+                        self.assertRaisesRegex(SystemExit, r"shard_costs\.json: test_slow_a"),
+                    ):
+                        run_tests.assign_shards(modules, 3)
+                for text in ("", '{"scripts": ', "null", "[]", '{"scripts": []}'):
+                    costs.write_text(text)
+                    with (
+                        self.subTest(text=text),
+                        self.assertRaisesRegex(SystemExit, r"shard_costs\.json cannot be read"),
+                    ):
+                        run_tests.assign_shards(modules, 3)
+                costs.unlink()
+                self.assertEqual(set(modules), set(run_tests.assign_shards(modules, 3)))
         # The runner reads the costs beside it, so one slow module gets a leg to itself.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -395,16 +418,18 @@ class ShardTest(unittest.TestCase):
                     {f"{name}.py": f"import unittest\n\nclass T(unittest.TestCase):\n{body}"},
                 )
             (root / "shard_costs.json").write_text('{"scripts": {"test_z": 900.0}}')
-            done = subprocess.run(
-                [sys.executable, "run_tests.py", "-s", "suite", "-j", "1", "--shard", "1/2"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=120,
+            command = [sys.executable, "run_tests.py", "-s", "suite", "-j", "1"]
+            run = partial(
+                subprocess.run, cwd=root, capture_output=True, text=True, check=False, timeout=120
             )
+            done = run([*command, "--shard", "1/2"])
+            # Only a sharded run reads the file, so a broken one does not stop a plain run.
+            (root / "shard_costs.json").write_text("")
+            plain = run(command)
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn("Ran 1 tests", done.stderr)
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertIn("Ran 5 tests", plain.stderr)
 
     def test_assignment_does_not_depend_on_the_order_modules_are_found_in(self) -> None:
         modules = [f"test_m{index}" for index in range(12)] + ["test_analyze_campaign"]

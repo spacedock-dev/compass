@@ -5,7 +5,7 @@ name: Release
 #
 #     git tag v0.2.0 && git push origin v0.2.0
 #
-# Ten jobs, split by what each may hold:
+# Nine jobs, split by what each may hold:
 #
 #   resolve          read-only token, no Node, no key. Fixes ONE commit (the target)
 #                    before anything runs: for a fresh release the main tip, captured
@@ -343,7 +343,6 @@ jobs:
             exit 1
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-
 
   build-cli:
     name: Build the CLI (${{ matrix.target }})

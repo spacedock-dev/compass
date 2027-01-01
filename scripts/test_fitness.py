@@ -996,13 +996,21 @@ def baseline_command(root: Path, areas: list[dict[str, Any]], args: argparse.Nam
 def shard_costs_command(root: Path, _areas: list[dict[str, Any]], args: argparse.Namespace) -> int:
     """Write what each measured module adds to a shard, which `run_tests.py --shard` balances by."""
     run = load_run(root, args.source, with_lines=False)
-    costs = read_json(root / SHARD_COSTS, {})
+    import run_tests  # noqa: PLC0415 - only this question needs the runner
+
+    try:
+        run_tests.load_costs(root / SHARD_COSTS)
+        costs = read_json(root / SHARD_COSTS, {})
+    except SystemExit:  # the runner refuses this file, so it is written anew
+        costs = {}
     for suite in PYTHON_SUITES:
         if suite not in run["tests"]:
             continue
         alone = list_alone(root, suite)
         found: collections.Counter[str] = collections.Counter()
-        for test, module in run["tests"][suite]:
+        # One row per test: a test another module imports is listed again, and its recorded
+        # time already sums every run of it.
+        for test, module in dict(run["tests"][suite]).items():
             seconds = run["times"].get(test, {}).get("s", 0.0)
             found[module] += seconds if test in alone else seconds / RUNNER_CORES
         costs[suite] = {module: round(cost, 1) for module, cost in found.items()}
