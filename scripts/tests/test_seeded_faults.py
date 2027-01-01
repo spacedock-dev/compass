@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import textwrap
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -59,6 +61,83 @@ class T(unittest.TestCase):
 """
 
 
+# Each class is one way a test can go red without having noticed anything.
+ODD = """
+import os
+import pathlib
+import subprocess
+import sys
+import unittest
+import urllib.error
+
+import lib
+
+
+class Flaky(unittest.TestCase):
+    def test_a_run_after_another(self):
+        marker = pathlib.Path("marker")
+        seen = marker.exists()
+        marker.touch()
+        self.assertFalse(seen, "state left behind")
+
+
+class SometimesWrong(unittest.TestCase):
+    def test_only_the_first_time(self):
+        if lib.unused() != 1:
+            once = pathlib.Path(os.environ["FAULT_ONCE"])
+            seen = once.exists()
+            once.touch()
+            self.assertTrue(seen)
+
+
+class Fixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if lib.unused() != 1:
+            raise RuntimeError("no fixture")
+
+    def test_x(self):
+        pass
+
+
+class Setup(unittest.TestCase):
+    def setUp(self):
+        if lib.unused() != 1:
+            raise RuntimeError("no fixture")
+
+    def test_x(self):
+        pass
+
+
+class Names(unittest.TestCase):
+    def test_late_import(self):
+        import late
+
+    def test_child(self):
+        done = subprocess.run([sys.executable, "late.py"], check=False)
+        self.assertEqual(done.returncode, 0)
+
+
+class Wrapped(unittest.TestCase):
+    def test_url(self):
+        if lib.unused() != 1:
+            raise urllib.error.URLError(TimeoutError("timed out"))
+
+
+class Skipped(unittest.TestCase):
+    def test_skips(self):
+        self.skipTest("not here")
+
+
+class Store(unittest.TestCase):
+    def test_writes(self):
+        (pathlib.Path(os.environ["COMPASS_HOME"]) / "marker").touch()
+        pathlib.Path("node_modules/.cache").mkdir(parents=True, exist_ok=True)
+        pathlib.Path("node_modules/.cache/written").touch()
+        pathlib.Path("node_modules/.pnpm/kept").read_text()
+"""
+
+
 WAITS = """
 import os
 import unittest
@@ -102,6 +181,11 @@ def tree(root: Path, faults: list[dict[str, object]], suite: str = SUITE + CATCH
         "lib.recorded": LIB,
         "test_pinned.py": PINNED,
         "test_waits.py": WAITS,
+        "test_odd.py": ODD,
+        "node_modules/.pnpm/kept": "",
+        "node_modules/.cache/old": "",
+        ".gitignore": "node_modules/\nignored.py\n",
+        "ignored.py": "IGNORED = 1\n",
         "scripts/tests/beside.py": "",
         "test_red.py": "import unittest\n\nclass T(unittest.TestCase):\n    def test_red(self):\n        self.fail()\n",
         "scripts/faults/tools.json": json.dumps(faults),
@@ -142,6 +226,29 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
                 tests=["test_waits.T.test_the_output_is_left_open"],
             ),
         ]
+
+        def odd(name: str, test: str, **more: object) -> dict[str, object]:
+            return fault(name, "return 1", "return 8", tests=[f"test_odd.{test}"], **more)
+
+        def late(name: str, replace: str, test: str) -> dict[str, object]:
+            tests = [f"test_odd.Names.{test}"]
+            return {**fault(name, "LATE = 1", replace, tests=tests), "file": "late.py"}
+
+        faults += [
+            # The control leaves nothing behind for the run with the fault to trip over.
+            odd("left-behind", "Flaky"),
+            odd("sometimes", "SometimesWrong"),
+            odd("no-fixture", "Fixture"),
+            odd("no-setup", "Setup"),
+            late("no-name", "LATE = undefined_name", "test_late_import"),
+            late("no-module", "import no_such_module", "test_late_import"),
+            late("no-name-in-a-child", "LATE = undefined_name", "test_child"),
+            odd("wrapped-limit", "Wrapped"),
+            odd("only-skipped", "Skipped", note="a note does not run a test"),
+            odd("store", "Store"),
+            # Git leaves an ignored file out of the copy, so there is nothing to plant in.
+            {**fault("not-copied", "IGNORED = 1", "IGNORED = 2"), "file": "ignored.py"},
+        ]
         expected = {
             "shown": "caught",
             "spare": "missed",
@@ -152,11 +259,28 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             "fingerprint": "unclean",
             "waited": "timeout",
             "closed": "caught",
+            "left-behind": "missed",
+            "sometimes": "unclean",
+            "no-fixture": "broken",
+            "no-setup": "broken",
+            "no-name": "broken",
+            "no-module": "broken",
+            "no-name-in-a-child": "broken",
+            "wrapped-limit": "timeout",
+            "only-skipped": "missing",
+            "store": "missed",
+            "not-copied": "broken",
         }
         with tempfile.TemporaryDirectory() as folder:
-            root = tree(Path(folder), faults)
-            code, text = seed(root)
+            root = tree(Path(folder).resolve() / "tree", faults)
+            caller = Path(folder).resolve() / "store"
+            caller.mkdir()
+            env = {"COMPASS_HOME": str(caller), "FAULT_ONCE": str(Path(folder) / "once")}
+            with mock.patch.dict(os.environ, env):
+                code, text = seed(root)
             self.assertEqual((root / "lib.py").read_text(encoding="utf-8"), LIB)
+            self.assertEqual(list(caller.iterdir()), [])
+            self.assertFalse((root / "node_modules/.cache/written").exists())
         self.assertEqual(code, 1, text)
         self.assertIn(
             "test_a_key_is_hidden (test_lib.T.test_a_key_is_hidden): AssertionError", text
@@ -179,38 +303,68 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertRegex(text, r"(?m)^  timeout +shown ")
 
-    def test_text_that_no_longer_matches_the_source_stops_the_run_by_name(self) -> None:
-        table = {"0 times": "no such line", "2 times": "return"}
-        for count, find in table.items():
-            with self.subTest(count), tempfile.TemporaryDirectory() as folder:
-                code, text = seed(tree(Path(folder), [fault("old", find, "x")]))
+    def test_a_list_that_cannot_say_anything_stops_the_run_by_name(self) -> None:
+        old = fault("old", "return 1", "x")
+        table: dict[str, tuple[list[dict[str, object]], list[str]]] = {
+            "old: the text to replace occurs 0 times in lib.py": (
+                [fault("old", "no such line", "x")],
+                [],
+            ),
+            "old: the text to replace occurs 2 times in lib.py": (
+                [fault("old", "return", "x")],
+                [],
+            ),
+            "old: linked.py is reached through a symbolic link": (
+                [{**old, "file": "linked.py"}],
+                [],
+            ),
+            "old: it changes nothing or names no test": (
+                [fault("old", "return 1", "return 1")],
+                [],
+            ),
+            "old: the id is used twice": ([old, old], []),
+            "nothing: no such fault": ([old], ["--id", "nothing"]),
+            "no fault list for: nowhere": ([old], ["--area", "nowhere"]),
+            "no faults under": ([], []),
+        }
+        for reason, (faults, argv) in table.items():
+            with self.subTest(reason), tempfile.TemporaryDirectory() as folder:
+                root = tree(Path(folder).resolve(), faults)
+                (root / "linked.py").symlink_to(root / "lib.py")
+                code, text = seed(root, *argv)
                 self.assertEqual(code, 2, text)
-                self.assertIn(f"old: the text to replace occurs {count} in lib.py", text)
+                self.assertIn(reason, text)
 
 
 class AFrontendFileThatWillNotLoadIsNotACatchTest(unittest.TestCase):
-    def test_only_a_failed_test_counts(self) -> None:
-        def report(file: str, *cases: str) -> dict[str, Any]:
-            results = [{"fullName": "a story", "status": status} for status in cases]
-            return {
-                "numPassedTests": cases.count("passed"),
-                "testResults": [{"status": file, "message": "bad", "assertionResults": results}],
-            }
+    def test_only_a_failed_test_in_a_complete_run_counts(self) -> None:
+        def report(*cases: str, why: str = "", message: str = "") -> dict[str, Any]:
+            results = [
+                {"fullName": "a story", "status": status, "failureMessages": [why]}
+                for status in cases
+            ]
+            file = {"name": "/copy/a.test.ts", "message": message, "assertionResults": results}
+            return {"numPassedTests": cases.count("passed"), "testResults": [file]}
 
-        stopped = report("failed", "failed")
-        stopped["testResults"][0]["assertionResults"][0]["failureMessages"] = [
-            "Error: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout."
+        late = "Error: Test timed out in 5000ms.\nIf this is long-running, pass a timeout."
+        # status: report, what Vitest printed, its exit status
+        table: list[tuple[str, dict[str, Any] | None, str, int]] = [
+            ("passed", report("passed", "passed"), "", 0),
+            ("failed", report("failed", why="AssertionError: timed out?"), "", 1),
+            ("timeout", report("failed", why=late), "", 1),
+            ("timeout", report("failed", why="Error: x\nCaused by: TimeoutError: y"), "", 1),
+            ("broken", report("failed", why="ReferenceError: hide is not defined"), "", 1),
+            ("broken", report(message="bad"), "", 1),
+            ("broken", report("passed"), "", 1),
+            ("broken", report("failed"), "Unhandled Errors", 1),
+            ("broken", {"numPassedTests": 0, "testResults": []}, "", 0),
+            ("broken", None, "no report", 1),
+            ("missing", report("skipped"), "", 0),
         ]
-        table = {
-            "timeout": stopped,
-            "failed": report("failed", "failed"),
-            "broken": report("failed"),
-            "passed": report("passed", "passed"),
-            "missing": report("passed", "skipped"),
-        }
-        for status, found in table.items():
-            with self.subTest(status):
-                self.assertEqual(seeded_faults.judge_vitest(found, "")["status"], status)
+        for status, found, output, code in table:
+            with self.subTest(status=status, output=output, code=code, found=found):
+                judged = seeded_faults.judge_vitest(found, output, code, ["a.test.ts"])
+                self.assertEqual(judged["status"], status)
 
 
 if __name__ == "__main__":
