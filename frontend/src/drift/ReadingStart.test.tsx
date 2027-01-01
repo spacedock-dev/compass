@@ -529,7 +529,7 @@ describe('notices and the durable off switch', () => {
   });
 
   it(
-    'shows the reader the sentence for every kind of failure',
+    'names a recipient only for the running job’s own notice or the job the reader started',
     eachCase(
       [
         ['no recipient for a numeric job ID', 123, '123', false, null],

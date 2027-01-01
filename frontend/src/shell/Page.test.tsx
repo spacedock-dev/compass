@@ -224,6 +224,8 @@ describe('the document title is one per view and does not move while the board r
         ['#n=session::codex:bare-project-sid', 'No project label — — Compass'],
       ],
       async (hash, title) => {
+        // The page outlives a row, so a row that writes no title must not pass on the one before it.
+        document.title = 'not set by this row';
         const page = mountShell({ hash, data: BOARD });
         await page.settle();
         expect(document.title).toBe(title);

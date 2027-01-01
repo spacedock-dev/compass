@@ -209,7 +209,7 @@ describe('the Goal cell when the saved goal cannot be read', () => {
 
 describe('noGoalYet, the one predicate the Goal cell word and both filter chips share', () => {
   it(
-    'shows the reader the absence word each unreadable or ended row calls for',
+    'says no goal yet only where none was typed or the typed one was discarded',
     eachCase(
       [
         ['never typed', absent, true],

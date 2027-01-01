@@ -134,7 +134,7 @@ describe('a reader sees time relative to the board or in their own time zone', (
 
 describe('a reader sees a size in KB or MB', () => {
   it(
-    'reads a timestamp as the words a reader sees',
+    'reads a number of bytes as the size a reader sees',
     eachCase(
       [
         [0, '0 KB'],
