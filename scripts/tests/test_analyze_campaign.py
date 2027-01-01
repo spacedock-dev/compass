@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import abstention_ledger as ledger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from analyze_campaign import Campaign
     from tests.runtime_stub import stub_runtime_digest
 else:
@@ -108,6 +110,88 @@ def seed_predecessor(campaign: Campaign, lane: str, *, accept: bool = True) -> N
         campaign.accept_batch(lane, batch, acceptance(campaign, lane, batch))
     if accept:
         campaign.accept(lane, acceptance(campaign, lane))
+
+
+def seed_measured(
+    campaign: Any,
+    native: ledger.Ledger,
+    statuses: dict[str, str],
+    measure: Callable[[int], dict[str, Any]],
+    *,
+    failed_first: bool = False,
+    upto: int | None = None,
+) -> None:
+    """Write a measured qualification run as its calls would have left it, then check it once.
+
+    Reserving, settling and classifying thirty calls re-reads the whole ancestry at every
+    step. This writes the same files and leaves admission, which the lifecycle tests drive,
+    unasked. The batch reviews and the final reads are the production ones.
+    `failed_first` adds a failed first transport and the retry that replaces it. `upto` stops
+    after that many slots, and slots the caller already drove are left as they are.
+    """
+    temporary = Path(tempfile.gettempdir()).resolve()
+    if not all(
+        Path(path).resolve().is_relative_to(temporary) for path in (campaign.path, native.path)
+    ):
+        raise ledger.LedgerError("measured fixtures require an owned temporary account")
+    body = campaign._state()
+    spent = ledger.read(native.path)
+    if body.get("stop") or any(call["status"] == "charged" for call in body["calls"]):
+        raise ledger.LedgerError("a measured fixture cannot follow a held campaign")
+    driven = {call["slot"] for call in body["calls"]}
+    wanted = set(campaign.manifest["slots"]["qualification"][:upto]) - driven
+    campaign.receipts.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for index, group in enumerate(campaign.manifest["batches"]["qualification"]):
+        charged = 0
+        for slot in (slot for slot in group if slot in wanted):
+            case, repeat = slot.split(":r")
+            transports = [(statuses[slot], "ok", False)]
+            if failed_first and index == 0 and slot == group[0]:
+                transports = [("unusable", "failed", False), (statuses[slot], "ok", True)]
+            for status, transport, retry in transports:
+                charged += 1
+                call = {
+                    "id": uuid.uuid4().hex,
+                    "at": time.time(),
+                    "lane": "qualification",
+                    "slot": slot,
+                    "binding": campaign.manifest["requests"]["qualification"][slot],
+                    "retry": retry,
+                    "availability_attempt": charged if index == 0 else 0,
+                    "status": status,
+                }
+                ledger._write(
+                    str(campaign.receipts / (call["id"] + ".json")),
+                    {key: value for key, value in call.items() if key != "status"},
+                )
+                ledger._write(
+                    str(campaign.receipts / (call["id"] + "-SETTLED.json")),
+                    {"id": call["id"], "status": status, "manifest_digest": campaign.binding},
+                )
+                body["calls"].append(call)
+                spent["calls"].append(
+                    {
+                        "id": uuid.uuid4().hex,
+                        "at": time.time(),
+                        "case": case,
+                        "producer": native.producer,
+                        "status": transport,
+                        "marks_digest": native.marks_digest,
+                        "inputs_digest": native.inputs_digest,
+                        "repeat": int(repeat),
+                        "retry": retry,
+                        "campaign_charge": call["id"],
+                    }
+                )
+    campaign._persist(body)
+    ledger._write(native.path, spent)
+    for index, group in enumerate(campaign.manifest["batches"]["qualification"]):
+        if f"qualification:{index}" not in body.get("accepted_batches", {}) and set(group) <= (
+            wanted | driven
+        ):
+            campaign.review_batch("qualification", index, measure(index))
+    campaign._stop(campaign._state()["calls"])
+    native._refuse_other(ledger.read(native.path))
 
 
 class ReviewReceipts(unittest.TestCase):

@@ -4,7 +4,8 @@ The owner's 2026-10-30 funding allows one corrected retry of at most 31 more cal
 fails. Its numbers follow from what the tenth spent. With P native calls when result 10 is
 recorded, the retry carries 99 - P, renews P - 68, and may reach P + 31 native and
 279 + (P - 68) shared. Here the tenth measures its thirty and leaves its retry unused, so P is 98:
-ceilings of 129 native and 309 shared. Every test clones one real tenth predecessor.
+ceilings of 129 native and 309 shared. Every test clones one written and validated tenth
+predecessor.
 """
 
 from __future__ import annotations
@@ -51,14 +52,12 @@ class QualificationRetry(unittest.TestCase):
         tenth = cls.template.activate()
         native = cls.template.native(tenth)
         slots = tenth.manifest["slots"]["qualification"]
-        statuses = dict(zip(slots, TENTH_STATUSES, strict=True))
-        for index, group in enumerate(tenth.manifest["batches"]["qualification"]):
-            for slot in group:
-                case, repeat = slot.split(":r")
-                charge = native.charge(case, repeat=int(repeat), request_binding="a" * 64)
-                native.settle(charge, "ok")
-                native.finish_exposure(charge, statuses[slot])
-            tenth.review_batch("qualification", index, cls.template.measurement(tenth, index))
+        fixtures.seed_measured(
+            tenth,
+            native,
+            dict(zip(slots, TENTH_STATUSES, strict=True)),
+            lambda index: cls.template.measurement(tenth, index),
+        )
         failed = {
             "verdict": "failed",
             "producer": "claude",
@@ -220,21 +219,28 @@ class QualificationRetry(unittest.TestCase):
         self.assertEqual(129, native.cap)
         self.assertEqual(129, ledger.allowance_cap(ledger.continuation()))
         slots = current.manifest["slots"]["qualification"]
+        batches = current.manifest["batches"]["qualification"]
+
+        def measure(index: int) -> dict[str, Any]:
+            return dict(self.template.measurement(current, index))
+
+        def call(slot: str, *, retry: bool = False) -> None:
+            case, repeat = slot.split(":r")
+            charge = native.charge(case, repeat=int(repeat), retry=retry, request_binding="a" * 64)
+            native.settle(charge, "ok")
+            native.finish_exposure(charge, "usable")
+
         first = native.charge(slots[0].split(":")[0], request_binding="a" * 64)
         native.settle(first, "failed")
-        for index, group in enumerate(current.manifest["batches"]["qualification"]):
-            for slot in group:
-                case, repeat = slot.split(":r")
-                charge = native.charge(
-                    case, repeat=int(repeat), retry=slot == slots[0], request_binding="a" * 64
-                )
-                native.settle(charge, "ok")
-                native.finish_exposure(charge, "usable")
-            current.review_batch(
-                "qualification",
-                index,
-                self.template.measurement(current, index),
-            )
+        # The failed transport, its retry and the last call go through admission. The calls
+        # between are written: the tenth's ceiling test drives every one of a run like this.
+        call(slots[0], retry=True)
+        fixtures.seed_measured(
+            current, native, dict.fromkeys(slots, "usable"), measure, upto=len(slots) - 1
+        )
+        self.assertEqual(128, native.used())
+        call(slots[-1])
+        current.review_batch("qualification", len(batches) - 1, measure(len(batches) - 1))
         self.assertEqual(129, native.used())
         with self.assertRaises(ledger.SpendCapError):
             native.charge("0000000000000001", request_binding="a" * 64)
