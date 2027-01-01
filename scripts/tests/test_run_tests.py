@@ -529,16 +529,18 @@ class RetryTest(unittest.TestCase):
             ("no retry", {"test_flaky.py": flaky_suite("once")}, ("--no-retry",), False),
         ):
             with self.subTest(name):
-                write_suite(self.root, suite)
+                # A folder of its own, so a row that fails leaves nothing for the next.
+                root = self.root / name.replace(" ", "-")
+                root.mkdir()
+                write_suite(root, suite)
 
-                code, out = run(self.root, *argv)
+                code, out = run(root, *argv)
 
                 self.assertEqual(1, code, out)
                 self.assertIn("FAIL: test_always" if retried else "FAIL: test_once", out)
                 self.assertEqual(retried, "Failed again on retry" in out, out)
                 self.assertEqual([], flaky_lines(out))
                 self.assertTrue(out.rstrip().endswith("FAILED (failures=1)"), out)
-                (self.root / next(iter(suite))).unlink()
 
     def test_the_retry_limit_is_inclusive_and_more_failures_retry_nothing(self) -> None:
         limit = run_tests.RETRY_LIMIT
