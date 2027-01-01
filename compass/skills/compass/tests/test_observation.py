@@ -2737,7 +2737,7 @@ class GitProbeDispatchTest(ObservationTestCase):
                 calls: list[str] = []
                 coordinator = self.build(**changes)
                 coordinator._spawn = lambda run: run()
-                coordinator._git_prober = lambda cwd: calls.append(cwd) or None
+                coordinator._git_prober = lambda cwd, calls=calls: calls.append(cwd) or None
                 for envelope in sent:
                     coordinator.submit("claude", envelope)
                 self.assertEqual(asked, calls)
@@ -3059,7 +3059,7 @@ class GitNullSurfaceTest(ObservationTestCase):
         calls: list[str] = []
         coordinator = self.build()
         coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        coordinator._git_prober = lambda cwd, calls=calls: calls.append(cwd) or None  # type: ignore[func-returns-value]
         # The envelope a Codex adapter could actually send. Its vocabulary has no
         # session-end name, so this is refused before any probe is considered.
         coordinator.submit("codex", {"v": 1, "event": "session_ended", "session_id": SESSION})
