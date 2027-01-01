@@ -187,12 +187,19 @@ def measure_python(root: Path, out: Path, suite: str, args: argparse.Namespace) 
         "FITNESS_ROOT": str(root),
         "FITNESS_TESTS": str(root / start),
         "FITNESS_LINES": "1" if args.lines else "",
-        "COVERAGE_FILE": str(out / "coverage" / ".coverage"),
     }
     command = [sys.executable, str(HERE / "run_tests.py"), "-s", start, "-t", top]
     command += ["-j", str(args.jobs)] if args.jobs else []
     command += ["--coverage"] if args.coverage else []
+    # Coverage writes where it always does: a test that checks the runner's own data files would
+    # follow a COVERAGE_FILE set here, and fail.
+    if args.coverage:
+        for stale in root.glob(".coverage.*"):
+            stale.unlink()
     passed = subprocess.run(command, cwd=root, env=env, check=False).returncode == 0  # noqa: S603
+    if args.coverage:
+        for data in root.glob(".coverage.*"):
+            shutil.move(data, out / "coverage" / data.name)
     times, lines = read_records(raw)
     shutil.rmtree(raw)
     # Line recording slows a test, so a plain run's times are never replaced by a recording run's.
