@@ -52,6 +52,7 @@ from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
 
+from . import steps
 from .reading_pins import cli_on_path, named_machine, refuse_real_models
 from .support import make_config, make_runtime, make_server, serve_until_closed
 from .support import os_name as support_os_name
@@ -688,6 +689,13 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
     the next read always reads what the last write kept.
     """
 
+    def small_store(self, cap: int) -> None:
+        """An eighth of the sessions under a smaller limit; nightly keeps both real bounds."""
+        if not steps.NIGHTLY:
+            self.config = dataclasses.replace(
+                self.config, annotation_max_sessions=32, annotation_read_cap_bytes=cap
+            )
+
     def full_entry(self, index: int, char: str) -> annotation_records.Annotation:
         text = char * self.config.annotation_line_cap_chars
         criterion = {
@@ -759,6 +767,7 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
         self.assertEqual(16 * 1024 * 1024, self.config.annotation_read_cap_bytes)
 
     def test_every_count_bound_full_trims_oldest_and_reads_back_whole(self) -> None:
+        self.small_store(512 * 1024)
         entries = [self.full_entry(i, "a") for i in range(self.config.annotation_max_sessions)]
 
         self.assertTrue(annotation_file.save(self.config, entries))
@@ -775,6 +784,7 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
     def test_a_store_that_would_pass_the_limit_is_trimmed_oldest_first_rather_than_lost(
         self,
     ) -> None:
+        self.small_store(2 * 1024 * 1024)
         # Astral characters serialise as twelve bytes each under `ensure_ascii`, so the count
         # bounds alone permit a store several times the read limit.
         entries = [
