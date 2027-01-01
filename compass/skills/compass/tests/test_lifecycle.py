@@ -1832,9 +1832,11 @@ class DaemonLifecycleTest(unittest.TestCase):
     # first bytecode of `Condition._acquire_restore` while it finishes the first
     # request thread's start handshake: the exact window that turned the old
     # handler's `SystemExit` into "release unlocked lock", which socketserver
-    # swallows. The kill is sent from that call itself, so no timing is involved.
+    # swallows. The kill is sent from that call itself. The new thread reports in
+    # only once the serving thread waits for it: one that won that race left the
+    # serving thread with no wait to interrupt, so the kill was never sent.
     _TERM_DURING_THREAD_START = """
-import os, signal, sys, threading
+import os, signal, sys, threading, time
 armed = []
 real_restore = threading.Condition._acquire_restore
 def restore(self, state):
@@ -1847,6 +1849,12 @@ real_start = threading.Thread.start
 def start(self):
     if getattr(self._target, "__name__", "") == "process_request_thread":
         armed.append(True)
+        started, report = self._started, self._started.set
+        def report_once_waited_for():
+            while not started._cond._waiters:
+                time.sleep(0.001)
+            report()
+        started.set = report_once_waited_for
     return real_start(self)
 threading.Thread.start = start
 sys.path.insert(0, sys.argv[1])
