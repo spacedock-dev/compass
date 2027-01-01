@@ -36,7 +36,7 @@ RUNTIME_FILE = "compass/skills/compass/compass_runtime/http_api.py"
 class ArchiveProofTest(unittest.TestCase):
     def setUp(self) -> None:
         self.fx = Fixture(self)
-        self.verified = self.fx.commit("feat: work")
+        self.verified = self.fx.work_on_main()
 
     def bumped(self, version: str = "0.2.0") -> str:
         rt.bump(self.fx.work, version)
@@ -308,7 +308,7 @@ class StricterProofTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.fx = Fixture(self)
-        self.verified = self.fx.commit("feat: work")
+        self.verified = self.fx.work_on_main()
         rt.bump(self.fx.work, "0.2.0")
 
     def commit_and_prove(self, needle: str) -> None:
