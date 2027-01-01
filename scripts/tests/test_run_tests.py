@@ -243,6 +243,89 @@ class Printing(unittest.TestCase):
 """
 
 
+STUDY = """
+import unittest
+
+
+class Scored(unittest.TestCase):
+    def test_scored(self):
+        pass
+
+
+class Guard(unittest.TestCase):
+    EVERY_CHANGE = True
+
+    def test_guard(self):
+        pass
+"""
+
+
+class StudyTestsTest(unittest.TestCase):
+    def test_only_the_detectors_false_skips_them_and_the_run_says_so(self) -> None:
+        # The stand-in has a real study module's name, which the same process may have loaded.
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(sys.modules):
+            sys.modules.pop("test_score_abstention", None)
+            root = Path(temp)
+            summary = root / "summary.md"
+            write_suite(root, {"test_score_abstention.py": STUDY, "test_plain.py": PASSING_ONE})
+            for value, ran in (("false", 2), ("true", 3), ("", 3), ("flase", 3)):
+                with self.subTest(value=value):
+                    summary.unlink(missing_ok=True)
+                    code, out = run(root, "--study", value, summary=summary)
+                    self.assertEqual(0, code, out)
+                    self.assertIn(f"Ran {ran} tests", out)
+                    said = "Skipped 1 study tests" in out
+                    self.assertEqual(value == "false", said, out)
+                    self.assertEqual(said, summary.exists())
+                    if said:
+                        self.assertIn("nightly", summary.read_text(encoding="utf-8"))
+            # Its always-run classes went with the import, so the run cannot pass.
+            write_suite(root, {"test_score_abstention.py": "import a_module_that_is_not_there\n"})
+            sys.modules.pop("test_score_abstention", None)
+            code, out = run(root, "--study", "false")
+            self.assertNotEqual(0, code, out)
+            self.assertIn("a_module_that_is_not_there", out)
+
+    def test_every_study_module_named_is_in_the_scripts_suite(self) -> None:
+        here = Path(__file__).resolve().parent
+        self.assertEqual(
+            [], [m for m in sorted(run_tests.STUDY_MODULES) if not (here / f"{m}.py").is_file()]
+        )
+
+    def test_the_guards_that_read_the_whole_tree_run_on_every_change(self) -> None:
+        here = str(Path(__file__).resolve().parent)
+        for module, expected in WHOLE_TREE_TESTS.items():
+            with self.subTest(module=module):
+                units = run_tests.discover(here, here, f"{module}.py", skipped=[])
+                kept = {test.id() for tests in units.values() for test in tests}
+                self.assertLessEqual({f"{module}.{name}" for name in expected}, kept)
+
+
+WHOLE_TREE_TESTS = {
+    "test_codex_parser_stamp": (
+        "TheWorkMapReadsStayOutTest.test_the_work_map_reads_stay_out_while_only_the_work_map_uses_them",
+    ),
+    "test_live_analyze_campaign": (
+        "EveryModelStarterIsOneTheCampaignCovers.test_every_function_that_starts_a_process_is_accounted_for",
+    ),
+    "test_owned_observer": (
+        "NoShippedFileNamesTheObserverTest.test_no_shipped_file_names_the_observer",
+    ),
+    "test_score_abstention": (
+        "TheProtocolDigestHashesEveryFileTheSecurityTextLivesIn.test_the_binding_hashes_those_documents",
+    ),
+}
+
+PASSING_ONE = """
+import unittest
+
+
+class Plain(unittest.TestCase):
+    def test_plain(self):
+        pass
+"""
+
+
 class OutputBufferTest(unittest.TestCase):
     """A worker writes to the real descriptors, so only a child process sees what it printed."""
 

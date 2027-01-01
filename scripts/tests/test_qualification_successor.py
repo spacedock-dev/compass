@@ -27,6 +27,15 @@ else:
     import test_analyze_campaign as campaign_fixtures
     import test_closure_qualification as native_fixtures
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
 
 class QualificationSuccessor(unittest.TestCase):
     def setUp(self) -> None:  # noqa: PLR0915 - arrange actual stopped native/shared predecessors

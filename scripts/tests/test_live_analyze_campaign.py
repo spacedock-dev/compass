@@ -28,6 +28,15 @@ if TYPE_CHECKING:
 else:
     import test_analyze_campaign as campaign_cases
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
 
 NOW = 1_700_000_000.0
 
@@ -501,6 +510,8 @@ def process_starters(source: str, module: str) -> set[str]:
 
 class EveryModelStarterIsOneTheCampaignCovers(unittest.TestCase):
     """The list is read from the shipped code, so a new way to start a process turns this red."""
+
+    EVERY_CHANGE = True  # reads every runtime module, so `--study false` keeps it
 
     def test_every_function_that_starts_a_process_is_accounted_for(self) -> None:
         root = Path(__file__).resolve().parents[2] / "compass/skills/compass"

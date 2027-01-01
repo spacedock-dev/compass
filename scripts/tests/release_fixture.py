@@ -25,6 +25,7 @@ from validate_plugins import COMPASS_RUNTIME_FILES
 
 if TYPE_CHECKING:
     import unittest
+    from collections.abc import Callable
 
 GIT = shutil.which("git") or "git"
 REPO = Path(__file__).resolve().parents[2]
@@ -57,7 +58,8 @@ IDENTITY = (
 # into a repository after the command that started them returns, which races both a
 # neighbouring clone of the shared template and the per-test temp-dir cleanup. None
 # of the figures measured here depends on packing, so nothing is lost by switching
-# it off.
+# it off. A push drops these settings on the receiving side, so the origin carries its own:
+# see `_cloned_pair`.
 QUIET_GIT = {
     "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "gc.auto",
@@ -70,6 +72,9 @@ QUIET_GIT = {
 
 _template: Path | None = None
 _scratch: list[Path] = []
+# An origin and its clone as real Git and the real release scripts left them, by name. Built once
+# per process and only ever copied out of.
+_prepared: dict[str, Path] = {}
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -131,11 +136,41 @@ def _build_template() -> Path:
 
 
 def template() -> Path:
-    """Built once per process; each test clones it, which is a hardlink copy."""
+    """Built once per process. `_cloned_pair` clones it once and each test copies that pair."""
     global _template  # noqa: PLW0603 -- one lazily built read-only fixture per process
     if _template is None:
         _template = _build_template()
     return _template
+
+
+def _copy_pair(source: Path, destination: Path) -> None:
+    """Both repositories, byte for byte, with the clone pointed at the copied origin."""
+    for name in ("origin.git", "work"):
+        shutil.copytree(source / name, destination / name, symlinks=True)
+    git(destination / "work", "remote", "set-url", "origin", str(destination / "origin.git"))
+
+
+def _save_pair(name: str, source: Path) -> None:
+    keep = Path(tempfile.mkdtemp(prefix="release-prepared-"))
+    _scratch.append(keep)
+    for repository in ("origin.git", "work"):
+        shutil.copytree(source / repository, keep / repository, symlinks=True)
+    _prepared[name] = keep
+
+
+def _cloned_pair() -> Path:
+    """The template's bare origin and clone, each packed once so a copy is a few files."""
+    if "clone" not in _prepared:
+        root = Path(tempfile.mkdtemp(prefix="release-clone-"))
+        _scratch.append(root)
+        origin, work = root / "origin.git", root / "work"
+        git(root, "clone", "-q", "--no-hardlinks", "--bare", str(template()), str(origin))
+        git(root, "clone", "-q", str(origin), str(work))
+        git(origin, "config", "maintenance.auto", "false")
+        for repository in (origin, work):
+            git(repository, "repack", "-adq")
+        _prepared["clone"] = root
+    return _prepared["clone"]
 
 
 @atexit.register
@@ -156,8 +191,35 @@ class Fixture:
         case.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.origin = self.root / "origin.git"
         self.work = self.root / "work"
-        git(self.root, "clone", "-q", "--no-hardlinks", "--bare", str(template()), str(self.origin))
-        git(self.root, "clone", "-q", str(self.origin), str(self.work))
+        _copy_pair(_cloned_pair(), self.root)
+
+    def start_from(self, name: str, build: Callable[[Fixture], object]) -> None:
+        """The repositories `build` leaves: run on this fixture the first time, copied after.
+
+        Call it before the fixture is used; what it held is replaced.
+        """
+        if name not in _prepared:
+            build(self)
+            _save_pair(name, self.root)
+            return
+        for repository in (self.origin, self.work):
+            shutil.rmtree(repository)
+        _copy_pair(_prepared[name], self.root)
+
+    def work_on_main(self) -> str:
+        """A fresh fixture with one pushed `feat: work` commit; its full sha."""
+        self.start_from("work", lambda fx: fx.commit("feat: work"))
+        return git(self.work, "rev-parse", "HEAD")
+
+    def tagged_work(self) -> str:
+        """`work_on_main`, with `v0.2.0` on it and pushed: where a fresh release starts."""
+
+        def build(fx: Fixture) -> None:
+            fx.commit("feat: work")
+            fx.tag("v0.2.0")
+
+        self.start_from("tagged-work", build)
+        return git(self.work, "rev-parse", "HEAD")
 
     def sync(self) -> None:
         """Local main becomes origin's main, as a fresh checkout of it would be."""

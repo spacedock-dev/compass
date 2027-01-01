@@ -1,19 +1,18 @@
 # Compass profile
 
-Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
+Repository facts; scripts read the JSON block. AGENTS.md is the authority.
 
 ## Surfaces
 
 - **Web surface**: `frontend/`, the built `compass_runtime/web/` files, and everything
   `pnpm build` reads. One line of history may touch it (AGENTS.md, Parallel Work).
 - **Serial surfaces**, one pull request at a time in plan order: web, the shipped
-  `compass/skills/compass/SKILL.md`, `config.py`, and
-  `docs/flaky-tests.md`.
+  `compass/skills/compass/SKILL.md`, `config.py` and `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
   fingerprint". The coordinator stamps each affected head after final rebase only.
   Until then `test_codex_case_sources` fails.
 - **macOS-sensitive** (`python3 scripts/ci_scope.py --paths <files>` prints `platform=true`): test
-  on this Mac first. Don't wait for macOS CI.
+  on this Mac first. Never await macOS CI.
 
 ## Checks
 
@@ -95,7 +94,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
   "push_hosts": ["https://github.com/", "git@github.com:", "ssh://git@github.com/"],
   "suites": {
     "scope_command": ["scripts/ci_scope.py", "--paths"],
-    "known_lanes": ["python", "lint", "platform", "workflows"],
+    "known_lanes": ["python", "lint", "platform", "workflows", "study"],
     "commands": [
       {"name": "dashboard", "lanes": ["python_suites"], "typical_s": 616,
        "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},

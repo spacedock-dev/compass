@@ -118,8 +118,7 @@ class ResolveTest(unittest.TestCase):
         return rt.resolve(self.fx.work, tag)
 
     def test_a_fresh_release_targets_the_main_tip_as_a_full_sha(self) -> None:
-        tip = self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        tip = self.fx.tagged_work()
         result = self.resolve("v0.2.0")
         self.assertEqual("fresh", result.mode)
         self.assertEqual("0.2.0", result.version)
@@ -156,8 +155,7 @@ class ResolveTest(unittest.TestCase):
         return self.fx.release_commit(tag, version)
 
     def test_an_existing_release_commit_resumes_onto_itself(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         release = self.release_commit("v0.2.0", "0.2.0")
         self.fx.commit("feat: merged while the release was down")
         result = self.resolve("v0.2.0")
@@ -166,8 +164,7 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(release, result.release_commit)
 
     def test_resume_survives_a_later_release_and_skips_the_monotonic_check(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         release = self.release_commit("v0.2.0", "0.2.0")
         self.fx.commit("feat: more work")
         self.fx.tag("v0.3.0")
@@ -176,8 +173,7 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(("resume", release), (result.mode, result.target))
 
     def test_a_release_commit_carrying_the_wrong_version_is_not_resumed(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.release_commit("v0.2.0", "0.9.9")
         with self.assertRaises(rt.ReleaseError) as caught:
             self.resolve("v0.2.0")
@@ -205,8 +201,7 @@ class ResolveTest(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 fx = Fixture(self)
-                fx.commit("feat: work")
-                fx.tag("v0.2.0")
+                fx.tagged_work()
                 fx.release_commit("v0.2.0", "0.2.0", extra=extra)
                 fx.fetch()
                 with self.assertRaises(rt.ReleaseError) as caught:
@@ -217,8 +212,7 @@ class ResolveTest(unittest.TestCase):
         for tamper in ("duplicate key", "executable mode"):
             with self.subTest(tamper=tamper):
                 fx = Fixture(self)
-                fx.commit("feat: work")
-                fx.tag("v0.2.0")
+                fx.tagged_work()
                 rt.bump(fx.work, "0.2.0")
                 path = fx.work / MANIFESTS[1]
                 if tamper == "duplicate key":
@@ -274,8 +268,7 @@ class ResolveTest(unittest.TestCase):
         return result.mode, result.target
 
     def test_the_same_version_under_both_tag_spellings_is_refused_in_either_mode(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.fx.tag("0.2.0")
         with self.assertRaises(rt.ReleaseError) as fresh:
             self.resolve("v0.2.0")
@@ -321,8 +314,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertEqual("RELEASE_HOLD", rt.HOLD_FILE)
 
     def test_a_fresh_release_is_refused_while_the_marker_is_on_main(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.hold()
         before = self.fx.origin_snapshot()
         with self.assertRaises(rt.ReleaseError) as caught:
@@ -334,8 +326,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertEqual(before, self.fx.origin_snapshot())
 
     def test_a_resume_is_refused_too(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.release_commit("v0.2.0", "0.2.0")
         self.assertEqual("resume", self.resolve("v0.2.0").mode)
         self.hold()
@@ -344,8 +335,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertIn("RELEASE_HOLD", str(caught.exception))
 
     def test_removing_the_marker_from_main_unblocks_both_modes(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.hold()
         with self.assertRaises(rt.ReleaseError):
             self.resolve("v0.2.0")
@@ -379,8 +369,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertIn("RELEASE_HOLD", str(caught.exception))
 
     def test_the_hold_is_read_from_the_main_ref_not_from_head(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.fx.fetch()
         # A local commit that carries the marker, never pushed: HEAD holds, main does not.
         (self.fx.work / rt.HOLD_FILE).write_text(self.REASON, encoding="utf-8")
@@ -389,8 +378,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertEqual("fresh", rt.resolve(self.fx.work, "v0.2.0").mode)
 
     def test_a_hold_pushed_after_resolve_stops_a_resume_before_any_mutation(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.release_commit("v0.2.0", "0.2.0")
         self.fx.fetch()
         before = self.fx.origin_snapshot()
@@ -408,8 +396,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertIsNone(self.fx.origin_rev("refs/heads/stable"))
 
     def test_a_hold_pushed_after_resolve_stops_a_fresh_release_too(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         with self.assertRaises(rt.ReleaseError):
             rt.rehearse(
                 self.fx.work,
@@ -419,8 +406,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertIsNone(self.fx.origin_rev("refs/heads/stable"))
 
     def test_assert_checkout_itself_refuses_a_hold(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         release = self.release_commit("v0.2.0", "0.2.0")
         self.hold()
         self.fx.fetch()
@@ -439,8 +425,7 @@ class ReleaseHoldTest(unittest.TestCase):
             self.assertNotIn("on hold", str(caught.exception))
 
     def test_the_command_exits_nonzero_with_one_annotation_line_and_writes_no_outputs(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.hold()
         self.fx.fetch()
         outputs = self.fx.root / "github-output"
@@ -467,8 +452,7 @@ class ReleaseHoldTest(unittest.TestCase):
         self.assertFalse(outputs.exists())
 
     def test_the_whole_rehearsal_stops_at_resolve_and_leaves_the_remote_untouched(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.hold()
         before = self.fx.origin_snapshot()
         with self.assertRaises(rt.ReleaseError):
@@ -617,8 +601,7 @@ class BumpTest(unittest.TestCase):
 class PublishStepsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.fx = Fixture(self)
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         rt.bump(self.fx.work, "0.2.0")
         self.final = rt.commit_bump(self.fx.work, "v0.2.0")
 
@@ -807,16 +790,20 @@ class PublishedReleaseTest(unittest.TestCase):
         self, *, drop: str = "", empty: str = "", draft: bool = False, stop_after: str = "stable"
     ) -> None:
         tag = "v0.2.0"
-        self.fx.commit("feat: work", files={"program.txt": "old build"})
-        self.fx.tag(tag)
+
+        def release(fx: Fixture) -> None:
+            fx.commit("feat: work", files={"program.txt": "old build"})
+            fx.tag(tag)
+            if stop_after == "push-bump":
+                fx.commit("feat: rebuild", files={"program.txt": "new build"})
+            rt.rehearse(fx.work, tag, stop_after=stop_after)
+
+        self.fx.start_from(f"released-to-{stop_after}", release)
         self.published = self.fx.root / "published"
         self.published.mkdir()
         for name in self.ARCHIVES:
             (self.published / name).write_text(f"old build: {name}\n", encoding="utf-8")
         self.write_checksums(self.published)
-        if stop_after == "push-bump":
-            self.fx.commit("feat: rebuild", files={"program.txt": "new build"})
-        rt.rehearse(self.fx.work, tag, stop_after=stop_after)
         payload = {
             "tag_name": tag,
             "draft": draft,
@@ -1743,8 +1730,7 @@ class RehearsalTest(unittest.TestCase):
         return final
 
     def test_a_fresh_release_bumps_pushes_tags_and_advances_stable(self) -> None:
-        tip = self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        tip = self.fx.tagged_work()
         outcome = self.drive("v0.2.0")
         self.assertEqual("fresh", outcome.mode)
         final = self.assert_published("v0.2.0", "0.2.0")
@@ -1764,16 +1750,14 @@ class RehearsalTest(unittest.TestCase):
         )
 
     def test_dry_run_stops_before_anything_is_pushed(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         before = self.fx.origin_snapshot()
         outcome = self.drive("v0.2.0", dry_run=True)
         self.assertEqual(before, self.fx.origin_snapshot())
         self.assertEqual("archive", outcome.last_phase)
 
     def test_main_advancing_between_resolution_and_publication_changes_nothing(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         before_tag = self.fx.origin_rev("refs/tags/v0.2.0")
 
         def advance(_: rt.Resolution) -> None:
@@ -1792,8 +1776,7 @@ class RehearsalTest(unittest.TestCase):
         self.assertEqual(landed, after["refs/heads/main"])
 
     def test_a_newer_main_bundle_is_never_published_for_an_older_verified_target(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         bundle = f"{WEB}/react.html"
 
         def poison(_: rt.Resolution) -> None:
@@ -1810,8 +1793,7 @@ class RehearsalTest(unittest.TestCase):
                 )
 
     def test_a_rerun_after_the_failed_race_resolves_and_publishes_the_new_tip(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
 
         def advance(_: rt.Resolution) -> None:
             self.fx.commit("feat: landed during verification")
@@ -1830,8 +1812,7 @@ class RehearsalTest(unittest.TestCase):
         ):
             with self.subTest(failing_after=phase):
                 self.fx = Fixture(self)
-                self.fx.commit("feat: work")
-                self.fx.tag("v0.2.0")
+                self.fx.tagged_work()
 
                 def boom(_: rt.Resolution) -> None:
                     message = "injected failure"
@@ -1849,8 +1830,7 @@ class RehearsalTest(unittest.TestCase):
                 self.assert_published("v0.2.0", "0.2.0")
 
     def test_a_resumed_release_publishes_its_own_commit_after_a_later_release(self) -> None:
-        self.fx.commit("feat: work")
-        self.fx.tag("v0.2.0")
+        self.fx.tagged_work()
         self.drive("v0.2.0", stop_after="push-bump")
         first = self.fx.origin_rev("refs/heads/main")
         self.fx.commit("feat: next")
@@ -2021,8 +2001,7 @@ class GuardTest(unittest.TestCase):
 
     def test_a_release_commit_carrying_a_hostile_version_prints_one_line(self) -> None:
         fx = Fixture(self)
-        fx.commit("feat: work")
-        fx.tag("v0.2.0")
+        fx.tagged_work()
         hostile = '{"version": "0.2.0\\n::stop-commands::abc"}'
         fx.commit("chore(release): v0.2.0", files={rt.TRUTH_MANIFEST: hostile})
         fx.fetch()

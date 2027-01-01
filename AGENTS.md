@@ -285,6 +285,8 @@ uncommitted and untracked files included, and runs those lanes' commands from th
 - The scripts suite through `scripts/run_tests.py` when a Python suite lane is on. Both suites run
   **without coverage**. CI enforces the threshold; `--coverage` adds the coverage runs, here and
   for Vitest.
+  When `ci_scope.py` answers `study=false`, the scripts suite runs with `--study false`, which
+  leaves out the [study tests](#study-tests), and the run says so.
 - The pnpm steps when the frontend lane is on, the Vitest files `ci_scope.py` names in
   `frontend_docs_tests` when it names any, and the `frontend-contract` job's commands when the
   runtime changed.
@@ -745,6 +747,9 @@ configuration is an unknown path to `ci_scope.py`, so changing it conservatively
 | `python_suites` | `runtime-floor`: both Python suites once, on 3.12, as parallel legs (dashboard; scripts in three shards) | data the Python tests read and nothing executes (docs a test or the runtime citation checker reads, Markdown in the plugin roots, `tests/`, `sample-session/`, `.claude/`, `.agents/`); any workflow under `.github/workflows/`, whose shape tests and release rehearsals the suites hold; and either full lane, because the Python suites read nearly every file under `frontend/` (measured 2026-11-01 with an audit hook) |
 | `workflows` | `actionlint`: a pinned, checksummed actionlint over every workflow | any file under `.github/workflows/` or `.github/actions/`. It replaced a path-filtered `Lint Workflows` workflow no ruleset required |
 
+`study` is not a lane either: it says whether the script suite in `runtime-floor`, `test` and
+`platform-tests` includes the [study tests](#study-tests).
+
 `platform` is not a lane but a switch on three of them: a macOS job runs only when its lane and
 `platform` are both on. It is on for the reviewed `PLATFORM_PATHS` in `scripts/ci_scope.py` (the
 launchers, the exit watch, the daemon, file locks, the private folder a model call starts in,
@@ -815,6 +820,32 @@ suite or the frontend. The Linux coverage and runtime-floor jobs run both Python
 change, and `platform-tests-current` runs the dashboard suite there on 3.15. When `platform` is on,
 `platform-tests` runs the script suite on macOS on 3.12 and the dashboard suite on 3.12 and 3.15: the
 exit watch takes kqueue there on 3.12 and `os.waitid` on 3.13 or newer.
+
+<a id="study-tests"></a>
+
+**The qualification study tests run only when they can be affected** (owner ruling, 2027-01-01).
+The 35 modules in `run_tests.STUDY_MODULES` take over half the script suite's time. `ci_scope.py`
+answers `study=true` when a changed path is a file those modules import, directly or through another
+(a bare name passed to `import_module`, and an import in a program held in a string, count); a file
+name that code quotes; a file in the Codex parser fingerprint (`codex_parser_stamp.py --files`); the
+study's data (`scripts/tests/fixtures/`, `tests/`, `docs/abstention/`, `docs/drift-replay/`,
+`docs/security/`); the detector, the runner, the import resolver, a workflow, `pyproject.toml`, a
+requirements file or any `.gitattributes`; a deleted Python file; or an unknown path. A list it
+cannot work out runs them all. Two imports are reviewed exceptions: the harness registry's imports
+of collectors are not followed, so a collector nothing else imports skips them, and the paths
+`validate_plugins.py` quotes are its inventory rather than study inputs.
+
+The script suite legs pass the answer to `run_tests.py --study`, which leaves the modules out only
+for the exact value `false` and prints how many tests it skipped and why, in the log and the job
+summary. A study module that fails to import still fails the run. A class in a study module that
+reads the whole tree, by walking it or through `runtime_source_digest`, sets `EVERY_CHANGE = True`
+and always runs. A study test that only binds the runtime digest takes a fixed one from
+`scripts/tests/runtime_stub.py`. The push to main, the nightly run and a manual run include all of
+them. A merge queue entry is answered from its diff against the base branch, which holds every pull
+request queued ahead of it, so it never leaves out tests that one of them could affect.
+
+A pull request that skips them measures less of the study scripts, and its coverage comment says
+so. A new study module goes in `STUDY_MODULES`; one that is not listed always runs.
 
 <a id="optional-macos-jobs"></a>
 

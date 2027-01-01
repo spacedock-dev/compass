@@ -29,6 +29,15 @@ else:
     import test_analyze_campaign as campaign_fixture
     import test_qualification_conditional_priority as native_fixture
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
 
 class _LoopCampaign:
     def __init__(self, *, legacy: bool, roles: dict[str, str]) -> None:
