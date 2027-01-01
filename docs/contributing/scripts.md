@@ -70,16 +70,27 @@ would mean printing prose.
 ## Test fitness
 
 ```bash
-python3 scripts/test_fitness.py measure --lines --coverage
+python3 scripts/test_fitness.py measure --lines
 python3 scripts/test_fitness.py report
 ```
 
 `measure` runs the suites and writes what it saw under `.test-fitness/`, which Git ignores. Limit it
-with `--suite`. Then `report` prints each area, `slow` lists the tests over two seconds of CPU,
-`reach` takes a source file or a test and names the tests that run the same lines, and `compare` sets
-two measured folders side by side. Each command takes `--json`. Code a test runs in a subprocess is
-not seen, and the report says so. For a frontend file, `reach` names the tests and stories that import
-it, because Vitest and Storybook record no lines per test.
+with `--suite`. Take coverage in a run of its own, with `--coverage`: some tests skip themselves
+under coverage, so a map taken with it would miss them. A new measurement drops lines and coverage
+taken from other source.
+
+Then `report` prints each area, `slow` lists the tests over two seconds of CPU, `reach` takes a
+source file or a test and names the tests that run the same lines, and `compare` sets two measured
+folders side by side. Those four take `--json`. `reach` refuses a file that has changed since it was
+measured.
+
+A skipped, failed or unrecorded test is listed apart and never counted as reaching nothing. Lines
+run in `setUpClass` or `setUpModule` count for the tests of that class or module, and lines that run
+when a module loads count for no test. Two tests that reach the same lines may still check different
+inputs, so treat that as a place to look and not as proof of a repeat. Lines run in a child process, for a value an earlier test cached, or by a thread that outlives its test are not seen, so no test recorded on a line does not mean no test covers it.
+
+For a frontend file, `reach` names the tests and stories that import it, because Vitest and Storybook
+record no lines per test. The `*.test.mjs` files are in no area and are not measured.
 
 An area is one file under `scripts/fitness/`, holding its test modules and its baseline. A new test
 module goes in exactly one of them, or the command stops and names it. `baseline` records the last
@@ -93,10 +104,17 @@ python3 scripts/seeded_faults.py --area redaction
 
 Each area's list is in `scripts/faults/`. The run plants one mistake at a time in a copy of the tree,
 never in your checkout, and runs the tests named for it. It exits 1 unless every fault is caught or
-has a `note` saying why not. Each catch prints the failing test and its error. A test stopped by a
-time limit is a `timeout`, not a catch, because a busy machine does that to correct code. A fault whose text no longer matches the source exits 2 and is named:
-update the entry with the code you changed. Before you delete or merge tests, run their area. Don't
-add a fault that can loop or grow without bound, because the time limit doesn't stop memory use.
+has a `note` saying why not.
+
+A catch means a test body failed twice with the fault and passed twice without it. Anything less is
+named: `missed`, `missing` (no test ran), `unclean` (fails without the fault, or only sometimes),
+`broken` (the planted text stopped the code loading, or no test body ran) and `timeout` (a time
+limit, which a busy machine can hit with correct code). Each catch prints the failing test and its
+error. A fault whose text no longer matches the source exits 2 and is named: update the entry with
+the code you changed.
+
+Before you delete or merge tests, run their area. Don't add a fault that can loop or grow without
+bound, because the time limit doesn't stop memory use.
 
 ## Abstention study
 
