@@ -4,6 +4,7 @@ import { ControlsProvider, Disclosure } from '../src/controls';
 import { testControls } from '../src/controls/testControls';
 import { firstShapeDifference, shape } from '../src/delegation/dom.test.helper';
 import { disclosureReadings, normalizeDisclosures } from './disclosures';
+import { eachCase } from './cases';
 
 function fixture(open: boolean) {
   const kit = testControls();
@@ -36,8 +37,9 @@ function fixture(open: boolean) {
 }
 
 describe('recorded disclosure normalization', () => {
-  for (const open of [false, true]) {
-    it(`keeps summary, body and ${open ? 'open' : 'closed'} state equivalent to native details`, () => {
+  it(
+    'keeps summary, body and open or closed state equivalent to native details',
+    eachCase([false, true], (open) => {
       const made = fixture(open);
       expect(firstShapeDifference(made.legacy, made.reading())).toBeNull();
       expect(made.readings()).toEqual(made.expected);
@@ -45,8 +47,8 @@ describe('recorded disclosure normalization', () => {
         'First summaryFirst body with evidenceSecond summarySecond body',
       );
       expect(made.root.querySelector('[data-slot="accordion"]')).not.toBeNull();
-    });
-  }
+    }),
+  );
 
   const mutations: readonly [string, (root: Element) => void][] = [
     ['missing body', (root) => root.querySelector('[data-slot="accordion-content"] p')?.remove()],
@@ -91,25 +93,27 @@ describe('recorded disclosure normalization', () => {
       },
     ],
   ];
-  for (const [name, mutate] of mutations) {
-    it(`rejects a ${name}`, () => {
+  it(
+    'rejects every change to a disclosure reading',
+    eachCase(mutations, (_name, mutate) => {
       const made = fixture(false);
       expect(firstShapeDifference(made.legacy, made.reading())).toBeNull();
       expect(made.readings()).toEqual(made.expected);
       mutate(made.root);
       expect(firstShapeDifference(made.legacy, made.reading())).not.toBeNull();
       expect(made.readings()).not.toEqual(made.expected);
-    });
-  }
+    }),
+  );
 
-  for (const selector of ['accordion-trigger', 'accordion-content']) {
-    it(`rejects a missing ${selector}`, () => {
+  it(
+    'rejects a disclosure missing its trigger or panel',
+    eachCase(['accordion-trigger', 'accordion-content'], (selector) => {
       const made = fixture(false);
       expect(firstShapeDifference(made.legacy, made.reading())).toBeNull();
       made.root.querySelector(`[data-slot="${selector}"]`)?.remove();
       expect(made.reading).toThrow('A disclosure lost or reordered its trigger or panel.');
-    });
-  }
+    }),
+  );
 });
 
 function popoverFixture(open: boolean) {
@@ -154,8 +158,9 @@ function popoverFixture(open: boolean) {
 }
 
 describe('recorded popover disclosure normalization', () => {
-  for (const open of [false, true]) {
-    it(`keeps portalled bodies and ${open ? 'open' : 'closed'} state equivalent to native details`, () => {
+  it(
+    'keeps portalled bodies and open or closed state equivalent to native details',
+    eachCase([false, true], (open) => {
       const made = popoverFixture(open);
       expect(made.root.querySelector('[data-slot=popover-content]')).toBeNull();
       expect(made.app.querySelectorAll('[data-slot=popover-content]')).toHaveLength(2);
@@ -167,8 +172,8 @@ describe('recorded popover disclosure normalization', () => {
       );
       expect(made.root.querySelector('[data-slot=popover-trigger]')).not.toBeNull();
       expect(made.app.querySelectorAll('[data-slot=popover-content]')).toHaveLength(2);
-    });
-  }
+    }),
+  );
 
   const mutations: readonly [string, (made: ReturnType<typeof popoverFixture>) => void][] = [
     [
@@ -196,18 +201,20 @@ describe('recorded popover disclosure normalization', () => {
       },
     ],
   ];
-  for (const [name, mutate] of mutations) {
-    it(`rejects a popover with ${name}`, () => {
+  it(
+    'rejects every change to a popover reading',
+    eachCase(mutations, (_name, mutate) => {
       const made = popoverFixture(false);
       expect(firstShapeDifference(made.legacy, made.reading())).toBeNull();
       expect(made.readings()).toEqual(made.expected);
       mutate(made);
       expect(firstShapeDifference(made.legacy, made.reading())).not.toBeNull();
       expect(made.readings()).not.toEqual(made.expected);
-    });
-  }
-  for (const missing of ['trigger', 'panel']) {
-    it(`rejects a missing popover ${missing}`, () => {
+    }),
+  );
+  it(
+    'rejects a popover missing its trigger or panel',
+    eachCase(['trigger', 'panel'], (missing) => {
       const made = popoverFixture(false);
       expect(made.readings()).toEqual(made.expected);
       (missing === 'trigger'
@@ -215,8 +222,8 @@ describe('recorded popover disclosure normalization', () => {
         : made.app.querySelector('[data-slot=popover-content]')
       )?.remove();
       expect(made.reading).toThrow('A popover disclosure lost its trigger or labelled panel.');
-    });
-  }
+    }),
+  );
   it('rejects ambiguously labelled popup bodies', () => {
     const made = popoverFixture(false);
     const panel = made.app.querySelector('[data-slot=popover-content]');

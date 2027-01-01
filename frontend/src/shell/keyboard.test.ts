@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseFragment } from '../router/grammar';
 import { keyIsTaken, shortcutTarget, SKIP_ROLE_SELECTOR, type KeyEventLike } from './keyboard';
+import { eachCase } from '../../test/cases';
 
 const route = (fragment: string) => parseFragment(fragment);
 const key = (value: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => ({
@@ -60,16 +61,22 @@ describe('Escape walks up to where the reader came from', () => {
 });
 
 describe('n, p and s open the top-level views', () => {
-  it.each([
-    ['n', 'attention'],
-    ['N', 'attention'],
-    ['p', 'projects'],
-    ['P', 'projects'],
-    ['s', 'sessions'],
-    ['S', 'sessions'],
-  ])('%s opens %s', (letter, view) => {
-    expect(shortcutTarget(key(letter), route('#n=intent'))).toEqual(top(view));
-  });
+  it(
+    'opens the view each shortcut names',
+    eachCase(
+      [
+        ['n', 'attention'],
+        ['N', 'attention'],
+        ['p', 'projects'],
+        ['P', 'projects'],
+        ['s', 'sessions'],
+        ['S', 'sessions'],
+      ],
+      (letter, view) => {
+        expect(shortcutTarget(key(letter), route('#n=intent'))).toEqual(top(view));
+      },
+    ),
+  );
 
   it('ignores every other key, including retired bindings and Help', () => {
     for (const letter of ['a', 'A', 'd', 'h', 'x', 'Enter', ' ', 'Tab', 'ArrowLeft']) {
@@ -79,17 +86,23 @@ describe('n, p and s open the top-level views', () => {
 });
 
 describe('a shortcut never fires where the reader is typing or using a modifier', () => {
-  it.each(['INPUT', 'SELECT', 'TEXTAREA', 'input'])('is ignored over a %s', (tagName) => {
-    for (const k of ['n', 'p', 's', 'Escape'])
-      expect(shortcutTarget(key(k, { tagName }), route('#n=intent')), `${tagName} ${k}`).toBeNull();
-  });
+  it(
+    'is ignored over anything that takes typing',
+    eachCase(['INPUT', 'SELECT', 'TEXTAREA', 'input'], (tagName) => {
+      for (const k of ['n', 'p', 's', 'Escape'])
+        expect(
+          shortcutTarget(key(k, { tagName }), route('#n=intent')),
+          `${tagName} ${k}`,
+        ).toBeNull();
+    }),
+  );
 
-  it.each(['combobox', 'listbox', 'option', 'checkbox', 'radio'])(
-    'leaves choice keys with the %s',
-    (role) => {
+  it(
+    'leaves choice keys with the control that uses them',
+    eachCase(['combobox', 'listbox', 'option', 'checkbox', 'radio'], (role) => {
       for (const k of ['n', 'p', 's', 'Escape'])
         expect(shortcutTarget(key(k, { tagName: 'SPAN', role }), route('#n=intent'))).toBeNull();
-    },
+    }),
   );
 
   it('finds a filter popover checkbox or radio from the node that has focus', () => {
@@ -117,10 +130,13 @@ describe('a shortcut never fires where the reader is typing or using a modifier'
     expect(shortcutTarget(key('n', { isContentEditable: true }), route('#n=intent'))).toBeNull();
   });
 
-  it.each(['metaKey', 'ctrlKey', 'altKey'] as const)('is ignored with %s held', (modifier) => {
-    for (const k of ['n', 'p', 's', 'Escape'])
-      expect(shortcutTarget(key(k, { [modifier]: true }), route('#n=intent'))).toBeNull();
-  });
+  it(
+    'is ignored with a modifier held',
+    eachCase(['metaKey', 'ctrlKey', 'altKey'] as const, (modifier) => {
+      for (const k of ['n', 'p', 's', 'Escape'])
+        expect(shortcutTarget(key(k, { [modifier]: true }), route('#n=intent'))).toBeNull();
+    }),
+  );
 
   it('leaves a key another handler already took, such as Escape closing a popover', () => {
     expect(

@@ -3,12 +3,13 @@ import matrix from '../../test/fixtures/paseo-steps.json';
 import { openSessionTechnicalTab } from '../../test/sessionTechnical';
 import { STEPS, type StepName } from './nextStep';
 import { contextRoute, mountDrift } from './testing';
+import { eachCase } from '../../test/cases';
 
 // test_paseo derives the panel and terminal from these same saved words, facts and work rows.
 const { base } = matrix;
-it.each(matrix.cases)(
-  'a reader sees the same card and evidence actions in Paseo ($name)',
-  async (item) => {
+it(
+  'a reader sees the same card and evidence actions in Paseo',
+  eachCase(matrix.cases, async (item) => {
     const row = {
       ...base.row,
       ...item.row,
@@ -50,5 +51,5 @@ it.each(matrix.cases)(
         `Next step · ${STEPS[lineStep].sentence}`,
       );
     }
-  },
+  }),
 );

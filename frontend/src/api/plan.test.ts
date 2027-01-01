@@ -2,6 +2,7 @@ import publishedPlan from '../../../compass/skills/compass/tests/fixtures/work-m
 import { describe, expect, it } from 'vitest';
 import { linearAsksPlan, linearPlan, mixedTrackerPlan, readyPlan } from '../../test/plan-fixtures';
 import { expirePlanReadings, type ReadyPlan, usablePlan } from './plan';
+import { eachCase } from '../../test/cases';
 
 it('keeps the ask and drops its expired project goal while the milestone is fresh', () => {
   const [project, milestone] = linearAsksPlan.goals;
@@ -162,34 +163,40 @@ describe('Work map contract', () => {
     expect(parsed.goals.map((row) => row.lanes)).toEqual(readyPlan.goals.map((row) => row.lanes));
   });
 
-  it.each([
-    ['decision', null, 'Waiting for the paper model'],
-    ['review', 'Label Mars on the paper model', null],
-  ])('keeps the reader’s published item, session and %s ask details', (kind, summary, reason) => {
-    const details = {
-      waitsOn: ['draw-orbits'],
-      summary,
-      checklist: [{ text: 'Label Mars', checked: false }],
-      reason,
-      step: 0,
-      sessions: ['codex:sky', { key: 'codex:chart', linkedBy: 'Its branch names the issue.' }],
-    };
-    const logAsk = { ...readyPlan.asks[0], kind: 'reply', itemId: 'large-print' };
-    const trackerAsk = {
-      ...linearAsksPlan.trackerAsks[0],
-      kind,
-      itemId: 'large-print',
-    };
-    const parsed = usablePlan({
-      ...linearAsksPlan,
-      lanes: [{ ...linearAsksPlan.lanes[0], ...details }],
-      asks: [logAsk],
-      trackerAsks: [trackerAsk],
-    }) as ReadyPlan;
-    expect(parsed.lanes[0]).toMatchObject(details);
-    expect(parsed.asks).toEqual([logAsk]);
-    expect(parsed.trackerAsks).toEqual([trackerAsk]);
-  });
+  it(
+    'keeps the reader’s published item, session and ask details',
+    eachCase(
+      [
+        ['decision', null, 'Waiting for the paper model'],
+        ['review', 'Label Mars on the paper model', null],
+      ],
+      (kind, summary, reason) => {
+        const details = {
+          waitsOn: ['draw-orbits'],
+          summary,
+          checklist: [{ text: 'Label Mars', checked: false }],
+          reason,
+          step: 0,
+          sessions: ['codex:sky', { key: 'codex:chart', linkedBy: 'Its branch names the issue.' }],
+        };
+        const logAsk = { ...readyPlan.asks[0], kind: 'reply', itemId: 'large-print' };
+        const trackerAsk = {
+          ...linearAsksPlan.trackerAsks[0],
+          kind,
+          itemId: 'large-print',
+        };
+        const parsed = usablePlan({
+          ...linearAsksPlan,
+          lanes: [{ ...linearAsksPlan.lanes[0], ...details }],
+          asks: [logAsk],
+          trackerAsks: [trackerAsk],
+        }) as ReadyPlan;
+        expect(parsed.lanes[0]).toMatchObject(details);
+        expect(parsed.asks).toEqual([logAsk]);
+        expect(parsed.trackerAsks).toEqual([trackerAsk]);
+      },
+    ),
+  );
 
   const [firstShow, secondShow] = publishedPlan.goals;
   if (!firstShow || !secondShow) throw new Error('Expected two goals');
@@ -197,29 +204,35 @@ describe('Work map contract', () => {
   if (!chart || !cards || !rehearsal || !across) throw new Error('Expected four groups');
   const whole = { ...chart, items: firstShow.lanes };
 
-  it.each([
-    ['non-array steps', {}],
-    ['non-object step', [null]],
-    ['non-array items', [{ ...whole, items: {} }]],
-    ['missing name', [{ ...whole, name: 3 }]],
-    ['invalid completion condition', [{ ...whole, doneWhen: false }]],
-    ['invalid item ID', [{ ...whole, items: [...whole.items, 1] }]],
-    ['unlisted item', [{ ...whole, items: [...whole.items, 'unlisted'] }]],
-    ['repeated placement', [chart, cards, rehearsal, { ...across, items: whole.items }]],
-    ['partial placement', [chart]],
-    ['only step 0', [{ ...whole, n: 0 }]],
-    ['step 0 first', [across, chart, cards, rehearsal]],
-    ['step 0 in the middle', [chart, across, cards, rehearsal]],
-    ['duplicate number', [chart, { ...cards, n: chart.n }, rehearsal, across]],
-    ['negative number', [{ ...whole, n: -1 }]],
-    ['unsafe number', [{ ...whole, n: Number.MAX_SAFE_INTEGER + 1 }]],
-  ])('lets the reader keep the flat goal with %s', (_case, steps) => {
-    const flat = { ...firstShow, steps: [], stepsReason: 'unverified' };
-    const base = { ...publishedPlan, goals: [flat, secondShow] };
-    expect(usablePlan({ ...base, goals: [{ ...firstShow, steps }, secondShow] })).toEqual(
-      usablePlan(base),
-    );
-  });
+  it(
+    'lets the reader keep the flat goal when the goal tree is unusable',
+    eachCase(
+      [
+        ['non-array steps', {}],
+        ['non-object step', [null]],
+        ['non-array items', [{ ...whole, items: {} }]],
+        ['missing name', [{ ...whole, name: 3 }]],
+        ['invalid completion condition', [{ ...whole, doneWhen: false }]],
+        ['invalid item ID', [{ ...whole, items: [...whole.items, 1] }]],
+        ['unlisted item', [{ ...whole, items: [...whole.items, 'unlisted'] }]],
+        ['repeated placement', [chart, cards, rehearsal, { ...across, items: whole.items }]],
+        ['partial placement', [chart]],
+        ['only step 0', [{ ...whole, n: 0 }]],
+        ['step 0 first', [across, chart, cards, rehearsal]],
+        ['step 0 in the middle', [chart, across, cards, rehearsal]],
+        ['duplicate number', [chart, { ...cards, n: chart.n }, rehearsal, across]],
+        ['negative number', [{ ...whole, n: -1 }]],
+        ['unsafe number', [{ ...whole, n: Number.MAX_SAFE_INTEGER + 1 }]],
+      ],
+      (_case, steps) => {
+        const flat = { ...firstShow, steps: [], stepsReason: 'unverified' };
+        const base = { ...publishedPlan, goals: [flat, secondShow] };
+        expect(usablePlan({ ...base, goals: [{ ...firstShow, steps }, secondShow] })).toEqual(
+          usablePlan(base),
+        );
+      },
+    ),
+  );
 
   it('keeps the reader’s other items when a placed item has no published row', () => {
     const lanes = publishedPlan.lanes.filter((lane) => lane.id !== 'large-print');
@@ -267,37 +280,49 @@ describe('Work map contract', () => {
     expect(local.lanes).toEqual(localLanes);
   });
 
-  it.each([
-    ['waitsOn', ['draw-orbits', 1]],
-    ['summary', {}],
-    ['checklist', [{ text: 'Label Mars', checked: 'no' }]],
-    ['checklist', [{ text: 1, checked: false }]],
-    ['checklist', { text: 'Label Mars', checked: false }],
-    ['checklist', [null]],
-    ['reason', []],
-    ['step', 1.5],
-  ])('lets the reader keep the item when %s is malformed (%j)', (field, value) => {
-    const [lane, ...rest] = publishedPlan.lanes;
-    expect(usablePlan({ ...publishedPlan, lanes: [{ ...lane, [field]: value }, ...rest] })).toEqual(
-      usablePlan(publishedPlan),
-    );
-  });
+  it(
+    'lets the reader keep the item when one of its fields is malformed',
+    eachCase(
+      [
+        ['waitsOn', ['draw-orbits', 1]],
+        ['summary', {}],
+        ['checklist', [{ text: 'Label Mars', checked: 'no' }]],
+        ['checklist', [{ text: 1, checked: false }]],
+        ['checklist', { text: 'Label Mars', checked: false }],
+        ['checklist', [null]],
+        ['reason', []],
+        ['step', 1.5],
+      ],
+      (field, value) => {
+        const [lane, ...rest] = publishedPlan.lanes;
+        expect(
+          usablePlan({ ...publishedPlan, lanes: [{ ...lane, [field]: value }, ...rest] }),
+        ).toEqual(usablePlan(publishedPlan));
+      },
+    ),
+  );
 
-  it.each([
-    ['kind', 'approval'],
-    ['itemId', 3],
-  ])('lets the reader keep either kind of ask when %s is malformed', (field, value) => {
-    const logAsk = readyPlan.asks[0];
-    const trackerAsk = linearAsksPlan.trackerAsks[0];
-    const base = { ...linearAsksPlan, asks: [logAsk] };
-    expect(
-      usablePlan({
-        ...base,
-        asks: [{ ...logAsk, [field]: value }],
-        trackerAsks: [{ ...trackerAsk, [field]: value }],
-      }),
-    ).toEqual(usablePlan(base));
-  });
+  it(
+    'lets the reader keep either kind of ask when one is malformed',
+    eachCase(
+      [
+        ['kind', 'approval'],
+        ['itemId', 3],
+      ],
+      (field, value) => {
+        const logAsk = readyPlan.asks[0];
+        const trackerAsk = linearAsksPlan.trackerAsks[0];
+        const base = { ...linearAsksPlan, asks: [logAsk] };
+        expect(
+          usablePlan({
+            ...base,
+            asks: [{ ...logAsk, [field]: value }],
+            trackerAsks: [{ ...trackerAsk, [field]: value }],
+          }),
+        ).toEqual(usablePlan(base));
+      },
+    ),
+  );
 
   it('keeps the reader’s other goal when one goal has non-array membership', () => {
     const parsed = usablePlan({
@@ -420,23 +445,29 @@ it('keeps a canonical GitHub file address for the reader', () => {
   expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toEqual({ href });
 });
 
-it.each([
-  ['a query', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md?plain=1'],
-  ['a fragment', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md#plan'],
-  ['excessive length', `https://github.com/paper-kite/atlas/blob/main/${'x'.repeat(512)}.md`],
-  ['a GitHub issue', 'https://github.com/paper-kite/atlas/issues/12'],
-  ['a Linear URL', 'https://linear.app/paper-kite/issue/ATLAS-12'],
-])('keeps the item without a plan-file link when its address has %s', (_, href) => {
-  const plan = usablePlan({
-    ...readyPlan,
-    lanes: [{ ...readyPlan.lanes[0], planFile: { href } }],
-  });
-  expect(plan?.state).toBe('ready');
-  expect(plan?.state === 'ready' && plan.lanes[0]).toMatchObject({
-    title: readyPlan.lanes[0].title,
-  });
-  expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toBeUndefined();
-});
+it(
+  'keeps the item without a plan-file link when its address is unusable',
+  eachCase(
+    [
+      ['a query', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md?plain=1'],
+      ['a fragment', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md#plan'],
+      ['excessive length', `https://github.com/paper-kite/atlas/blob/main/${'x'.repeat(512)}.md`],
+      ['a GitHub issue', 'https://github.com/paper-kite/atlas/issues/12'],
+      ['a Linear URL', 'https://linear.app/paper-kite/issue/ATLAS-12'],
+    ],
+    (_, href) => {
+      const plan = usablePlan({
+        ...readyPlan,
+        lanes: [{ ...readyPlan.lanes[0], planFile: { href } }],
+      });
+      expect(plan?.state).toBe('ready');
+      expect(plan?.state === 'ready' && plan.lanes[0]).toMatchObject({
+        title: readyPlan.lanes[0].title,
+      });
+      expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toBeUndefined();
+    },
+  ),
+);
 
 describe('Work map coverage fields', () => {
   const capped = (itemCap: unknown, unreadSessionStores: unknown) =>
@@ -466,15 +497,15 @@ describe('Work map coverage fields', () => {
     expect(capped(200, ['qwen']).unreadSessionStores).toEqual(['qwen']);
   });
 
-  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null])(
-    'omits a malformed cap (%j) and refuses unknown session store tokens',
-    (itemCap) => {
+  it(
+    'omits a malformed cap and refuses unknown session store tokens',
+    eachCase([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null], (itemCap) => {
       const plan = capped(itemCap, ['codex', '/a/private/path', 'https://example.com', {}]);
       expect(plan.goals[0]).not.toHaveProperty('itemCap');
       expect(plan.sources[0]).not.toHaveProperty('itemCap');
       expect(plan.unreadSessionStores).toEqual(['codex']);
       expect(capped(itemCap, 'codex').unreadSessionStores).toEqual([]);
-    },
+    }),
   );
 });
 

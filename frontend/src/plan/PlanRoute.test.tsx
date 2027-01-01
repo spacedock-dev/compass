@@ -20,6 +20,7 @@ import {
 import { mountShell } from '../shell/testing';
 import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
 import { FALLBACK_POLL_MS } from '../transport/live';
+import { eachCase } from '../../test/cases';
 
 const shelfHref = '#n=session:Library%20pickup:codex:shelf%3Areview';
 const planReadFailed = 'Compass could not read Work map. It tries again on the next refresh.';
@@ -161,29 +162,32 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.queryByRole('heading', { name: 'Goals' })).toBeNull();
   });
 
-  it.each([
-    'malformed settings',
-    'could not identify a private root',
-    'settings are inside a repository',
-    'symbolic link',
-    'hard link',
-    'private',
-    'not an owned regular file',
-    'over the byte cap',
-    'file changed before it could be read',
-    'a reason Compass does not know',
-  ])(
-    'says where the settings file lives and links the guide when refused for %s',
-    async (reason) => {
-      const page = mountPlan({ state: 'refused', reason });
-      await page.settle();
-      expect(
-        screen.getByText(/Compass reads compass-plan.json from your Compass home/),
-      ).toBeVisible();
-      const guide = screen.getByRole('link', { name: 'Read the full guide' });
-      expect(guide).toHaveAttribute('href', PLAN_GUIDE_URL);
-      expect(guide).toHaveAttribute('target', '_blank');
-    },
+  it(
+    'says where the settings file lives and links the guide for every refusal',
+    eachCase(
+      [
+        'malformed settings',
+        'could not identify a private root',
+        'settings are inside a repository',
+        'symbolic link',
+        'hard link',
+        'private',
+        'not an owned regular file',
+        'over the byte cap',
+        'file changed before it could be read',
+        'a reason Compass does not know',
+      ],
+      async (reason) => {
+        const page = mountPlan({ state: 'refused', reason });
+        await page.settle();
+        expect(
+          screen.getByText(/Compass reads compass-plan.json from your Compass home/),
+        ).toBeVisible();
+        const guide = screen.getByRole('link', { name: 'Read the full guide' });
+        expect(guide).toHaveAttribute('href', PLAN_GUIDE_URL);
+        expect(guide).toHaveAttribute('target', '_blank');
+      },
+    ),
   );
 
   it('offers no file location or guide when the platform cannot read Work map settings', async () => {
@@ -294,57 +298,63 @@ describe('the Plan destination follows the published plan', () => {
     expect(page.router.getRoute().view).toBe('sessions');
   });
 
-  it.each([
-    ['missing', 'The file is missing.'],
-    ['unreadable', 'The source could not be read.'],
-    ['not an owned regular file', 'The file is not a regular file you own.'],
-    ['symbolic link', 'The file is a symbolic link.'],
-    ['hard link', 'The same file has another name.'],
-    ['private', 'Marked private.'],
-    ['over the byte cap', 'The file is larger than Compass reads.'],
-    ['over the row cap', 'The file has more rows than Compass reads.'],
-    [
-      'over the brief folder entry cap',
-      'The item brief folder has more entries than Compass reads.',
-    ],
-    [
-      'guarded plan reads are unavailable on this platform',
-      'Compass cannot read plan files on this platform.',
-    ],
-    ['file changed before it could be read', 'The file changed while Compass read it.'],
-    ['malformed', 'The source did not have the expected format.'],
-    ['Status not recognised', 'Compass did not recognise a status the source needs.'],
-    ['not named in settings', 'The Work map settings do not name this file.'],
-    ['outside declared root', 'The file is outside the folder the Work map settings declare.'],
-    ['git reads are off', 'Git reads are off.'],
-    ['git timed out', 'Git did not answer in time.'],
-    ['git unavailable', 'Git is not available.'],
-    ['branch missing', 'The branch is missing.'],
-    ['not in branch', 'The file is not on the branch.'],
-    ['not a regular file in branch', 'The file on the branch is not a regular file.'],
-    ['unsafe lane identifier', 'Compass could not use this brief’s file name.'],
-    ['a reason from a newer server', 'The source could not be read.'],
-  ])('says why a source was refused: %s', async (reason, sentence) => {
-    const page = mountPlan({
-      ...readyPlan,
-      sources: [
-        {
-          label: 'Pickup tracker',
-          kind: 'tracker',
-          fileLabel: null,
-          position: null,
-          state: 'refused',
-          reason,
-        },
+  it(
+    'says why each refused source was refused',
+    eachCase(
+      [
+        ['missing', 'The file is missing.'],
+        ['unreadable', 'The source could not be read.'],
+        ['not an owned regular file', 'The file is not a regular file you own.'],
+        ['symbolic link', 'The file is a symbolic link.'],
+        ['hard link', 'The same file has another name.'],
+        ['private', 'Marked private.'],
+        ['over the byte cap', 'The file is larger than Compass reads.'],
+        ['over the row cap', 'The file has more rows than Compass reads.'],
+        [
+          'over the brief folder entry cap',
+          'The item brief folder has more entries than Compass reads.',
+        ],
+        [
+          'guarded plan reads are unavailable on this platform',
+          'Compass cannot read plan files on this platform.',
+        ],
+        ['file changed before it could be read', 'The file changed while Compass read it.'],
+        ['malformed', 'The source did not have the expected format.'],
+        ['Status not recognised', 'Compass did not recognise a status the source needs.'],
+        ['not named in settings', 'The Work map settings do not name this file.'],
+        ['outside declared root', 'The file is outside the folder the Work map settings declare.'],
+        ['git reads are off', 'Git reads are off.'],
+        ['git timed out', 'Git did not answer in time.'],
+        ['git unavailable', 'Git is not available.'],
+        ['branch missing', 'The branch is missing.'],
+        ['not in branch', 'The file is not on the branch.'],
+        ['not a regular file in branch', 'The file on the branch is not a regular file.'],
+        ['unsafe lane identifier', 'Compass could not use this brief’s file name.'],
+        ['a reason from a newer server', 'The source could not be read.'],
       ],
-    });
-    await page.settle();
-    const row = within(screen.getByRole('region', { name: 'Sources' })).getByRole('listitem');
-    expect(within(row).getByText('Refused ·', { exact: true })).toBeVisible();
-    expect(within(row).getByText(sentence, { exact: true })).toBeVisible();
-    // The server's own words never reach the page; only the sentence does.
-    expect(row.textContent).toBe(`Pickup trackerRefused · ${sentence}`);
-  });
+      async (reason, sentence) => {
+        const page = mountPlan({
+          ...readyPlan,
+          sources: [
+            {
+              label: 'Pickup tracker',
+              kind: 'tracker',
+              fileLabel: null,
+              position: null,
+              state: 'refused',
+              reason,
+            },
+          ],
+        });
+        await page.settle();
+        const row = within(screen.getByRole('region', { name: 'Sources' })).getByRole('listitem');
+        expect(within(row).getByText('Refused ·', { exact: true })).toBeVisible();
+        expect(within(row).getByText(sentence, { exact: true })).toBeVisible();
+        // The server's own words never reach the page; only the sentence does.
+        expect(row.textContent).toBe(`Pickup trackerRefused · ${sentence}`);
+      },
+    ),
+  );
 
   it('tells files of one kind apart, folds a missing draft branch and counts the lane briefs', async () => {
     const page = mountPlan({ ...readyPlan, sources: crowdedSources });
@@ -392,95 +402,98 @@ describe('the Plan destination follows the published plan', () => {
     ]);
   });
 
-  it.each([
-    [
-      'a draft file refused for another reason keeps its own row',
+  it(
+    'groups sources only where they say one thing',
+    eachCase(
       [
-        ['Model ship', 'inventory', 1, null],
-        ['Model ship', 'inventory', 2, null],
-        ['Model ship', 'draft inventory', 1, 'private'],
-        ['Model ship', 'draft inventory', 2, 'branch missing'],
-      ],
-      [
-        'Model ship · inventory 1Read',
-        'Model ship · inventory 2Read',
-        'Model ship · draft · inventory 1Refused · Marked private.',
-        'Model ship · draftRefused · The branch is missing.',
-      ],
-    ],
-    [
-      'a missing primary branch keeps one row per file',
-      [
-        ['Model ship', 'inventory', 1, 'branch missing'],
-        ['Model ship', 'inventory', 2, 'branch missing'],
-      ],
-      [
-        'Model ship · inventory 1Refused · The branch is missing.',
-        'Model ship · inventory 2Refused · The branch is missing.',
-      ],
-    ],
-    [
-      'two repositories with a missing draft branch get a folded row each',
-      [
-        ['Model ship', 'goals', null, null],
-        ['Model ship', 'draft goals', null, 'branch missing'],
-        ['Lamp', 'goals', null, null],
-        ['Lamp', 'draft goals', null, 'branch missing'],
-        ['Lamp', 'draft tracker', null, 'branch missing'],
-      ],
-      [
-        'Model ship · goalsRead',
-        'Model ship · draftRefused · The branch is missing.',
-        'Lamp · goalsRead',
-        'Lamp · draftRefused · The branch is missing.',
-      ],
-    ],
-    [
-      'a refused brief shows when no brief was read',
-      [
-        ['Lane briefs', 'lane briefs', null, null],
-        ['mast', 'lane brief', null, 'malformed'],
-      ],
-      [
-        'Item briefs0 read',
-        'Item brief · mastRefused · The source did not have the expected format.',
-      ],
-    ],
-    [
-      'refused briefs without a lane name are counted by reason',
-      [
-        ['Lane briefs', 'lane briefs', null, null],
-        ['deck', 'lane brief', null, null],
-        ['', 'lane brief', null, 'unsafe lane identifier'],
-        ['', 'lane brief', null, 'malformed'],
-        ['', 'lane brief', null, 'malformed'],
-      ],
-      [
-        'Item briefs1 read',
-        'Item briefRefused · Compass could not use this brief’s file name.',
-        '2 item briefsRefused · The source did not have the expected format.',
-      ],
-    ],
-  ] as const)(
-    'groups sources only where they say one thing: %s',
-    async (_case, published, rows) => {
-      const page = mountPlan({
-        ...readyPlan,
-        sources: published.map(([label, kind, position, reason]) => ({
-          label,
-          kind,
-          fileLabel: null,
-          position,
-          state: reason === null ? 'ok' : 'refused',
-          reason,
-        })),
-      });
-      await page.settle();
-      const items = within(screen.getByRole('region', { name: 'Sources' })).getAllByRole(
-        'listitem',
-      );
-      expect(items.map((row) => row.textContent)).toEqual(rows);
-    },
+        [
+          'a draft file refused for another reason keeps its own row',
+          [
+            ['Model ship', 'inventory', 1, null],
+            ['Model ship', 'inventory', 2, null],
+            ['Model ship', 'draft inventory', 1, 'private'],
+            ['Model ship', 'draft inventory', 2, 'branch missing'],
+          ],
+          [
+            'Model ship · inventory 1Read',
+            'Model ship · inventory 2Read',
+            'Model ship · draft · inventory 1Refused · Marked private.',
+            'Model ship · draftRefused · The branch is missing.',
+          ],
+        ],
+        [
+          'a missing primary branch keeps one row per file',
+          [
+            ['Model ship', 'inventory', 1, 'branch missing'],
+            ['Model ship', 'inventory', 2, 'branch missing'],
+          ],
+          [
+            'Model ship · inventory 1Refused · The branch is missing.',
+            'Model ship · inventory 2Refused · The branch is missing.',
+          ],
+        ],
+        [
+          'two repositories with a missing draft branch get a folded row each',
+          [
+            ['Model ship', 'goals', null, null],
+            ['Model ship', 'draft goals', null, 'branch missing'],
+            ['Lamp', 'goals', null, null],
+            ['Lamp', 'draft goals', null, 'branch missing'],
+            ['Lamp', 'draft tracker', null, 'branch missing'],
+          ],
+          [
+            'Model ship · goalsRead',
+            'Model ship · draftRefused · The branch is missing.',
+            'Lamp · goalsRead',
+            'Lamp · draftRefused · The branch is missing.',
+          ],
+        ],
+        [
+          'a refused brief shows when no brief was read',
+          [
+            ['Lane briefs', 'lane briefs', null, null],
+            ['mast', 'lane brief', null, 'malformed'],
+          ],
+          [
+            'Item briefs0 read',
+            'Item brief · mastRefused · The source did not have the expected format.',
+          ],
+        ],
+        [
+          'refused briefs without a lane name are counted by reason',
+          [
+            ['Lane briefs', 'lane briefs', null, null],
+            ['deck', 'lane brief', null, null],
+            ['', 'lane brief', null, 'unsafe lane identifier'],
+            ['', 'lane brief', null, 'malformed'],
+            ['', 'lane brief', null, 'malformed'],
+          ],
+          [
+            'Item briefs1 read',
+            'Item briefRefused · Compass could not use this brief’s file name.',
+            '2 item briefsRefused · The source did not have the expected format.',
+          ],
+        ],
+      ] as const,
+      async (_case, published, rows) => {
+        const page = mountPlan({
+          ...readyPlan,
+          sources: published.map(([label, kind, position, reason]) => ({
+            label,
+            kind,
+            fileLabel: null,
+            position,
+            state: reason === null ? 'ok' : 'refused',
+            reason,
+          })),
+        });
+        await page.settle();
+        const items = within(screen.getByRole('region', { name: 'Sources' })).getAllByRole(
+          'listitem',
+        );
+        expect(items.map((row) => row.textContent)).toEqual(rows);
+      },
+    ),
   );
 
   it('draws two goals that share an id, each once, without a duplicate key', async () => {

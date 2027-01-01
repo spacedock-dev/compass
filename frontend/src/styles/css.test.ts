@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { build } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { eachCase } from '../../test/cases';
 
 // Compile the actual entry in memory: no packaged page or integrity receipt is rewritten.
 let css = '';
@@ -219,27 +220,42 @@ export function builtProblems(input: string): string[] {
 }
 
 describe('the light board palette', () => {
-  it.each([
-    ['--bg', ':root { --bg: rgb(20 20 15); }'],
-    ['--ink-caption', ':root { --ink-caption: rgb(205 199 180) !important; }'],
-  ])('rejects a compiled override of %s', (name, override) => {
-    expect(builtProblems(css + override)).toContain(`palette declaration ${name}`);
-  });
+  it(
+    'rejects a compiled override of a ruled colour',
+    eachCase(
+      [
+        ['--bg', ':root { --bg: rgb(20 20 15); }'],
+        ['--ink-caption', ':root { --ink-caption: rgb(205 199 180) !important; }'],
+      ],
+      (name, override) => {
+        expect(builtProblems(css + override)).toContain(`palette declaration ${name}`);
+      },
+    ),
+  );
 
   it('recognizes hex colours followed by a Tailwind underscore separator', () => {
     expect('[box-shadow:#000_0_18px_44px_-22px]').toMatch(hexColour);
   });
 
-  it.each(Object.entries(PALETTE))('keeps the ruled --%s token', (name, value) => {
-    expect(tokens.get(name)).toBe(value);
-  });
+  it(
+    'keeps every ruled colour token',
+    eachCase(Object.entries(PALETTE), (name, value) => {
+      expect(tokens.get(name)).toBe(value);
+    }),
+  );
 
-  it.each(['panel', 'bg'])('makes control boundaries visible on --%s at 3:1 or more', (surface) => {
-    const backgrounds = [luminance(tokens.get(surface) ?? ''), luminance(tokens.get('line') ?? '')];
-    expect(
-      (Math.max(...backgrounds) + 0.05) / (Math.min(...backgrounds) + 0.05),
-    ).toBeGreaterThanOrEqual(3);
-  });
+  it(
+    'makes control boundaries visible on each surface at 3:1 or more',
+    eachCase(['panel', 'bg'], (surface) => {
+      const backgrounds = [
+        luminance(tokens.get(surface) ?? ''),
+        luminance(tokens.get('line') ?? ''),
+      ];
+      expect(
+        (Math.max(...backgrounds) + 0.05) / (Math.min(...backgrounds) + 0.05),
+      ).toBeGreaterThanOrEqual(3);
+    }),
+  );
 
   it('uses the 13px type step for badges and the 12px radius for session status tiles', () => {
     const badge = source('ui/badge.tsx');
@@ -256,21 +272,27 @@ describe('the light board palette', () => {
     expect(theme).toMatch(/--color-primary-foreground:\s*var\(--on-accent\);/);
   });
 
-  it.each([
-    ['styles/tailwind.css', theme.replace(paletteBlock, '')],
-    ...[
-      'shell/favicon.ts',
-      'terminal/owner.ts',
-      'controls/gallery.tsx',
-      'drift/CitationLink.tsx',
-      'ui/button.tsx',
-      'ui/tooltip.tsx',
-      'ui/popover.tsx',
-      'ui/select.tsx',
-    ].map((path) => [path, source(path)]),
-  ])('keeps hard-coded hex colours out of %s', (_path, text) => {
-    expect(text).not.toMatch(hexColour);
-  });
+  it(
+    'keeps hard-coded hex colours out of the theme rules and drawn components',
+    eachCase(
+      [
+        ['styles/tailwind.css', theme.replace(paletteBlock, '')],
+        ...[
+          'shell/favicon.ts',
+          'terminal/owner.ts',
+          'controls/gallery.tsx',
+          'drift/CitationLink.tsx',
+          'ui/button.tsx',
+          'ui/tooltip.tsx',
+          'ui/popover.tsx',
+          'ui/select.tsx',
+        ].map((path) => [path, source(path)]),
+      ] as [string, string][],
+      (_path, text) => {
+        expect(text).not.toMatch(hexColour);
+      },
+    ),
+  );
 });
 
 describe('the compiled stylesheet', () => {
@@ -283,54 +305,77 @@ describe('the compiled stylesheet', () => {
     ]);
     expect(externalUrls('.a{background:url(data:image/svg+xml;base64,AA==)}')).toEqual([]);
   });
-  it.each([
-    ['type step', /--fs-label:[^;}]+/, '--fs-label:.75rem', 'type step label'],
-    ['body type', /body\{([^}]*?)font-size:var\(--fs-body\);?/, 'body{$1', 'body type'],
-    ['colour', /--ink-absence:[^;}]+/, '--ink-absence:var(--missing-ink)', 'absence ink'],
-    ['light scheme', /color-scheme:light/, 'color-scheme:dark', 'light scheme'],
-    ['variable', /--ink2:[^;}]+/, '--ink2:var(--missing-ink)', 'undeclared variable --missing-ink'],
-  ] as const)('fails a mutation removing %s', (_name, needle, replacement, reason) => {
-    expect(css).toMatch(needle);
-    expect(builtProblems(css.replace(needle, replacement))).toContain(reason);
-  });
-  it.each([
-    ['.dead{--fs-extra:.75rem}', 'type step inventory'],
-    ['.dead{font-size:12px}', 'off-scale size 12px'],
-    ['.dead{font:12px var(--sans)}', 'off-scale size 12px'],
-    ['.dead{font:italic small-caps 600 12px/1.5 var(--sans)}', 'off-scale size 12px'],
-    ['.dead{--bad-size:12px;font:var(--bad-size) var(--sans)}', 'off-scale size 12px'],
-    ['.dead{color:var(--missing)}', 'undeclared variable --missing'],
-    ['.dead{background:url(https://x.test/a.png)}', 'external asset'],
-    ['@import url("a.css");', 'remaining import'],
-    ['@media(prefers-color-scheme:dark){.dead{color:white}}', 'light scheme'],
-    ['.dead{--a:var(--b);--b:var(--a);color:var(--a)}', 'cyclic variable --a'],
-  ])('fails a compiled addition %s', (addition, reason) => {
-    expect(builtProblems(css + addition)).toContain(reason);
-  });
-  it.each([
-    '.dead{font:.8125rem var(--sans)}',
-    '.dead{font:italic small-caps 600 .9375rem/1.5 "A Font",sans-serif}',
-    '.dead{font:normal 1.125rem / 1.5 var(--sans)}',
-    '.dead{font:oblique 10deg bold 1.5rem var(--sans)}',
-    '.dead{font:2.125rem var(--sans)!important}',
-    ...['label', 'body', 'value', 'head', 'hero'].map(
-      (step) => `.dead{font:500 var(--fs-${step})/1.55 var(--sans)}`,
+  it(
+    'fails a build that lost a ruled property',
+    eachCase(
+      [
+        ['type step', /--fs-label:[^;}]+/, '--fs-label:.75rem', 'type step label'],
+        ['body type', /body\{([^}]*?)font-size:var\(--fs-body\);?/, 'body{$1', 'body type'],
+        ['colour', /--ink-absence:[^;}]+/, '--ink-absence:var(--missing-ink)', 'absence ink'],
+        ['light scheme', /color-scheme:light/, 'color-scheme:dark', 'light scheme'],
+        [
+          'variable',
+          /--ink2:[^;}]+/,
+          '--ink2:var(--missing-ink)',
+          'undeclared variable --missing-ink',
+        ],
+      ] as const,
+      (_name, needle, replacement, reason) => {
+        expect(css).toMatch(needle);
+        expect(builtProblems(css.replace(needle, replacement))).toContain(reason);
+      },
     ),
-    '.dead{--font:italic var(--fs-body)/1.5 var(--sans);font:var(--font)}',
-    ...[
-      'inherit',
-      'initial',
-      'unset',
-      'revert',
-      'revert-layer',
-      'caption',
-      'icon',
-      'menu',
-      'message-box',
-      'small-caption',
-      'status-bar',
-    ].map((keyword) => `.dead{font:${keyword}}`),
-  ])('accepts an on-scale or system font shorthand %s', (addition) => {
-    expect(builtProblems(css + addition)).toEqual([]);
-  });
+  );
+  it(
+    'fails a compiled addition that breaks the stylesheet rules',
+    eachCase(
+      [
+        ['.dead{--fs-extra:.75rem}', 'type step inventory'],
+        ['.dead{font-size:12px}', 'off-scale size 12px'],
+        ['.dead{font:12px var(--sans)}', 'off-scale size 12px'],
+        ['.dead{font:italic small-caps 600 12px/1.5 var(--sans)}', 'off-scale size 12px'],
+        ['.dead{--bad-size:12px;font:var(--bad-size) var(--sans)}', 'off-scale size 12px'],
+        ['.dead{color:var(--missing)}', 'undeclared variable --missing'],
+        ['.dead{background:url(https://x.test/a.png)}', 'external asset'],
+        ['@import url("a.css");', 'remaining import'],
+        ['@media(prefers-color-scheme:dark){.dead{color:white}}', 'light scheme'],
+        ['.dead{--a:var(--b);--b:var(--a);color:var(--a)}', 'cyclic variable --a'],
+      ],
+      (addition, reason) => {
+        expect(builtProblems(css + addition)).toContain(reason);
+      },
+    ),
+  );
+  it(
+    'accepts on-scale and system font shorthands',
+    eachCase(
+      [
+        '.dead{font:.8125rem var(--sans)}',
+        '.dead{font:italic small-caps 600 .9375rem/1.5 "A Font",sans-serif}',
+        '.dead{font:normal 1.125rem / 1.5 var(--sans)}',
+        '.dead{font:oblique 10deg bold 1.5rem var(--sans)}',
+        '.dead{font:2.125rem var(--sans)!important}',
+        ...['label', 'body', 'value', 'head', 'hero'].map(
+          (step) => `.dead{font:500 var(--fs-${step})/1.55 var(--sans)}`,
+        ),
+        '.dead{--font:italic var(--fs-body)/1.5 var(--sans);font:var(--font)}',
+        ...[
+          'inherit',
+          'initial',
+          'unset',
+          'revert',
+          'revert-layer',
+          'caption',
+          'icon',
+          'menu',
+          'message-box',
+          'small-caption',
+          'status-bar',
+        ].map((keyword) => `.dead{font:${keyword}}`),
+      ],
+      (addition) => {
+        expect(builtProblems(css + addition)).toEqual([]);
+      },
+    ),
+  );
 });

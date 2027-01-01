@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fieldsOf, settingsBody, stopsFor } from './model';
+import { eachCase } from '../../test/cases';
 
 const SETTINGS = {
   values: { analyze_prompt_bytes: 2097152 },
@@ -30,33 +31,39 @@ describe('optional Settings route estimates', () => {
     expect(body?.values['analyze_prompt_bytes']).toBe(2097152);
   });
 
-  it.each([
-    null,
-    [],
-    { ...PREVIEW, kind: 'actual-input' },
-    { ...PREVIEW, maximum_prompt_bytes: -1 },
-    { ...PREVIEW, maximum_prompt_bytes: 1.5 },
-    { ...PREVIEW, maximum_prompt_bytes: Number.MAX_SAFE_INTEGER + 1 },
-    { ...PREVIEW, fit_verified: true },
-    { ...PREVIEW, policy_verified: true },
-    { ...PREVIEW, reason: 'private sentinel' },
-    { ...PREVIEW, configuration_reason: 'private sentinel' },
-    { ...PREVIEW, configuration_reason: 'dynamic-policy' },
-    { ...PREVIEW, policy: 'future-unverified-policy' },
-    { ...PREVIEW, maximum_prompt_bytes: 0 },
-    { ...PREVIEW, window_tokens: -1 },
-    { ...PREVIEW, words: 'private sentinel' },
-    { ...PREVIEW, can_lower_prompt_setting: 'yes' },
-    { ...PREVIEW, reason: ['estimated'] },
-    { ...PREVIEW, configuration_reason: [] },
-    { ...PREVIEW, window_source: ['unknown'] },
-    { ...PREVIEW, estimate_method: ['legacy-byte-cap'] },
-  ])('keeps settings and the other provider usable when one preview is malformed (%#)', (bad) => {
-    const body = settingsBody({ ...SETTINGS, capacities: { claude: bad, codex: PREVIEW } });
-    expect(body?.values).toEqual(SETTINGS.values);
-    expect(body?.capacities?.claude).toBeNull();
-    expect(body?.capacities?.codex).toEqual(PREVIEW);
-  });
+  it(
+    'keeps settings and the other provider usable when one preview is malformed',
+    eachCase(
+      [
+        null,
+        [],
+        { ...PREVIEW, kind: 'actual-input' },
+        { ...PREVIEW, maximum_prompt_bytes: -1 },
+        { ...PREVIEW, maximum_prompt_bytes: 1.5 },
+        { ...PREVIEW, maximum_prompt_bytes: Number.MAX_SAFE_INTEGER + 1 },
+        { ...PREVIEW, fit_verified: true },
+        { ...PREVIEW, policy_verified: true },
+        { ...PREVIEW, reason: 'private sentinel' },
+        { ...PREVIEW, configuration_reason: 'private sentinel' },
+        { ...PREVIEW, configuration_reason: 'dynamic-policy' },
+        { ...PREVIEW, policy: 'future-unverified-policy' },
+        { ...PREVIEW, maximum_prompt_bytes: 0 },
+        { ...PREVIEW, window_tokens: -1 },
+        { ...PREVIEW, words: 'private sentinel' },
+        { ...PREVIEW, can_lower_prompt_setting: 'yes' },
+        { ...PREVIEW, reason: ['estimated'] },
+        { ...PREVIEW, configuration_reason: [] },
+        { ...PREVIEW, window_source: ['unknown'] },
+        { ...PREVIEW, estimate_method: ['legacy-byte-cap'] },
+      ],
+      (bad) => {
+        const body = settingsBody({ ...SETTINGS, capacities: { claude: bad, codex: PREVIEW } });
+        expect(body?.values).toEqual(SETTINGS.values);
+        expect(body?.capacities?.claude).toBeNull();
+        expect(body?.capacities?.codex).toEqual(PREVIEW);
+      },
+    ),
+  );
 
   it('treats absent legacy previews as unknown without changing their bounds', () => {
     const body = settingsBody(SETTINGS);
