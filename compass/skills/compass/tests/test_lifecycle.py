@@ -2215,7 +2215,13 @@ class ProducerTest(support.RuntimeTestCase):
         """
         httpd = self._server()
         calls: list[int] = []
-        stop = threading.Event()
+        waited: list[float] = []
+
+        class TenIntervals(threading.Event):
+            def wait(self, timeout: float | None = None) -> bool:
+                assert timeout is not None
+                waited.append(timeout)
+                return len(waited) > 10
 
         def counting(_self: Any, *, show_all: bool) -> Any:
             del show_all
@@ -2223,19 +2229,10 @@ class ProducerTest(support.RuntimeTestCase):
             return (0.0, 0), b"{}"
 
         with mock.patch.object(type(httpd.application), "collect_json", counting):
-            thread = threading.Thread(
-                target=lifecycle.run_producer,
-                args=(httpd,),
-                kwargs={"stop": stop, "interval": 0.02},
-                daemon=True,
-            )
-            thread.start()
-            # A fixed window is right for an absence: there is no condition to
-            # wait for, and 10 intervals is ample opportunity to misbehave.
-            time.sleep(0.2)
-            stop.set()
-            thread.join(timeout=2)
+            # Ten intervals is ample opportunity to misbehave, and none is slept.
+            lifecycle.run_producer(httpd, stop=TenIntervals(), interval=0.02)
         httpd.server_close()
+        self.assertEqual([0.02] * 11, waited)
         self.assertEqual([], calls, "no stream connected means no collection at all")
 
     def test_the_producer_collects_while_a_stream_is_connected(self) -> None:

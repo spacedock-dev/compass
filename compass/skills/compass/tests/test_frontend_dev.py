@@ -150,33 +150,46 @@ class FrontendDevelopmentTest(unittest.TestCase):
 
     @staticmethod
     def write_slow_response(
-        handler: BaseHTTPRequestHandler, mode: str, body: bytes, stop: threading.Event
+        handler: BaseHTTPRequestHandler,
+        mode: str,
+        body: bytes,
+        stop: threading.Event,
+        responding: threading.Event,
+        sent_it_all: threading.Event,
     ) -> None:
-        # Each drip outlasts the test's 30 s bound (45 s of headers, 40 s of chunk
-        # metadata), so a client whose deadline renewed on every byte is still
-        # reading at 30 s. The headers stay under http.client's 100-header limit,
-        # which would otherwise end the read at about 25 s with no deadline at all.
+        # Each drip is far longer than a handshake (45 s of headers, 40 s of chunk
+        # metadata), so a client whose deadline renewed on every byte reads to the
+        # end of it. The headers stay under http.client's 100-header limit, which
+        # would otherwise end the read at about 25 s with no deadline at all.
         with suppress(ConnectionError):
             if mode == "slow-headers":
                 handler.wfile.write(b"HTTP/1.1 200 OK\r\n")
+                responding.set()
                 for index in range(90):
                     handler.wfile.write(f"X-Synthetic-{index}: drip\r\n".encode())
                     if stop.wait(0.5):
                         return
+                sent_it_all.set()
                 handler.wfile.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
             else:
                 handler.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                responding.set()
                 # read1 itself parses this chunk-size line: an idle timeout
                 # cannot bound bytes arriving continuously.
                 for byte in b"1;" + b"x" * 158:
                     handler.wfile.write(bytes([byte]))
                     if stop.wait(0.25):
                         return
+                sent_it_all.set()
                 handler.wfile.write(b"\r\nx\r\n0\r\n\r\n")
 
     def start_listener(self, *, bad: str = "") -> ThreadingLoopbackHTTPServer:
         owner = self
         stop = threading.Event()
+        # Set once the listener holds the request and has begun its answer, and once it has
+        # sent the whole of a slow one.
+        responding, sent_it_all = threading.Event(), threading.Event()
+        self.responding, self.sent_it_all = responding, sent_it_all
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_: Any) -> None:
@@ -184,7 +197,9 @@ class FrontendDevelopmentTest(unittest.TestCase):
 
             def do_GET(self) -> None:
                 if bad == "timeout":
-                    stop.wait(30)
+                    responding.set()
+                    if not stop.wait(30):
+                        sent_it_all.set()
                 challenge = self.headers.get("x-compass-dev-challenge", "")
                 owner.assertEqual("/__compass_dev_handshake", self.path)
                 owner.assertEqual(
@@ -217,7 +232,7 @@ class FrontendDevelopmentTest(unittest.TestCase):
                 if bad == "oversized":
                     body = b" " * 2049
                 if bad in ("slow-headers", "slow-body"):
-                    owner.write_slow_response(self, bad, body, stop)
+                    owner.write_slow_response(self, bad, body, stop, responding, sent_it_all)
                     return
                 self.send_response(307 if bad == "redirect" else 200)
                 self.send_header("Content-Length", str(len(body)))
@@ -274,13 +289,22 @@ class FrontendDevelopmentTest(unittest.TestCase):
         timers: list[threading.Timer] = []
 
         # The deadline is the interval `admit` gives its watchdog. A watchdog that has to fire is
-        # fired early, so the test reads that interval and the interrupt without waiting it out.
+        # fired as soon as the listener is answering, not before there is a socket to interrupt,
+        # so the test reads that interval and the interrupt without waiting it out.
         bad = ""
 
         def early_timer(interval: float, function: Any) -> threading.Timer:
             asked.append(interval)
-            early = 30.0 if bad in ("", "signature") else 0.05
-            timers.append(timer_factory(early, function))
+            if bad in ("", "signature"):
+                timers.append(timer_factory(30.0, function))
+            else:
+                responding = self.responding
+
+                def once_answering() -> None:
+                    responding.wait(30)
+                    function()
+
+                timers.append(timer_factory(0.0, once_answering))
             return timers[-1]
 
         for bad in ("", "signature", "timeout", "slow-headers", "slow-body"):
@@ -288,16 +312,14 @@ class FrontendDevelopmentTest(unittest.TestCase):
                 asked.clear()
                 timers.clear()
                 server = self.start_listener(bad=bad)
-                started = time.monotonic()
                 with mock.patch.object(threading, "Timer", side_effect=early_timer):
                     if bad:
                         with self.assertRaises(RuntimeError):
                             frontend_dev.admit(self.path, self.config())
                     else:
                         frontend_dev.admit(self.path, self.config())
-                # Nothing is waited out here: a listener that answers never, or drips for 30 s
-                # or more, is cut off only if the watchdog interrupts the socket.
-                self.assertLess(time.monotonic() - started, 30)
+                # A client that the watchdog did not cut off is here only after reading it all.
+                self.assertFalse(self.sent_it_all.is_set(), "the deadline did not end the read")
                 self.assertEqual(1, len(asked))
                 self.assertTrue(0 < asked[0] <= 2, f"the watchdog was set for {asked[0]} s")
                 self.assertTrue(all(not timer.is_alive() for timer in timers))

@@ -315,24 +315,6 @@ class ProcessTest(unittest.TestCase):
         self.assertIsNone(self.row["ended_at"])
         self.assertTrue(client.probe(self.port))
 
-    @unittest.skipIf(os.name == "nt", "Windows has no FIFO")
-    def test_a_person_s_control_read_rejects_a_fifo_without_waiting_for_a_writer(self) -> None:
-        os.mkfifo(self.store.path("status"))
-        code = (
-            "from compass_runtime import monitor_store; import sys; "
-            "print(monitor_store.Store(sys.argv[1],sys.argv[2]).read('status'))"
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", code, self.home, SID],
-            env={**self.env, "PYTHONPATH": str(SERVER_PATH.parent)},
-            capture_output=True,
-            text=True,
-            timeout=30,  # a blocked FIFO open never ends, so any bound catches it
-            check=False,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("{}", result.stdout.strip())
-
     def test_slow_lookup_start_and_repeat_keep_the_real_holder_running(self) -> None:
         self.delays = {"/api/session": 6, "start": 6, "beat": 6, "/api/live-monitor": 6}
         start = self.launch()
@@ -422,3 +404,31 @@ class ProcessTest(unittest.TestCase):
         )
         self.assertEqual(0, stopped.returncode, stopped.stderr)
         self.assertFalse(self.store.running())
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no FIFO")
+class MonitorFifoReadTest(unittest.TestCase):
+    REAL_TIME_TESTS = True  # measures how long one control read holds a person
+
+    def test_a_person_s_control_read_rejects_a_fifo_without_waiting_for_a_writer(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        os.mkfifo(monitor_store.Store(temp.name, SID).path("status"))
+        # The read is timed inside the child, so that starting the child is not counted.
+        code = (
+            "from compass_runtime import monitor_store; import sys, time; "
+            "store = monitor_store.Store(sys.argv[1],sys.argv[2]); began = time.monotonic(); "
+            "print(store.read('status')); print(time.monotonic() - began)"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code, temp.name, SID],
+            env={**os.environ, "COMPASS_HOME": temp.name, "PYTHONPATH": str(SERVER_PATH.parent)},
+            capture_output=True,
+            text=True,
+            timeout=30,  # a blocked FIFO open never ends, so any bound catches it
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        value, took = result.stdout.split()
+        self.assertEqual("{}", value)
+        self.assertLess(float(took), 1.0, "the read waited for a writer")

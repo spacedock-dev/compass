@@ -964,13 +964,15 @@ class QwenHookProcessTest(_QwenHookCase):
         self.assertEqual(0.25, waits.pop("qwen"))
         self.assertEqual({None}, set(waits.values()))
         self.assertEqual(2.0, notify_hook.TIMEOUT_SEC)
-        # A scaled-down default shows that a caller naming no wait gets that one, and not qwen's.
-        with mock.patch.object(notify_hook, "TIMEOUT_SEC", 0.6):
-            started = time.monotonic()
-            self.assertFalse(
-                notify_hook.forward(f"http://127.0.0.1:{self.serve(None)}/api/events/omp", b"{}")
-            )
-            self.assertGreater(time.monotonic() - started, 0.5)
+        # A caller naming no wait gets the default, whatever it is: the transport is handed a
+        # deadline that far from a clock that stands still. 7.5 s is no value the hook ships.
+        with (
+            mock.patch.object(notify_hook, "TIMEOUT_SEC", 7.5),
+            mock.patch.object(notify_hook, "time", SimpleNamespace(monotonic=lambda: 1000.0)),
+            mock.patch.object(notify_hook, "_Socket", side_effect=OSError) as transport,
+        ):
+            self.assertFalse(notify_hook.forward("http://127.0.0.1:9/api/events/omp", b"{}"))
+        transport.assert_called_once_with(1007.5)
 
 
 class QwenHookTimingTest(_QwenHookCase):
