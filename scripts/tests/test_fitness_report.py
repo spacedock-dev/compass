@@ -9,6 +9,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -114,6 +116,30 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
             with self.subTest(target):
                 found = ask_json(self.root, "reach", target)["tests"]
                 self.assertEqual(sorted(row["test"] for row in found), expected)
+
+
+class TheProbeLivesInTheTreeItMeasuresTest(unittest.TestCase):
+    def test_a_test_still_passes_and_the_probe_is_not_among_what_it_reaches(self) -> None:
+        scripts = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            root = tree(Path(folder).resolve(), {"test_a.py": SUITE, "lib.py": LIB})
+            (root / "out").mkdir()
+            env = {
+                **os.environ,
+                "PYTHONPATH": str(scripts / "fitness_probe"),
+                "FITNESS_OUT": str(root / "out"),
+                "FITNESS_ROOT": str(scripts.parent),
+                "FITNESS_TESTS": str(root),
+                "FITNESS_LINES": "1",
+            }
+            sys_path = f"import sys; sys.path.insert(0, {str(root)!r})\n"
+            run = sys_path + "import unittest; unittest.main('test_a', argv=['x', 'T.test_twice'])"
+            done = subprocess.run(
+                [sys.executable, "-c", run], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            (record,) = [json.loads(row.read_text()) for row in (root / "out").iterdir()]
+        self.assertNotIn("scripts/fitness_probe/sitecustomize.py", record["lines"])
 
 
 class AReaderComparesTwoRunsTest(unittest.TestCase):

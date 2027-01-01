@@ -24,14 +24,20 @@ if os.environ.get("FITNESS_OUT"):
     )
     _monitoring = getattr(sys, "monitoring", None) if os.environ.get("FITNESS_LINES") else None
     _tool = 4
+    _self = os.path.realpath(__file__)
     _reached: set[tuple[str, int]] = set()
     _files: dict[str, str] = {}
     _run = unittest.TestCase.run
 
     def _source(filename: str) -> str:
-        """The repository path of a source file, or "" for a test file or anything outside."""
+        """The repository path of a source file, or "" for a test file or anything outside.
+
+        This file counts as outside: its own lines would join the set while it is read.
+        """
         path = os.path.realpath(filename)
-        if not path.startswith(_root) or f"{os.sep}tests{os.sep}" in path[len(_root) - 1 :]:
+        if path == _self or not path.startswith(_root):
+            return ""
+        if f"{os.sep}tests{os.sep}" in path[len(_root) - 1 :]:
             return ""
         return path[len(_root) :].replace(os.sep, "/")
 
@@ -71,7 +77,8 @@ if os.environ.get("FITNESS_OUT"):
             }
             if _monitoring is not None:
                 lines: dict[str, list[int]] = {}
-                for name, number in _reached:
+                # A copy: a thread the test left running may still be adding.
+                for name, number in _reached.copy():
                     lines.setdefault(name, []).append(number)
                 record["lines"] = lines
             # A test that patches `open` or removes the folder must still pass.
