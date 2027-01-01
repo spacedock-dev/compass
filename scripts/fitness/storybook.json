@@ -1,0 +1,7 @@
+{
+ "area": "storybook",
+ "modules": [
+  "frontend/stories/*.stories.tsx"
+ ],
+ "suite": "storybook"
+}

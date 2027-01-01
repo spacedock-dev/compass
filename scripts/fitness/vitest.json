@@ -1,0 +1,8 @@
+{
+ "area": "vitest",
+ "modules": [
+  "frontend/*.test.ts",
+  "frontend/*.test.tsx"
+ ],
+ "suite": "vitest"
+}

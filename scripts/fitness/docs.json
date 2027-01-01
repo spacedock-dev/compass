@@ -1,0 +1,15 @@
+{
+ "area": "docs",
+ "modules": [
+  "test_documentation",
+  "test_frontend_quality_gate",
+  "test_harness_matrix",
+  "test_quality_gate",
+  "test_reader_words",
+  "test_release_workflow",
+  "test_requeue_workflow",
+  "test_troubleshooting_guide",
+  "test_workflow_caches"
+ ],
+ "suite": "dashboard"
+}

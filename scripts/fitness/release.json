@@ -1,0 +1,11 @@
+{
+ "area": "release",
+ "modules": [
+  "test_bump_version",
+  "test_homebrew_scripts",
+  "test_marketplace_scripts",
+  "test_release_transition",
+  "test_verify_release_archive"
+ ],
+ "suite": "scripts"
+}

@@ -1,0 +1,20 @@
+{
+ "area": "plan",
+ "modules": [
+  "test_model_lane_boundaries",
+  "test_paseo",
+  "test_plan_dates",
+  "test_plan_github",
+  "test_plan_linear",
+  "test_plan_links",
+  "test_plan_publish",
+  "test_plan_readers",
+  "test_plan_settings",
+  "test_plan_summary_hook",
+  "test_plan_trackers",
+  "test_project_context",
+  "test_project_script_checks",
+  "test_reading_source_complete_projection"
+ ],
+ "suite": "dashboard"
+}
