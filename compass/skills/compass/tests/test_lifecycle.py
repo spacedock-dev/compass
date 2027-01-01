@@ -605,9 +605,6 @@ class CleanupRefusesDashboardStartupTest(support.RuntimeTestCase):
 
 
 class CompassServerTest(support.RuntimeTestCase):
-    # Measures connection-cap retry timers and busy-probe deadlines on real sockets.
-    REAL_TIME_TESTS = True
-
     def test_state_file_roundtrips_and_names_itself_per_port(self) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -1648,9 +1645,6 @@ class DaemonLifecycleTest(unittest.TestCase):
     Everything else in this file tests a piece. This tests the promise.
     """
 
-    # Exercises real daemon startup, parent exit and signal-driven process exit races.
-    REAL_TIME_TESTS = True
-
     SERVER = str(SERVER_PATH)
 
     @staticmethod
@@ -1838,9 +1832,11 @@ class DaemonLifecycleTest(unittest.TestCase):
     # first bytecode of `Condition._acquire_restore` while it finishes the first
     # request thread's start handshake: the exact window that turned the old
     # handler's `SystemExit` into "release unlocked lock", which socketserver
-    # swallows. The kill is sent from that call itself, so no timing is involved.
+    # swallows. The kill is sent from that call itself. The new thread reports in
+    # only once the serving thread waits for it: one that won that race left the
+    # serving thread with no wait to interrupt, so the kill was never sent.
     _TERM_DURING_THREAD_START = """
-import os, signal, sys, threading
+import os, signal, sys, threading, time
 armed = []
 real_restore = threading.Condition._acquire_restore
 def restore(self, state):
@@ -1853,6 +1849,12 @@ real_start = threading.Thread.start
 def start(self):
     if getattr(self._target, "__name__", "") == "process_request_thread":
         armed.append(True)
+        started, report = self._started, self._started.set
+        def report_once_waited_for():
+            while not started._cond._waiters:
+                time.sleep(0.001)
+            report()
+        started.set = report_once_waited_for
     return real_start(self)
 threading.Thread.start = start
 sys.path.insert(0, sys.argv[1])
@@ -2193,9 +2195,6 @@ class SpawnArgvOptOutTest(unittest.TestCase):
 class ProducerTest(support.RuntimeTestCase):
     """The producer keeps the snapshot warm, but only for a connected stream."""
 
-    # Measures an idle producer over ten real polling intervals and stop wakeups.
-    REAL_TIME_TESTS = True
-
     @staticmethod
     def _wait_for(predicate: Any, *, timeout: float = 10.0) -> bool:
         """Poll until true, or give up.
@@ -2224,7 +2223,13 @@ class ProducerTest(support.RuntimeTestCase):
         """
         httpd = self._server()
         calls: list[int] = []
-        stop = threading.Event()
+        waited: list[float] = []
+
+        class TenIntervals(threading.Event):
+            def wait(self, timeout: float | None = None) -> bool:
+                assert timeout is not None
+                waited.append(timeout)
+                return len(waited) > 10
 
         def counting(_self: Any, *, show_all: bool) -> Any:
             del show_all
@@ -2232,19 +2237,10 @@ class ProducerTest(support.RuntimeTestCase):
             return (0.0, 0), b"{}"
 
         with mock.patch.object(type(httpd.application), "collect_json", counting):
-            thread = threading.Thread(
-                target=lifecycle.run_producer,
-                args=(httpd,),
-                kwargs={"stop": stop, "interval": 0.02},
-                daemon=True,
-            )
-            thread.start()
-            # A fixed window is right for an absence: there is no condition to
-            # wait for, and 10 intervals is ample opportunity to misbehave.
-            time.sleep(0.2)
-            stop.set()
-            thread.join(timeout=2)
+            # Ten intervals is ample opportunity to misbehave, and none is slept.
+            lifecycle.run_producer(httpd, stop=TenIntervals(), interval=0.02)
         httpd.server_close()
+        self.assertEqual([0.02] * 11, waited)
         self.assertEqual([], calls, "no stream connected means no collection at all")
 
     def test_the_producer_collects_while_a_stream_is_connected(self) -> None:
@@ -2416,9 +2412,6 @@ class ServeOwnsReadingJobsTest(unittest.TestCase):
 @unittest.skipIf(sys.platform == "win32", "terminal hangups are POSIX")
 class AnIgnoredHangupStaysIgnoredTest(unittest.TestCase):
     """Verify N1: a server started under `nohup` must survive the hangup it was told to ignore."""
-
-    # Measures signal survival over a real second and signal-driven startup/exit races.
-    REAL_TIME_TESTS = True
 
     def _serve_ignoring(self, name: str) -> None:
         server, number = self._start_ignoring(name)
@@ -2620,9 +2613,6 @@ class ATerminalHangupStillCleansUpTest(unittest.TestCase):
     Ctrl-backslash SIGQUIT) reaches only the daemon. Measured before the fix:
     the daemon died without its `finally` and the CLI ran on, untimed.
     """
-
-    # Measures terminal-hangup cleanup of real daemon and supervised child processes.
-    REAL_TIME_TESTS = True
 
     @staticmethod
     def _stop(pid: int) -> None:

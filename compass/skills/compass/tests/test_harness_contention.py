@@ -26,9 +26,6 @@ from . import (
 
 
 class AReaderCanTrustTheHarnessUnderContention(unittest.TestCase):
-    # Races real hangup, process startup and reaping under injected contention.
-    REAL_TIME_TESTS = True
-
     def check_case(self, case: unittest.TestCase) -> None:
         result = unittest.TestResult()
         case.run(result)

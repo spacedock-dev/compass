@@ -866,9 +866,6 @@ class AStoredGitlabReadIsValidatedAndBecomesFacts(unittest.TestCase):
 class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
     """The acceptance case: a passed pipeline reads `consistent` on a pipeline goal."""
 
-    # Measures the elapsed bound for long verdict tokens.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         super().setUp()
         self.stub = StubGlab(self)
@@ -918,18 +915,6 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
         row = self.produce(read(self.stub))["criteria"]["line_1"]
         self.assertNotEqual(reading_wording.RESULT_CONSISTENT, row["result"])
 
-    def test_a_long_dotted_token_in_a_verdict_is_matched_in_linear_time(self) -> None:
-        # Measured: a linear match of 40,000 characters took 3 ms, and an unbounded host pattern
-        # took 0.18 s at 4,000 characters and grows with the square. At this length a quadratic
-        # match runs for many seconds, so a five-second bound tells the two apart on a busy runner.
-        started = time.monotonic()
-        self.assertEqual((), goal_verdict._verdict_prs("a." * 20_000))
-        self.assertLess(time.monotonic() - started, 5.0)
-        found = goal_verdict._verdict_prs(
-            f"green on {MR_URL} and on gitlab.com/g/s/p/-/merge_requests/3"
-        )
-        self.assertEqual(((REPOSITORY, 12), ("gitlab.com/g/s/p", 3)), found)
-
     def test_the_harness_verdict_naming_the_merge_request_agrees(self) -> None:
         for reason in (
             f"the pipeline passed on {MR_URL}",
@@ -947,6 +932,23 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
         row = ci_goal_row(GOAL_TEXT, f"the pipeline passed on {other}")
         verdict = cast("Any", self.produce(read(self.stub), row))["goal_verdict"]
         self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict.get("why"))
+
+
+class AVerdictLineIsReadPromptlyTest(unittest.TestCase):
+    # Measures the real five-second bound on a linear-time match.
+    REAL_TIME_TESTS = True
+
+    def test_a_long_dotted_token_in_a_verdict_is_matched_in_linear_time(self) -> None:
+        # Measured: a linear match of 40,000 characters took 3 ms, and an unbounded host pattern
+        # took 0.18 s at 4,000 characters and grows with the square. At this length a quadratic
+        # match runs for many seconds, so a five-second bound tells the two apart on a busy runner.
+        started = time.monotonic()
+        self.assertEqual((), goal_verdict._verdict_prs("a." * 20_000))
+        self.assertLess(time.monotonic() - started, 5.0)
+        found = goal_verdict._verdict_prs(
+            f"green on {MR_URL} and on gitlab.com/g/s/p/-/merge_requests/3"
+        )
+        self.assertEqual(((REPOSITORY, 12), ("gitlab.com/g/s/p", 3)), found)
 
 
 class APressOnAnUnconfiguredHostStartsNothing(unittest.TestCase):

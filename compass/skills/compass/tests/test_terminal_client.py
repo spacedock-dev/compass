@@ -539,9 +539,6 @@ class DiscoveryTest(HomeCase):
 
 
 class RequestPathTest(unittest.TestCase):
-    # Measures connection-cap retry timers and busy deadlines on real sockets.
-    REAL_TIME_TESTS = True
-
     def test_the_probe_waits_out_a_dashboard_at_its_connection_cap(self) -> None:
         with support.saturated_server() as (httpd, release):
             threading.Timer(0.3, release).start()
@@ -1179,10 +1176,7 @@ class PauseCommandTest(HomeCase):
             self.assertEqual(1, len(fake.posts()))
 
 
-class SessionsCommandTest(HomeCase):
-    # Measures cold replies and the session-list whole-exchange deadline.
-    REAL_TIME_TESTS = True
-
+class _SessionsCase(HomeCase):
     def run_sessions(
         self,
         mode: str | None = None,
@@ -1196,6 +1190,8 @@ class SessionsCommandTest(HomeCase):
             code = terminal_client.run_sessions(mode, port=port, environ=env)
         return code, out.getvalue(), err.getvalue()
 
+
+class SessionsCommandTest(_SessionsCase):
     def test_with_no_dashboard_the_shared_sentence_goes_to_stderr_and_the_exit_is_one(self) -> None:
         code, out, err = self.run_sessions()
 
@@ -1231,31 +1227,6 @@ class SessionsCommandTest(HomeCase):
         self.assertEqual((0, ""), (code, err))
         self.assertIn("Wire the parser", out)
         self.assertNotIn("could not be read", out)
-
-    def test_a_person_is_not_left_waiting_forever_for_their_session_list(self) -> None:
-        # The existing timeout parameter is injected through its default at one tenth scale.
-        with (
-            mock.patch.dict(terminal_client.read_sessions.__kwdefaults__, timeout=3.0),
-            FakeDashboard(answers=data_reply(BOARD), delays={"/api/sessions": None}) as fake,
-        ):
-            # Release the fixture even if the client's deadline is broken, so that the test
-            # reports a failure instead of leaving a listener and a blocked request behind.
-            guard = threading.Timer(3.5, fake.release.set)
-            guard.start()
-            try:
-                started = time.monotonic()
-                code, out, err = self.run_sessions(port=fake.port)
-                elapsed = time.monotonic() - started
-            finally:
-                guard.cancel()
-                guard.join()
-
-        self.assertEqual(
-            (1, "", "Compass answered, but its session list could not be read.\n"),
-            (code, out, err),
-        )
-        self.assertGreater(elapsed, 0.6)
-        self.assertLess(elapsed, 3.4)
 
     def test_a_person_reads_both_lists_when_history_and_full_rows_exceed_the_cap(self) -> None:
         board = {
@@ -1648,6 +1619,36 @@ class SessionsCommandTest(HomeCase):
 
         self.assertEqual("1 []\n", done.stdout)
         self.assertEqual(terminal_client.sentence("not_running") + "\n", done.stderr)
+
+
+class SessionListDeadlineTest(_SessionsCase):
+    # Measures the session list's whole-exchange deadline on a real socket.
+    REAL_TIME_TESTS = True
+
+    def test_a_person_is_not_left_waiting_forever_for_their_session_list(self) -> None:
+        # The existing timeout parameter is injected through its default at one tenth scale.
+        with (
+            mock.patch.dict(terminal_client.read_sessions.__kwdefaults__, timeout=3.0),
+            FakeDashboard(answers=data_reply(BOARD), delays={"/api/sessions": None}) as fake,
+        ):
+            # Release the fixture even if the client's deadline is broken, so that the test
+            # reports a failure instead of leaving a listener and a blocked request behind.
+            guard = threading.Timer(3.5, fake.release.set)
+            guard.start()
+            try:
+                started = time.monotonic()
+                code, out, err = self.run_sessions(port=fake.port)
+                elapsed = time.monotonic() - started
+            finally:
+                guard.cancel()
+                guard.join()
+
+        self.assertEqual(
+            (1, "", "Compass answered, but its session list could not be read.\n"),
+            (code, out, err),
+        )
+        self.assertGreater(elapsed, 0.6)
+        self.assertLess(elapsed, 3.4)
 
 
 class DriftOperationTest(unittest.TestCase):

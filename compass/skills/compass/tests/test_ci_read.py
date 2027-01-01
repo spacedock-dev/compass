@@ -217,9 +217,6 @@ class TheBindingNamesOnePullRequest(unittest.TestCase):
 
 
 class TheLaunchKeepsEverySafeguard(unittest.TestCase):
-    # Measures termination of a real gh stub at its call timeout.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.stub = StubGh(self)
 
@@ -1464,9 +1461,6 @@ class TheLaunchWaitsForTheDecisionToRead(base.AClaudeCodeReadingProducer):
 
 
 class ACancelKillsACallAlreadyInFlight(unittest.TestCase):
-    # Measures cancellation latency of an in-flight gh process against its hang duration.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.stub = StubGh(self)
 

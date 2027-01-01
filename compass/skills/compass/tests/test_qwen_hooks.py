@@ -751,10 +751,8 @@ class QwenDisclosureTest(unittest.TestCase):
                     self.assertIn(words, text.split(when, 1)[1].split(". ", 1)[0])
 
 
-class QwenHookProcessTest(unittest.TestCase):
-    """The hook as Qwen runs it. It prints nothing, exits 0 and sends no words."""
-
-    REAL_TIME_TESTS = True  # measures how long Qwen is held up by a dashboard that is silent
+class _QwenHookCase(unittest.TestCase):
+    """A stand-in dashboard and the hook as Qwen runs it."""
 
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -831,6 +829,10 @@ class QwenHookProcessTest(unittest.TestCase):
         took = time.monotonic() - started
         self.assertEqual((0, b"", b""), (done.returncode, done.stdout, done.stderr))
         return took
+
+
+class QwenHookProcessTest(_QwenHookCase):
+    """The hook as Qwen runs it. It prints nothing, exits 0 and sends no words."""
 
     @unittest.skipIf(os.name == "nt", "The guide covers macOS and Linux only")
     def test_the_guides_hooks_reach_the_board_and_never_stop_a_prompt(self) -> None:
@@ -945,18 +947,6 @@ class QwenHookProcessTest(unittest.TestCase):
         broken.forward.assert_called_once()
         self.assertEqual(("", ""), (out.getvalue(), err.getvalue()))
 
-    def test_a_silent_dashboard_holds_a_qwen_code_turn_for_less_than_half_a_second(self) -> None:
-        silent = self.serve(None)
-        for name in ("UserPromptSubmit", "Stop"):
-            stdin = json.dumps(payload(name, NOW)).encode()
-            for case, port in (("silent", silent), ("no dashboard", 9)):
-                with self.subTest(name, case=case):
-                    # The best of three: a busy machine is not the hook being slow.
-                    took = min(self.run_hook(stdin, port) for _ in range(3))
-                    self.assertLess(took, 0.5)
-        # The dashboard still has the event that Qwen did not wait for.
-        self.assertIn(b'"turn_stopped"', self.received[-1])
-
     def test_only_qwen_code_waits_less_for_a_dashboard(self) -> None:
         waits = {}
         for harness in event_hook.EVENTS_BY_HARNESS:
@@ -974,11 +964,31 @@ class QwenHookProcessTest(unittest.TestCase):
         self.assertEqual(0.25, waits.pop("qwen"))
         self.assertEqual({None}, set(waits.values()))
         self.assertEqual(2.0, notify_hook.TIMEOUT_SEC)
-        started = time.monotonic()
-        self.assertFalse(
-            notify_hook.forward(f"http://127.0.0.1:{self.serve(None)}/api/events/omp", b"{}")
-        )
-        self.assertGreater(time.monotonic() - started, 1.5)
+        # A caller naming no wait gets the default, whatever it is: the transport is handed a
+        # deadline that far from a clock that stands still. 7.5 s is no value the hook ships.
+        with (
+            mock.patch.object(notify_hook, "TIMEOUT_SEC", 7.5),
+            mock.patch.object(notify_hook, "time", SimpleNamespace(monotonic=lambda: 1000.0)),
+            mock.patch.object(notify_hook, "_Socket", side_effect=OSError) as transport,
+        ):
+            self.assertFalse(notify_hook.forward("http://127.0.0.1:9/api/events/omp", b"{}"))
+        transport.assert_called_once_with(1007.5)
+
+
+class QwenHookTimingTest(_QwenHookCase):
+    REAL_TIME_TESTS = True  # measures how long Qwen is held up by a dashboard that is silent
+
+    def test_a_silent_dashboard_holds_a_qwen_code_turn_for_less_than_half_a_second(self) -> None:
+        silent = self.serve(None)
+        for name in ("UserPromptSubmit", "Stop"):
+            stdin = json.dumps(payload(name, NOW)).encode()
+            for case, port in (("silent", silent), ("no dashboard", 9)):
+                with self.subTest(name, case=case):
+                    # The best of three: a busy machine is not the hook being slow.
+                    took = min(self.run_hook(stdin, port) for _ in range(3))
+                    self.assertLess(took, 0.5)
+        # The dashboard still has the event that Qwen did not wait for.
+        self.assertIn(b'"turn_stopped"', self.received[-1])
 
 
 class QwenBoundTest(QwenBoardTest):

@@ -61,10 +61,31 @@ class _Clock:
         self.now += max(seconds, 0.0)
 
 
-class GroupQuiescenceTest(unittest.TestCase):
-    # Races real process-group exit and late probe reaping.
-    REAL_TIME_TESTS = True
+@contextlib.contextmanager
+def _call_budget(killpg: Any) -> Any:
+    """Yield `(clock, kills)`: a clock only the supervisor's own waits move, and its kill times.
 
+    A budget is then read exactly, however loaded the machine is. Each kill goes on to `killpg`.
+    """
+    clock, state, kills = _Clock(), supervise._state, []
+
+    def waited(pid: int, timeout: float) -> str:
+        clock.now += timeout
+        return state(pid, 0.0)
+
+    def kill(pgid: int, sig: int) -> None:
+        kills.append(clock.now)
+        killpg(pgid, sig)
+
+    with (
+        mock.patch.object(supervise, "time", clock),
+        mock.patch.object(supervise, "_state", waited),
+        mock.patch.object(os, "killpg", kill),
+    ):
+        yield clock, kills
+
+
+class GroupQuiescenceTest(unittest.TestCase):
     def test_only_a_running_member_of_the_group_keeps_its_output_open(self) -> None:
         for output, expected in (
             ("42 S\n42 Z\n", True),
@@ -215,6 +236,7 @@ class GroupQuiescenceTest(unittest.TestCase):
         try:
             with (
                 mock.patch.object(supervise, "_group_running", return_value=None),
+                mock.patch.object(supervise, "REAP_TIMEOUT_SEC", 0.2),
                 self.assertRaises(supervise.UnstoppedError),
             ):
                 group._finish()
@@ -264,9 +286,6 @@ class GroupQuiescenceTest(unittest.TestCase):
 
 
 class SupervisedRunTest(unittest.TestCase):
-    # Measures call timeouts and races real process startup and exit.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.home, True))
@@ -299,14 +318,18 @@ class SupervisedRunTest(unittest.TestCase):
         pid_file = self.home / "grandchild.pid"
         seen: list[supervise.Group] = []
 
-        started: list[float] = []
-
         def spawned(group: supervise.Group) -> None:
             seen.append(group)
             self._once_written(pid_file)(group)
-            started.append(time.monotonic())
 
-        with self.assertRaises(subprocess.TimeoutExpired):
+        # Windows has no such clock to move: its wait sleeps in `Popen.wait`, so read what it got.
+        budget = (
+            mock.patch.object(supervise, "_wait_windows", wraps=supervise._wait_windows)
+            if sys.platform == "win32"
+            else _call_budget(os.killpg)
+        )
+        with budget as allowed, self.assertRaises(subprocess.TimeoutExpired):
+            began = 0.0 if sys.platform == "win32" else allowed[0].now
             supervise.run(
                 [sys.executable, "-c", _SPAWNS_A_GRANDCHILD, str(pid_file)],
                 input="",
@@ -314,12 +337,13 @@ class SupervisedRunTest(unittest.TestCase):
                 stderr=subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
-                timeout=3,
+                timeout=0.2,
                 check=False,
                 on_spawn=spawned,
             )
         grandchild = self._grandchild(pid_file)
-        self.assertLess(time.monotonic() - started[0], 30, "the timeout did not bound the call")
+        took = allowed.call_args.args[1] if sys.platform == "win32" else allowed[1][0] - began
+        self.assertAlmostEqual(0.2, took, msg="the timeout did not bound the call")
         self.assertEqual(1, len(seen))
         self.assertFalse(process_alive(seen[0].pid), "the child outlived its timeout")
         self.assertTrue(seen[0].cleanup_complete(), "a clean timeout must retain cleanup proof")
@@ -343,7 +367,8 @@ class SupervisedRunTest(unittest.TestCase):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 text=True,
-                timeout=3,
+                timeout=0.2,
+                on_spawn=self._once_written(pid_file),
             )
         groups = [call.args[0] for call in killpg.call_args_list]
         self.assertTrue(groups, "nothing was killed, so this test proved nothing")
@@ -429,7 +454,7 @@ class SupervisedRunTest(unittest.TestCase):
             running.append(group.running())
 
         result = supervise.run(
-            [sys.executable, "-c", "import time; time.sleep(0.5)"],
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],  # alive until on_spawn returns
             input="",
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -560,7 +585,7 @@ class SupervisedRunTest(unittest.TestCase):
             reaped_at_kill.append(groups[0]._process.returncode is not None)
             real_killpg(pgid, sig)
 
-        for script, timeout in (("pass", 30.0), ("import time; time.sleep(60)", 1.0)):
+        for script, timeout in (("pass", 30.0), ("import time; time.sleep(60)", 0.2)):
             with self.subTest(script=script):
                 groups.clear()
                 reaped_at_kill.clear()
@@ -593,24 +618,43 @@ class SupervisedRunTest(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "process groups are POSIX")
     def test_a_kill_that_fails_is_bounded_and_reported_rather_than_waited_on(self) -> None:
         groups: list[supervise.Group] = []
-        started = time.monotonic()
+        waits: list[float | None] = []
+
+        def spawned(group: supervise.Group) -> None:
+            groups.append(group)
+            real_wait = group._process.wait
+
+            def wait(timeout: float | None = None) -> int:
+                waits.append(timeout)
+                return real_wait(timeout=timeout)
+
+            group._process.wait = wait  # type: ignore[method-assign]
+
+        denied = mock.Mock(side_effect=PermissionError(1, "denied"))
         with (
-            mock.patch.object(os, "killpg", side_effect=PermissionError(1, "denied")),
-            mock.patch.object(supervise, "REAP_TIMEOUT_SEC", 1.0),
+            mock.patch.object(supervise, "REAP_TIMEOUT_SEC", 0.2),
+            _call_budget(denied) as (clock, kills),
             self.assertRaises(supervise.UnstoppedError),
         ):
+            began = clock.now
             supervise.run(
                 [sys.executable, "-c", "import time; time.sleep(60)"],
                 input="",
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=1,
-                on_spawn=groups.append,
+                timeout=0.2,
+                on_spawn=spawned,
             )
-        self.assertLess(time.monotonic() - started, 15)
         process = groups[0]._process
+        del process.wait  # the spy; what follows is the test's own cleanup
         process.kill()
         process.wait()
+        self.assertAlmostEqual(0.2, kills[0] - began, msg="the call outlived its timeout")
+        self.assertAlmostEqual(0.2, clock.now - kills[0], msg="the reap outlived its allowance")
+        self.assertTrue(waits, "the leader was never waited on")
+        for timeout in waits:
+            self.assertIsNotNone(timeout, "an unbounded wait on a child that would not die")
+            self.assertLessEqual(cast("float", timeout), 0.2)
         self.assertTrue(issubclass(supervise.UnstoppedError, subprocess.SubprocessError))
 
     @unittest.skipIf(sys.platform == "win32", "process groups are POSIX")
@@ -644,7 +688,7 @@ class SupervisedRunTest(unittest.TestCase):
                 input="",
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=3,
+                timeout=0.2,
                 on_spawn=self._once_written(pid_file),
             )
         escaped = self._grandchild(pid_file)
@@ -703,7 +747,7 @@ class SupervisedRunTest(unittest.TestCase):
                     input="",
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    timeout=1,
+                    timeout=0.2,
                 )
         self.assertEqual(1, len(killed), "the timeout no longer killed the group")
 
@@ -746,9 +790,6 @@ _CANCELS_ITS_CLI = (
 
 class CancelKillsTheCliAndNothingElseTest(unittest.TestCase):
     """DRC-4693: Cancel ends the CLI's group or Job Object, and never the caller's."""
-
-    # Measures cancellation and reap deadlines for live processes.
-    REAL_TIME_TESTS = True
 
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
@@ -1031,9 +1072,6 @@ class _FakeWindowsProcess:
 class AnOutputFileHasABoundTest(unittest.TestCase):
     """DRC-4667: a CLI that writes far past what a call can use is stopped near the bound."""
 
-    # Measures flood shutdown and races output against process exit.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.home, True))
@@ -1135,7 +1173,8 @@ class AnOutputFileHasABoundTest(unittest.TestCase):
                 steps.append(timeout or 0.0)
                 if len(steps) >= 20:
                     self.returncode = 0
-                return super().wait(timeout)
+                    return 0
+                raise subprocess.TimeoutExpired("cli", timeout or 0.0)
 
         out = self.home / "reply.txt"
         out.write_bytes(b"")
@@ -1376,9 +1415,6 @@ class AnOutputFileHasABoundTest(unittest.TestCase):
 class TheReservationAndTheShutdownShareALockTest(unittest.TestCase):
     """DRC-4712: `admitting` holds the lock `kill_all` takes, so the two are ordered."""
 
-    # Waits out a real join interval to prove shutdown stays blocked.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         patcher = mock.patch.object(supervise, "_SHUTDOWN", threading.Event())
         patcher.start()
@@ -1460,9 +1496,6 @@ class AWindowsPromptNobodyReadsTest(unittest.TestCase):
     timeout for as long as the CLI ran.
     """
 
-    # Measures the real timeout while stdin remains blocked.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         patcher = mock.patch.object(supervise, "_SHUTDOWN", threading.Event())
         patcher.start()
@@ -1479,7 +1512,7 @@ class AWindowsPromptNobodyReadsTest(unittest.TestCase):
                 stderr=subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
-                timeout=1,
+                timeout=0.2,
             )
         self.assertLess(time.monotonic() - started, 1 + supervise.REAP_TIMEOUT_SEC + 3)
 
@@ -1512,9 +1545,6 @@ class AWindowsPromptNobodyReadsTest(unittest.TestCase):
 
 class TheWindowsPromptIsStillSentTest(unittest.TestCase):
     """Review T4: feeding from a thread must still deliver the prompt, whole."""
-
-    # Only checks prompt delivery; the event wait guards an immediate completion.
-    REAL_TIME_TESTS = False
 
     def test_the_windows_runner_still_sends_the_prompt(self) -> None:
         written: list[Any] = []
@@ -1555,9 +1585,6 @@ class ThePollFallbackLimitIsDocumentedTest(unittest.TestCase):
     group, because that kill comes before the reap. If this starts sweeping,
     change the two documents with it.
     """
-
-    # Races real leader exit against surviving helper output.
-    REAL_TIME_TESTS = True
 
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())

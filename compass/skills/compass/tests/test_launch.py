@@ -318,9 +318,6 @@ class UvDoesNotExecuteTheProjectTest(LauncherTest):
 
 
 class BelowTheFloorWithUvTest(LauncherTest):
-    # Measures hung-uv abandonment and real launcher/child signal and shutdown races.
-    REAL_TIME_TESTS = True
-
     def test_someone_with_uv_and_a_new_python_installed_has_the_hook_run_there_unchanged(
         self,
     ) -> None:

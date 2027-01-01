@@ -2625,9 +2625,6 @@ class SupervisedModelCallTest(unittest.TestCase):
     runner with `subprocess.run`'s signature valid.
     """
 
-    # Measures flood shutdown and races real CLI process exit.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         from compass_runtime import supervise  # noqa: PLC0415
 
