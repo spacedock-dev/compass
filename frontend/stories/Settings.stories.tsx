@@ -12,6 +12,7 @@ import { STORAGE_KEYS } from '../src/storage';
 import { fakeBackend, readOnlyBackend } from '../test/storage_backends';
 import { atPageWidth } from './PageFit';
 import { settledLayout, settledRect } from './settled-layout';
+import { inTurn } from './inTurn';
 
 const LIMITS = [
   { key: 'analyze_prompt_bytes', default: 524288, minimum: 16384, maximum: 2097152 },
@@ -346,7 +347,7 @@ export const ReaderWhoLowersThePromptLimitGetsFreshBoardData: Story = {
   },
 };
 
-export const UpdateChecksOff: Story = {
+const UpdateChecksOff: Story = {
   args: { update: 'off' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: UPDATE });
@@ -362,7 +363,7 @@ export const UpdateChecksOff: Story = {
   },
 };
 
-export const UpdateAnswerDoesNotConfirmTheChange: Story = {
+const UpdateAnswerDoesNotConfirmTheChange: Story = {
   args: { update: 'holds-off' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: UPDATE });
@@ -380,7 +381,7 @@ export const UpdateAnswerDoesNotConfirmTheChange: Story = {
   },
 };
 
-export const UpdateChecksDisabledForThisRun: Story = {
+const UpdateChecksDisabledForThisRun: Story = {
   args: { update: 'flag-off' },
   play: async ({ canvas }) => {
     await expect(
@@ -391,7 +392,7 @@ export const UpdateChecksDisabledForThisRun: Story = {
     await expect(canvas.queryByText(UPDATE_OFF)).toBeNull();
   },
 };
-export const UpdateChecksDisabledInThisBuild: Story = {
+const UpdateChecksDisabledInThisBuild: Story = {
   args: { update: 'build-off' },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('Update checks are off in this build.')).toBeVisible();
@@ -400,7 +401,7 @@ export const UpdateChecksDisabledInThisBuild: Story = {
     await expect(canvas.queryByText(UPDATE_OFF)).toBeNull();
   },
 };
-export const UpdateStoreRefuses: Story = {
+const UpdateStoreRefuses: Story = {
   args: { update: 'refused' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: UPDATE });
@@ -414,7 +415,7 @@ export const UpdateStoreRefuses: Story = {
   },
 };
 
-export const PullRequestReadOn: Story = {
+const PullRequestReadOn: Story = {
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: CI });
     await expect(control).toHaveAttribute('aria-checked', 'true');
@@ -429,7 +430,7 @@ export const PullRequestReadOn: Story = {
   },
 };
 
-export const PullRequestReadOff: Story = {
+const PullRequestReadOff: Story = {
   args: { ci: 'off' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: CI });
@@ -445,7 +446,7 @@ export const PullRequestReadOff: Story = {
   },
 };
 
-export const PullRequestReadFlagOff: Story = {
+const PullRequestReadFlagOff: Story = {
   args: { ci: 'flag-off', annotations: false },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(CI_FLAG)).toBeVisible();
@@ -455,7 +456,7 @@ export const PullRequestReadFlagOff: Story = {
   },
 };
 
-export const PullRequestReadUnavailable: Story = {
+const PullRequestReadUnavailable: Story = {
   args: { ci: 'unknown' },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('The pull request read setting is unavailable.')).toBeVisible();
@@ -465,7 +466,7 @@ export const PullRequestReadUnavailable: Story = {
   },
 };
 
-export const PullRequestReadRefusal: Story = {
+const PullRequestReadRefusal: Story = {
   args: { ci: 'refused' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: CI });
@@ -477,7 +478,7 @@ export const PullRequestReadRefusal: Story = {
   },
 };
 
-export const PullRequestReadShowsTheReply: Story = {
+const PullRequestReadShowsTheReply: Story = {
   args: { ci: 'withheld' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: CI });
@@ -489,7 +490,7 @@ export const PullRequestReadShowsTheReply: Story = {
   },
 };
 
-export const AiUseOn: Story = {
+const AiUseOn: Story = {
   play: async ({ canvas }) => {
     const pause = await canvas.findByRole('switch', { name: 'Pause all AI use' });
     const summaries = canvas.getByRole('switch', { name: 'Summaries' });
@@ -532,11 +533,11 @@ function pendingStop(pause: 'search' | 'check' | 'summary', subject: string): St
     },
   };
 }
-export const SearchStillStarting = pendingStop('search', 'goal search');
-export const CheckStillStarting = pendingStop('check', 'progress check');
-export const SummaryStillStarting = pendingStop('summary', 'summary');
+const SearchStillStarting = pendingStop('search', 'goal search');
+const CheckStillStarting = pendingStop('check', 'progress check');
+const SummaryStillStarting = pendingStop('summary', 'summary');
 
-export const PendingCheckWithoutAnnotations: Story = {
+const PendingCheckWithoutAnnotations: Story = {
   args: { annotations: false, pause: 'check' },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('switch', { name: 'Resume AI use' })).toBeVisible();
@@ -546,7 +547,7 @@ export const PendingCheckWithoutAnnotations: Story = {
   },
 };
 
-export const AiUsePaused: Story = {
+const AiUsePaused: Story = {
   args: { pause: 'paused' },
   play: async ({ canvas }) => {
     const pause = await canvas.findByRole('switch', { name: 'Resume AI use' });
@@ -571,7 +572,7 @@ export const AiUsePaused: Story = {
   },
 };
 
-export const AiSettingsUnreadable: Story = {
+const AiSettingsUnreadable: Story = {
   args: { pause: 'unknown' },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('The AI pause setting is unavailable.')).toBeVisible();
@@ -582,7 +583,7 @@ export const AiSettingsUnreadable: Story = {
   },
 };
 
-export const BoardSettingsAreStale: Story = {
+const BoardSettingsAreStale: Story = {
   play: async ({ canvas }) => {
     await canvas.findByRole('switch', { name: CI });
     await canvas.findByRole('switch', { name: 'Pause all AI use' });
@@ -615,7 +616,7 @@ export const BoardSettingsAreStale: Story = {
   },
 };
 
-export const BoardSettingsAreWithdrawn: Story = {
+const BoardSettingsAreWithdrawn: Story = {
   play: async ({ canvas }) => {
     await canvas.findByRole('switch', { name: CI });
     await canvas.findByRole('switch', { name: 'Pause all AI use' });
@@ -646,7 +647,7 @@ export const SettingsOverview: Story = {
   },
 };
 
-export const AiPauseRefused: Story = {
+const AiPauseRefused: Story = {
   args: { pause: 'refused' },
   play: async ({ canvas }) => {
     const pause = await canvas.findByRole('switch', { name: 'Pause all AI use' });
@@ -658,7 +659,7 @@ export const AiPauseRefused: Story = {
   },
 };
 
-export const SummariesOff: Story = {
+const SummariesOff: Story = {
   args: { summaries: 'off' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: 'Summaries' });
@@ -672,7 +673,7 @@ export const SummariesOff: Story = {
   },
 };
 
-export const SummariesUnreadable: Story = {
+const SummariesUnreadable: Story = {
   args: { summaries: 'unreadable' },
   play: async ({ canvas }) => {
     await canvas.findByRole('switch', { name: 'Pause all AI use' });
@@ -683,7 +684,7 @@ export const SummariesUnreadable: Story = {
   },
 };
 
-export const SummariesAtTheDailyLimit: Story = {
+const SummariesAtTheDailyLimit: Story = {
   args: { summaries: 'daily-cap' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: 'Summaries' });
@@ -696,7 +697,7 @@ export const SummariesAtTheDailyLimit: Story = {
   },
 };
 
-export const SummariesRefused: Story = {
+const SummariesRefused: Story = {
   args: { summaries: 'refused' },
   play: async ({ canvas }) => {
     const control = await canvas.findByRole('switch', { name: 'Summaries' });
@@ -710,7 +711,7 @@ export const SummariesRefused: Story = {
   },
 };
 
-export const PromptSettingsFailButAiPauseIsAvailable: Story = {
+const PromptSettingsFailButAiPauseIsAvailable: Story = {
   args: { update: 'unreadable', annotations: false },
   play: async ({ canvas }) => {
     await expect(
@@ -740,14 +741,14 @@ function notifications(permission: Scenario['notifications'], words: string): St
   };
 }
 
-export const NotificationsGranted = notifications('granted', ALLOWED);
-export const NotificationsDenied = notifications('denied', BLOCKED);
-export const NotificationsUnavailable = notifications('unsupported', NOT_SUPPORTED);
-export const NativeNotifications = notifications(
+const NotificationsGranted = notifications('granted', ALLOWED);
+const NotificationsDenied = notifications('denied', BLOCKED);
+const NotificationsUnavailable = notifications('unsupported', NOT_SUPPORTED);
+const NativeNotifications = notifications(
   'native',
   'Compass sends desktop notifications directly on this computer.',
 );
-export const NotificationsNotYetAsked: Story = {
+const NotificationsNotYetAsked: Story = {
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(NOT_ASKED)).toBeVisible();
     await expect(canvas.queryByText(ALLOWED)).toBeNull();
@@ -761,7 +762,7 @@ export const NotificationsNotYetAsked: Story = {
   },
 };
 
-export const PlanUsageAllowed: Story = {
+const PlanUsageAllowed: Story = {
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('Plan usage is allowed in this browser.')).toBeVisible();
     await expect(canvas.queryByText('Plan usage is turned off in this browser.')).toBeNull();
@@ -770,7 +771,7 @@ export const PlanUsageAllowed: Story = {
     await expect(canvas.queryByText('Plan usage is allowed in this browser.')).toBeNull();
   },
 };
-export const PlanUsageDeclined: Story = {
+const PlanUsageDeclined: Story = {
   args: { usage: 'declined' },
   play: async ({ canvas }) => {
     await expect(
@@ -780,7 +781,7 @@ export const PlanUsageDeclined: Story = {
     await expect(canvas.queryByText('Plan usage is allowed in this browser.')).toBeNull();
   },
 };
-export const PlanUsageUnavailable: Story = {
+const PlanUsageUnavailable: Story = {
   args: { usage: 'unavailable' },
   play: async ({ canvas }) => {
     await canvas.findByRole('switch', { name: 'Pause all AI use' });
@@ -812,28 +813,20 @@ function savingSwitch(name: string, sentence: string, outcome: string): Story {
   };
 }
 
-export const SavingAiPause = savingSwitch(
+const SavingAiPause = savingSwitch(
   'Pause all AI use',
   'Saving the AI pause preference…',
   SUMMARY_PAUSED,
 );
-export const SavingSummaries = savingSwitch(
-  'Summaries',
-  'Saving the Summaries preference…',
-  SUMMARY_OFF,
-);
-export const SavingPullRequestRead = savingSwitch(
-  CI,
-  'Saving the pull request read preference…',
-  CI_OFF,
-);
-export const SavingUpdateChecks = savingSwitch(
+const SavingSummaries = savingSwitch('Summaries', 'Saving the Summaries preference…', SUMMARY_OFF);
+const SavingPullRequestRead = savingSwitch(CI, 'Saving the pull request read preference…', CI_OFF);
+const SavingUpdateChecks = savingSwitch(
   UPDATE,
   'Saving the update check preference…',
   'Update check preference saved.',
 );
 
-export const BrowserSettingsLoading: Story = {
+const BrowserSettingsLoading: Story = {
   args: { board: 'loading' },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Reading the desktop notification setting.')).toBeVisible();
@@ -846,7 +839,7 @@ export const BrowserSettingsLoading: Story = {
   },
 };
 
-export const BrowserSettingsInitialFailure: Story = {
+const BrowserSettingsInitialFailure: Story = {
   args: { board: 'initial-failure' },
   play: async ({ canvas }) => {
     await expect(
@@ -863,7 +856,7 @@ export const BrowserSettingsInitialFailure: Story = {
   },
 };
 
-export const NotificationPermissionPending: Story = {
+const NotificationPermissionPending: Story = {
   args: { hold: 'permission' },
   play: async ({ canvas }) => {
     const allow = await canvas.findByRole('button', { name: /^Allow$/ });
@@ -879,7 +872,7 @@ export const NotificationPermissionPending: Story = {
   },
 };
 
-export const NotificationPermissionDismissed: Story = {
+const NotificationPermissionDismissed: Story = {
   args: { permissionAnswer: 'default' },
   play: async ({ canvas }) => {
     const allow = await canvas.findByRole('button', { name: /^Allow$/ });
@@ -894,7 +887,7 @@ export const NotificationPermissionDismissed: Story = {
   },
 };
 
-export const PlanUsageDeclineForThisTab: Story = {
+const PlanUsageDeclineForThisTab: Story = {
   args: { usageStorage: 'read-only' },
   play: async ({ canvas }) => {
     const off = await canvas.findByRole('button', { name: 'Turn off plan usage' });
@@ -907,12 +900,12 @@ export const PlanUsageDeclineForThisTab: Story = {
   },
 };
 
-export const SummariesPartialPreference: Story = {
+const SummariesPartialPreference: Story = {
   args: { summaries: 'partial' },
   play: async (context) => SummariesUnreadable.play?.(context),
 };
 
-export const SummariesRefreshFailedAfterResume: Story = {
+const SummariesRefreshFailedAfterResume: Story = {
   args: { pause: 'paused', pauseRefresh: 'stale' },
   play: async ({ canvas }) => {
     const resume = await canvas.findByRole('switch', { name: 'Resume AI use' });
@@ -1052,7 +1045,7 @@ export const ForgetEverythingInline: Story = {
   },
 };
 
-export const ForgetCommandsCopied: Story = {
+const ForgetCommandsCopied: Story = {
   play: async ({ canvas }) => {
     const card = within(canvas.getByRole('region', { name: 'Your data' }));
     await userEvent.click(card.getByRole('button', { name: 'Forget everything' }));
@@ -1066,7 +1059,7 @@ export const ForgetCommandsCopied: Story = {
   },
 };
 
-export const ForgetClipboardRefused: Story = {
+const ForgetClipboardRefused: Story = {
   args: { copy: 'refused' },
   play: async ({ canvas }) => {
     const card = within(canvas.getByRole('region', { name: 'Your data' }));
@@ -1082,7 +1075,7 @@ export const ForgetClipboardRefused: Story = {
   },
 };
 
-export const ForgetPortUnavailable: Story = {
+const ForgetPortUnavailable: Story = {
   args: { port: 'missing' },
   play: async ({ canvas }) => {
     const card = within(canvas.getByRole('region', { name: 'Your data' }));
@@ -1099,7 +1092,7 @@ export const ForgetPortUnavailable: Story = {
   },
 };
 
-export const ForgetPortLoading: Story = {
+const ForgetPortLoading: Story = {
   args: { port: 'loading' },
   play: async ({ canvas }) => {
     const card = within(canvas.getByRole('region', { name: 'Your data' }));
@@ -1109,3 +1102,85 @@ export const ForgetPortLoading: Story = {
     await expect(card.queryByText(/could not read the dashboard port/i)).toBeNull();
   },
 };
+
+export const AiUseAndPause: Story = inTurn(meta, {
+  'ai use on': AiUseOn,
+  'ai use paused': AiUsePaused,
+  'ai pause refused': AiPauseRefused,
+});
+
+export const PauseStillStarting: Story = inTurn(meta, {
+  'search still starting': SearchStillStarting,
+  'check still starting': CheckStillStarting,
+  'summary still starting': SummaryStillStarting,
+  'pending check without annotations': PendingCheckWithoutAnnotations,
+});
+
+export const UpdateCheckStates: Story = inTurn(meta, {
+  'update checks off': UpdateChecksOff,
+  'update answer does not confirm the change': UpdateAnswerDoesNotConfirmTheChange,
+  'update checks disabled for this run': UpdateChecksDisabledForThisRun,
+  'update checks disabled in this build': UpdateChecksDisabledInThisBuild,
+  'update store refuses': UpdateStoreRefuses,
+});
+
+export const PullRequestReadStates: Story = inTurn(meta, {
+  'pull request read on': PullRequestReadOn,
+  'pull request read off': PullRequestReadOff,
+  'pull request read flag off': PullRequestReadFlagOff,
+  'pull request read unavailable': PullRequestReadUnavailable,
+  'pull request read refusal': PullRequestReadRefusal,
+  'pull request read shows the reply': PullRequestReadShowsTheReply,
+});
+
+export const SettingsCompassCannotRead: Story = inTurn(meta, {
+  'ai settings unreadable': AiSettingsUnreadable,
+  'board settings are stale': BoardSettingsAreStale,
+  'board settings are withdrawn': BoardSettingsAreWithdrawn,
+  'prompt settings fail but ai pause is available': PromptSettingsFailButAiPauseIsAvailable,
+});
+
+export const SummaryStates: Story = inTurn(meta, {
+  'summaries off': SummariesOff,
+  'summaries unreadable': SummariesUnreadable,
+  'summaries at the daily limit': SummariesAtTheDailyLimit,
+  'summaries refused': SummariesRefused,
+  'summaries partial preference': SummariesPartialPreference,
+  'summaries refresh failed after resume': SummariesRefreshFailedAfterResume,
+});
+
+export const NotificationStates: Story = inTurn(meta, {
+  'notifications granted': NotificationsGranted,
+  'notifications denied': NotificationsDenied,
+  'notifications unavailable': NotificationsUnavailable,
+  'native notifications': NativeNotifications,
+  'notifications not yet asked': NotificationsNotYetAsked,
+  'notification permission pending': NotificationPermissionPending,
+  'notification permission dismissed': NotificationPermissionDismissed,
+});
+
+export const PlanUsageStates: Story = inTurn(meta, {
+  'plan usage allowed': PlanUsageAllowed,
+  'plan usage declined': PlanUsageDeclined,
+  'plan usage unavailable': PlanUsageUnavailable,
+  'plan usage decline for this tab': PlanUsageDeclineForThisTab,
+});
+
+export const SavingASwitch: Story = inTurn(meta, {
+  'saving ai pause': SavingAiPause,
+  'saving summaries': SavingSummaries,
+  'saving pull request read': SavingPullRequestRead,
+  'saving update checks': SavingUpdateChecks,
+});
+
+export const BeforeTheBoardAnswers: Story = inTurn(meta, {
+  'browser settings loading': BrowserSettingsLoading,
+  'browser settings initial failure': BrowserSettingsInitialFailure,
+});
+
+export const ForgetCommands: Story = inTurn(meta, {
+  'forget commands copied': ForgetCommandsCopied,
+  'forget clipboard refused': ForgetClipboardRefused,
+  'forget port unavailable': ForgetPortUnavailable,
+  'forget port loading': ForgetPortLoading,
+});

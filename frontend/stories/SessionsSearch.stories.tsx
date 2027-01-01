@@ -20,6 +20,7 @@ import {
   sessionsSearchPayload,
   type FixtureOptions,
 } from './sessionsSearch.fixture';
+import { inTurn } from './inTurn';
 
 /* Sessions search and filters (docs/design-sessions-search.md), the stories the owner signed off. Every story
    mounts the real page over a static board of twelve rows; a poll is the story calling the runtime's refresh
@@ -251,7 +252,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const ReportedEndWithoutAge: Story = {
+const ReportedEndWithoutAge: Story = {
   args: { flagBoard: 'future-end' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -300,7 +301,7 @@ export const SessionsAtAGlance: Story = {
   },
 };
 
-export const ReaderCanFollowEachSourceNotice: Story = {
+const ReaderCanFollowEachSourceNotice: Story = {
   args: { flagBoard: 'limited' },
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('region', { name: 'At a glance' });
@@ -322,7 +323,7 @@ export const ReaderCanFollowEachSourceNotice: Story = {
     }
   },
 };
-export const SessionsReportsLimitedCoverage: Story = {
+const SessionsReportsLimitedCoverage: Story = {
   args: { flagBoard: 'limited' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -484,7 +485,7 @@ export const AtAGlanceLinksAndWorkingFilter: Story = {
   },
 };
 
-export const WorkingCanBeClearedOnAnEmptyBoard: Story = {
+const WorkingCanBeClearedOnAnEmptyBoard: Story = {
   args: { flagBoard: 'empty' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -550,7 +551,7 @@ export const WorthALook: Story = {
   },
 };
 
-export const WorthALookEmptyBoard: Story = {
+const WorthALookEmptyBoard: Story = {
   args: { flagBoard: 'empty' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -567,7 +568,7 @@ export const WorthALookEmptyBoard: Story = {
   },
 };
 
-export const WorthALookUnreadBoard: Story = {
+const WorthALookUnreadBoard: Story = {
   args: { flagBoard: 'failed' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -935,7 +936,7 @@ export const HeadlessSubsets: Story = {
 };
 
 /* 1 */
-export const ExplanationsOpenInPlace: Story = {
+const ExplanationsOpenInPlace: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     await openFilter(canvasElement, 'state');
@@ -953,7 +954,7 @@ export const ExplanationsOpenInPlace: Story = {
   },
 };
 
-export const AllHistoryNamesTheScope: Story = {
+const AllHistoryNamesTheScope: Story = {
   args: { showAll: true, annotate: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -966,7 +967,7 @@ export const AllHistoryNamesTheScope: Story = {
   },
 };
 
-export const FiltersStayOpenWhileChoosing: Story = {
+const FiltersStayOpenWhileChoosing: Story = {
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
     const project = await openFilter(canvasElement, 'project');
@@ -982,7 +983,7 @@ export const FiltersStayOpenWhileChoosing: Story = {
   },
 };
 
-export const CompassLabelsAndPayloadWordsCoexist: Story = {
+const CompassLabelsAndPayloadWordsCoexist: Story = {
   args: { auditPayload: true },
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
@@ -1092,7 +1093,7 @@ export const TitlesOpenSessions: Story = {
 };
 
 /* 2 */
-export const SearchByWords: Story = {
+const SearchByWords: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const glance = canvas.getByRole('region', { name: 'At a glance' });
@@ -1126,7 +1127,7 @@ export const SearchByWords: Story = {
 };
 
 /* 3 */
-export const StartedTodayAndMissingStartTimes: Story = {
+const StartedTodayAndMissingStartTimes: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const preset = await startedToday(canvasElement);
@@ -1162,7 +1163,7 @@ export const StartedTodayAndMissingStartTimes: Story = {
   },
 };
 
-export const ClearingStartedResetsMissingTimes: Story = {
+const ClearingStartedResetsMissingTimes: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const today = await startedToday(canvasElement);
@@ -1187,7 +1188,7 @@ export const ClearingStartedResetsMissingTimes: Story = {
 };
 
 /* 4 */
-export const DatesBeyondTheBoardWindow: Story = {
+const DatesBeyondTheBoardWindow: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const popup = await openFilter(canvasElement, 'date');
@@ -1218,7 +1219,7 @@ export const DatesBeyondTheBoardWindow: Story = {
 };
 
 /* 5 */
-export const ProjectAndHarness: Story = {
+const ProjectAndHarness: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const popup = await openFilter(canvasElement, 'project');
@@ -1268,7 +1269,7 @@ export const ProjectAndHarness: Story = {
 };
 
 /* 6 */
-export const AWaitingSessionIsNeverHiddenSilently: Story = {
+const AWaitingSessionIsNeverHiddenSilently: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     await pick(await openFilter(canvasElement, 'project'), 'recce-cloud-infra');
@@ -1298,7 +1299,7 @@ export const AWaitingSessionIsNeverHiddenSilently: Story = {
 };
 
 /* 7 */
-export const NothingMatches: Story = {
+const NothingMatches: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     await expect(canvasElement.querySelectorAll('.next-sessions-empty')).toHaveLength(0);
@@ -1332,7 +1333,7 @@ export const NothingMatches: Story = {
   },
 };
 
-export const PartialOpenCode: Story = {
+const PartialOpenCode: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     await poll({ partialOpenCode: true });
@@ -1358,7 +1359,7 @@ export const PartialOpenCode: Story = {
   },
 };
 
-export const KiloLimitIsNotCalledASetup: Story = {
+const KiloLimitIsNotCalledASetup: Story = {
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
     await poll({ kilo: true });
@@ -1379,7 +1380,7 @@ export const KiloLimitIsNotCalledASetup: Story = {
 };
 
 /* 8 */
-export const StateAndDrift: Story = {
+const StateAndDrift: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const state = await openFilter(canvasElement, 'state');
@@ -1411,7 +1412,7 @@ export const StateAndDrift: Story = {
 };
 
 /* 9 */
-export const Goal: Story = {
+const Goal: Story = {
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
     const goal = await openFilter(canvasElement, 'goal');
@@ -1617,7 +1618,7 @@ async function phoneWidth(canvasElement: HTMLElement) {
 }
 
 /* 14 */
-export const AllStoredSessions: Story = {
+const AllStoredSessions: Story = {
   args: { showAll: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1645,7 +1646,7 @@ export const AllStoredSessions: Story = {
 };
 
 /* 15 */
-export const AnnotationsOff: Story = {
+const AnnotationsOff: Story = {
   args: { annotate: false },
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
@@ -1823,7 +1824,7 @@ export const TabsAndInlineFilters: Story = {
   },
 };
 
-export const MixedGoalEvidence: Story = {
+const MixedGoalEvidence: Story = {
   args: { goalEvidence: true },
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
@@ -1852,7 +1853,7 @@ export const MixedGoalEvidence: Story = {
 /* The segmented control as the redesign canvas draws it (owner, 2026-11-24): the chosen segment is a white
    tab whose border clears 3:1 against the track, and the rest are plain words on the track, which clear the
    4.5:1 text bar instead of carrying a border of their own. */
-export const SegmentBoundaries: Story = {
+const SegmentBoundaries: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const chosen = canvas.getByRole('button', { name: /^All \d/ });
@@ -1869,7 +1870,7 @@ export const SegmentBoundaries: Story = {
   },
 };
 
-export const SelectedChipHasNonColourCue: Story = {
+const SelectedChipHasNonColourCue: Story = {
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
     const panel = within(await openPanel(canvasElement));
@@ -1882,7 +1883,7 @@ export const SelectedChipHasNonColourCue: Story = {
   },
 };
 
-export const OptionCaveatsAreVisible: Story = {
+const OptionCaveatsAreVisible: Story = {
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
     const panel = within(await openPanel(canvasElement));
@@ -1897,7 +1898,7 @@ export const OptionCaveatsAreVisible: Story = {
   },
 };
 
-export const SessionsHeadingUsesTypeScale: Story = {
+const SessionsHeadingUsesTypeScale: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const heading = canvas.getByRole('heading', { name: 'All sessions' });
@@ -1908,7 +1909,7 @@ export const SessionsHeadingUsesTypeScale: Story = {
 
 /* The search field and the Filters button stay matched on the 12 px control radius they share (owner,
    2026-11-24), and the button's label takes the 600 weight every button now has. */
-export const SearchAndFiltersShareTheControlRadius: Story = {
+const SearchAndFiltersShareTheControlRadius: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const search = getComputedStyle(canvas.getByRole('searchbox', { name: 'Search sessions' }));
@@ -1919,7 +1920,7 @@ export const SearchAndFiltersShareTheControlRadius: Story = {
   },
 };
 
-export const UnavailableSegmentsLookDisabled: Story = {
+const UnavailableSegmentsLookDisabled: Story = {
   args: { flagBoard: 'failed' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1949,7 +1950,7 @@ async function expectProgressChips(group: HTMLElement) {
   await expect(within(group).queryByText('Filtering by progress level is unavailable.')).toBeNull();
 }
 
-export const CodexFiltersOfferCountFreeLevels: Story = {
+const CodexFiltersOfferCountFreeLevels: Story = {
   args: { flagBoard: 'codex' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1959,7 +1960,7 @@ export const CodexFiltersOfferCountFreeLevels: Story = {
   },
 };
 
-export const AppliedProgressRecordUsesGlossaryWords: Story = {
+const AppliedProgressRecordUsesGlossaryWords: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await ready(canvasElement);
     const progress = await openFilter(canvasElement, 'drift');
@@ -1974,3 +1975,53 @@ export const AppliedProgressRecordUsesGlossaryWords: Story = {
     await expect(canvas.queryByRole('region', { name: 'Filters' })).toBeNull();
   },
 };
+
+export const WhatTheBoardCouldNotRead: Story = inTurn(meta, {
+  'reported end without age': ReportedEndWithoutAge,
+  'reader can follow each source notice': ReaderCanFollowEachSourceNotice,
+  'sessions reports limited coverage': SessionsReportsLimitedCoverage,
+  'partial open code': PartialOpenCode,
+  'kilo limit is not called a setup': KiloLimitIsNotCalledASetup,
+  'codex filters offer count free levels': CodexFiltersOfferCountFreeLevels,
+});
+
+export const WorthALookStates: Story = inTurn(meta, {
+  'working can be cleared on an empty board': WorkingCanBeClearedOnAnEmptyBoard,
+  'worth a look empty board': WorthALookEmptyBoard,
+  'worth a look unread board': WorthALookUnreadBoard,
+  'unavailable segments look disabled': UnavailableSegmentsLookDisabled,
+});
+
+export const DateFilters: Story = inTurn(meta, {
+  'started today and missing start times': StartedTodayAndMissingStartTimes,
+  'clearing started resets missing times': ClearingStartedResetsMissingTimes,
+  'dates beyond the board window': DatesBeyondTheBoardWindow,
+  'all history names the scope': AllHistoryNamesTheScope,
+});
+
+export const FilteringTheList: Story = inTurn(meta, {
+  'search by words': SearchByWords,
+  'project and harness': ProjectAndHarness,
+  'a waiting session is never hidden silently': AWaitingSessionIsNeverHiddenSilently,
+  'nothing matches': NothingMatches,
+  'state and drift': StateAndDrift,
+  'mixed goal evidence': MixedGoalEvidence,
+});
+
+export const LooksOfTheControls: Story = inTurn(meta, {
+  'selected chip has non colour cue': SelectedChipHasNonColourCue,
+  'option caveats are visible': OptionCaveatsAreVisible,
+  'sessions heading uses type scale': SessionsHeadingUsesTypeScale,
+  'search and filters share the control radius': SearchAndFiltersShareTheControlRadius,
+  'segment boundaries': SegmentBoundaries,
+  'filters stay open while choosing': FiltersStayOpenWhileChoosing,
+});
+
+export const WordsAndBoards: Story = inTurn(meta, {
+  'compass labels and payload words coexist': CompassLabelsAndPayloadWordsCoexist,
+  'all stored sessions': AllStoredSessions,
+  'annotations off': AnnotationsOff,
+  'applied progress record uses glossary words': AppliedProgressRecordUsesGlossaryWords,
+  goal: Goal,
+  'explanations open in place': ExplanationsOpenInPlace,
+});

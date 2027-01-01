@@ -83,8 +83,6 @@
     "accessibility--session-result-at-320",
     "accessibility--session-result-at-375",
 
-    "capacity-quota-line--console-rail-turned-off-with-no-window-read",
-
     "controls-disclosure--what-is-sent-size",
 
     "controls-raise-refusal--admission-refusal",
@@ -648,16 +646,6 @@
     "terminal-contrast--ansi-and-selection",
 
     "ui-badge--course-tag",
-    "ui-badge--work-flag",
-
-    "ui-button--primary-raise-declined",
-    "ui-button--raise",
-    "ui-button--raise-declined",
-    "ui-button--raise-failed",
-    "ui-button--raise-primary",
-    "ui-button--raise-sending",
-    "ui-button--raise-sent",
-    "ui-button--raise-stale",
-    "ui-button--raise-throttled"
+    "ui-button--raise"
   ]
 }

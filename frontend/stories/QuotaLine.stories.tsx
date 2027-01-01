@@ -12,6 +12,7 @@ import {
   refreshQuota,
   requests,
 } from './quota.scenario';
+import { inTurn } from './inTurn';
 
 const meta = { title: 'Capacity/Quota line', component: QuotaExample } satisfies Meta<
   typeof QuotaExample
@@ -40,7 +41,7 @@ export const OnUntilTurnedOff: Story = {
   },
 };
 
-export const TurnedOffEarlier: Story = {
+const TurnedOffEarlier: Story = {
   args: { declined: true, strip: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -60,7 +61,7 @@ export const TurnedOffEarlier: Story = {
   },
 };
 
-export const TurnedOffWithNoWindowRead: Story = {
+const TurnedOffWithNoWindowRead: Story = {
   args: { declined: true, strip: true, usage: [] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -73,7 +74,7 @@ export const TurnedOffWithNoWindowRead: Story = {
   },
 };
 
-export const TurnedOffWithWindowsShown: Story = {
+const TurnedOffWithWindowsShown: Story = {
   args: { declined: true, strip: true, usage: CLAUDE_WINDOW },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -128,7 +129,7 @@ export const ClaudeFromTheStatusLineBesideCodex: Story = {
   },
 };
 
-export const ConsoleRailTurnedOffWithNoWindowRead: Story = {
+const ConsoleRailTurnedOffWithNoWindowRead: Story = {
   args: { declined: true, rail: true, usage: [] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -140,7 +141,7 @@ export const ConsoleRailTurnedOffWithNoWindowRead: Story = {
   },
 };
 
-export const ConsoleRailTurnedOffWithAWindowRead: Story = {
+const ConsoleRailTurnedOffWithAWindowRead: Story = {
   args: { declined: true, rail: true, usage: CLAUDE_WINDOW },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -158,7 +159,7 @@ export const ConsoleRailTurnedOffWithAWindowRead: Story = {
 
 /* The project's Usage view keeps the switch too: Claude's figures, from the fetch or from Claude Code's
    status line, leave the rail while Codex's local reading stays. */
-export const ConsoleRailTurnedOffKeepsCodexAndHidesClaude: Story = {
+const ConsoleRailTurnedOffKeepsCodexAndHidesClaude: Story = {
   args: { rail: true, usage: [...CLAUDE_STATUS_LINE_WINDOWS, ...CODEX_WINDOW] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -287,3 +288,16 @@ export const TheEmptyTrackHasAVisibleEdge: Story = {
     ).toBeGreaterThanOrEqual(3);
   },
 };
+
+export const TurnedOffOnTheStrip: Story = inTurn(meta, {
+  'turned off earlier': TurnedOffEarlier,
+  'turned off with no window read': TurnedOffWithNoWindowRead,
+  'turned off with windows shown': TurnedOffWithWindowsShown,
+});
+
+export const TurnedOffOnTheConsoleRail: Story = inTurn(meta, {
+  'console rail turned off with no window read': ConsoleRailTurnedOffWithNoWindowRead,
+  'console rail turned off with a window read': ConsoleRailTurnedOffWithAWindowRead,
+  'console rail turned off keeps codex and hides claude':
+    ConsoleRailTurnedOffKeepsCodexAndHidesClaude,
+});
