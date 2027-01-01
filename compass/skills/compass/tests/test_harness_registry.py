@@ -705,10 +705,14 @@ class PageHarnessCountTest(unittest.TestCase):
         stale = _stale_pages(_reader_pages(), REGISTRY)
         self.assertEqual({}, stale, _report(stale))
 
+    def _assert_counted_on(self, names: set[str], registry: tuple[Any, ...]) -> None:
+        # Only the named pages are scanned: the other 70 cannot change whether these state a count.
+        pages = _reader_pages()
+        self._assert_names(names, _stale_pages({n: pages[n] for n in names}, registry))
+
     def test_a_new_harness_names_every_page_that_still_counts_without_it(self) -> None:
         added = dataclasses.replace(REGISTRY[-1], key="kit", label="Kit")
-        stale = _stale_pages(_reader_pages(), (*REGISTRY, added))
-        self._assert_names(
+        self._assert_counted_on(
             {
                 "README.md",
                 "COMPATIBILITY.md",
@@ -716,7 +720,7 @@ class PageHarnessCountTest(unittest.TestCase):
                 "docs/promise-map.md",
                 "compass/skills/compass/reference/dashboard.md",
             },
-            stale,
+            (*REGISTRY, added),
         )
 
     def test_a_harness_that_gains_waits_names_every_page_that_counts_them(self) -> None:
@@ -725,14 +729,13 @@ class PageHarnessCountTest(unittest.TestCase):
             dataclasses.replace(spec, reports_needs_input=True) if spec is blind else spec
             for spec in REGISTRY
         )
-        stale = _stale_pages(_reader_pages(), registry)
-        self._assert_names(
+        self._assert_counted_on(
             {
                 "COMPATIBILITY.md",
                 "docs/promise-map.md",
                 "compass/skills/compass/reference/dashboard.md",
             },
-            stale,
+            registry,
         )
 
     def test_a_stale_count_is_caught_however_the_page_words_it(self) -> None:
@@ -801,13 +804,8 @@ class PageHarnessCountTest(unittest.TestCase):
             self.assertIn(part, found)
 
     def test_a_page_that_lost_its_count_is_named(self) -> None:
-        pages = {**_reader_pages(), "README.md": "Every harness you use."}
-        result = unittest.TestResult()
-        with mock.patch(f"{__name__}._reader_pages", lambda: pages):
-            PageHarnessCountTest(
-                "test_a_new_harness_names_every_page_that_still_counts_without_it"
-            ).run(result)
-        self.assertIn("no count left on README.md", result.failures[0][1])
+        with self.assertRaisesRegex(AssertionError, "no count left on README.md:"):
+            self._assert_names({"README.md", "docs/other.md"}, {"docs/other.md": ["stale"]})
 
 
 class JavaScriptGateReachTest(unittest.TestCase):

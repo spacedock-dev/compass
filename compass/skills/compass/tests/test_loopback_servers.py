@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import http.server
+import re
 import socket
 import socketserver
 import threading
@@ -24,6 +25,7 @@ from . import support
 
 TESTS = Path(__file__).resolve().parent
 STOCK = frozenset({"HTTPServer", "ThreadingHTTPServer"})
+_STOCK_WORD = re.compile(r"\b(?:" + "|".join(STOCK) + r")\b")
 
 
 def _stock_server_uses(source: str) -> list[int]:
@@ -91,11 +93,17 @@ class ATestServerBindsWithoutAReverseLookupTest(unittest.TestCase):
                 self.assertLess(elapsed, 0.25)
 
     def test_no_test_module_stands_up_a_stock_http_server(self) -> None:
-        offenders = [
-            f"{path.name}:{line}"
+        sources = {
+            path.name: path.read_text(encoding="utf-8")
             for path in sorted(TESTS.glob("*.py"))
             if path.name != "support.py"
-            for line in _stock_server_uses(path.read_text(encoding="utf-8"))
+        }
+        offenders = [
+            f"{name}:{line}"
+            for name, source in sources.items()
+            # Only a file that spells a stock name is parsed: parsing every module took 3 s.
+            if _STOCK_WORD.search(source)
+            for line in _stock_server_uses(source)
         ]
         self.assertEqual(
             [],

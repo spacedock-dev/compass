@@ -32,7 +32,7 @@ class EdgeDeadlineTest(unittest.TestCase):
                 self.stalled_write(edge)
 
     def stalled_write(self, edge: str) -> None:
-        budget = 1.0
+        budget = 0.6
         socket_type = notify_hook._Socket if edge == "hook" else loopback_transport._Socket
         connect = socket_type.connect
         accepted = threading.Event()
@@ -41,7 +41,8 @@ class EdgeDeadlineTest(unittest.TestCase):
         def slow_connect(sock: socket.socket, address: tuple[str, int]) -> None:
             # Spend most of the exchange before the real write. Buffer limits alone
             # still accept a 64 KiB body on macOS, so the body must exceed that reserve.
-            time.sleep(0.65)
+            # A write given the whole budget again would end at 1.05 s, past the 0.9 s below.
+            time.sleep(0.45)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
             connect(sock, address)
 
@@ -72,7 +73,7 @@ class EdgeDeadlineTest(unittest.TestCase):
                         self.assertIsNone(mcp_server._request(url, data=payload, timeout=budget))
                     elapsed = time.monotonic() - started
                 self.assertTrue(accepted.is_set())
-                self.assertLess(elapsed, budget + 0.4)
+                self.assertLess(elapsed, budget + 0.3)
             finally:
                 stopped.set()
                 worker.join(4)
@@ -222,7 +223,8 @@ class McpAdmissionTest(unittest.TestCase):
             while reader.is_alive():
                 with contextlib.suppress(Exception):
                     server._frames.get(timeout=0.1)
-                reader.join(0.01)
+                # Waiting longer than this for a reader that is still blocked cost 10 ms a frame.
+                reader.join(0.001)
 
     def test_only_eight_calls_can_run_and_a_freed_slot_can_be_reused(self) -> None:
         output = _Stdout()

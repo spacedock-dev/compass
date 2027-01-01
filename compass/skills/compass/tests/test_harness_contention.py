@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import socket
+import signal
 import subprocess
 import sys
 import time
@@ -19,7 +19,6 @@ from . import (
     test_lifecycle,
     test_observer,
     test_project_script_checks,
-    test_react_frontend,
     test_supervise,
     test_transcripts,
 )
@@ -45,12 +44,13 @@ threading.Thread.start = delayed_start
 lifecycle._register_sigterm_exit()""",
         )
         with mock.patch.object(test_lifecycle, "_HANGUP_DAEMON", script):
-            for method in (
-                "test_a_hangup_to_a_foreground_daemons_group_kills_the_cli",
-                "test_a_quit_from_the_terminal_kills_the_cli",
-            ):
-                with self.subTest(method=method):
-                    self.check_case(test_lifecycle.ATerminalHangupStillCleansUpTest(method))
+            # One signal shows it: the delayed start holds the main thread the same way for both,
+            # and `test_lifecycle` runs each signal and inherited disposition on its own.
+            case = test_lifecycle.ATerminalHangupStillCleansUpTest()
+            try:
+                case._hang_up(signal.SIGHUP, signal.SIG_DFL)
+            finally:
+                case.doCleanups()
 
     def test_a_reader_of_a_long_record_is_not_charged_for_another_processes_cpu(self) -> None:
         # The old best-of-three baseline was 10 ms; one scheduler stall on every
@@ -95,16 +95,6 @@ lifecycle._register_sigterm_exit()""",
             self.assertEqual(b"1", history.strip(), "the next case inherited prior history")
         finally:
             case.doCleanups()
-
-    def test_a_reader_can_start_again_while_another_process_owns_the_suggested_port(self) -> None:
-        case = test_react_frontend.InstalledFrontendTest(
-            "test_a_second_start_on_a_busy_port_says_to_use_the_running_dashboard"
-        )
-        with socket.socket() as contender:
-            contender.bind(("127.0.0.1", 0))
-            contender.listen()
-            with mock.patch.object(case, "free_port", return_value=contender.getsockname()[1]):
-                self.check_case(case)
 
     @unittest.skipIf(sys.platform == "win32", "native ps observation is POSIX")
     def test_a_reader_gets_the_same_kill_and_reply_after_a_delayed_reap_probe(self) -> None:

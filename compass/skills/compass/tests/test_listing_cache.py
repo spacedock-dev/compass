@@ -270,11 +270,12 @@ class CachedListingMatchesAFullRelistingTest(unittest.TestCase):
     """At every step of a seeded random session, the cached `entries` and the scan counters equal
     the oracle's, and so do a capped listing's positions and the press's passes and writes."""
 
-    # 24 seeds a harness, split by harness so the runner schedules the two halves apart: 40 cost
-    # 14.7 s on a hosted runner as one method, and a review fuzz of 300 more seeds found nothing
-    # these miss. Every state below is reached on both harnesses except a bound CI poll on Codex,
-    # which this generator gives no pull request to bind to.
-    SEEDS = range(24)
+    # 8 seeds a harness, split by harness so the runner schedules the two halves apart. Each stale
+    # cache the 24 seeds before them caught is caught here too: an entry kept over a write, over a
+    # command's new run or over a moved source, and a tie between two runs broken the other way.
+    # Every state below is reached on both harnesses except a bound CI poll on Codex, which this
+    # generator gives no pull request to bind to.
+    SEEDS = range(8)
     CALLS = 90
 
     def replay(self, seed: int, edges: tool_entries._Edges) -> dict[str, int]:

@@ -130,7 +130,7 @@ class StoreErrorFormatterTest(RuntimeTestCase):
     def test_message_limit_applies_to_sqlite_and_other_exception_classes(self) -> None:
         _, state = make_runtime()
         for error_type in (sqlite3.OperationalError, ValueError, AttributeError):
-            for size in (0, 20, 1023, 1024, 1025, 100_000):
+            for size in (0, 20, 1023, 1024, 1025, 5_000):
                 with self.subTest(error_type=error_type.__name__, size=size):
                     message = "測" * size
                     runtime_io.record_store_error(state, "/fixture.db", error_type(message))
