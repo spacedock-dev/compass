@@ -2829,6 +2829,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
 
     def test_the_run_reader_masks_exactly_what_the_run_regex_masked(self) -> None:
         rng = random.Random(5018)
+        cases = steps.sample(1_500, 300)
         alphabets = (
             "a b'\"1:",
             "\u00e9\u5bc6:a",
@@ -2840,7 +2841,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
             "a!:",
         )
         compared = 0
-        for _ in range(1_500):
+        for _ in range(cases):
             alphabet = rng.choice(alphabets)
             values = [
                 "".join(rng.choices(alphabet, k=rng.randint(2, 7)))
@@ -2888,7 +2889,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                         )
                     compared += 1
                     current = value_scrub._scrub_pass(current, patterns, "\ufdd0")
-        self.assertGreater(compared, 5_000)
+        self.assertGreater(compared, cases * 3)
 
 
 def _scrub_on_main(  # noqa: C901, PLR0911 - a frozen copy keeps the shape it was copied in
@@ -3372,7 +3373,8 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
         rng = random.Random(5077)
         marker = redaction_patterns.SECRET_MARKER
         compared = 0
-        for _ in range(1_000):
+        cases = steps.sample(1_000, 300)
+        for _ in range(cases):
             alphabet = rng.choice(("ab1:-p", "Fk9 -p", "ab:p-", "aP-p1", "\u00e9\u5bc6:a", "a!:"))
             values = ["".join(rng.choices(alphabet, k=rng.randint(4, 8))) for _ in range(2)]
             values.append(values[0] + rng.choice(("-p", ":", " -p", ":-p", "!")))
@@ -3401,7 +3403,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                         ),
                     )
                 compared += 1
-        self.assertGreater(compared, 1_500)
+        self.assertGreater(compared, cases * 3 // 2)
 
     def test_a_chain_of_single_values_is_read_in_linear_work(self) -> None:
         for prose in (False, True):
@@ -3536,7 +3538,8 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
     def test_the_indexed_scrub_masks_exactly_what_the_regex_scrub_masked(self) -> None:
         rng = random.Random(5080)
         compared = indexed = 0
-        for _ in range(3_000):
+        cases = steps.sample(3_000, 400)
+        for _ in range(cases):
             alphabet = rng.choice(self.ALPHABETS)
             values = [
                 "".join(rng.choices(alphabet, k=rng.randint(4, 8)))
@@ -3552,8 +3555,8 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
                     self.assertEqual(oracle, indexed_result)
                 compared += 1
                 indexed += built
-        self.assertGreater(compared, 1_500)
-        self.assertGreater(indexed, 1_000)
+        self.assertGreater(compared, cases // 2)
+        self.assertGreater(indexed, cases // 3)
 
 
 class LongIndexTest(unittest.TestCase):

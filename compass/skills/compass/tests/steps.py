@@ -123,3 +123,8 @@ def linear(
 def repeat(unit: str, lead: str = "", tail: str = "") -> Callable[[int], str]:
     """A maker of about `size` characters of `unit`, bound here so a loop can call it."""
     return lambda size: lead + unit * (size // len(unit)) + tail
+
+
+def sample(every: int, few: int) -> int:
+    """How many cases a randomized comparison runs: `few` on each change, `every` one nightly."""
+    return every if NIGHTLY else few
