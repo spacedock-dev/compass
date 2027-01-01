@@ -458,6 +458,10 @@ class AWeek(unittest.TestCase):
     """A data folder as the measuring legs leave it, and the issue the publisher would write."""
 
     def setUp(self) -> None:
+        self.fresh()
+
+    def fresh(self) -> None:
+        """A new tree with nothing measured and no issue, so no table row sees another's."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = tree(
@@ -551,18 +555,29 @@ class AWeek(unittest.TestCase):
         return str(write[2]["body"])
 
 
-class AReaderOpensTheWeeklyReportTest(AWeek):
-    def test_a_reader_of_the_first_report_is_told_there_is_no_earlier_run(self) -> None:
-        self.measured({"test_a.T.test_x": (0.1, "passed")})
-        github = GitHub()
-        body = self.body(github)
-        self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
-        self.assertTrue(body.startswith(MARK))
-        self.assertIn("`tools`: tests 1 (baseline 1, +0; no earlier run)", body)
-        self.assertIn("CPU 0.1s (baseline 1.0s, -0.9s; no earlier run)", body)
+def part(body: str, heading: str) -> str:
+    return (
+        body
+        if not heading
+        else body.split(f"## {heading}")[1].split("\n## ", maxsplit=1)[0].strip()
+    )
 
-    def test_a_reader_of_a_good_week_is_told_that_nothing_slipped(self) -> None:
-        self.measured({"test_a.T.test_x": (0.1, "passed")})
+
+ONE = {"test_a.T.test_x": (0.1, "passed")}
+NEW_ISSUE = ("POST", "repos/o/r/issues", None)
+
+
+class AReaderOpensTheWeeklyReportTest(AWeek):
+    def again(self) -> GitHub:
+        """A GitHub that already holds the report of the week measured so far, as issue 4."""
+        return GitHub([issue(4, self.body(GitHub()))])
+
+    def first(self) -> GitHub:
+        self.measured(ONE)
+        return GitHub()
+
+    def good_week(self) -> GitHub:
+        self.measured(ONE)
         self.dashboard()
         for suite in ("vitest", "storybook"):
             tree(
@@ -591,73 +606,162 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
         )
         # Never run by `test_fitness.py`, so a standing limit and not something that slipped.
         tree(self.root, {"frontend/build/page.test.mjs": ""})
-        body = self.body(GitHub())
-        self.assertEqual(body.split("## What slipped")[1].split("\n## ")[0].strip(), "Nothing.")
-        self.assertIn("1 *.test.mjs files", body.split("## Not measured")[1].split("\n## ")[0])
+        return GitHub()
 
-    def test_a_reader_sees_what_changed_since_last_week_and_which_slow_test_is_new(self) -> None:
+    def since_last_week(self) -> GitHub:
         old = {"test_a.T.test_old_slow": (3.0, "passed"), "test_a.T.test_hovering": (1.9, "passed")}
         self.measured(old)
-        first = self.body(GitHub())
+        github = self.again()
         self.measured({**old, "test_a.T.test_hovering": (2.1, "passed"), SLOW_ID: (2.5, "passed")})
-        github = GitHub([issue(4, first)])
-        body = self.body(github)
-        self.assertEqual(github.writes[0][:2], ("PATCH", "repos/o/r/issues/4"))
-        self.assertIn("tests 3 (baseline 1, +2; last run 2, +1)", body)
-        slipped = body.split("## What slipped")[1].split("\n## ")[0]
-        self.assertIn(SLOW_ID, slipped)
-        self.assertNotIn("test_old_slow", slipped)
-        self.assertNotIn("test_hovering", slipped)
+        return github
 
-    def test_a_reader_is_told_which_ceiling_is_passed(self) -> None:
+    def over_a_ceiling(self) -> GitHub:
         self.measured({f"test_a.T.test_{n}": (0.1, "passed") for n in range(3)})
         self.dashboard()
         tree(
             self.data / "coverage-python",
             {"coverage.json": json.dumps({"statements": 84.9, "branches": 75.0})},
         )
-        body = self.body(GitHub())
-        slipped = body.split("## What slipped")[1].split("\n## ")[0]
-        self.assertIn("Python tests: 3, over the ceiling of 2", slipped)
-        self.assertIn("Python statements coverage: 84.9%, more than 5 points under", slipped)
-        self.assertNotIn("branches coverage: 75.0%, more", slipped)
+        return GitHub()
 
-    def test_a_reader_sees_each_fault_no_test_caught_and_each_one_not_run(self) -> None:
-        self.measured({"test_a.T.test_x": (0.1, "passed")})
+    def uncaught_faults(self) -> GitHub:
+        self.measured(ONE)
         self.faults(tools_one="missed")
-        body = self.body(GitHub())
-        self.assertIn("2 planted, 1 run, 1 no test caught", body)
-        self.assertIn("`tools-one`: `missed`", body)
-        self.assertIn("Not run (1): `tools-two`", body)
+        return GitHub()
 
-    def test_a_reader_of_a_broken_run_still_gets_a_report_that_says_so(self) -> None:
-        self.measured({"test_a.T.test_x": (0.1, "passed")})
-        first = self.body(GitHub())
+    def broken_run(self) -> GitHub:
+        self.measured(ONE)
+        github = self.again()
         # One leg of three, and nothing else: CPU would be a part of the truth.
         for number in (2, 3):
             for path in (self.data / f"times-scripts-{number}").iterdir():
                 path.unlink()
-        (self.data / "coverage-python").mkdir()
-        (self.data / "coverage-python/coverage.json").write_text("not json", encoding="utf-8")
-        github = GitHub([issue(4, first)])
-        body = self.body(github)
-        missing = body.split("## Not measured")[1].split("\n## ")[0]
-        for name in ("scripts leg 2", "dashboard leg 1", "vitest", "Python coverage", "faults"):
-            self.assertIn(name, missing)
-        self.assertIn("CPU not measured (baseline 1.0s; last run 0.1s)", body)
-        # The figure it could not take stays for the next comparison.
-        self.assertIn('"cpu":0.1', body)
+        tree(self.data / "coverage-python", {"coverage.json": "not json"})
+        return github
 
-    def test_a_reader_is_never_pinged_or_given_markup_by_a_test_name(self) -> None:
-        self.measured({HOSTILE: (9.0, "failed")})
-        body = self.body(GitHub())
-        line = next(x for x in body.splitlines() if "octocat" in x)
-        self.assertRegex(line, r"`test_a\.T\.test_@octocat 'x' [^`]*`")
-        self.assertNotIn("\n# heading", body)
+    def failed_while_measuring(self) -> GitHub:
+        self.measured({"test_a.T.test_x": (0.1, "failed")})
+        return GitHub()
 
-    def test_a_reader_is_never_pinged_by_any_other_text_a_test_job_left(self) -> None:
+    def closed_report(self) -> GitHub:
+        self.measured(ONE)
+        return GitHub([issue(9, f"{MARK}\n"), issue(5, f"{MARK}\n", state="closed")])
+
+    def test_a_reader_is_told_what_this_week_s_figures_say(self) -> None:
+        # Each row: the week, what is written, and the words present and absent under a heading
+        # ("" is the whole body).
+        table: list[tuple[Any, ...]] = [
+            (
+                self.first,
+                NEW_ISSUE,
+                {
+                    "": [
+                        "`tools`: tests 1 (baseline 1, +0; no earlier run)",
+                        "CPU 0.1s (baseline 1.0s, -0.9s; no earlier run)",
+                    ]
+                },
+                {},
+            ),
+            (
+                self.good_week,
+                NEW_ISSUE,
+                # The whole of the section, up to the next heading.
+                {
+                    "": ["\n## What slipped\n\nNothing.\n\n## "],
+                    "Not measured": ["1 *.test.mjs files"],
+                },
+                {},
+            ),
+            (
+                self.since_last_week,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {"": ["tests 3 (baseline 1, +2; last run 2, +1)"], "What slipped": [SLOW_ID]},
+                {"What slipped": ["test_old_slow", "test_hovering"]},
+            ),
+            (
+                self.over_a_ceiling,
+                NEW_ISSUE,
+                {
+                    "What slipped": [
+                        "Python tests: 3, over the ceiling of 2",
+                        "Python statements coverage: 84.9%, more than 5 points under",
+                    ]
+                },
+                {"What slipped": ["branches coverage: 75.0%, more"]},
+            ),
+            (
+                self.uncaught_faults,
+                NEW_ISSUE,
+                {
+                    "": [
+                        "2 planted, 1 run, 1 no test caught",
+                        "`tools-one`: `missed`",
+                        "Not run (1): `tools-two`",
+                    ]
+                },
+                {},
+            ),
+            (
+                self.broken_run,
+                ("PATCH", "repos/o/r/issues/4", "open"),
+                {
+                    "Not measured": [
+                        "scripts leg 2",
+                        "dashboard leg 1",
+                        "vitest",
+                        "Python coverage",
+                        "faults",
+                    ],
+                    # The figure it could not take stays for the next comparison.
+                    "": ["CPU not measured (baseline 1.0s; last run 0.1s)", '"cpu":0.1'],
+                },
+                {},
+            ),
+            (
+                self.failed_while_measuring,
+                NEW_ISSUE,
+                {"Tests that failed": ["`test_a.T.test_x`"]},
+                {},
+            ),
+            # A closed report is reopened, the older one of two, and no new one is opened.
+            (self.closed_report, ("PATCH", "repos/o/r/issues/5", "open"), {"": [MARK]}, {}),
+        ]
+        for week, written, present, absent in table:
+            with self.subTest(week.__name__):
+                self.fresh()
+                github = week()
+                body = self.body(github)
+                ((method, path, sent),) = github.writes
+                self.assertEqual((method, path, sent.get("state")), written)
+                self.assertTrue(body.startswith(MARK))
+                for heading, words in present.items():
+                    for word in words:
+                        self.assertIn(word, part(body, heading))
+                for heading, words in absent.items():
+                    for word in words:
+                        self.assertNotIn(word, part(body, heading))
+
+
+class TheReportKeepsToItsOwnIssueTest(AWeek):
+    def setUp(self) -> None:
+        super().setUp()
+        self.measured(ONE)
+
+    def test_someone_elses_issue_is_never_taken_over(self) -> None:
+        stranger = {"login": "mallory", "type": "User"}
+        github = GitHub(
+            [
+                issue(1, f"{MARK}\nmine", user=stranger, title="Weekly test report"),
+                issue(2, f"quoting {MARK}", title="Weekly test report"),
+                issue(3, f"{MARK}\n", pull_request={"url": "x"}),
+            ]
+        )
+        self.body(github)
+        self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
+
+    def test_a_reader_is_never_pinged_or_given_markup_by_text_a_test_job_left(self) -> None:
         ping = "@octocat"
-        self.measured({"test_a.T.test_x": (0.1, ping)})
+        self.measured({HOSTILE: (9.0, "failed"), "test_a.T.test_x": (0.1, ping)})
         tree(
             self.data / "faults-1",
             {"faults.json": json.dumps([{"id": "tools-one", "status": ping}])},
@@ -673,49 +777,22 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
         )
         body = self.body(GitHub())
         self.assertIn(f"`{ping}`", body)
+        line = next(x for x in body.splitlines() if "test_@octocat" in x)
+        self.assertRegex(line, r"`test_a\.T\.test_@octocat 'x' [^`]*`")
+        self.assertNotIn("\n# heading", body)
         self.assertNotIn("octocat", re.sub(r"`[^`\n]*`", "", body))
 
-    def test_a_reader_is_told_which_tests_failed_while_measuring(self) -> None:
-        self.measured({"test_a.T.test_x": (0.1, "failed")})
-        body = self.body(GitHub())
-        self.assertIn("`test_a.T.test_x`", body.split("## Tests that failed")[1].split("\n## ")[0])
-
-
-class TheReportKeepsToItsOwnIssueTest(AWeek):
-    def setUp(self) -> None:
-        super().setUp()
-        self.measured({"test_a.T.test_x": (0.1, "passed")})
-
-    def test_someone_elses_issue_is_never_taken_over(self) -> None:
-        stranger = {"login": "mallory", "type": "User"}
-        github = GitHub(
-            [
-                issue(1, f"{MARK}\nmine", user=stranger, title="Weekly test report"),
-                issue(2, f"quoting {MARK}", title="Weekly test report"),
-                issue(3, f"{MARK}\n", pull_request={"url": "x"}),
-            ]
-        )
-        self.body(github)
-        self.assertEqual(github.writes[0][:2], ("POST", "repos/o/r/issues"))
-
-    def test_a_closed_report_is_reopened_and_no_second_one_is_opened(self) -> None:
-        github = GitHub([issue(9, f"{MARK}\n"), issue(5, f"{MARK}\n", state="closed")])
-        self.body(github)
-        ((method, path, sent),) = github.writes
-        self.assertEqual((method, path, sent["state"]), ("PATCH", "repos/o/r/issues/5", "open"))
-
-    def test_a_listing_that_fails_writes_nothing_so_no_second_issue_appears(self) -> None:
-        github = GitHub()
-        github.down = True
-        code, text = self.publish(github)
-        self.assertEqual((code, github.writes), (1, []), text)
-
-    def test_a_dry_run_prints_the_report_and_writes_nothing(self) -> None:
+    def test_a_dry_run_or_a_failed_listing_writes_nothing(self) -> None:
         github = GitHub()
         code, text = self.publish(github, "--dry-run")
         self.assertEqual((code, github.writes), (0, []), text)
         self.assertIn(MARK, text)
         self.assertIn("## What slipped", text)
+        # A listing that fails must not look like no issue, or a second one appears.
+        github = GitHub()
+        github.down = True
+        code, text = self.publish(github)
+        self.assertEqual((code, github.writes), (1, []), text)
 
 
 class TheReportExpectsTheLegsTheWorkflowStartsTest(unittest.TestCase):
@@ -757,41 +834,47 @@ class AReaderAsksAboutTheNightlyGateTest(AWeek):
         self.measured({"test_a.T.test_x": (0.1, "passed")})
         return self.body(github).split("## Nightly gate on main")[1].split("\n## ")[0]
 
-    def test_a_reader_sees_the_failed_job_and_a_macos_job_that_never_ran_is_not_a_failure(
-        self,
-    ) -> None:
-        github = GitHub()
-        github.jobs = [
+    def test_a_reader_is_told_how_last_night_s_run_went(self) -> None:
+        jobs = [
             {"name": "Type check", "conclusion": "failure", "runner_name": "r1"},
             {"name": "Tests (macos-latest)", "conclusion": "cancelled", "runner_name": ""},
             {"name": "Lint", "conclusion": "success", "runner_name": "r2"},
         ]
-        text = self.nightly(github)
-        self.assertIn("https://github.com/o/r/actions/runs/7", text)
-        self.assertIn("Failed: `Type check` (`failure`)", text)
-        self.assertIn("Did not run, no runner: `Tests (macos-latest)`", text)
-        self.assertNotIn("Failed: `Tests (macos", text)
-        self.assertNotIn("Lint", text)
-
-    def test_a_reader_is_told_when_only_unrun_macos_jobs_turned_the_run_red(self) -> None:
-        github = GitHub()
-        github.runs = [{**NIGHT, "conclusion": "cancelled"}]
-        github.jobs = [
+        unrun = [
             {"name": "Frontend (macos-latest)", "conclusion": "cancelled", "runner_name": None}
         ]
-        text = self.nightly(github)
-        self.assertIn("nothing that ran failed", text)
-        self.assertNotIn("Failed:", text)
-
-    def test_a_reader_is_told_when_the_nightly_is_missing(self) -> None:
-        for runs in (
-            [],
-            [{**NIGHT, "created_at": "2027-01-01T06:17:00Z", "conclusion": "success"}],
-        ):
-            with self.subTest(runs=len(runs)):
+        stale = {**NIGHT, "created_at": "2027-01-01T06:17:00Z", "conclusion": "success"}
+        # Runs, jobs, and the words present and absent.
+        table: dict[str, tuple[list[Any], list[Any], list[str], list[str]]] = {
+            "a failed job beside a macos job that never ran": (
+                [NIGHT],
+                jobs,
+                [
+                    "https://github.com/o/r/actions/runs/7",
+                    "Failed: `Type check` (`failure`)",
+                    "Did not run, no runner: `Tests (macos-latest)`",
+                ],
+                ["Failed: `Tests (macos", "Lint"],
+            ),
+            "only unrun macos jobs turned the run red": (
+                [{**NIGHT, "conclusion": "cancelled"}],
+                unrun,
+                ["nothing that ran failed"],
+                ["Failed:"],
+            ),
+            "no run at all": ([], [], ["missing"], []),
+            "a run from days ago": ([stale], [], ["missing"], []),
+        }
+        for name, (runs, ran, present, absent) in table.items():
+            with self.subTest(name):
+                self.fresh()
                 github = GitHub()
-                github.runs = runs
-                self.assertIn("missing", self.nightly(github))
+                github.runs, github.jobs = runs, ran
+                text = self.nightly(github)
+                for word in present:
+                    self.assertIn(word, text)
+                for word in absent:
+                    self.assertNotIn(word, text)
 
 
 if __name__ == "__main__":

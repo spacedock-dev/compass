@@ -221,23 +221,24 @@ class QualityGateDetectorTest(unittest.TestCase):
         found = self.detect("")
         self.assertEqual(("true", "true"), (found["python"], found["frontend"]))
 
-    def test_a_detector_that_cannot_run_turns_every_lane_on(self) -> None:
-        found = self.detect("docs/" + "design-harness-registry.md", python="#!/bin/sh\nexit 1\n")
-        everything = _ci_scope().EVERYTHING
-        # The shell fallback writes what the script would have written for every lane.
-        self.assertEqual({**everything.outputs(), "jobs": jobs_line(everything.jobs())}, found)
-
-    def test_a_detector_that_cannot_run_in_the_queue_runs_no_portability_leg(self) -> None:
-        found = self.detect(
-            "docs/" + "design-harness-registry.md",
-            python="#!/bin/sh\nexit 1\n",
-            event="merge_group",
-        )
-        # The shell fallback writes what the script decides for a queue entry it cannot read.
+    def test_a_detector_that_cannot_run_turns_every_lane_on_and_none_of_portability_in_the_queue(
+        self,
+    ) -> None:
         ci_scope = _ci_scope()
-        queued = ci_scope.decide("merge_group", "", "", ROOT)
-        self.assertEqual({**queued.outputs(), "jobs": jobs_line(queued.jobs())}, found)
-        self.assertEqual("false", found["platform"])
+        # The shell fallback writes what the script would have written for every lane, and for a
+        # queue entry it cannot read, what it decides for one.
+        for event, expected, platform in (
+            ("pull_request", ci_scope.EVERYTHING, "true"),
+            ("merge_group", ci_scope.decide("merge_group", "", "", ROOT), "false"),
+        ):
+            with self.subTest(event=event):
+                found = self.detect(
+                    "docs/" + "design-harness-registry.md",
+                    python="#!/bin/sh\nexit 1\n",
+                    event=event,
+                )
+                self.assertEqual({**expected.outputs(), "jobs": jobs_line(expected.jobs())}, found)
+                self.assertEqual(platform, found["platform"])
 
 
 class ActionlintInTheGateTest(unittest.TestCase):

@@ -310,21 +310,23 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
         return text
 
     def test_removing_the_test_that_catches_a_fault_fails_the_command(self) -> None:
-        for suite, code, status in ((SUITE + CATCHES, 0, "caught"), (SUITE, 1, "missed")):
-            with self.subTest(status), tempfile.TemporaryDirectory() as folder:
-                found, text = seed(tree(Path(folder), [SHOWN], suite))
+        both = [SHOWN, fault("spare", "return 1", "return 2")]
+        # The last row is one shard of the outcomes, read as data with no test output in it.
+        for suite, faults, argv, code, outcomes in (
+            (SUITE + CATCHES, [SHOWN], (), 0, [("shown", "caught")]),
+            (SUITE, [SHOWN], (), 1, [("shown", "missed")]),
+            (SUITE, both, ("--shard", "2/2"), 1, [("spare", "missed")]),
+        ):
+            with self.subTest(outcomes[0]), tempfile.TemporaryDirectory() as folder:
+                root = tree(Path(folder) / "tree", faults, suite)
+                record = Path(folder) / "faults.json"
+                found, text = seed(root, *argv, "--json", str(record))
                 self.assertEqual(found, code, text)
-                self.assertRegex(text, rf"(?m)^  {status} +shown ")
-
-    def test_a_reader_gets_one_shard_of_the_outcomes_as_data_with_no_test_output(self) -> None:
-        faults = [SHOWN, fault("spare", "return 1", "return 2")]
-        with tempfile.TemporaryDirectory() as folder:
-            root = tree(Path(folder) / "tree", faults)
-            record = Path(folder) / "faults.json"
-            code, text = seed(root, "--shard", "2/2", "--json", str(record))
-            found = json.loads(record.read_text(encoding="utf-8"))
-        self.assertEqual(code, 1, text)
-        self.assertEqual(found, [{"id": "spare", "status": "missed"}])
+                self.assertRegex(text, rf"(?m)^  {outcomes[0][1]} +{outcomes[0][0]} ")
+                self.assertEqual(
+                    json.loads(record.read_text(encoding="utf-8")),
+                    [{"id": name, "status": status} for name, status in outcomes],
+                )
 
     def test_a_fault_whose_tests_run_too_long_is_not_counted_as_caught(self) -> None:
         # No waiting: no interpreter starts within a millisecond.

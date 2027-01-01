@@ -335,21 +335,20 @@ class TallyTest(unittest.TestCase):
             )
         return code, out.getvalue(), err.getvalue(), waits, inner
 
-    def test_a_bad_gateway_that_clears_on_the_next_try_still_gives_the_whole_tally(self) -> None:
-        code, out, _err, waits, _inner = self._run_main(["HTTP 502: Bad Gateway (api.github.com)"])
+    def test_a_bad_gateway_or_dropped_connection_that_clears_still_gives_the_whole_tally(
+        self,
+    ) -> None:
+        for message in (
+            "HTTP 502: Bad Gateway (api.github.com)",
+            "error connecting to api.github.com\nCheck your internet connection",
+        ):
+            with self.subTest(message=message):
+                code, out, _err, waits, _inner = self._run_main([message])
 
-        self.assertEqual(0, code)
-        self.assertIn("Flaky-test tally:", out)
-        self.assertEqual(1, len(waits))
-        self.assertGreater(waits[0], 0)
-
-    def test_a_dropped_connection_is_retried_like_a_bad_gateway(self) -> None:
-        code, _out, _err, waits, _inner = self._run_main(
-            ["error connecting to api.github.com\nCheck your internet connection"]
-        )
-
-        self.assertEqual(0, code)
-        self.assertEqual(1, len(waits))
+                self.assertEqual(0, code)
+                self.assertIn("Flaky-test tally:", out)
+                self.assertEqual(1, len(waits))
+                self.assertGreater(waits[0], 0)
 
     def test_a_github_that_stays_down_ends_in_an_error_and_prints_no_partial_tally(self) -> None:
         down = ["HTTP 503: Service Unavailable"] * 50
