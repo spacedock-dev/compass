@@ -119,15 +119,13 @@ def seed_measured(
     measure: Callable[[int], dict[str, Any]],
     *,
     failed_first: bool = False,
-    upto: int | None = None,
 ) -> None:
     """Write a measured qualification run as its calls would have left it, then check it once.
 
     Reserving, settling and classifying thirty calls re-reads the whole ancestry at every
     step. This writes the same files and leaves admission, which the lifecycle tests drive,
     unasked. The batch reviews and the final reads are the production ones.
-    `failed_first` adds a failed first transport and the retry that replaces it. `upto` stops
-    after that many slots, and slots the caller already drove are left as they are.
+    `failed_first` adds a failed first transport and the retry that replaces it.
     """
     temporary = Path(tempfile.gettempdir()).resolve()
     if not all(
@@ -138,12 +136,10 @@ def seed_measured(
     spent = ledger.read(native.path)
     if body.get("stop") or any(call["status"] == "charged" for call in body["calls"]):
         raise ledger.LedgerError("a measured fixture cannot follow a held campaign")
-    driven = {call["slot"] for call in body["calls"]}
-    wanted = set(campaign.manifest["slots"]["qualification"][:upto]) - driven
     campaign.receipts.mkdir(mode=0o700, parents=True, exist_ok=True)
     for index, group in enumerate(campaign.manifest["batches"]["qualification"]):
         charged = 0
-        for slot in (slot for slot in group if slot in wanted):
+        for slot in group:
             case, repeat = slot.split(":r")
             transports = [(statuses[slot], "ok", False)]
             if failed_first and index == 0 and slot == group[0]:
@@ -185,11 +181,8 @@ def seed_measured(
                 )
     campaign._persist(body)
     ledger._write(native.path, spent)
-    for index, group in enumerate(campaign.manifest["batches"]["qualification"]):
-        if f"qualification:{index}" not in body.get("accepted_batches", {}) and set(group) <= (
-            wanted | driven
-        ):
-            campaign.review_batch("qualification", index, measure(index))
+    for index in range(len(campaign.manifest["batches"]["qualification"])):
+        campaign.review_batch("qualification", index, measure(index))
     campaign._stop(campaign._state()["calls"])
     native._refuse_other(ledger.read(native.path))
 

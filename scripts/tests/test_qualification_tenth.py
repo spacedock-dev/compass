@@ -59,11 +59,22 @@ NINTH_STATUSES = ("usable",) * 23 + ("semantic-failed",) * 7
 
 @contextlib.contextmanager
 def same_ids_and_times() -> Iterator[None]:
-    """Two runs of one history then write the same ids, times and digests."""
-    ids = (uuid.UUID(int=n) for n in itertools.count(1))
+    """Two runs of one history then write the same ids, times and digests.
+
+    Each id gets its own fractional time: a whole or a shared one would hide a writer that
+    rounds it or takes another call's.
+    """
+    ids = itertools.count(1)
+    last = 0
+
+    def next_id() -> uuid.UUID:
+        nonlocal last
+        last = next(ids)
+        return uuid.UUID(int=last)
+
     with (
-        mock.patch.object(uuid, "uuid4", lambda: next(ids)),
-        mock.patch.object(time, "time", return_value=1.0),
+        mock.patch.object(uuid, "uuid4", next_id),
+        mock.patch.object(time, "time", lambda: last + 0.25),
     ):
         yield
 
@@ -372,7 +383,8 @@ class QualificationTenth(unittest.TestCase):
         current = self.activate()
         native = self.native(current)
         slots = current.manifest["slots"]["qualification"]
-        statuses = dict(zip(slots, NINTH_STATUSES, strict=True))
+        # The opening slot's retry is measured as a semantic failure, which must not hold the run.
+        statuses = dict(zip(slots, reversed(NINTH_STATUSES), strict=True))
         roots = (self.root, self.native_root)
         unspent = self.root.parent / "unspent"
         for root in roots:

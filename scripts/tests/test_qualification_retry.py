@@ -219,28 +219,21 @@ class QualificationRetry(unittest.TestCase):
         self.assertEqual(129, native.cap)
         self.assertEqual(129, ledger.allowance_cap(ledger.continuation()))
         slots = current.manifest["slots"]["qualification"]
-        batches = current.manifest["batches"]["qualification"]
-
-        def measure(index: int) -> dict[str, Any]:
-            return dict(self.template.measurement(current, index))
-
-        def call(slot: str, *, retry: bool = False) -> None:
-            case, repeat = slot.split(":r")
-            charge = native.charge(case, repeat=int(repeat), retry=retry, request_binding="a" * 64)
-            native.settle(charge, "ok")
-            native.finish_exposure(charge, "usable")
-
         first = native.charge(slots[0].split(":")[0], request_binding="a" * 64)
         native.settle(first, "failed")
-        # The failed transport, its retry and the last call go through admission. The calls
-        # between are written: the tenth's ceiling test drives every one of a run like this.
-        call(slots[0], retry=True)
-        fixtures.seed_measured(
-            current, native, dict.fromkeys(slots, "usable"), measure, upto=len(slots) - 1
-        )
-        self.assertEqual(128, native.used())
-        call(slots[-1])
-        current.review_batch("qualification", len(batches) - 1, measure(len(batches) - 1))
+        for index, group in enumerate(current.manifest["batches"]["qualification"]):
+            for slot in group:
+                case, repeat = slot.split(":r")
+                charge = native.charge(
+                    case, repeat=int(repeat), retry=slot == slots[0], request_binding="a" * 64
+                )
+                native.settle(charge, "ok")
+                native.finish_exposure(charge, "usable")
+            current.review_batch(
+                "qualification",
+                index,
+                self.template.measurement(current, index),
+            )
         self.assertEqual(129, native.used())
         with self.assertRaises(ledger.SpendCapError):
             native.charge("0000000000000001", request_binding="a" * 64)
