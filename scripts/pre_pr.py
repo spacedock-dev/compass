@@ -91,6 +91,7 @@ KNOWN_OUTPUTS = frozenset(
         "frontend_docs_tests",
         "platform",
         "workflows",
+        "study",
     }
 )
 
@@ -128,6 +129,7 @@ class Lanes:
     workflows: bool = False
     unknown: tuple[str, ...] = ()
     has_frontend_docs: bool = False
+    study: bool = True
 
     @classmethod
     def read(cls, outputs: dict[str, str]) -> Lanes:
@@ -152,6 +154,7 @@ class Lanes:
             workflows=on("workflows"),
             unknown=unknown,
             has_frontend_docs="frontend_docs" in outputs,
+            study=outputs.get("study") != "false",
         )
 
 
@@ -243,6 +246,10 @@ def _runtime_vitest_files(root: Path) -> list[str]:
     return sorted(found)
 
 
+def _study_flag(lanes: Lanes, every: bool) -> str:
+    return "" if every or lanes.study else " --study false"
+
+
 def _canonical(lanes: Lanes, options: Options) -> list[Item]:
     """AGENTS.md's list, in its order, each with the reason it is skipped for these lanes."""
     every = options.everything
@@ -296,7 +303,7 @@ def _canonical(lanes: Lanes, options: Options) -> list[Item]:
         # validate.yml runs the dashboard suite on a pull request the gate runs no Python suite on,
         # as the backstop for a document the detector misclassifies, so a run without one does too.
         (suite(f"{RUNNER} --coverage {DASHBOARD_ARGS}"), None),
-        (suite(f"{RUNNER} --coverage {SCRIPTS_ARGS}"), suites),
+        (suite(f"{RUNNER} --coverage {SCRIPTS_ARGS}") + _study_flag(lanes, every), suites),
         ("coverage combine", coverage_step),
         ("coverage report", coverage_step),
     ]
@@ -598,6 +605,10 @@ def _summarize(results: list[tuple[str, int, float]]) -> int:
 def _ci_only(lanes: Lanes) -> list[str]:
     """The checks CI runs for these lanes that this runner does not, so none passes unannounced."""
     lines = []
+    if lanes.suites and not lanes.study:
+        lines.append(
+            "Study tests skipped: no changed file is one they depend on (scripts/ci_scope.py)."
+        )
     if lanes.platform or lanes.python:
         lines.append(
             "CI runs the optional macOS jobs (platform-tests, frontend-macos) when `platform` is"

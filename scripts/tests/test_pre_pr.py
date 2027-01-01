@@ -177,6 +177,10 @@ class LanePlanTest(unittest.TestCase):
         self.assertEqual(pnpm(commands), [])
         # The scripts suite already runs the validator and bump-version tests.
         self.assertNotIn(pre_pr.VALIDATE_TESTS, commands)
+        # The detector found no file the study tests read, so the runner is told to leave them.
+        skipping = ran(plan({"python_suites": "true", "study": "false"}))
+        self.assertIn(f"{pre_pr.SCRIPTS_SUITE} --study false", skipping)
+        self.assertIn(pre_pr.DASHBOARD_SUITE, skipping)
 
     def test_coverage_flag_runs_the_canonical_coverage_commands(self) -> None:
         commands = ran(plan({"python": "true", "python_suites": "true"}, coverage=True))

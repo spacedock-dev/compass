@@ -41,6 +41,14 @@ head of the entry ahead of it, so that SHA would show this pull request alone, w
 measured on every pull request queued ahead of it too. The merge base with the base branch makes
 the diff their union, so a queue run turns on the lanes its pull requests turned on, and no more.
 
+``study`` is not a lane either: it says whether the script suite includes the qualification study's
+tests (``run_tests.STUDY_MODULES``, over half that suite's time). They run when a changed path is
+one they depend on: a file in the import closure of those modules, a file that closure names, the
+Codex parser fingerprint, the study's data, the detector, runner, workflows or requirements, a
+deleted Python file or an unknown path. A closure that cannot be worked out runs them, and so does
+every push to main, nightly run and manual dispatch. A queue entry is answered from the same
+union diff, so it never leaves out tests that one of its pull requests could affect.
+
 Each event runs one of four modes (``Scope.mode``), and ``Scope.jobs`` turns lanes and mode into
 the one yes or no per gate job that both the job's ``if:`` and the aggregator read:
 
@@ -66,6 +74,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import json
 import os
 import posixpath
@@ -75,6 +84,16 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+# The burndown's import resolver, reused for what the study tests reach, and the runner that
+# names them. This repository's copies, whatever `--root` is being classified.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude/skills/burndown/scripts"))
+
+import affected_tests
+import run_tests
+
+_AFFECTED = ".claude/skills/burndown/scripts"
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -258,6 +277,109 @@ LITERAL = re.compile(
 CITATION = re.compile(r"\(((?:\.\./)*docs/[^)\s]+\.md)#")
 
 
+# A change to one of these runs the study tests whatever their imports say: what chooses and runs
+# them, and what they run with. GATE_WIRING and every workflow do too.
+STUDY_ALWAYS = (
+    "scripts/ci_scope.py",
+    "scripts/run_tests.py",
+    f"{_AFFECTED}/affected_tests.py",
+    f"{_AFFECTED}/bdlib.py",
+    "pyproject.toml",
+    "requirements*",
+)
+# Data the study reads through composed paths and globs, which no scan of names finds.
+STUDY_DATA = (
+    "scripts/tests/fixtures/*",
+    "tests/*",
+    "docs/abstention/*",
+    "docs/drift-levels/*",
+    "docs/drift-replay/*",
+    "docs/security/*",
+)
+# The registry imports every collector to register it, and no study code collects a board, so that
+# edge alone is not followed. A collector the study reaches any other way still counts.
+REGISTRY = "compass/skills/compass/compass_runtime/harness_registry.py"
+# Imported by a study test for `heading_slugs`; the paths it quotes are the inventory of every file
+# it validates, not files the study reads.
+INVENTORY = "scripts/validate_plugins.py"
+STAMP_SECONDS = 60
+
+
+def _closure(root: Path) -> list[Path]:
+    """Every repository file the study modules import, directly or through another."""
+    seeds = [root / f"scripts/tests/{name}.py" for name in sorted(run_tests.STUDY_MODULES)]
+    index = affected_tests.module_index(affected_tests.python_files(root), root)
+    seen = set(seeds)
+    stack = list(seeds)
+    while stack:
+        source = stack.pop()
+        found = affected_tests.imports_of(source, index)  # raises on a file it cannot read
+        if source == root / REGISTRY:
+            found = {path for path in found if path.parent.name != "collectors"}
+        stack.extend(found - seen)
+        seen |= found
+    return sorted(seen)
+
+
+@functools.cache
+def study_inputs(root: Path) -> tuple[frozenset[str], str]:
+    """The files the study tests reach under `root`, and the text a name they read would be in.
+
+    Read once. Raises when it cannot be worked out.
+    """
+    root = root.resolve()
+    files = {path.relative_to(root).as_posix(): path for path in _closure(root)}
+    text = "\n".join(
+        path.read_text(encoding="utf-8") for name, path in files.items() if name != INVENTORY
+    )
+    return frozenset(files), text
+
+
+@functools.cache
+def parser_fingerprint(root: Path) -> frozenset[str]:
+    """`codex_parser_stamp.py --files`. Raises when the script cannot answer."""
+    result = subprocess.run(  # noqa: S603 - this interpreter on the repository's own script
+        [sys.executable, str(root / "scripts/codex_parser_stamp.py"), "--files"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=STAMP_SECONDS,
+    )
+    return frozenset(result.stdout.split())
+
+
+def _study_trigger(path: str, root: Path) -> str | None:  # noqa: PLR0911 - one per reason
+    """Why this changed path runs the study tests, or None when it cannot affect them."""
+    if _matches(path, (*STUDY_ALWAYS, *GATE_WIRING, WORKFLOW_FILES)):
+        return "chooses or runs the tests"
+    if not any(applies(path) for applies, _ in RULES):
+        return "is an unknown path"
+    if not path.endswith(".py") and _matches(path, STUDY_DATA):
+        return "is data they read"
+    files, text = study_inputs(root)
+    if path in files:
+        return "is a file they import"
+    if path.endswith(".py") and not (root / path).is_file():
+        return "is a deleted Python file"
+    # Quoted, whole or as the last part of a path: `"io.py"` does not name `radio.py`.
+    if re.search(r"""["'/]""" + re.escape(path.rpartition("/")[2]) + r"""["']""", text):
+        return "is a file they name"
+    if path in parser_fingerprint(root):
+        return "is in the Codex parser fingerprint"
+    return None
+
+
+def study_scope(paths: list[str], root: Path) -> tuple[bool, str]:
+    """Whether these changed paths run the study tests, and the line that says why."""
+    try:
+        for path in paths:
+            if why := _study_trigger(path, root):
+                return True, f"study tests run: {path} {why}"
+    except Exception as error:  # noqa: BLE001 - any failure to work the list out runs them all
+        return True, f"study tests run: their inputs could not be worked out ({error!r})"
+    return False, "study tests skipped: no changed file is one they depend on"
+
+
 @dataclass(frozen=True)
 class Scope:
     """Which lanes are on, and why, one line per changed path."""
@@ -273,6 +395,8 @@ class Scope:
     platform: bool = False
     workflows: bool = False
     mode: str = PULL_REQUEST
+    study: bool = True
+    study_why: str = "study tests run: every run that is not scoped by paths includes them"
 
     @property
     def python_suites(self) -> bool:
@@ -294,6 +418,7 @@ class Scope:
         found["frontend_docs_tests"] = " ".join(self.frontend_docs_tests)
         found["platform"] = str(self.platform).lower()
         found["workflows"] = str(self.workflows).lower()
+        found["study"] = str(self.study).lower()
         return found
 
     def jobs(self) -> dict[str, bool]:
@@ -562,7 +687,13 @@ def scope(
         on |= found
         tests |= frontend_docs.tests.get(path, frozenset())
         reasons.append(f"{path}: {', '.join(sorted(found)) or 'prose'}")
+    # The graph takes seconds to build, and with no Python suite on there is nothing to leave out.
+    study, study_why = False, "study tests not run: no Python suite runs"
+    if on & {PYTHON, FRONTEND, SUITES}:
+        study, study_why = study_scope(paths, root)
     return Scope(
+        study=study,
+        study_why=study_why,
         python=PYTHON in on,
         frontend=FRONTEND in on,
         contract=CONTRACT in on and FRONTEND not in on,
@@ -652,7 +783,7 @@ def main(argv: list[str] | None = None) -> int:
             result = EVERYTHING
     else:
         result = decide(args.event, args.base, args.head, args.root, args.base_ref)
-    for line in result.reasons:
+    for line in (*result.reasons, result.study_why):
         print(line)
     lines = [f"{name}={value}" for name, value in result.outputs().items()]
     lines.append(f"jobs={json.dumps(result.jobs(), separators=(',', ':'))}")

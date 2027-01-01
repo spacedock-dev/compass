@@ -243,6 +243,58 @@ class Printing(unittest.TestCase):
 """
 
 
+STUDY = """
+import unittest
+
+
+class Scored(unittest.TestCase):
+    def test_scored(self):
+        pass
+
+
+class Guard(unittest.TestCase):
+    EVERY_CHANGE = True
+
+    def test_guard(self):
+        pass
+"""
+
+
+class StudyTestsTest(unittest.TestCase):
+    def test_only_the_detectors_false_skips_them_and_the_run_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            summary = root / "summary.md"
+            write_suite(root, {"test_score_abstention.py": STUDY, "test_plain.py": PASSING_ONE})
+            for value, ran in (("false", 2), ("true", 3), ("", 3)):
+                with self.subTest(value=value):
+                    summary.unlink(missing_ok=True)
+                    code, out = run(root, "--study", value, summary=summary)
+                    self.assertEqual(0, code, out)
+                    self.assertIn(f"Ran {ran} tests", out)
+                    said = "Skipped 1 study tests" in out
+                    self.assertEqual(value == "false", said, out)
+                    self.assertEqual(said, summary.exists())
+                    if said:
+                        self.assertIn("nightly", summary.read_text(encoding="utf-8"))
+
+    def test_every_study_module_named_is_in_the_scripts_suite(self) -> None:
+        here = Path(__file__).resolve().parent
+        self.assertEqual(
+            [], [m for m in sorted(run_tests.STUDY_MODULES) if not (here / f"{m}.py").is_file()]
+        )
+
+
+PASSING_ONE = """
+import unittest
+
+
+class Plain(unittest.TestCase):
+    def test_plain(self):
+        pass
+"""
+
+
 class OutputBufferTest(unittest.TestCase):
     """A worker writes to the real descriptors, so only a child process sees what it printed."""
 
