@@ -12,23 +12,22 @@ and builds beside it.
 
 ## What the builder does
 
-The [builder template](../templates/builder.md) carries these to a delegate; a Claude subagent gets
-the same file.
+The [builder template](../templates/builder.md) carries these to a delegate or subagent.
 
-1. **Failing test first** (`superpowers:test-driven-development`), then the code. A changed component
-   or view updates its story. Each answer and absence state of a card or row that publishes an
+1. **Failing test first** (`superpowers:test-driven-development`), after the
+   [testing guide](../../../../docs/contributing/testing.md)'s three questions. A changed component or
+   view updates its story. Each answer and absence state of a card or row that publishes an
    answer gets its own story (withdrawn, stale, failed over an earlier answer, unreadable, Codex where
    it applies), and each `play` asserts the exact words and excludes the other states' words. Check
    frontend matchers after a server sentence changes.
-2. **Mutation proof.** Break each new guard in place, watch a test go red, restore by file copy,
-   within the agent rules' limits.
+2. **Mutation proof.** Break each new guard, see a test go red, restore by file copy, within the
+   agent rules' limits.
 3. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
    `pnpm test:stories` runs once per layer, and `pnpm exec vitest run` once per touched component
    directory.
 4. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
    <run-dir>/suite.lock` (profile, Checks).
-   On macOS keep `TMPDIR` outside `/private/tmp`. The reading workdir check rejects that
-   shared ancestor. Use the system default.
+   On macOS keep `TMPDIR` outside `/private/tmp`, at the system default.
    Time a nightly-only check the change can slow on base and head, and raise its limit in this layer.
    Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the
    profile's `fingerprint_run`.
@@ -69,7 +68,7 @@ module alone on the base and on the head first; a failure only the head reproduc
 - **Real session.** At the first layer that makes a terminal or skill behaviour reachable, run
   `scripts/session_smoke.py` and put its summary in the PR's Verification. `--allow-spend` needs the
   owner's yes. Without a logged-in `claude`, say so in the PR. Check for processes it left behind.
-- **Small fixes inline.** A few lines and their test: fix them yourself rather than starting a round.
-- **Self-verify tier.** Read the diff and the checks yourself.
+- **Self-verify:** read the diff and checks yourself.
+- **Small fixes inline.** A few lines and their test: fix them yourself, without a round.
 
-Then `groups.<g>.stage REVIEW`, or `SUBMIT` for self-verify.
+Then `groups.<g>.stage REVIEW` (`SUBMIT` for self-verify).

@@ -24,7 +24,8 @@ Read `{{RUN_DIR}}/templates/agent-rules.md` (binding) first.
   by file copy, and say whether a test goes red. A guard no test defends is a finding.
 - {{PRODUCT_RULE}}
 - Also check: test names read as sentences about the reader; tests assert published or rendered
-  output; docs match the code.
+  output; docs match the code. Check the builder's answers to the three questions in
+  `docs/contributing/testing.md`: a new test that an existing one could have held is a finding.
 
 ## Report
 

@@ -45,8 +45,8 @@ pnpm test:stories
 A good story:
 
 - Shows each variant, the disabled and pending states, and the changes a reader can trigger.
-- Has a `play` function that finds things by role and accessible name, and asserts what the reader
-  sees or what an action did, not a class name.
+- Has a `play` function that finds things by role and accessible name. [Writing tests worth
+  keeping](testing.md) says what it should assert, and when a story is the right level.
 - Uses synthetic data only. [Calm Compass](../../frontend/stories/CalmCompass.stories.tsx) is the
   reference for approved pieces.
 
@@ -63,7 +63,8 @@ Python; set `COMPASS_TEST_PYTHON` if it can't find Python 3.12 or newer.
 
 - A `.ts` test runs under Node and a `.tsx` test in jsdom. A `.ts` test that needs a page starts with
   an `@vitest-environment jsdom` comment.
-- Render the real component and click or type. Don't match strings in its source.
+- Render the real component and click or type. [Writing tests worth keeping](testing.md) covers what
+  to check, and what not to write.
 - `pnpm test:coverage` enforces the thresholds in `vitest.config.mts`. They only go up.
 - Don't pass `--no-file-parallelism`. The jsdom tests need at least two workers.
 - After changing a route's response, run `python3 scripts/regen_client_fixtures.py` and commit the

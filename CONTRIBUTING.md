@@ -63,6 +63,7 @@ Spotlight Privacy in System Settings. Spotlight won't index it, which keeps test
 
 | Your change | Read |
 |---|---|
+| Adding or changing a test | [Writing tests worth keeping](docs/contributing/testing.md) |
 | The Python server or its tests | [Working on the dashboard server](docs/contributing/server.md) |
 | The React page or a story | [Working on the frontend](docs/contributing/frontend.md) |
 | Updating frontend packages | [Updating frontend packages](docs/contributing/frontend.md#updating-frontend-packages) |
@@ -84,7 +85,8 @@ Support for another coding agent is the contribution we most want.
    git switch -c my-change --no-track upstream/main
    ```
 
-3. Make the change. If it changes behavior, add a test that fails without it.
+3. Make the change. If it changes behavior, a test must fail without it. Look for one to change
+   before [adding one](docs/contributing/testing.md#before-you-add-a-test).
 
 These rules apply everywhere:
 
