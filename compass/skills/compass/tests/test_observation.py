@@ -289,27 +289,28 @@ class LedgerTest(ObservationTestCase):
                 self.assertEqual(mark, coordinator.ended_at("claude", PREFIX))
                 stored = ends.restored(ends.load(coordinator.config))
                 self.assertEqual({("claude", PREFIX): mark} if ended else {}, stored)
-                if ended:
-                    self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
-                    self.assertEqual(1, coordinator.counters["retired"])
-                if label in {"never-ended", "no-store"}:
-                    self.assertFalse(os.path.exists(ends.store_path(coordinator.config)))
+                # Every exit retires the ledger, and only an exit ever makes the file.
+                exits = sent.count("session_ended")
+                self.assertEqual(exits, coordinator.counters.get("retired", 0))
+                self.assertEqual(bool(exits), os.path.exists(ends.store_path(coordinator.config)))
+                self.assertFalse(ended and coordinator.overlays_for("claude", PREFIX))
 
     def test_a_finished_session_is_remembered_until_it_works_again(self) -> None:
         # `claude -p` stops and exits back to back, so the mark cannot live in the
         # ledger the exit retires; a later turn or gate removes it.
         rows = (
-            ("stop-then-end", ["turn_stopped", "session_ended"], NOW),
-            ("works-again", ["turn_stopped", "turn_started"], 0.0),
-            ("gate-after-stop", ["turn_stopped", "input_requested"], 0.0),
+            ("stop-then-end", ["turn_stopped", "session_ended"], NOW, 0),
+            ("works-again", ["turn_stopped", "turn_started"], 0.0, 2),
+            ("gate-after-stop", ["turn_stopped", "input_requested"], 0.0, 2),
         )
-        for label, sent, finished in rows:
+        for label, sent, finished, held in rows:
             with self.subTest(label):
                 self.setUp()
                 coordinator = self.build()
                 for name in sent:
                     coordinator.submit("claude", self.envelope(event=name))
                 self.assertEqual(finished, coordinator.finished_at("claude", PREFIX))
+                self.assertEqual(held, len(coordinator.overlays_for("claude", PREFIX)))
 
     def test_later_lifecycle_activity_clears_a_live_end_for_each_harness(self) -> None:
         for harness in ("claude", "codex", "gemini"):
@@ -1459,13 +1460,14 @@ class StateDisputeTest(unittest.TestCase):
                 self.assertEqual(published, session["state"])
                 self.assertEqual(count, self.state.dispute_total)
                 self.assertEqual(count, len(self.state.disputes))
-                if count:
-                    record = self.state.disputes[0]
-                    self.assertEqual(("claude", PREFIX), (record["harness"], record["sid"]))
-                    self.assertEqual(
-                        (collected, published),
-                        (record["collector_state"], record["overlay_state"]),
-                    )
+                record = ("claude", PREFIX, collected, published)
+                self.assertEqual(
+                    [record] * count,
+                    [
+                        (d["harness"], d["sid"], d["collector_state"], d["overlay_state"])
+                        for d in self.state.disputes
+                    ],
+                )
 
     def test_a_dispute_record_says_what_decided_it_and_holds_no_session_content(self) -> None:
         self._apply(

@@ -585,6 +585,15 @@ class KimiWaitTest(KimiCase):
                 ],
             ),
             (
+                "works-again",
+                (records.ended(NOW - 30),),
+                {},
+                [
+                    ((), {"turn_end_at": NOW - 30}),
+                    ((records.step_begin(NOW - 2),), {"state": "working", "turn_end_at": None}),
+                ],
+            ),
+            (
                 "unmeasured",
                 ({**records.approval(NOW - 20), "kind": "user_tool"},),
                 {},
@@ -770,6 +779,7 @@ class KimiWaitTest(KimiCase):
                 self.setUp()
                 fields = dict(who)
                 self.started(*fields.pop("after"), **fields)
+                self.assertEqual(NOW - 45, self.row()["blocked_since"])
                 for record, agent, shown in steps:
                     extra = {"agent": agent} if agent else {}
                     self.store.append("session-1", record, when=NOW, **extra)
@@ -823,13 +833,12 @@ class KimiWaitTest(KimiCase):
             records.tool_result(NOW - 20),
             records.ended(NOW - 10),
         )
-        # label, records, extra session fields, records added after it finished, the row
-        rows: tuple[tuple[str, tuple[Any, ...], dict[str, Any], tuple[Any, ...], Any], ...] = (
+        # label, records, extra session fields, the row
+        rows: tuple[tuple[str, tuple[Any, ...], dict[str, Any], Any], ...] = (
             (
                 "finished",
                 finished,
                 {},
-                (),
                 {
                     "state": "idle",
                     "state_detail": "awaiting your message",
@@ -842,29 +851,23 @@ class KimiWaitTest(KimiCase):
                 "interrupted",
                 (*ran, records.ended(NOW - 9, "cancelled"), records.prompt_aborted(NOW - 8)),
                 {},
-                (),
                 over,
             ),
             *(
-                ("other-reason", ({**records.ended(NOW - 10), "reason": reason},), {}, (), over)
+                ("other-reason", ({**records.ended(NOW - 10), "reason": reason},), {}, over)
                 for reason in ("failed", "blocked", "something_new", None, ["completed"])
             ),
-            ("works-again", (done,), {}, (records.step_begin(NOW - 2),), busy),
             (
                 "helper-works",
                 (records.spawned(NOW - 60, "agent-0", background=True), done),
                 {"helpers": {"agent-0": [records.step_begin(NOW - 2, agent="agent-0")]}},
-                (),
                 busy,
             ),
         )
-        for index, (label, sent, fields, later, want) in enumerate(rows):
+        for index, (label, sent, fields, want) in enumerate(rows):
             with self.subTest(label, row=index):
                 self.setUp()
                 self.started(*sent, **fields)
-                if later:
-                    self.assertEqual(NOW - 30, self.row()["turn_end_at"])
-                    self.store.append("session-1", *later, when=NOW)
                 row = self.row()
                 self.assertEqual(want, {key: row[key] for key in want})
 
