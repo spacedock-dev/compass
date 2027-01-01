@@ -648,16 +648,6 @@
     "terminal-contrast--ansi-and-selection",
 
     "ui-badge--course-tag",
-    "ui-badge--work-flag",
-
-    "ui-button--primary-raise-declined",
-    "ui-button--raise",
-    "ui-button--raise-declined",
-    "ui-button--raise-failed",
-    "ui-button--raise-primary",
-    "ui-button--raise-sending",
-    "ui-button--raise-sent",
-    "ui-button--raise-stale",
-    "ui-button--raise-throttled"
+    "ui-button--raise"
   ]
 }

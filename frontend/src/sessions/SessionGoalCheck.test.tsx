@@ -61,15 +61,16 @@ describe('what the card asks the board for', () => {
     expect(check.posts).toEqual([{ harness: 'claude', sid: 's1', on: true, setting: 'ask' }]);
   });
 
-  it('asks, waits and cancels, and keeps focus on the action', async () => {
+  it('asks, waits and cancels under Only when I ask, keeping focus on the action', async () => {
     const at = Date.now() / 1000;
-    const check = script({}, (asked) => ({
+    const check = script({ setting: 'ask' }, (asked) => ({
       state: { press: asked['check'] ? { at, until: at + 1, expired: false } : null },
     }));
     const { region } = await open(check);
     const now = region.getByRole('button', { name: 'Check the goal now' });
     now.focus();
     await press(now);
+    expect(check.posts.map((post) => post['check'])).toEqual([true]);
     const cancel = await region.findByRole('button', { name: 'Cancel' });
     expect(region.getByText(/^Waiting since/)).toBeVisible();
     await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -309,16 +310,17 @@ describe('while the board has not answered yet', () => {
     expect(check.posts.map((post) => post['check'])).toEqual([undefined, true]);
   });
 
-  it.each<[string, Record<string, unknown>]>([
-    ['Approve these words', { words_changed: true }],
-    ['Continue', { limit: 'session-limit' }],
-    ['Not useful: check 482913', {}],
-  ])('marks %s as saving, and leaves the setting alone', async (name, over) => {
+  it.each<[string, string, Record<string, unknown>]>([
+    ['Approve these words', 'Saving…', { words_changed: true }],
+    ['Continue', 'Saving…', { limit: 'session-limit' }],
+    ['Not useful: check 482913', 'Not useful: check 482913', {}],
+  ])('marks %s as saving, and leaves the setting alone', async (name, held, over) => {
     const { check, settle } = slow(over, () => ({ reason: 'not-saved' }));
     const { region } = await open(check);
     const button = region.getByRole('button', { name });
     await press(button);
-    expect(busy(button)).toBe(true);
+    expect(region.getByRole('button', { name: held })).toBe(button);
+    expect([busy(button), button.getAttribute('aria-disabled')]).toEqual([true, 'true']);
     expect(busy(region.getByRole('radiogroup'))).toBe(false);
     expect(checked(radio(region, /At the finish/))).toBe('true');
     await settle();

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '../src/ui/button';
 import { contrastOf, rgbOf } from './a11y.audit';
 import { settledRect } from './settled-layout';
+import { auditState } from './story.audit';
 const meta = { title: 'UI/Button', component: Button } satisfies Meta<typeof Button>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -15,42 +16,6 @@ const emphasis = {
   danger: ['rgb(255, 255, 255)', 'rgb(154, 52, 18)', 'rgb(154, 52, 18)'],
   'danger-solid': ['rgb(154, 52, 18)', 'rgb(154, 52, 18)', 'rgb(255, 255, 255)'],
 } as const;
-
-function emphasisStory(kind: keyof typeof emphasis, label: string): Story {
-  return {
-    args: { emphasis: kind, children: label },
-    render: (args) => (
-      <>
-        <div style={{ background: 'var(--panel)', padding: 8 }}>
-          <Button {...args} />
-        </div>
-        <div style={{ background: 'var(--bg)', padding: 8 }}>
-          <Button {...args} />
-        </div>
-      </>
-    ),
-    play: async ({ canvasElement }) => {
-      const [backgroundColor, borderColor, color] = emphasis[kind];
-      for (const button of within(canvasElement).getAllByRole('button', { name: label })) {
-        await expect(button).toHaveStyle({ backgroundColor, borderColor, color });
-        const { height, width } = button.getBoundingClientRect();
-        await expect(height).toBeGreaterThanOrEqual(44);
-        await expect(width).toBeGreaterThanOrEqual(44);
-        const style = getComputedStyle(button);
-        const surface = getComputedStyle(button.parentElement as HTMLElement).backgroundColor;
-        const fill = kind === 'quiet' ? surface : style.backgroundColor;
-        await expect(contrastOf(rgbOf(style.color), rgbOf(fill))).toBeGreaterThanOrEqual(4.5);
-        if (kind === 'secondary' || kind === 'danger') {
-          await expect(style.borderTopWidth).toBe('1px');
-          await expect(style.borderTopStyle).toBe('solid');
-          await expect(
-            contrastOf(rgbOf(style.borderTopColor), rgbOf(surface)),
-          ).toBeGreaterThanOrEqual(3);
-        }
-      }
-    },
-  };
-}
 
 /* The canvas `.btn` (owner, 2026-11-24): the 12 px control radius, a 600-weight 15 px label, 18 px either side and
    8 px between a glyph and its words, in every weight. */
@@ -76,11 +41,74 @@ export const CanvasButtonShape: Story = {
   },
 };
 
-export const PrimaryEmphasis = emphasisStory('primary', 'Check progress');
-export const Secondary = emphasisStory('secondary', 'Edit goal');
-export const QuietEmphasis = emphasisStory('quiet', 'Not now');
-export const Danger = emphasisStory('danger', 'Remove item');
-export const DangerSolid = emphasisStory('danger-solid', 'Delete item');
+const weights = [
+  ['primary', 'Check progress'],
+  ['secondary', 'Edit goal'],
+  ['quiet', 'Not now'],
+  ['danger', 'Remove item'],
+  ['danger-solid', 'Delete item'],
+] as const;
+
+export const EmphasisWeights: Story = {
+  render: () => (
+    <>
+      {['var(--panel)', 'var(--bg)'].map((surface) => (
+        <div
+          key={surface}
+          data-surface
+          style={{ background: surface, padding: 8, display: 'flex', flexWrap: 'wrap', gap: 8 }}
+        >
+          {weights.map(([kind, label]) => (
+            <div
+              key={kind}
+              style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}
+            >
+              <span>{kind}</span>
+              <Button emphasis={kind}>{label}</Button>
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  ),
+  play: async ({ canvasElement, step }) => {
+    for (const [kind, label] of weights) {
+      await step(kind, async () => {
+        const [backgroundColor, borderColor, color] = emphasis[kind];
+        const buttons = within(canvasElement).getAllByRole('button', { name: label });
+        await expect(buttons).toHaveLength(2);
+        for (const caption of within(canvasElement).getAllByText(kind))
+          await expect(caption).toBeVisible();
+        for (const button of buttons) {
+          await expect(button).toHaveStyle({ backgroundColor, borderColor, color });
+          const { height, width } = button.getBoundingClientRect();
+          await expect(height).toBeGreaterThanOrEqual(44);
+          await expect(width).toBeGreaterThanOrEqual(44);
+          const style = getComputedStyle(button);
+          const surface = getComputedStyle(
+            button.closest('[data-surface]') as HTMLElement,
+          ).backgroundColor;
+          const fill = kind === 'quiet' ? surface : style.backgroundColor;
+          await expect(contrastOf(rgbOf(style.color), rgbOf(fill))).toBeGreaterThanOrEqual(4.5);
+          if (kind === 'secondary' || kind === 'danger') {
+            await expect(style.borderTopWidth).toBe('1px');
+            await expect(style.borderTopStyle).toBe('solid');
+            await expect(
+              contrastOf(rgbOf(style.borderTopColor), rgbOf(surface)),
+            ).toBeGreaterThanOrEqual(3);
+          }
+        }
+      });
+    }
+  },
+};
+
+const modifiers = [
+  ['Save draft', { color: 'rgb(82, 96, 109)' }],
+  ['Allow', { paddingBlockStart: '6px', paddingBlockEnd: '6px' }],
+  ['Strong border', { borderWidth: '2px' }],
+  ['Accent border', { borderColor: 'rgb(47, 125, 91)' }],
+] as const;
 
 export const DefaultModifiers: Story = {
   render: () => (
@@ -91,21 +119,14 @@ export const DefaultModifiers: Story = {
       <Button accentBorder>Accent border</Button>
     </>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole('button', { name: 'Save draft' })).toHaveStyle({
-      color: 'rgb(82, 96, 109)',
-    });
-    await expect(canvas.getByRole('button', { name: 'Allow' })).toHaveStyle({
-      paddingBlockStart: '6px',
-      paddingBlockEnd: '6px',
-    });
-    await expect(canvas.getByRole('button', { name: 'Strong border' })).toHaveStyle({
-      borderWidth: '2px',
-    });
-    await expect(canvas.getByRole('button', { name: 'Accent border' })).toHaveStyle({
-      borderColor: 'rgb(47, 125, 91)',
-    });
+  play: async ({ canvasElement, step }) => {
+    for (const [name, style] of modifiers) {
+      await step(name, async () => {
+        const button = within(canvasElement).getByRole('button', { name });
+        await expect(button).toBeVisible();
+        await expect(button).toHaveStyle(style);
+      });
+    }
   },
 };
 
@@ -118,16 +139,15 @@ export const UnavailableEmphasis: Story = {
       <Button emphasis="quiet" aria-disabled>
         Clear filters
       </Button>
+      <Button variant="retry" aria-disabled>
+        Try again
+      </Button>
     </>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, id, step }) => {
     const canvas = within(canvasElement);
-    const native = canvas.getByRole('button', { name: 'Check progress' });
-    const focusable = canvas.getByRole('button', { name: 'Clear filters' });
-    await expect(native).toBeDisabled();
-    await expect(focusable).toHaveAttribute('aria-disabled', 'true');
     /* Calm, not hatched (owner, 2026-11-24): the muted fill, a solid outline and muted ink, still a button. */
-    for (const button of [native, focusable]) {
+    const expectCalm = async (button: HTMLElement) => {
       const style = getComputedStyle(button);
       await expect(style.backgroundImage).toBe('none');
       await expect(style.borderTopStyle).toBe('solid');
@@ -140,9 +160,25 @@ export const UnavailableEmphasis: Story = {
       await expect(
         contrastOf(rgbOf(style.borderTopColor), rgbOf(style.backgroundColor)),
       ).toBeGreaterThan(3);
-    }
-    focusable.focus();
-    await expect(focusable).toHaveFocus();
+    };
+    await step('Check progress', async () => {
+      const button = canvas.getByRole('button', { name: 'Check progress' });
+      await expect(button).toBeDisabled();
+      await expectCalm(button);
+      await auditState(id);
+    });
+    await step('Clear filters', async () => {
+      const button = canvas.getByRole('button', { name: 'Clear filters' });
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+      await expectCalm(button);
+      button.focus();
+      await expect(button).toHaveFocus();
+      await auditState(id);
+    });
+    await step('Try again', async () => {
+      await expect(canvas.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await auditState(id);
+    });
   },
 };
 
@@ -182,196 +218,52 @@ export const SessionActions: Story = {
     await expect(canvas.getByRole('button', { name: 'Copy message' })).toBeVisible();
   },
 };
-export const Default: Story = {
-  args: { variant: 'default', children: 'Button default' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Retry: Story = {
-  args: { variant: 'retry', children: 'Button retry' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Answer: Story = {
-  args: { variant: 'answer', children: 'Button answer' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Primary: Story = {
-  args: { variant: 'primary', children: 'Check progress' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node).toHaveStyle({
-      backgroundColor: 'rgb(47, 125, 91)',
-      color: 'rgb(255, 255, 255)',
-    });
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Quiet: Story = {
-  args: { variant: 'quiet', children: 'Button quiet' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Bare: Story = {
-  args: { variant: 'bare', children: 'Button bare' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Window: Story = {
-  args: { variant: 'window', children: 'Button window' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Menu: Story = {
-  args: { variant: 'menu', children: 'Button menu' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const ContextAdd: Story = {
-  args: { variant: 'context-add', children: 'Button context-add' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Native: Story = {
-  args: { variant: 'native', children: 'Button native' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const FilterChip: Story = {
-  args: {
-    variant: 'filter-chip',
-    'aria-label': 'Remove Project: compass',
-    children: 'Project: compass',
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: 'Remove Project: compass' });
-    await expect(node).toBeVisible();
-    await expect(node).toHaveTextContent('Project: compass');
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Copy: Story = {
-  args: { variant: 'copy', children: 'Button copy' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Raise: Story = {
-  args: { variant: 'raise', children: 'Button raise' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const RaisePrimary: Story = {
-  args: { variant: 'raise-primary', children: 'Button raise-primary' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node).toHaveStyle({
-      backgroundColor: 'rgb(47, 125, 91)',
-      color: 'rgb(255, 255, 255)',
-    });
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
-  },
-};
-export const Terminal: Story = {
-  args: { variant: 'terminal', children: 'Button terminal' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const node = canvas.getByRole('button', { name: args.children as string });
-    await expect(node).toBeVisible();
-    await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await userEvent.hover(node);
-    node.focus();
-    await expect(node).toHaveFocus();
+const filled = { backgroundColor: 'rgb(47, 125, 91)', color: 'rgb(255, 255, 255)' };
+const variants = [
+  ['default', 'Button default'],
+  ['retry', 'Button retry'],
+  ['answer', 'Button answer'],
+  ['primary', 'Check progress'],
+  ['quiet', 'Button quiet'],
+  ['bare', 'Button bare'],
+  ['window', 'Button window'],
+  ['menu', 'Button menu'],
+  ['context-add', 'Button context-add'],
+  ['native', 'Button native'],
+  ['filter-chip', 'Project: compass'],
+  ['copy', 'Button copy'],
+  ['terminal', 'Button terminal'],
+] as const;
+
+export const Variants: Story = {
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      {variants.map(([variant, label]) => (
+        <Button
+          key={variant}
+          variant={variant}
+          aria-label={variant === 'filter-chip' ? 'Remove Project: compass' : undefined}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement, id, step }) => {
+    for (const [variant, label] of variants) {
+      await step(variant, async () => {
+        const name = variant === 'filter-chip' ? 'Remove Project: compass' : label;
+        const node = within(canvasElement).getByRole('button', { name });
+        await expect(node).toBeVisible();
+        await expect(node).toHaveTextContent(label);
+        if (variant === 'primary') await expect(node).toHaveStyle(filled);
+        await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+        await userEvent.hover(node);
+        node.focus();
+        await expect(node).toHaveFocus();
+        await auditState(id);
+      });
+    }
   },
 };
 export const Disabled: Story = {
@@ -426,131 +318,77 @@ function PendingExample() {
     </>
   );
 }
-export const CopyCopied: Story = {
-  args: { variant: 'copy', 'data-copy-state': 'copied', children: 'copied' } as NonNullable<
-    Story['args']
-  >,
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'copied' })).toBeVisible();
-  },
-};
-export const CopyFailed: Story = {
-  args: { variant: 'copy', 'data-copy-state': 'failed', children: 'failed' } as NonNullable<
-    Story['args']
-  >,
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'failed' })).toBeVisible();
-  },
-};
-export const RaiseSending: Story = {
+const copyStates = ['copied', 'failed'] as const;
+
+export const CopyStates: Story = {
   render: () => (
-    <Button variant="raise" data-raise-state="sending" aria-busy={true}>
-      RAISE sending
-    </Button>
+    <>
+      {copyStates.map((state) => (
+        <Button key={state} variant="copy" data-copy-state={state}>
+          {state}
+        </Button>
+      ))}
+    </>
   ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'RAISE sending' }),
-    ).toBeVisible();
+  play: async ({ canvasElement, step }) => {
+    for (const state of copyStates) {
+      await step(state, async () => {
+        await expect(within(canvasElement).getByRole('button', { name: state })).toBeVisible();
+      });
+    }
   },
 };
-export const RaiseSent: Story = {
+
+const raiseStates = ['sending', 'sent', 'declined', 'failed', 'throttled', 'stale'] as const;
+
+/* Every state a raise button can be in, and the two filled and unfilled weights of it. Kept under
+   `Raise` so the first-layer exemption of these labels still applies. */
+export const Raise: Story = {
   render: () => (
-    <Button variant="raise" data-raise-state="sent" aria-busy={false}>
-      RAISE sent
-    </Button>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <Button variant="raise">Button raise</Button>
+      <Button variant="raise-primary">Button raise-primary</Button>
+      {raiseStates.map((state) => (
+        <Button
+          key={state}
+          variant="raise"
+          data-raise-state={state}
+          aria-busy={state === 'sending'}
+        >
+          RAISE {state}
+        </Button>
+      ))}
+      <Button variant="raise-primary" data-raise-state="declined">
+        Primary RAISE declined
+      </Button>
+    </div>
   ),
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'RAISE sent' })).toBeVisible();
-  },
-};
-export const RaiseDeclined: Story = {
-  render: () => (
-    <Button variant="raise" data-raise-state="declined" aria-busy={false}>
-      RAISE declined
-    </Button>
-  ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'RAISE declined' }),
-    ).toBeVisible();
-  },
-};
-export const PrimaryRaiseDeclined: Story = {
-  render: () => (
-    <Button variant="raise-primary" data-raise-state="declined">
-      RAISE declined
-    </Button>
-  ),
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).getByRole('button', { name: 'RAISE declined' });
-    await expect(button).toHaveStyle({
-      backgroundColor: 'rgb(238, 241, 244)',
-      color: 'rgb(82, 96, 109)',
+  play: async ({ canvasElement, id, step }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['Button raise', 'Button raise-primary']) {
+      await step(name, async () => {
+        const node = canvas.getByRole('button', { name });
+        await expect(node).toBeVisible();
+        if (name === 'Button raise-primary') await expect(node).toHaveStyle(filled);
+        await expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+        await userEvent.hover(node);
+        node.focus();
+        await expect(node).toHaveFocus();
+        await auditState(id);
+      });
+    }
+    for (const state of raiseStates) {
+      await step(state, async () => {
+        await expect(canvas.getByRole('button', { name: `RAISE ${state}` })).toBeVisible();
+        await auditState(id);
+      });
+    }
+    await step('declined, filled', async () => {
+      await expect(canvas.getByRole('button', { name: 'Primary RAISE declined' })).toHaveStyle({
+        backgroundColor: 'rgb(238, 241, 244)',
+        color: 'rgb(82, 96, 109)',
+      });
+      await auditState(id);
     });
-  },
-};
-export const RaiseFailed: Story = {
-  render: () => (
-    <Button variant="raise" data-raise-state="failed" aria-busy={false}>
-      RAISE failed
-    </Button>
-  ),
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'RAISE failed' })).toBeVisible();
-  },
-};
-export const RaiseThrottled: Story = {
-  render: () => (
-    <Button variant="raise" data-raise-state="throttled" aria-busy={false}>
-      RAISE throttled
-    </Button>
-  ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'RAISE throttled' }),
-    ).toBeVisible();
-  },
-};
-export const RaiseStale: Story = {
-  render: () => (
-    <Button variant="raise" data-raise-state="stale" aria-busy={false}>
-      RAISE stale
-    </Button>
-  ),
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'RAISE stale' })).toBeVisible();
-  },
-};
-export const Muted: Story = {
-  args: { tone: 'muted', children: 'Muted' },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'Muted' })).toBeVisible();
-  },
-};
-export const Consent: Story = {
-  args: { size: 'consent', children: 'Consent' },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'Consent' })).toBeVisible();
-  },
-};
-export const AccentBorder: Story = {
-  args: { accentBorder: true, children: 'AccentBorder' },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'AccentBorder' })).toBeVisible();
-  },
-};
-export const StrongBorder: Story = {
-  args: { strongBorder: true, children: 'StrongBorder' },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('button', { name: 'StrongBorder' })).toBeVisible();
-  },
-};
-export const RetryUnavailable: Story = {
-  args: { variant: 'retry', 'aria-disabled': true, children: 'RetryUnavailable' },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'RetryUnavailable' }),
-    ).toBeVisible();
   },
 };

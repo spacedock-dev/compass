@@ -1,14 +1,8 @@
 import { afterEach, beforeEach, expect } from 'vitest';
 import { commands } from 'vitest/browser';
-import budget from '../first-layer-budget.json';
-import { auditCalm } from '../stories/calm.audit';
 import { boardCopyViolations } from '../test/firstLayer';
-import {
-  auditContrast,
-  formatFailures,
-  settled,
-  unexpectedlyUnmeasured,
-} from '../stories/a11y.audit';
+import { settled } from '../stories/a11y.audit';
+import { auditState } from '../stories/story.audit';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -34,27 +28,11 @@ afterEach(async () => {
   ).toEqual([]);
 });
 
-/* Every story is held to the contrast floor in the state it ends in: 4.5:1 for text, 3:1 for large text and
-   glyphs. The measurement and what it leaves out are in `stories/a11y.audit.ts`. */
-afterEach(async () => {
-  await settled();
-  const report = auditContrast(document.body);
-  expect(report.failures, formatFailures(report)).toEqual([]);
-  expect(
-    unexpectedlyUnmeasured(report),
-    'Text the audit cannot measure (add it to UNMEASURED_ALLOWED with the reason, or fix it)',
-  ).toEqual([]);
-});
-
+/* Every story is audited in the state it ends in; `stories/story.audit.ts` says for what. */
 afterEach(async ({ task }) => {
   const id = 'storyId' in task.meta ? task.meta.storyId : undefined;
-  expect(id, 'Storybook must identify the story for the first-layer audit').toEqual(
-    expect.any(String),
-  );
-  if (typeof id !== 'string' || budget.stories.some((legacy) => legacy === id)) return;
-  await settled();
-  const failures = auditCalm(document.body);
-  expect(failures, `${id}\n${failures.join('\n')}`).toEqual([]);
+  expect(id, 'Storybook must identify the story for its audit').toEqual(expect.any(String));
+  if (typeof id === 'string') await auditState(id);
 });
 
 afterEach(async () => {

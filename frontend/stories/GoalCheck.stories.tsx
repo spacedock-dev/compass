@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { DriftScenario, type GoalCheckScenario, type Scenario } from './drift.scenario';
 import { goalCheckState } from './goalCheck.scenario';
+import { auditState } from './story.audit';
 import { GoalCheckCard, type GoalCheckProps, type SentCheck } from '../src/sessions/GoalCheckCard';
 
 /* Every state of the goal check on a session's page. The check and the message to copy are the exact texts
@@ -127,6 +128,23 @@ const toggle = (canvas: HTMLElement) => within(canvas).getByRole('switch', { nam
 const press = (canvas: HTMLElement, name: string | RegExp) =>
   userEvent.click(within(canvas).getByRole('button', { name }));
 
+/** Several states of the card on one page, each in its own section so a play reads only that one. */
+const sideBySide = (
+  cases: readonly (readonly [string, Partial<GoalCheckProps>])[],
+): Pick<Story, 'render'> => ({
+  render: (args) => (
+    <>
+      {cases.map(([name, own]) => (
+        <div key={name} data-case={name}>
+          <Example {...args} {...own} />
+        </div>
+      ))}
+    </>
+  ),
+});
+const inCase = (canvas: HTMLElement, name: string) =>
+  canvas.querySelector<HTMLElement>(`[data-case="${name}"]`) ?? canvas.ownerDocument.body;
+
 export const Off: Story = {
   args: { on: false },
   play: async ({ canvasElement }) => {
@@ -135,16 +153,6 @@ export const Off: Story = {
     await expect(canvas.getByText(/Turning this on approves these exact words/)).toBeVisible();
     await expect(canvas.queryByRole('radio')).toBeNull();
     await expect(toggle(canvasElement)).not.toBeChecked();
-  },
-};
-
-export const TurnOn: Story = {
-  ...Off,
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(toggle(canvasElement));
-    await expect(args.onSwitch).toHaveBeenLastCalledWith(true);
-    await expect(within(canvasElement).getByRole('radio', { name: /At the finish/ })).toBeChecked();
   },
 };
 
@@ -157,28 +165,10 @@ export const OnlyWhenIAsk: Story = {
   },
 };
 
-export const PressCheckNow: Story = {
-  ...OnlyWhenIAsk,
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await press(canvasElement, 'Check the goal now');
-    await expect(args.onCheckNow).toHaveBeenCalledOnce();
-    await expect(within(canvasElement).getByText('Waiting since 14:40')).toBeVisible();
-  },
-};
-
 export const AtTheFinish: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('radio', { name: /At the finish/ })).toBeChecked();
-  },
-};
-
-export const ChooseKeepChecking: Story = {
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(within(canvasElement).getByRole('radio', { name: /Keep checking/ }));
-    await expect(args.onSetting).toHaveBeenLastCalledWith('keep');
   },
 };
 
@@ -198,18 +188,6 @@ export const YouAskedAndItIsWaiting: Story = {
     await expect(canvas.getByText('Waiting since 11:05')).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
-  },
-};
-
-export const CancelIt: Story = {
-  ...YouAskedAndItIsWaiting,
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await press(canvasElement, 'Cancel');
-    await expect(args.onCancel).toHaveBeenCalledOnce();
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'Check the goal now' }),
-    ).toBeVisible();
   },
 };
 
@@ -251,43 +229,51 @@ export const YourCheckDidNotGoIn: Story = {
 };
 
 export const ThisSessionCannotReceiveChecks: Story = {
-  args: { situation: { kind: 'unreachable', why: 'no-hook', message: MESSAGE } },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(/with an up-to-date Compass plugin/)).toBeVisible();
-    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
-    await press(canvasElement, 'Copy message');
-    await expect(args.onCopy).toHaveBeenCalledOnce();
+  ...sideBySide([
+    ['no-hook', { situation: { kind: 'unreachable', why: 'no-hook', message: MESSAGE } }],
+    ['no-events', { situation: { kind: 'unreachable', why: 'no-events', message: MESSAGE } }],
+  ]),
+  play: async ({ canvasElement, args, id, step }) => {
+    await step('no-hook', async () => {
+      const card = inCase(canvasElement, 'no-hook');
+      const canvas = within(card);
+      await expect(canvas.getByText(/with an up-to-date Compass plugin/)).toBeVisible();
+      await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
+      await press(card, 'Copy message');
+      await expect(args.onCopy).toHaveBeenCalledOnce();
+      await auditState(id);
+    });
+    await step('no-events', async () => {
+      await expect(
+        within(inCase(canvasElement, 'no-events')).getByText(/started with --no-events/),
+      ).toBeVisible();
+      await auditState(id);
+    });
   },
 };
 
-export const StartedWithoutEvents: Story = {
-  args: { situation: { kind: 'unreachable', why: 'no-events', message: MESSAGE } },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/started with --no-events/)).toBeVisible();
+const quietReasons: readonly (readonly [NonNullable<GoalCheckProps['quiet']>, string])[] = [
+  ['running', 'something was still running.'],
+  ['question', 'the agent asked you something.'],
+  ['helpers', 'a helper was still running.'],
+  ['no-change', 'Compass saw no file change it recognised.'],
+  ['no-answer', "Compass didn't answer in time."],
+  ['little-work', 'Compass saw too little new work.'],
+];
+export const WhyTheLastPauseWasNotChecked: Story = {
+  ...sideBySide(quietReasons.map(([quiet]) => [quiet, { quiet, checks: [ANSWERED] }])),
+  play: async ({ canvasElement, step }) => {
+    for (const [quiet, text] of quietReasons) {
+      await step(quiet, async () => {
+        const line = within(inCase(canvasElement, quiet)).getByText(
+          /^Not checked at the last pause/,
+        );
+        await expect(line).toHaveTextContent(`Not checked at the last pause: ${text}`);
+        await expect(line).toBeVisible();
+      });
+    }
   },
 };
-
-const quietLine = (quiet: NonNullable<GoalCheckProps['quiet']>, text: string): Story => ({
-  args: { quiet, checks: [ANSWERED] },
-  play: async ({ canvasElement }) => {
-    const line = within(canvasElement).getByText(/^Not checked at the last pause/);
-    await expect(line).toHaveTextContent(`Not checked at the last pause: ${text}`);
-    await expect(line).toBeVisible();
-  },
-});
-export const QuietWhileSomethingRan = quietLine('running', 'something was still running.');
-export const QuietAfterAQuestion = quietLine('question', 'the agent asked you something.');
-export const QuietWhileAHelperRan = quietLine('helpers', 'a helper was still running.');
-export const QuietAfterNoFileChange = quietLine(
-  'no-change',
-  'Compass saw no file change it recognised.',
-);
-export const QuietWhenCompassDidNotAnswer = quietLine(
-  'no-answer',
-  "Compass didn't answer in time.",
-);
-export const QuietAfterLittleWork = quietLine('little-work', 'Compass saw too little new work.');
 
 export const AskAgain: Story = {
   ...YourRequestLapsed,
@@ -335,21 +321,20 @@ export const ReadAndMarkNotUseful: Story = {
   },
 };
 
-export const SentNotSeenYet: Story = {
-  args: { checks: [{ ...UNANSWERED, state: 'sent' }] },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/Sent\. Compass has not seen it in the session yet\./),
-    ).toBeVisible();
-  },
-};
-
-export const CompassCannotTell: Story = {
-  args: { checks: [{ ...UNANSWERED, state: 'unsure' }] },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/Compass could not tell whether this went in\./),
-    ).toBeVisible();
+export const SentNotSeenYetOrCompassCannotTell: Story = {
+  ...sideBySide([
+    ['sent', { checks: [{ ...UNANSWERED, state: 'sent' }] }],
+    ['unsure', { checks: [{ ...UNANSWERED, state: 'unsure' }] }],
+  ]),
+  play: async ({ canvasElement, step }) => {
+    for (const [name, words] of [
+      ['sent', /Sent\. Compass has not seen it in the session yet\./],
+      ['unsure', /Compass could not tell whether this went in\./],
+    ] as const) {
+      await step(name, async () => {
+        await expect(within(inCase(canvasElement, name)).getByText(words)).toBeVisible();
+      });
+    }
   },
 };
 
@@ -374,15 +359,6 @@ export const PausedByTheSessionLimit: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText(/This session has had all 6/)).toBeVisible();
     await expect(within(canvasElement).getByRole('button', { name: 'Continue' })).toBeVisible();
-  },
-};
-
-export const Continue: Story = {
-  ...PausedByTheSessionLimit,
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await press(canvasElement, 'Continue');
-    await expect(args.onSetting).toHaveBeenLastCalledWith('finish');
   },
 };
 
@@ -429,47 +405,45 @@ export const SomeoneChangedTheGoal: Story = {
   },
 };
 
-export const ApproveTheNewWords: Story = {
-  ...SomeoneChangedTheGoal,
-  tags: HIDDEN,
-  play: async ({ canvasElement, args }) => {
-    await press(canvasElement, 'Approve these words');
-    await expect(args.onSwitch).toHaveBeenLastCalledWith(true);
-  },
-};
-
-export const AiUsePaused: Story = {
-  args: { situation: { kind: 'ai-paused' } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText('All AI use is paused, so Compass sends nothing.'),
-    ).toBeVisible();
-    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
-  },
-};
-
 const RESTART =
   'Compass was started with --no-observer-model, so it sends nothing. Start Compass again without it.';
-export const StartedWithAiUseOff: Story = {
-  args: { situation: { kind: 'run-disabled' } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(RESTART)).toBeVisible();
-    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
-    await expect(canvas.queryByRole('button', { name: 'Check the goal now' })).toBeNull();
-  },
-};
-
 const INVITATION = /Turning this on approves these exact words/;
-export const OffWhenStartedWithAiUseOff: Story = {
-  args: { on: false, situation: { kind: 'run-disabled' } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(toggle(canvasElement)).not.toBeChecked();
-    await expect(canvas.getByText(RESTART)).toBeVisible();
-    await expect(canvas.queryByRole('alert')).toBeNull();
-    await expect(canvas.queryByText(INVITATION)).toBeNull();
-    await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+export const AiUsePausedOrStartedOff: Story = {
+  ...sideBySide([
+    ['paused', { situation: { kind: 'ai-paused' } }],
+    ['off-while-paused', { on: false, situation: { kind: 'ai-paused' } }],
+    ['started-off', { situation: { kind: 'run-disabled' } }],
+    ['off-started-off', { on: false, situation: { kind: 'run-disabled' } }],
+  ]),
+  play: async ({ canvasElement, step }) => {
+    const card = (name: string) => within(inCase(canvasElement, name));
+    await step('paused', async () => {
+      await expect(
+        card('paused').getByText('All AI use is paused, so Compass sends nothing.'),
+      ).toBeVisible();
+      await expect(card('paused').queryByText(/--no-observer-model/)).toBeNull();
+    });
+    await step('off-while-paused', async () => {
+      await expect(card('off-while-paused').getByText(INVITATION)).toBeVisible();
+      await expect(
+        card('off-while-paused').queryByText(/--no-observer-model|AI use is paused/),
+      ).toBeNull();
+    });
+    await step('started-off', async () => {
+      await expect(card('started-off').getByText(RESTART)).toBeVisible();
+      await expect(card('started-off').queryByText(/AI use is paused|resume/i)).toBeNull();
+      await expect(
+        card('started-off').queryByRole('button', { name: 'Check the goal now' }),
+      ).toBeNull();
+    });
+    await step('off-started-off', async () => {
+      const canvas = card('off-started-off');
+      await expect(canvas.getByRole('switch', { name: 'Goal check' })).not.toBeChecked();
+      await expect(canvas.getByText(RESTART)).toBeVisible();
+      await expect(canvas.queryByRole('alert')).toBeNull();
+      await expect(canvas.queryByText(INVITATION)).toBeNull();
+      await expect(canvas.queryByText(/AI use is paused|resume/i)).toBeNull();
+    });
   },
 };
 
@@ -483,15 +457,6 @@ export const SwitchedOffWhenStartedWithAiUseOff: Story = {
   },
 };
 
-export const OffWhileAiUseIsPaused: Story = {
-  args: { on: false, situation: { kind: 'ai-paused' } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(INVITATION)).toBeVisible();
-    await expect(canvas.queryByText(/--no-observer-model|AI use is paused/)).toBeNull();
-  },
-};
-
 const NOT_SAVED = "Compass couldn't save that. Try again.";
 const lineUnder = async (canvas: HTMLElement, text: string, control: HTMLElement) => {
   const line = within(canvas).getByRole('alert');
@@ -501,72 +466,74 @@ const lineUnder = async (canvas: HTMLElement, text: string, control: HTMLElement
   );
 };
 
+const notSaved = [
+  ['now', { failure: { at: 'now', text: NOT_SAVED } }],
+  ['switch', { failure: { at: 'switch', text: NOT_SAVED } }],
+  ['setting', { failure: { at: 'setting', text: NOT_SAVED } }],
+] as const;
 export const APressThatWasNotSaved: Story = {
-  args: { failure: { at: 'now', text: NOT_SAVED } },
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
-    await lineUnder(canvasElement, NOT_SAVED, button);
-  },
-};
-
-export const ASwitchThatWasNotSaved: Story = {
-  args: { failure: { at: 'switch', text: NOT_SAVED } },
-  play: async ({ canvasElement }) => {
-    await expect(toggle(canvasElement)).toBeChecked();
-    await lineUnder(canvasElement, NOT_SAVED, toggle(canvasElement));
-  },
-};
-
-export const ASettingThatWasNotSaved: Story = {
-  args: { failure: { at: 'setting', text: NOT_SAVED } },
-  play: async ({ canvasElement }) => {
-    await lineUnder(canvasElement, NOT_SAVED, within(canvasElement).getByRole('radiogroup'));
+  ...sideBySide(notSaved),
+  play: async ({ canvasElement, step }) => {
+    for (const [name] of notSaved) {
+      await step(name, async () => {
+        const card = inCase(canvasElement, name);
+        if (name === 'switch') await expect(toggle(card)).toBeChecked();
+        const control =
+          name === 'now'
+            ? within(card).getByRole('button', { name: 'Check the goal now' })
+            : name === 'switch'
+              ? toggle(card)
+              : within(card).getByRole('radiogroup');
+        await lineUnder(card, NOT_SAVED, control);
+      });
+    }
   },
 };
 
 const PAUSED = 'All AI use is paused. Resume it to turn this on.';
-export const TurnedOnWhileAiUseIsPaused: Story = {
-  args: { on: false, failure: { at: 'switch', text: PAUSED } },
-  play: async ({ canvasElement }) => {
-    await expect(toggle(canvasElement)).not.toBeChecked();
-    await lineUnder(canvasElement, PAUSED, toggle(canvasElement));
-    await expect(within(canvasElement).queryByText(/--no-observer-model/)).toBeNull();
-  },
-};
-
-export const TurnedOnWhenStartedWithAiUseOff: Story = {
-  args: {
-    on: false,
-    situation: { kind: 'run-disabled' },
-    failure: { at: 'switch', text: RESTART },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(toggle(canvasElement)).not.toBeChecked();
-    await lineUnder(canvasElement, RESTART, toggle(canvasElement));
-    await expect(within(canvasElement).getAllByText(RESTART)).toHaveLength(1);
-    await expect(within(canvasElement).queryByText(INVITATION)).toBeNull();
-    await expect(within(canvasElement).queryByText(/AI use is paused|resume/i)).toBeNull();
-  },
-};
-
 const TOO_SOON = 'You asked less than a minute ago. Try again shortly.';
-export const YouAskedAMomentAgo: Story = {
-  args: { failure: { at: 'now', text: TOO_SOON } },
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
-    await lineUnder(canvasElement, TOO_SOON, button);
-  },
-};
-
 const GONE_IN = 'That check may already have gone in.';
-export const CancelledTooLate: Story = {
-  args: {
-    failure: { at: 'now', text: GONE_IN },
-    checks: [{ ...UNANSWERED, pressed: true, state: 'sent' }],
-  },
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).getByRole('button', { name: 'Check the goal now' });
-    await lineUnder(canvasElement, GONE_IN, button);
+export const PressesCompassRefused: Story = {
+  ...sideBySide([
+    ['on-while-paused', { on: false, failure: { at: 'switch', text: PAUSED } }],
+    [
+      'on-started-off',
+      { on: false, situation: { kind: 'run-disabled' }, failure: { at: 'switch', text: RESTART } },
+    ],
+    ['too-soon', { failure: { at: 'now', text: TOO_SOON } }],
+    [
+      'cancelled-too-late',
+      {
+        failure: { at: 'now', text: GONE_IN },
+        checks: [{ ...UNANSWERED, pressed: true, state: 'sent' }],
+      },
+    ],
+  ]),
+  play: async ({ canvasElement, step }) => {
+    await step('on-while-paused', async () => {
+      const card = inCase(canvasElement, 'on-while-paused');
+      await expect(toggle(card)).not.toBeChecked();
+      await lineUnder(card, PAUSED, toggle(card));
+      await expect(within(card).queryByText(/--no-observer-model/)).toBeNull();
+    });
+    await step('on-started-off', async () => {
+      const card = inCase(canvasElement, 'on-started-off');
+      await expect(toggle(card)).not.toBeChecked();
+      await lineUnder(card, RESTART, toggle(card));
+      await expect(within(card).getAllByText(RESTART)).toHaveLength(1);
+      await expect(within(card).queryByText(INVITATION)).toBeNull();
+      await expect(within(card).queryByText(/AI use is paused|resume/i)).toBeNull();
+    });
+    for (const [name, words] of [
+      ['too-soon', TOO_SOON],
+      ['cancelled-too-late', GONE_IN],
+    ] as const) {
+      await step(name, async () => {
+        const card = inCase(canvasElement, name);
+        const button = within(card).getByRole('button', { name: 'Check the goal now' });
+        await lineUnder(card, words, button);
+      });
+    }
   },
 };
 
@@ -663,13 +630,6 @@ export const SavingACancel: Story = {
   },
 };
 
-export const SavingAnApproval: Story = {
-  args: { saving: { now: 'approve' }, situation: { kind: 'words-changed' } },
-  play: async ({ canvasElement }) => {
-    await busy(canvasElement);
-  },
-};
-
 export const SavingASetting: Story = {
   args: { saving: { setting: 'keep' } },
   play: async ({ canvasElement, args }) => {
@@ -703,13 +663,6 @@ export const TurningOff: Story = {
     await expect(within(canvasElement).queryByRole('radio')).toBeNull();
     await userEvent.click(toggle(canvasElement));
     await expect(args.onSwitch).not.toHaveBeenCalled();
-  },
-};
-
-export const SavingAMark: Story = {
-  args: { checks: [ANSWERED], saving: { marks: ['482913'] } },
-  play: async ({ canvasElement }) => {
-    await busy(canvasElement, 'Not useful: check 482913');
   },
 };
 

@@ -4,59 +4,71 @@ import { Badge } from '../src/ui/badge';
 const meta = { title: 'UI/Badge', component: Badge } satisfies Meta<typeof Badge>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-const smallBadge: NonNullable<Story['play']> = async ({ canvasElement, args }) => {
-  const badge = within(canvasElement).getByText(String(args.children));
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveAttribute('data-variant', args.variant ?? 'status');
-  const css = getComputedStyle(badge);
-  await expect(css.fontSize).toBe('13px');
-  await expect(css.fontFamily).toContain('Inter');
-  await expect(css.textTransform).toBe('none');
-};
-export const Status: Story = {
-  args: { children: 'Waiting on you' },
-  play: smallBadge,
-};
-export const Progress: Story = {
-  args: { variant: 'progress', tone: 'high', children: 'Off course' },
-  play: smallBadge,
-};
-export const CountChip: Story = {
-  args: { variant: 'count-chip', children: '3' },
-  play: smallBadge,
-};
-export const DriftPill: Story = {
-  args: { variant: 'drift-pill', children: 'Badge drift-pill' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(args.children as string)).toBeVisible();
+const small = [
+  { label: 'Waiting on you', variant: 'status' },
+  { label: 'Off course', variant: 'progress', tone: 'high' },
+  { label: '3', variant: 'count-chip' },
+] as const;
+
+export const SmallBadges: Story = {
+  render: () => (
+    <div style={{ display: 'flex', gap: 8 }}>
+      <Badge>Waiting on you</Badge>
+      <Badge variant="progress" tone="high">
+        Off course
+      </Badge>
+      <Badge variant="count-chip">3</Badge>
+    </div>
+  ),
+  play: async ({ canvasElement, step }) => {
+    for (const { label, variant } of small) {
+      await step(variant, async () => {
+        const badge = within(canvasElement).getByText(label);
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveAttribute('data-variant', variant);
+        const css = getComputedStyle(badge);
+        await expect(css.fontSize).toBe('13px');
+        await expect(css.fontFamily).toContain('Inter');
+        await expect(css.textTransform).toBe('none');
+      });
+    }
   },
 };
+
+const tags = ['drift-pill', 'notify-blocked', 'terminal-tag'] as const;
+
+export const TagBadges: Story = {
+  render: () => (
+    <div style={{ display: 'flex', gap: 8 }}>
+      {tags.map((variant) => (
+        <Badge key={variant} variant={variant}>
+          Badge {variant}
+        </Badge>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement, step }) => {
+    for (const variant of tags) {
+      await step(variant, async () => {
+        await expect(within(canvasElement).getByText(`Badge ${variant}`)).toBeVisible();
+      });
+    }
+  },
+};
+
+/* Kept under `CourseTag`, which the first-layer exemption of these two labels names. */
 export const CourseTag: Story = {
-  args: { variant: 'course-tag', children: 'Badge course-tag' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(args.children as string)).toBeVisible();
-  },
-};
-export const NotifyBlocked: Story = {
-  args: { variant: 'notify-blocked', children: 'Badge notify-blocked' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(args.children as string)).toBeVisible();
-  },
-};
-export const TerminalTag: Story = {
-  args: { variant: 'terminal-tag', children: 'Badge terminal-tag' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(args.children as string)).toBeVisible();
-  },
-};
-export const WorkFlag: Story = {
-  args: { variant: 'work-flag', children: 'Badge work-flag' },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(args.children as string)).toBeVisible();
+  render: () => (
+    <div style={{ display: 'flex', gap: 8 }}>
+      <Badge variant="course-tag">Badge course-tag</Badge>
+      <Badge variant="work-flag">Badge work-flag</Badge>
+    </div>
+  ),
+  play: async ({ canvasElement, step }) => {
+    for (const variant of ['course-tag', 'work-flag']) {
+      await step(variant, async () => {
+        await expect(within(canvasElement).getByText(`Badge ${variant}`)).toBeVisible();
+      });
+    }
   },
 };
