@@ -1,0 +1,112 @@
+[
+ {
+  "id": "readings-job-ledger",
+  "file": "compass/skills/compass/compass_runtime/reading_policy.py",
+  "find": "if value[\"started_at\"] <= since:\n        outcome = \"job-ledger-unknown\"",
+  "replace": "if value[\"started_at\"] < 0:\n        outcome = \"job-ledger-unknown\"",
+  "loses": "a check older than the record of calls is charged again",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_jobs.RegisteredLongJobTest"
+  ]
+ },
+ {
+  "id": "readings-pass-ledger",
+  "file": "compass/skills/compass/compass_runtime/reading_policy.py",
+  "find": "elif value[\"started_at\"] <= pass_since:\n        outcome = \"pass-ledger-unknown\"",
+  "replace": "elif value[\"started_at\"] < 0:\n        outcome = \"pass-ledger-unknown\"",
+  "loses": "a check older than the pass record runs anyway",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_jobs.RegisteredLongJobTest"
+  ]
+ },
+ {
+  "id": "readings-permission",
+  "file": "compass/skills/compass/compass_runtime/reading_policy.py",
+  "find": "if not _valid_long_permission(captured) or permission != captured:",
+  "replace": "if not _valid_long_permission(captured):",
+  "loses": "a permission that changed since it was given is still used",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_reservation.LongReservationTest"
+  ]
+ },
+ {
+  "id": "readings-secret-host",
+  "file": "compass/skills/compass/compass_runtime/reading_route.py",
+  "find": "if rows.redact_secrets(authority) != authority:",
+  "replace": "if False:",
+  "loses": "a credential in a model endpoint address is shown to the reader",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_route.ABaseUrlTheCliCouldReadDifferentlyNamesNothing"
+  ]
+ },
+ {
+  "id": "readings-endpoint-scheme",
+  "file": "compass/skills/compass/compass_runtime/reading_route.py",
+  "find": "if parts.scheme not in {\"http\", \"https\"} or not parts.hostname:",
+  "replace": "if not parts.scheme:",
+  "loses": "a destination that is not a web address is named as one",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_route.WhereToolOutputWouldGoIsNamedOrItIsNotSent"
+  ]
+ },
+ {
+  "id": "readings-git-probe-off",
+  "file": "compass/skills/compass/compass_runtime/reading_source_collect.py",
+  "find": "if not self.config.git_probe_enabled:\n            state = \"disabled\"",
+  "replace": "if False:\n            state = \"disabled\"",
+  "loses": "Git is run after the reader turned the probe off",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_ci_acquire.CurrentCiAcquisitionTest"
+  ]
+ },
+ {
+  "id": "readings-marker-cap",
+  "file": "compass/skills/compass/compass_runtime/reading_long_markers.py",
+  "find": "if count >= MAX_MARKERS:",
+  "replace": "if count >= MAX_MARKERS * 100:",
+  "loses": "the markers folder grows without limit",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_inspection.LongInspectionTest"
+  ]
+ },
+ {
+  "id": "readings-unsettled-pass",
+  "file": "compass/skills/compass/compass_runtime/reading_long_markers.py",
+  "find": "if any(slot[\"state\"] != \"settled\" for slot in marker[\"passes\"]):",
+  "replace": "if False:",
+  "loses": "a second model call starts while one is unaccounted for",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_markers.LongMarkerTest"
+  ]
+ },
+ {
+  "id": "readings-marker-state",
+  "file": "compass/skills/compass/compass_runtime/reading_long_markers.py",
+  "find": "if marker[\"state\"] != \"active\":\n        return None, Permit",
+  "replace": "if False:\n        return None, Permit",
+  "loses": "a finished job is permitted to call the model",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_markers.LongMarkerTest"
+  ]
+ },
+ {
+  "id": "readings-two-clouds",
+  "file": "compass/skills/compass/compass_runtime/reading_route.py",
+  "find": "if len(clouds) > 1 or any(cloud not in _CLAUDE_CLOUDS for cloud in clouds):",
+  "replace": "if False:",
+  "loses": "a model destination that cannot be named is named as one",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_route.WhereToolOutputWouldGoIsNamedOrItIsNotSent"
+  ]
+ },
+ {
+  "id": "readings-marker-size",
+  "file": "compass/skills/compass/compass_runtime/reading_long_markers.py",
+  "find": "if len(payload) > MAX_MARKER_BYTES:",
+  "replace": "if False:",
+  "loses": "an oversized marker is written and cannot be read back",
+  "tests": [
+   "compass.skills.compass.tests.test_reading_long_markers.LongMarkerTest"
+  ]
+ }
+]

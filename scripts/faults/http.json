@@ -1,0 +1,112 @@
+[
+ {
+  "id": "http-rebinding",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "            return self._name_allowed(host)\n        try:\n            literal",
+  "replace": "            return True\n        try:\n            literal",
+  "loses": "a website that rebinds its name to this machine can read the board",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.HostAndSocketTest"
+  ]
+ },
+ {
+  "id": "http-cross-site",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "if (self.headers.get(\"Sec-Fetch-Site\") or \"\").lower() == \"cross-site\" and not (",
+  "replace": "if (self.headers.get(\"Sec-Fetch-Site\") or \"\").lower() == \"no-site\" and not (",
+  "loses": "another website can read what your sessions are doing",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.HostAndSocketTest"
+  ]
+ },
+ {
+  "id": "http-origin",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "return not origin or self._address_origin_ok(authority, origin)",
+  "replace": "return True",
+  "loses": "a page from another origin can send requests to the board",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.HostAndSocketTest"
+  ]
+ },
+ {
+  "id": "http-framing",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "return (self.headers.get(\"Sec-Fetch-Dest\") or \"\").lower() in {\"iframe\", \"frame\"}",
+  "replace": "return False",
+  "loses": "another local page can frame the board and hold its connections",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.LoopbackOnlyRouteTest"
+  ]
+ },
+ {
+  "id": "http-forwarded-reader",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "            and not self._proxied()\n",
+  "replace": "",
+  "loses": "a request forwarded by a proxy is treated as made on this machine",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.AdmissionHeaderTest"
+  ]
+ },
+ {
+  "id": "http-same-site-resource",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "self._direct_loopback() and site not in {\"same-site\", \"cross-site\"} and self._local_ok()",
+  "replace": "self._direct_loopback() and self._local_ok()",
+  "loses": "a page on another local port can read private resources",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.LoopbackOnlyRouteTest"
+  ]
+ },
+ {
+  "id": "http-allowed-port",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "                or port not in {80, 443, self.server.server_port}\n",
+  "replace": "",
+  "loses": "any port on a trusted host name is accepted",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.AllowedHostTest"
+  ]
+ },
+ {
+  "id": "http-plain-origin-port",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "admitted = source_port == self.server.server_port and source_port != 80",
+  "replace": "admitted = True",
+  "loses": "a plain HTTP page on another port of a trusted name is accepted",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.AllowedHostTest"
+  ]
+ },
+ {
+  "id": "http-stop-body",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "if not 0 <= length <= self.REJECT_DRAIN_CAP_BYTES:\n            self._reject(413, \"Send an empty body to stop the board.\")",
+  "replace": "if length < 0:\n            self._reject(413, \"Send an empty body to stop the board.\")",
+  "loses": "an oversized body can stop the board",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.PaseoConnectionTest"
+  ]
+ },
+ {
+  "id": "http-update-opt-out",
+  "file": "compass/skills/compass/compass_runtime/update_check.py",
+  "find": "if (self.last_day is not None and day <= self.last_day) or settings.no_update_check(\n                self.config\n            ):",
+  "replace": "if self.last_day is not None and day <= self.last_day:",
+  "loses": "the update check runs after the reader turned it off",
+  "tests": [
+   "compass.skills.compass.tests.test_update_check.DailyCheckTest"
+  ]
+ },
+ {
+  "id": "http-transfer-coding",
+  "file": "compass/skills/compass/compass_runtime/http_api.py",
+  "find": "return \"Transfer-Encoding\" in self.headers or (",
+  "replace": "return False or (",
+  "loses": "a chunked request body is not refused cleanly",
+  "tests": [
+   "compass.skills.compass.tests.test_http_api.TransferEncodingTest"
+  ]
+ }
+]

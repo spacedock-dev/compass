@@ -1,0 +1,62 @@
+[
+ {
+  "id": "study-google-redaction",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if any(redact_google_screen(payload) != payload for payload in snapshot):",
+  "replace": "    if any(redact_google_screen(payload) is None for payload in snapshot):",
+  "loses": "a screen holding a secret is sent to the provider",
+  "tests": [
+   "scripts.tests.test_mark_abstention.GoogleSendApprovalTest"
+  ]
+ },
+ {
+  "id": "study-google-ceiling",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if type(call_ceiling) is not int or call_ceiling < 1:",
+  "replace": "    if type(call_ceiling) is not int:",
+  "loses": "a send is prepared with no room for any call",
+  "tests": [
+   "scripts.tests.test_mark_abstention.GoogleSendApprovalTest"
+  ]
+ },
+ {
+  "id": "study-source-linked",
+  "file": "scripts/codex_case_sources.py",
+  "find": "    if path.is_symlink():\n        raise marker.FreezeError(\"codex-source-linked\")\n",
+  "replace": "",
+  "loses": "a linked file is read as one of the sessions",
+  "tests": [
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest"
+  ]
+ },
+ {
+  "id": "study-source-native",
+  "file": "scripts/codex_case_sources.py",
+  "find": "    elif resolved_root not in native_roots:",
+  "replace": "    elif not native_roots:",
+  "loses": "a folder that is not the session store is read into a study packet",
+  "tests": [
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest"
+  ]
+ },
+ {
+  "id": "study-export-digest",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if not path or not expected_sha256:\n        raise",
+  "replace": "    if not path and not expected_sha256:\n        raise",
+  "loses": "a reviewed export is trusted without its digest",
+  "tests": [
+   "scripts.tests.test_reviewed_exports.ReviewedExportIntakeTest"
+  ]
+ },
+ {
+  "id": "study-prior-digest",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if len(prefix) != size or hashlib.sha256(prefix).hexdigest() != digest:",
+  "replace": "    if len(prefix) != size:",
+  "loses": "a changed transcript passes as the one already vouched",
+  "tests": [
+   "scripts.tests.test_prior_packet_vouch.APriorCommittedPacketVouchesItsOwnStop"
+  ]
+ }
+]

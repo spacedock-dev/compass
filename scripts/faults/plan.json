@@ -1,0 +1,102 @@
+[
+ {
+  "id": "plan-quadratic-line-ends",
+  "file": "compass/skills/compass/compass_runtime/link_hosts.py",
+  "find": "        if self._breaks is None:\n            self._breaks",
+  "replace": "        if True:\n            self._breaks",
+  "loses": "a plan file with many quoted links takes quadratic time to read",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_publish.LinkProjectionTimingTest"
+  ]
+ },
+ {
+  "id": "plan-file-symlink",
+  "file": "compass/skills/compass/compass_runtime/plan_files.py",
+  "find": "if stat.S_ISLNK(info.st_mode):\n        raise PlanReadError(PlanRefusal.SYMLINK)\n    if (",
+  "replace": "if False:\n        raise PlanReadError(PlanRefusal.SYMLINK)\n    if (",
+  "loses": "a plan file that is a link to a private file is read",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_settings.PlanSettingsTest"
+  ]
+ },
+ {
+  "id": "plan-file-hardlink",
+  "file": "compass/skills/compass/compass_runtime/plan_files.py",
+  "find": "if info.st_nlink != 1:\n        raise PlanReadError(PlanRefusal.HARD_LINK)\n    if info.st_size",
+  "replace": "if info.st_nlink < 1:\n        raise PlanReadError(PlanRefusal.HARD_LINK)\n    if info.st_size",
+  "loses": "a plan file hard-linked to another file is read",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_settings.PlanSettingsTest"
+  ]
+ },
+ {
+  "id": "plan-title-secret",
+  "file": "compass/skills/compass/compass_runtime/plan/tracker_linear.py",
+  "find": "shown, _ = link_hosts.hosts_only(redaction_rows._base_secrets(name))",
+  "replace": "shown, _ = link_hosts.hosts_only(name)",
+  "loses": "a credential in a tracker title is published",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_linear.LinearTrackerTest"
+  ]
+ },
+ {
+  "id": "plan-linear-key",
+  "file": "compass/skills/compass/compass_runtime/plan/tracker_cli.py",
+  "find": "self._env.update(LINEAR_API_KEY=\"\", LINEAR_IGNORE_ENV_FILE=\"1\")",
+  "replace": "self._env.update(LINEAR_IGNORE_ENV_FILE=\"1\")",
+  "loses": "a global Linear key overrides the workspace the reader chose",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_linear.LinearTrackerTest"
+  ]
+ },
+ {
+  "id": "plan-env-overrides",
+  "file": "compass/skills/compass/compass_runtime/plan/tracker_cli.py",
+  "find": "if key.upper() not in _ENV_OVERRIDES and not key.upper().startswith(_CLI_OVERRIDES)",
+  "replace": "if not key.upper().startswith(_CLI_OVERRIDES)",
+  "loses": "an environment override points the tracker CLI at another account or host",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_trackers.TrackerLauncherTest"
+  ]
+ },
+ {
+  "id": "plan-diagram-directive",
+  "file": "compass/skills/compass/compass_runtime/plan/markdown.py",
+  "find": "if kind not in spec.types or (kind != \"ascii\" and _DIRECTIVE.search(body)):",
+  "replace": "if kind not in spec.types:",
+  "loses": "a diagram directive from a plan file reaches the renderer",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_readers.PlanReadersTest"
+  ]
+ },
+ {
+  "id": "plan-refname-dots",
+  "file": "compass/skills/compass/compass_runtime/git_config.py",
+  "find": "if b\"..\" in component or _REFNAME_REFUSED.intersection(component):",
+  "replace": "if _REFNAME_REFUSED.intersection(component):",
+  "loses": "a ref name that climbs out of the refs folder is accepted",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_links.SessionCheckoutTest"
+  ]
+ },
+ {
+  "id": "plan-quota-range",
+  "file": "compass/skills/compass/compass_runtime/paseo.py",
+  "find": "if not 0 < limit < 2**53 or not 0 <= used < 2**53:",
+  "replace": "if not 0 < limit:",
+  "loses": "a nonsense usage figure is shown as remaining capacity",
+  "tests": [
+   "compass.skills.compass.tests.test_paseo.PaseoTest"
+  ]
+ },
+ {
+  "id": "plan-gh-host",
+  "file": "compass/skills/compass/compass_runtime/plan/tracker_cli.py",
+  "find": "if key.upper() not in _ENV_OVERRIDES and not key.upper().startswith(_CLI_OVERRIDES)",
+  "replace": "if key.upper() not in _ENV_OVERRIDES",
+  "loses": "a prefixed CLI override reaches the tracker CLI",
+  "tests": [
+   "compass.skills.compass.tests.test_plan_trackers.TrackerLauncherTest"
+  ]
+ }
+]

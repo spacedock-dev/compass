@@ -1,0 +1,112 @@
+[
+ {
+  "id": "docs-release-cancel",
+  "file": ".github/workflows/release.yml",
+  "find": "  group: release\n  cancel-in-progress: false",
+  "replace": "  group: release\n  cancel-in-progress: true",
+  "loses": "a running release can be cancelled half way",
+  "tests": [
+   "compass.skills.compass.tests.test_release_workflow.JobGraphTest"
+  ]
+ },
+ {
+  "id": "docs-release-token-default",
+  "file": ".github/workflows/release.yml",
+  "find": "permissions:\n  contents: read\n\nconcurrency:",
+  "replace": "permissions:\n  contents: write\n\nconcurrency:",
+  "loses": "every release job gets a token that can write to the repository",
+  "tests": [
+   "compass.skills.compass.tests.test_release_workflow.AttestCliJobTest"
+  ]
+ },
+ {
+  "id": "docs-release-credentials",
+  "file": ".github/workflows/release.yml",
+  "find": "          fetch-depth: 0\n          persist-credentials: false\n\n      - name: Validate the tag",
+  "replace": "          fetch-depth: 0\n          persist-credentials: true\n\n      - name: Validate the tag",
+  "loses": "the release checkout leaves its credential for later steps",
+  "tests": [
+   "compass.skills.compass.tests.test_release_workflow.CredentialBoundaryTest"
+  ]
+ },
+ {
+  "id": "docs-release-pin",
+  "file": ".github/workflows/release.yml",
+  "find": "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: main\n          fetch-depth: 0\n          persist-credentials: false\n",
+  "replace": "        uses: actions/checkout@v7\n        with:\n          ref: main\n          fetch-depth: 0\n          persist-credentials: false\n",
+  "loses": "a release step runs an action whose tag can be moved",
+  "tests": [
+   "compass.skills.compass.tests.test_release_workflow.JobGraphTest"
+  ]
+ },
+ {
+  "id": "docs-release-timeout",
+  "file": ".github/workflows/release.yml",
+  "find": "    name: Resolve the release target\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n",
+  "replace": "    name: Resolve the release target\n    runs-on: ubuntu-24.04\n",
+  "loses": "a hung release job holds a runner for hours",
+  "tests": [
+   "compass.skills.compass.tests.test_release_workflow.JobGraphTest"
+  ]
+ },
+ {
+  "id": "docs-manual-option",
+  "file": "MANUAL.md",
+  "find": "| `--no-history` | Do not read or write observation history for this run. Existing history is left on disk. Does not disable the separate annotations or session-end store. |\n",
+  "replace": "",
+  "loses": "the manual no longer lists the switch that turns history off",
+  "tests": [
+   "compass.skills.compass.tests.test_documentation.CommandManualOptionsTest"
+  ]
+ },
+ {
+  "id": "docs-manual-update-option",
+  "file": "MANUAL.md",
+  "find": "| `--no-update-check` | Refuse the daily release lookup for this run, independently of the saved **Look for new versions once a day** switch in Settings. Also accepted with `--drift`, `--monitor`, `--summary` (including `--update` and `--again`) and `--goal`; any dashboard they start inherits the refusal, and a running dashboard keeps its own settings. `--footer` only reads local files and accepts no startup switches. The check is on by default. After a successful start the launcher prints a cached newer stable version once, without a request or wait. What the lookup sends and what the site counts are in [what can leave your machine](docs/how-it-works.md#what-can-leave-your-machine); [Daily update checks](SECURITY.md#daily-update-checks) has the exact request and limits. [Everything it does](compass/skills/compass/reference/options.md#--no-update-check-in-full). |\n",
+  "replace": "",
+  "loses": "the manual no longer lists the switch that stops the update lookup",
+  "tests": [
+   "compass.skills.compass.tests.test_documentation.CommandManualOptionsTest"
+  ]
+ },
+ {
+  "id": "docs-matrix-harness",
+  "file": "COMPATIBILITY.md",
+  "find": "| Goose | No | No | None | None: no observed-record reader | None: it reports no wait | Nothing to install |\n",
+  "replace": "",
+  "loses": "a reader cannot see what Goose supports",
+  "tests": [
+   "compass.skills.compass.tests.test_harness_matrix.HarnessMatrixTest"
+  ]
+ },
+ {
+  "id": "docs-matrix-stop",
+  "file": "COMPATIBILITY.md",
+  "find": "| Goose | No | No |",
+  "replace": "| Goose | Yes | No |",
+  "loses": "a reader is told Goose reports waits when it does not",
+  "tests": [
+   "compass.skills.compass.tests.test_harness_matrix.HarnessMatrixTest"
+  ]
+ },
+ {
+  "id": "docs-plugin-description",
+  "file": "compass/.claude-plugin/plugin.json",
+  "find": "Kimi Code, and Qwen Code.",
+  "replace": "and Kimi Code.",
+  "loses": "the listing leaves out a tool the board supports",
+  "tests": [
+   "compass.skills.compass.tests.test_harness_matrix.EverySupportedToolIsNamedTest"
+  ]
+ },
+ {
+  "id": "docs-state-folder",
+  "file": "compass/skills/compass/SKILL.md",
+  "find": "and writes its own state and logs under `~/.compass`, relocatable",
+  "replace": "and writes its own state and logs under `~/.cargento`, relocatable",
+  "loses": "the skill tells a reader the wrong folder for what Compass stores",
+  "tests": [
+   "compass.skills.compass.tests.test_documentation.DocumentationMatchesCodeTest"
+  ]
+ }
+]
