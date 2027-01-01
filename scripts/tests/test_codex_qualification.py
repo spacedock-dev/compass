@@ -75,9 +75,16 @@ def _copy_study(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination, symlinks=True, dirs_exist_ok=True, ignore=installation)
 
 
-def _files(folder: Path) -> set[Path]:
-    found = (path.relative_to(folder) for path in folder.rglob("*") if not path.is_dir())
-    return {path for path in found if path.parts[0] not in _INSTALLATION}
+def _files(folder: Path) -> dict[Path, tuple[str, bytes]]:
+    """What is in a study folder: each file's kind and contents, each link's target."""
+    return {
+        path.relative_to(folder): ("link", os.fsencode(path.readlink()))
+        if path.is_symlink()
+        else ("file", path.read_bytes())
+        for path in folder.rglob("*")
+        if (path.is_symlink() or not path.is_dir())
+        and path.relative_to(folder).parts[0] not in _INSTALLATION
+    }
 
 
 def _save(name: str, home: Path, state: dict[str, Any]) -> None:
@@ -85,15 +92,6 @@ def _save(name: str, home: Path, state: dict[str, Any]) -> None:
     atexit.register(shutil.rmtree, keep, ignore_errors=True)
     _copy_study(home, keep)
     _SAVED[name] = _Saved(keep, copy.deepcopy(state))
-
-
-@functools.cache
-def _source_digest(module_dir: str) -> str:
-    """Each request preparation hashes the whole runtime tree, which no test here edits."""
-    return _RUNTIME_SOURCE_DIGEST(Path(module_dir))
-
-
-_RUNTIME_SOURCE_DIGEST = campaign.runtime_source_digest
 
 
 @functools.cache
@@ -487,13 +485,6 @@ class CodexQualificationTest(_CodexInstallationFixture):
         parser_patch = mock.patch.object(sources, "parser_digest", return_value=_parser())
         parser_patch.start()
         self.addCleanup(parser_patch.stop)
-        digest_patch = mock.patch.object(
-            campaign,
-            "runtime_source_digest",
-            side_effect=lambda module_dir: _source_digest(str(module_dir)),
-        )
-        digest_patch.start()
-        self.addCleanup(digest_patch.stop)
         # A CODEX_HOME must exist, be this account's and be writable by no other before the
         # route names OpenAI (`claude_settings.verified_folder`).
         (self.home / "codex").mkdir(mode=0o700, exist_ok=True)
@@ -657,7 +648,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
                 },
             )
             return value
-        for gone in self.sealed_files - _files(held.folder):
+        for gone in self.sealed_files.keys() - _files(held.folder).keys():
             (self.home / gone).unlink(missing_ok=True)
         _copy_study(held.folder, self.home)
         state = copy.deepcopy(held.state)
@@ -679,6 +670,35 @@ class CodexQualificationTest(_CodexInstallationFixture):
 
     def write_grant(self) -> None:
         self.grant_path.write_text(json.dumps(self.grant))
+
+    def test_a_person_never_inherits_a_study_an_earlier_test_changed(self) -> None:
+        sealed = self.grant_path.read_bytes()
+
+        def unexpected_build() -> str:
+            self.fail("a changed study was built into a shared state")
+
+        def refused() -> None:
+            with self.assertRaisesRegex(AssertionError, "no longer as set up"):
+                self.saved("never-saved", unexpected_build)
+
+        extra = self.home / "extra-file"
+        with self.subTest("added"):
+            extra.write_text("left behind")
+            refused()
+            extra.unlink()
+        with self.subTest("rewritten"):
+            self.grant_path.write_bytes(sealed + b"\n")
+            refused()
+            self.grant_path.write_bytes(sealed)
+        with self.subTest("changed kind"):
+            cases = self.home / "cases.json"
+            original = cases.read_bytes()
+            cases.unlink()
+            cases.symlink_to(self.grant_path)
+            refused()
+            cases.unlink()
+            cases.write_bytes(original)
+        self.assertNotIn("never-saved", _SAVED)
 
     def test_a_person_can_publish_only_a_grant_that_binds_the_key_under_the_charge_lock(
         self,
@@ -2621,7 +2641,27 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(2, self.run_one(resume=True))
         self.assertEqual(10, len(self.launches))
 
-    def test_a_person_cannot_launch_when_the_cli_changes_after_approval(self) -> None:
+    def test_a_person_cannot_launch_when_the_cli_or_runtime_changes_after_approval(self) -> None:
+        digest = campaign.runtime_source_digest
+        approved: list[bool] = []
+
+        def approve(_report: Any, _approve: Any) -> bool:
+            approved.append(True)
+            return True
+
+        with (
+            mock.patch.object(
+                campaign,
+                "runtime_source_digest",
+                side_effect=lambda root: "0" * 64 if approved else digest(root),
+            ),
+            mock.patch.object(scorer, "_codex_owner_approval", side_effect=approve),
+        ):
+            self.assertEqual(2, self.run_one())
+        self.assertTrue(approved)
+        self.assertIn("Codex inputs changed during approval", self.output.getvalue())
+        self.assertEqual([], self.launches)
+
         def swap(_report: Any, _approve: Any) -> bool:
             self.native.write_bytes(self.native.read_bytes() + b"changed")
             return True
@@ -2846,9 +2886,10 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
 
     def test_a_person_cannot_overwrite_a_historical_result_with_codex_output(self) -> None:
-        self.first_batch()
         protected = self.home / "prior-claude-results.json"
         protected.write_text("earlier result stays fixed")
+        self.assertEqual(2, self.run_one(), self.output.getvalue())
+        self.assertEqual("earlier result stays fixed", protected.read_text())
         self.summary = str(protected)
         with mock.patch.object(scorer, "CLAUDE_SUMMARY_PATH", str(protected)):
             self.assertEqual(2, self.run_one(resume=True))

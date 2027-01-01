@@ -31,7 +31,10 @@ if TYPE_CHECKING:
         stamp,
         write,
     )
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from codex_source_support import (
         AT,
         CHILD,
@@ -588,11 +591,8 @@ class CodexQualificationSourceTest(unittest.TestCase):
         path.write_bytes(path.read_text().encode())
         case = self.recorded_frozen_case("normal", root, path)
         # A failure here means a fingerprinted file changed: say what to do, not just the reason.
-        self.assertEqual(
-            [],
-            sources.content_refusal(self.config, case, str(path)),
-            codex_parser_stamp.guidance(),
-        )
+        hint = codex_parser_stamp.guidance()
+        self.assertEqual([], sources.content_refusal(self.config, case, str(path)), hint)
 
         # `reading.py` and every file split out of it.
         split = {
@@ -616,14 +616,20 @@ class CodexQualificationSourceTest(unittest.TestCase):
         # fingerprint costs over a second, and asking once per file took half a minute.
         self.assertEqual(set(), split - set(codex_parser_stamp.fingerprinted_files()))
         read_bytes = Path.read_bytes
-        for edited, suffix, reasons in (
-            (split, b"\n# A comment leaves the parser fingerprint intact.\n", []),
-            (
-                {"compass/skills/compass/compass_runtime/reading_verdict.py"},
-                b"\n_fingerprint_probe = 1\n",
-                ["frozen-on-another-parser"],
-            ),
-        ):
+        comment: tuple[set[str], bytes, list[str]] = (
+            split,
+            b"\n# A comment leaves the parser fingerprint intact.\n",
+            [],
+        )
+        code = [
+            ({name}, b"\n_fingerprint_probe = 1\n", ["frozen-on-another-parser"])
+            for name in sorted(split)
+        ]
+        # Parses are reused by source bytes. Only after the inventory check above, which counts them.
+        memo = mock.patch.object(marker, "parser_ast", parser_digest_memo.cached_ast)
+        memo.start()
+        self.addCleanup(memo.stop)
+        for edited, suffix, reasons in (comment, *code):
             probed = {Path(marker._SKILL) / "compass_runtime" / Path(n).name for n in edited}
             appended: set[Path] = set()
 
@@ -640,13 +646,13 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 return data + suffix
 
             with (
-                self.subTest(suffix=suffix),
+                self.subTest(suffix=suffix, edited=sorted(probed)),
                 mock.patch.object(Path, "read_bytes", new=read),
             ):
                 self.assertEqual(
                     reasons,
                     sources.content_refusal(self.config, case, str(path)),
-                    codex_parser_stamp.guidance() if not reasons else None,
+                    None if reasons else hint,
                 )
                 self.assertEqual(probed, appended, "an edited file was never read")
 

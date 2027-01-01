@@ -135,7 +135,7 @@ def _build_template() -> Path:
 
 
 def template() -> Path:
-    """Built once per process; each test clones it, which is a hardlink copy."""
+    """Built once per process. `_cloned_pair` clones it once and each test copies that pair."""
     global _template  # noqa: PLW0603 -- one lazily built read-only fixture per process
     if _template is None:
         _template = _build_template()
