@@ -110,8 +110,7 @@ class CodexTurnStopTest(RuntimeTestCase):
                 session = self._collect([*self._head(), *later])
                 self.assertAlmostEqual(at, session["turn_end_at"], delta=1.0)
                 self.assertEqual("idle", session["state"])
-                if at == stop:
-                    self.assertAlmostEqual(stop, session["work_activity"], delta=1.0)
+                self.assertAlmostEqual(at, session["work_activity"], delta=1.0)
 
     def test_new_or_unknown_work_and_an_abort_leave_no_stop(self) -> None:
         stop = self.stop
@@ -154,7 +153,7 @@ class CodexTurnStopTest(RuntimeTestCase):
                 self.assertIsNone(session["turn_end_at"])
                 self.assertNotEqual("run finished", session["state_detail"])
                 self.assertAlmostEqual(stop + worked, session["work_activity"], delta=1.0)
-            self.assertIs(headless, session["headless"])
+                self.assertIs(headless, session["headless"])
 
 
 class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
