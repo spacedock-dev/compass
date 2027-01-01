@@ -479,49 +479,151 @@ class KimiWaitTest(KimiCase):
     def waiting(self, row: Row) -> tuple[str, float | None, str]:
         return row["state"], row["blocked_since"], row["state_detail"]
 
-    def test_a_reader_sees_a_kimi_approval_until_it_is_allowed(self) -> None:
-        self.started(records.tool_call(NOW - 101), records.approval(NOW - 100))
-        self.assertEqual(
-            ("needs_input", NOW - 100, "approval request, waiting 1m"), self.waiting(self.row())
+    def test_a_kimi_request_shows_until_the_record_that_settles_it(self) -> None:
+        asks = "needs_input"
+        helper = [records.approval(NOW - 45, agent="agent-0")]
+        spawned = records.spawned(NOW - 60, "agent-0")
+        waiting = {"state": "working", "blocked_since": None}
+        rows: tuple[tuple[str, tuple[Any, ...], dict[str, Any], list[Any]], ...] = (
+            (
+                "allowed",
+                (records.tool_call(NOW - 101), records.approval(NOW - 100)),
+                {},
+                [
+                    (
+                        (),
+                        {
+                            "state": asks,
+                            "blocked_since": NOW - 100,
+                            "state_detail": "approval request, waiting 1m",
+                        },
+                    ),
+                    (
+                        (records.resolved(NOW - 1), records.tool_result(NOW)),
+                        {**waiting, "state_detail": "thinking"},
+                    ),
+                ],
+            ),
+            (
+                "refused",
+                (records.tool_call(NOW - 101), records.approval(NOW - 100)),
+                {},
+                [
+                    ((), {"state": asks}),
+                    (
+                        (records.resolved(NOW - 2, decision="rejected"), records.ended(NOW - 1)),
+                        {"state": "idle", "blocked_since": None, "turn_end_at": NOW - 1},
+                    ),
+                ],
+            ),
+            (
+                "question",
+                (records.question(NOW - 30),),
+                {},
+                [
+                    (
+                        (),
+                        {
+                            "state": asks,
+                            "blocked_since": NOW - 30,
+                            "state_detail": "question, waiting 30s",
+                        },
+                    ),
+                    ((records.resolved(NOW - 1, "req-2", "answers"),), {"state": "working"}),
+                ],
+            ),
+            (
+                "two-requests",
+                (records.approval(NOW - 50), records.question(NOW - 40)),
+                {},
+                [
+                    ((), {"blocked_since": NOW - 50}),
+                    ((records.resolved(NOW - 1),), {"blocked_since": NOW - 40}),
+                ],
+            ),
+            (
+                "two-in-one-reply",
+                (
+                    records.tool_call(NOW - 40.002, "call-1"),
+                    records.tool_call(NOW - 40.001, "call-2"),
+                    records.approval(NOW - 40, "req-1"),
+                    records.approval(NOW - 39.999, "req-2"),
+                ),
+                {},
+                [
+                    ((), {"blocked_since": NOW - 40}),
+                    (
+                        (
+                            records.resolved(NOW - 2, "req-1"),
+                            records.tool_result(NOW - 1, "call-1"),
+                        ),
+                        {"state": asks, "blocked_since": NOW - 39.999},
+                    ),
+                    ((records.resolved(NOW, "req-2"),), waiting),
+                ],
+            ),
+            (
+                "new-prompt",
+                (records.approval(NOW - 100),),
+                {},
+                [
+                    ((), {"state": asks}),
+                    ((records.prompt(NOW - 5),), {**waiting, "state_detail": "thinking"}),
+                    ((records.ended(NOW - 1),), {"state": "idle", "turn_end_at": NOW - 1}),
+                ],
+            ),
+            (
+                "own-command",
+                (records.ended(NOW - 60),),
+                {},
+                [
+                    ((), {"state": "idle", "blocked_since": None}),
+                    (
+                        (records.message(NOW - 2), records.message(NOW - 1)),
+                        {"state": "idle", "blocked_since": None, "turn_end_at": NOW - 60},
+                    ),
+                ],
+            ),
+            (
+                "unmeasured",
+                ({**records.approval(NOW - 20), "kind": "user_tool"},),
+                {},
+                [((), waiting)],
+            ),
+            (
+                "no-time",
+                (spawned,),
+                {
+                    "helpers": {
+                        "agent-0": [{**records.approval(NOW, agent="agent-0"), "time": "soon"}]
+                    }
+                },
+                [((), {"state": asks, "blocked_since": NOW})],
+            ),
         )
-        self.store.append(
-            "session-1", records.resolved(NOW - 1), records.tool_result(NOW), when=NOW
-        )
-        self.assertEqual(("working", None, "thinking"), self.waiting(self.row()))
-
-    def test_a_reader_stops_seeing_a_kimi_approval_once_it_is_refused(self) -> None:
-        self.started(records.tool_call(NOW - 101), records.approval(NOW - 100))
-        self.assertEqual("needs_input", self.row()["state"])
-        self.store.append(
-            "session-1",
-            records.resolved(NOW - 2, decision="rejected"),
-            records.ended(NOW - 1),
-            when=NOW,
-        )
-        row = self.row()
-        self.assertEqual(
-            ("idle", None, NOW - 1), (row["state"], row["blocked_since"], row["turn_end_at"])
-        )
-
-    def test_a_reader_sees_a_kimi_question_until_it_is_answered(self) -> None:
-        self.started(records.question(NOW - 30))
-        self.assertEqual(
-            ("needs_input", NOW - 30, "question, waiting 30s"), self.waiting(self.row())
-        )
-        self.store.append("session-1", records.resolved(NOW - 1, "req-2", "answers"), when=NOW)
-        self.assertEqual("working", self.row()["state"])
-
-    def test_a_reader_sees_the_longest_standing_of_two_kimi_requests(self) -> None:
-        self.started(records.approval(NOW - 50), records.question(NOW - 40))
-        self.assertEqual(NOW - 50, self.row()["blocked_since"])
-        self.store.append("session-1", records.resolved(NOW - 1), when=NOW)
-        self.assertEqual(NOW - 40, self.row()["blocked_since"])
-
-    def test_an_unmeasured_kimi_request_is_not_called_a_wait(self) -> None:
-        asked = {**records.approval(NOW - 20), "kind": "user_tool"}
-        self.started(asked)
-        row = self.row()
-        self.assertEqual(("working", None), (row["state"], row["blocked_since"]))
+        for label, sent, fields, steps in rows:
+            with self.subTest(label):
+                self.setUp()
+                self.started(*sent, **fields)
+                for added, want in steps:
+                    if added:
+                        self.store.append("session-1", *added, when=NOW)
+                    row = self.row()
+                    self.assertEqual(want, {key: row[key] for key in want})
+        with self.subTest("helper-request"):
+            self.setUp()
+            self.started(
+                spawned,
+                helpers={
+                    "agent-0": [records.prompt(NOW - 55, origin="agent", agent="agent-0"), *helper]
+                },
+            )
+            row = self.row()
+            self.assertEqual((asks, NOW - 45), (row["state"], row["blocked_since"]))
+            self.store.append(
+                "session-1", records.resolved(NOW - 1, agent="agent-0"), agent="agent-0", when=NOW
+            )
+            self.assertEqual(("working", "running 1 subagent"), self.waiting(self.row())[::2])
 
     def test_a_kimi_wait_shows_no_command_or_question_text(self) -> None:
         marker = "marker-7f3a"
@@ -536,36 +638,6 @@ class KimiWaitTest(KimiCase):
         self.assertEqual("needs_input", row["state"])
         self.assertNotIn(marker, json.dumps(row))
 
-    def test_a_reader_sees_a_helpers_request_on_its_parent_until_it_is_answered(self) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0"),
-            helpers={
-                "agent-0": [
-                    records.prompt(NOW - 55, origin="agent", agent="agent-0"),
-                    records.approval(NOW - 45, agent="agent-0"),
-                ]
-            },
-        )
-        row = self.row()
-        self.assertEqual(("needs_input", NOW - 45), (row["state"], row["blocked_since"]))
-        self.store.append(
-            "session-1",
-            records.resolved(NOW - 1, agent="agent-0"),
-            agent="agent-0",
-            when=NOW,
-        )
-        self.assertEqual(("working", "running 1 subagent"), self.waiting(self.row())[::2])
-
-    def test_a_killed_kimi_session_stops_waiting_when_it_is_given_a_new_prompt(self) -> None:
-        self.started(records.approval(NOW - 100))
-        self.assertEqual("needs_input", self.row()["state"])
-        # Resumed: the request is never resolved, and a later turn follows in the same file.
-        self.store.append("session-1", records.prompt(NOW - 5), when=NOW)
-        self.assertEqual(("working", None, "thinking"), self.waiting(self.row()))
-        self.store.append("session-1", records.ended(NOW - 1), when=NOW)
-        row = self.row()
-        self.assertEqual(("idle", NOW - 1), (row["state"], row["turn_end_at"]))
-
     def test_a_kimi_request_left_behind_stops_waiting_when_the_row_ages_out(self) -> None:
         self.started(records.approval(NOW - 100))
         # Killed, then reopened with nothing typed: Kimi writes nothing, so the request
@@ -574,34 +646,6 @@ class KimiWaitTest(KimiCase):
         later = NOW + 25 * 3600
         self.assertEqual([], self.collect(later))
         self.assertEqual(("idle", None), self.waiting(self.row(later, show_all=True))[:2])
-
-    def test_a_command_the_reader_runs_in_kimi_is_not_called_a_wait(self) -> None:
-        # `!sleep 12`: nothing is written while it runs, then two messages.
-        self.started(records.ended(NOW - 60))
-        self.assertEqual(("idle", None), self.waiting(self.row())[:2])
-        self.store.append("session-1", records.message(NOW - 2), records.message(NOW - 1), when=NOW)
-        row = self.row()
-        self.assertEqual(("idle", None, NOW - 60), (*self.waiting(row)[:2], row["turn_end_at"]))
-
-    def test_a_reader_still_sees_the_second_of_two_kimi_requests_in_one_reply(self) -> None:
-        # Both are written at once, though the screen shows one at a time.
-        self.started(
-            records.tool_call(NOW - 40.002, "call-1"),
-            records.tool_call(NOW - 40.001, "call-2"),
-            records.approval(NOW - 40, "req-1"),
-            records.approval(NOW - 39.999, "req-2"),
-        )
-        self.assertEqual(NOW - 40, self.row()["blocked_since"])
-        self.store.append(
-            "session-1",
-            records.resolved(NOW - 2, "req-1"),
-            records.tool_result(NOW - 1, "call-1"),
-            when=NOW,
-        )
-        row = self.row()
-        self.assertEqual(("needs_input", NOW - 39.999), (row["state"], row["blocked_since"]))
-        self.store.append("session-1", records.resolved(NOW, "req-2"), when=NOW)
-        self.assertEqual(("working", None), self.waiting(self.row())[:2])
 
     def forked_at_a_prompt(self) -> None:
         """`session-1` at an open approval, and `session-2`, the copy `kimi fork` made of it."""
@@ -681,37 +725,55 @@ class KimiWaitTest(KimiCase):
         self.assertEqual("needs_input", self.row()["state"])
         self.store.append("session-1", records.prompt(NOW - 5), when=NOW)
 
-    def test_a_killed_helpers_request_clears_when_its_parent_is_prompted_again(self) -> None:
-        self.helper_left_waiting(background=False)
-        self.assertEqual(None, self.row()["blocked_since"])
+    def test_a_prompt_clears_a_helpers_request_only_when_it_is_above_that_helper(self) -> None:
+        def nest(*, background: bool, leaf: str = "agent-1") -> dict[str, Any]:
+            return {
+                "after": (records.spawned(NOW - 60, "agent-0", background=background),),
+                "helpers": {
+                    "agent-0": [records.spawned(NOW - 50, leaf, parent="agent-0")],
+                    leaf: [records.approval(NOW - 45, agent=leaf)],
+                },
+                "parents": {leaf: "agent-0"},
+            }
 
-    def test_a_background_helpers_request_clears_when_the_reader_prompts_the_session(
-        self,
-    ) -> None:
-        self.helper_left_waiting(background=True)
-        self.assertEqual(None, self.row()["blocked_since"])
+        def one(*, background: bool, spawned: bool = True) -> dict[str, Any]:
+            return {
+                "after": (records.spawned(NOW - 60, "agent-0", background=background),)
+                if spawned
+                else (),
+                "helpers": {"agent-0": [records.approval(NOW - 45, agent="agent-0")]},
+            }
 
-    def test_a_foreground_helpers_request_clears_on_any_later_prompt_above_it(self) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0"),
-            helpers={"agent-0": [records.approval(NOW - 45, agent="agent-0")]},
+        reader = records.prompt(NOW - 5)
+        kimi_own = records.prompt(NOW - 5, origin="task")
+        # label, who is stopped, then each prompt: record, whose log, is the request still shown
+        rows = (
+            ("foreground-reader-prompt", one(background=False), [(reader, None, False)]),
+            ("background-reader-prompt", one(background=True), [(reader, None, False)]),
+            ("foreground-kimi-prompt", one(background=False), [(kimi_own, None, False)]),
+            ("nested-kimi-prompt", nest(background=False), [(kimi_own, None, False)]),
+            ("nested-reader-prompt", nest(background=False), [(reader, None, False)]),
+            (
+                "below-background",
+                nest(background=True),
+                [(kimi_own, None, True), (records.prompt(NOW - 2), None, False)],
+            ),
+            (
+                "below-background-helper-moves",
+                nest(background=True),
+                [(records.prompt(NOW - 5, origin="task", agent="agent-0"), "agent-0", False)],
+            ),
+            ("unlinked", one(background=False, spawned=False), [(kimi_own, None, True)]),
         )
-        self.assertEqual("needs_input", self.row()["state"])
-        self.store.append("session-1", records.prompt(NOW - 5, origin="task"), when=NOW)
-        self.assertEqual(None, self.row()["blocked_since"])
-
-    def test_a_foreground_helpers_own_helper_is_cleared_by_any_later_prompt(self) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0"),
-            helpers={
-                "agent-0": [records.spawned(NOW - 50, "agent-1", parent="agent-0")],
-                "agent-1": [records.approval(NOW - 45, agent="agent-1")],
-            },
-            parents={"agent-1": "agent-0"},
-        )
-        self.assertEqual("needs_input", self.row()["state"])
-        self.store.append("session-1", records.prompt(NOW - 5, origin="task"), when=NOW)
-        self.assertEqual(None, self.row()["blocked_since"])
+        for label, who, steps in rows:
+            with self.subTest(label):
+                self.setUp()
+                fields = dict(who)
+                self.started(*fields.pop("after"), **fields)
+                for record, agent, shown in steps:
+                    extra = {"agent": agent} if agent else {}
+                    self.store.append("session-1", record, when=NOW, **extra)
+                    self.assertEqual(NOW - 45 if shown else None, self.row()["blocked_since"])
 
     def test_a_background_helpers_request_stays_when_another_helper_finishes(self) -> None:
         # Seen on 2.11.1: two background helpers, one asked, the other finished, Kimi
@@ -749,110 +811,62 @@ class KimiWaitTest(KimiCase):
         )
         self.assertEqual("needs_input", self.row()["state"])
 
-    def test_a_request_below_a_background_helper_stays_when_kimi_prompts_the_session(
-        self,
-    ) -> None:
-        self.under_a_background_helper()
-        self.store.append("session-1", records.prompt(NOW - 5, origin="task"), when=NOW)
-        self.assertEqual(NOW - 45, self.row()["blocked_since"])
-        # Over a second after the record before it, so the reader typed it.
-        self.store.append("session-1", records.prompt(NOW - 2), when=NOW)
-        self.assertEqual(None, self.row()["blocked_since"])
-
-    def test_a_request_below_a_background_helper_clears_when_that_helper_moves_on(self) -> None:
-        self.under_a_background_helper()
-        self.store.append(
-            "session-1",
-            records.prompt(NOW - 5, origin="task", agent="agent-0"),
-            agent="agent-0",
-            when=NOW,
-        )
-        self.assertEqual(None, self.row()["blocked_since"])
-
-    def test_a_helper_compass_cannot_tell_is_foreground_waits_for_the_readers_prompt(
-        self,
-    ) -> None:
-        # No `subagent.spawned` in reach, so `state.json` alone links it.
-        self.started(helpers={"agent-0": [records.approval(NOW - 45, agent="agent-0")]})
-        self.store.append("session-1", records.prompt(NOW - 5, origin="task"), when=NOW)
-        self.assertEqual(NOW - 45, self.row()["blocked_since"])
-
-    def test_a_killed_nested_helpers_request_clears_when_the_session_is_prompted_again(
-        self,
-    ) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0"),
-            helpers={
-                "agent-0": [records.spawned(NOW - 50, "agent-1", parent="agent-0")],
-                "agent-1": [records.approval(NOW - 45, agent="agent-1")],
-            },
-            parents={"agent-1": "agent-0"},
-        )
-        self.assertEqual("needs_input", self.row()["state"])
-        self.store.append("session-1", records.prompt(NOW - 5), when=NOW)
-        self.assertEqual(None, self.row()["blocked_since"])
-
-    def test_a_kimi_request_with_no_time_is_not_taken_for_an_old_one(self) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0"),
-            helpers={"agent-0": [{**records.approval(NOW, agent="agent-0"), "time": "soon"}]},
-        )
-        row = self.row()
-        self.assertEqual(("needs_input", NOW), (row["state"], row["blocked_since"]))
-
-    def test_a_finished_kimi_turn_is_published_from_its_own_record(self) -> None:
-        self.started(
+    def test_a_kimi_turn_reads_as_finished_only_while_it_is(self) -> None:
+        done = records.ended(NOW - 30)
+        ran = (records.tool_call(NOW - 30), records.cancel(NOW - 10))
+        over = {"state": "idle", "turn_end_at": None}
+        busy = {"state": "working", "turn_end_at": None}
+        finished = (
             records.tool_call(NOW - 30),
             records.approval(NOW - 29),
             records.resolved(NOW - 25),
             records.tool_result(NOW - 20),
             records.ended(NOW - 10),
         )
-        row = self.row()
-        self.assertEqual(
-            ("idle", "awaiting your message", NOW - 10, None, None),
+        # label, records, extra session fields, records added after it finished, the row
+        rows: tuple[tuple[str, tuple[Any, ...], dict[str, Any], tuple[Any, ...], Any], ...] = (
             (
-                row["state"],
-                row["state_detail"],
-                row["turn_end_at"],
-                row["finished_at"],
-                row["turn"],
+                "finished",
+                finished,
+                {},
+                (),
+                {
+                    "state": "idle",
+                    "state_detail": "awaiting your message",
+                    "turn_end_at": NOW - 10,
+                    "finished_at": None,
+                    "turn": None,
+                },
+            ),
+            (
+                "interrupted",
+                (*ran, records.ended(NOW - 9, "cancelled"), records.prompt_aborted(NOW - 8)),
+                {},
+                (),
+                over,
+            ),
+            *(
+                ("other-reason", ({**records.ended(NOW - 10), "reason": reason},), {}, (), over)
+                for reason in ("failed", "blocked", "something_new", None, ["completed"])
+            ),
+            ("works-again", (done,), {}, (records.step_begin(NOW - 2),), busy),
+            (
+                "helper-works",
+                (records.spawned(NOW - 60, "agent-0", background=True), done),
+                {"helpers": {"agent-0": [records.step_begin(NOW - 2, agent="agent-0")]}},
+                (),
+                busy,
             ),
         )
-
-    def test_an_interrupted_kimi_turn_is_not_called_finished(self) -> None:
-        self.started(
-            records.tool_call(NOW - 30),
-            records.cancel(NOW - 10),
-            records.ended(NOW - 9, "cancelled"),
-            records.prompt_aborted(NOW - 8),
-        )
-        row = self.row()
-        self.assertEqual(("idle", None), (row["state"], row["turn_end_at"]))
-
-    def test_a_kimi_turn_that_ended_any_other_way_is_not_called_finished(self) -> None:
-        for reason in ("failed", "blocked", "something_new", None, ["completed"]):
-            with self.subTest(reason=reason):
-                self.started({**records.ended(NOW - 10), "reason": reason})
+        for index, (label, sent, fields, later, want) in enumerate(rows):
+            with self.subTest(label, row=index):
+                self.setUp()
+                self.started(*sent, **fields)
+                if later:
+                    self.assertEqual(NOW - 30, self.row()["turn_end_at"])
+                    self.store.append("session-1", *later, when=NOW)
                 row = self.row()
-                self.assertEqual(("idle", None), (row["state"], row["turn_end_at"]))
-                self.state.kimi_scan.clear()
-
-    def test_a_finished_kimi_turn_is_withdrawn_once_kimi_works_again(self) -> None:
-        self.started(records.ended(NOW - 30))
-        self.assertEqual(NOW - 30, self.row()["turn_end_at"])
-        self.store.append("session-1", records.step_begin(NOW - 2), when=NOW)
-        row = self.row()
-        self.assertEqual(("working", None), (row["state"], row["turn_end_at"]))
-
-    def test_a_finished_kimi_turn_is_not_called_finished_while_a_helper_works(self) -> None:
-        self.started(
-            records.spawned(NOW - 60, "agent-0", background=True),
-            records.ended(NOW - 30),
-            helpers={"agent-0": [records.step_begin(NOW - 2, agent="agent-0")]},
-        )
-        row = self.row()
-        self.assertEqual(("working", None), (row["state"], row["turn_end_at"]))
+                self.assertEqual(want, {key: row[key] for key in want})
 
     def test_a_kimi_tool_left_running_by_a_killed_process_stops_reading_as_working(self) -> None:
         self.started(records.tool_call(NOW - 100))
