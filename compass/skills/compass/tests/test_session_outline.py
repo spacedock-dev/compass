@@ -4361,7 +4361,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.settle(self.small)
 
     def test_the_reader_sees_the_same_checks_across_every_repeated_call_boundary(self) -> None:
-        for seed in range(50):
+        for seed in range(steps.sample(50, 1)):
             for allowance in (3000, 4000, 6000):
                 with self.subTest(seed=seed, allowance=allowance):
                     rng = random.Random(seed)
@@ -4549,7 +4549,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.check(answer, self.small)
 
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
-        for seed in range(60):
+        for seed in range(steps.sample(60, 8)):
             with self.subTest(seed=seed):
                 self.fuzz(seed)
 
