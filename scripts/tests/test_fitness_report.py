@@ -86,6 +86,19 @@ class Skipped(unittest.TestCase):
 class Made(unittest.TestCase):
     def test_made_up_code(self):
         exec(compile("1 + 1", "<string>", "exec"), {})
+
+
+class Again(unittest.TestCase):
+    planted = False
+
+    def test_runs_itself_with_a_planted_failure(self):
+        if Again.planted:
+            self.fail("planted")
+        Again.planted = True
+        try:
+            Again(self._testMethodName).run(unittest.TestResult())
+        finally:
+            Again.planted = False
 """
 
 IDS = ["test_a.T.test_slow", "test_a.T.test_twice", "test_a.T.test_twice_again"]
@@ -170,8 +183,10 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
     def test_a_skipped_test_is_listed_apart_and_not_as_reaching_nothing(self) -> None:
         more = ask_json(self.root, "report")["areas"]["more"]
         self.assertEqual(more["not_measured"]["skipped"], ["test_b.Skipped.test_skips"])
-        # Only the test of made-up code reaches no line: `<string>` is no file of the repository.
-        self.assertEqual(more["no_line_reached"], 1)
+        # A run a test makes of itself is not that test's outcome.
+        self.assertEqual(more["not_measured"]["failed"], [])
+        # `<string>` is no file of the repository, and the planted run reaches none either.
+        self.assertEqual(more["no_line_reached"], 2)
 
     def test_a_question_the_run_cannot_answer_is_refused(self) -> None:
         table = {

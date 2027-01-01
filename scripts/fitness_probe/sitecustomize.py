@@ -137,12 +137,17 @@ if os.environ.get("FITNESS_OUT"):
             watch(method, outcome)
         return before
 
+    # A test can run tests of its own, some planted to fail under its own id. Only the outer
+    # run is a measurement: the inner ones' lines are the outer test's.
+    running: list[str] = []
+
     def run(self: unittest.TestCase, result: unittest.TestResult | None = None) -> object:
-        if result is None or not _recorded(type(self)):
+        if result is None or running or not _recorded(type(self)):
             return _run(self, result)
         seen: set[str] = set()
         record: dict[str, object] = {"id": self.id()}
         before = _watch(self, result, seen)
+        running.append(self.id())
         try:
             with _window(record):
                 started, cpu = time.perf_counter(), time.process_time()
@@ -155,6 +160,7 @@ if os.environ.get("FITNESS_OUT"):
                         (kind for kind in ("failed", "passed", "skipped") if kind in seen), "failed"
                     )
         finally:
+            running.pop()
             for method, original in before.items():
                 if original is None:
                     delattr(result, method)
@@ -167,7 +173,7 @@ if os.environ.get("FITNESS_OUT"):
 
     def class_setup(suite: object, test: object, result: object) -> Any:
         cls = type(test)
-        if cls is getattr(result, "_previousTestClass", None) or not _recorded(cls):
+        if running or cls is getattr(result, "_previousTestClass", None) or not _recorded(cls):
             return _class_setup(suite, test, result)
         with _window({"setup": f"{cls.__module__}.{cls.__qualname__}"}):
             return _class_setup(suite, test, result)
@@ -175,7 +181,7 @@ if os.environ.get("FITNESS_OUT"):
     def module_setup(suite: object, test: object, result: object) -> Any:
         cls = type(test)
         previous = getattr(getattr(result, "_previousTestClass", None), "__module__", None)
-        if cls.__module__ == previous or not _recorded(cls):
+        if running or cls.__module__ == previous or not _recorded(cls):
             return _module_setup(suite, test, result)
         # The module before is torn down in here too; its few lines land on the next module.
         with _window({"setup": cls.__module__}):
