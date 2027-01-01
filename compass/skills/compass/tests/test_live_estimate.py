@@ -17,7 +17,6 @@ import http.client
 import json
 import socket
 import subprocess
-import sys
 import time
 import unittest
 from pathlib import Path
@@ -42,6 +41,7 @@ from compass_runtime import (
 )
 from compass_runtime import annotations as annotation_store
 
+from . import steps as counting
 from .support import make_server, serve_until_closed
 from .test_claude_checks import SHORT, SID, START
 from .test_copied_corrections import _App
@@ -436,8 +436,8 @@ class TheReplayIsBoundedTest(_Replay):
     """The level is asked for over the last `LIVE_REPLAY_STEPS` moving calls only, and a
     request that finds the transcript and the words unchanged replays nothing."""
 
-    # Measures warm replay speed against fresh replay and record parsing on the wall clock.
-    REAL_TIME_TESTS = True
+    # Steps on every run; warm replay speed against a fresh one on the wall clock nightly.
+    REAL_TIME_TESTS = counting.TIMED
 
     def many_calls(self, n: int) -> None:
         # Distinct targeted checks beside writes: the shape that made each evaluation
@@ -588,44 +588,56 @@ class TheReplayIsBoundedTest(_Replay):
         )
 
     def test_a_turn_over_eight_megabytes_is_faster_than_a_fresh_replay(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
+        # Nightly the turn is over eight megabytes and timed; otherwise the steps are counted.
+        calls = 5000 if counting.TIMED else 300
         self.session.rows = self.session.rows[:1]
-        for i in range(5000):
+        for i in range(calls):
             self.session.bash(f"pytest tests/test_mod.py::test_case_{i}", "1 passed\n" + "x" * 1100)
         self.session.save(self.path)
-        self.assertGreater(self.path.stat().st_size, 8 * 1024 * 1024)
+        if counting.TIMED:
+            self.assertGreater(self.path.stat().st_size, 8 * 1024 * 1024)
         self.estimate()
-        warm_times: list[float] = []
-        fresh_times: list[float] = []
-        for i in range(3):
+        answers: list[Any] = []
+
+        def ask() -> None:
+            answers.append(
+                live_estimate.for_session(
+                    self.config, saved_row(), str(self.path), (), floor=None, now=12345.0
+                )
+            )
+
+        def cost() -> float:
+            if not counting.TIMED:
+                return counting.count(ask)
+            started = time.perf_counter()
+            ask()
+            return time.perf_counter() - started
+
+        warm_costs: list[float] = []
+        fresh_costs: list[float] = []
+        for i in range(3 if counting.TIMED else 1):
             self.session.bash(
-                f"pytest tests/test_mod.py::test_case_{5000 + i}",
+                f"pytest tests/test_mod.py::test_case_{calls + i}",
                 "1 passed\n" + "x" * 4000,
             )
             self.session.save(self.path)
-            started = time.perf_counter()
-            warm = live_estimate.for_session(
-                self.config, saved_row(), str(self.path), (), floor=None, now=12345.0
-            )
-            warm_times.append(time.perf_counter() - started)
+            warm_costs.append(cost())
             live_estimate._cache.clear()
-            started = time.perf_counter()
-            fresh = live_estimate.for_session(
-                self.config, saved_row(), str(self.path), (), floor=None, now=12345.0
-            )
-            fresh_times.append(time.perf_counter() - started)
-            self.assertEqual(warm, fresh)
+            fresh_costs.append(cost())
+            self.assertEqual(answers[-2], answers[-1])
         # The least of each, as the transcript reader's linearity test takes it: a stall on a busy
         # runner only adds time, so one slow sample on either side cannot move the minimum.
-        warm_best, fresh_best = min(warm_times), min(fresh_times)
+        warm_best, fresh_best = min(warm_costs), min(fresh_costs)
+        if not counting.TIMED:
+            self.assertLess(warm_best, fresh_best)
+            return
         # A coarse cross-platform performance guard, alongside the bounded-work checks above. Before the
         # listing kept its entries between steps (2026-11-02), both paths took about four seconds on a hosted
         # Python 3.11 runner, and a bound of 95% of the fresh replay failed there on noise alone (4.26 s
         # against 4.23 s). Both paths got cheaper together, so that noise is still a share of the fresh
         # replay. The guard is for a warm read that costs MORE than a fresh one, which the exact-work checks
         # above do not measure, so it still allows twice the fresh replay.
-        self.assertLess(warm_best, 2.0 * fresh_best + 0.5, (warm_times, fresh_times))
+        self.assertLess(warm_best, 2.0 * fresh_best + 0.5, (warm_costs, fresh_costs))
 
     def test_a_growing_transcript_reads_what_a_fresh_replay_reads(self) -> None:
         cwd = self.session.cwd
@@ -737,29 +749,16 @@ class TheReplayIsBoundedTest(_Replay):
         self.assert_reads_the_last_call("70 calls, 6 dropped, 2 new")
 
     def test_a_long_transcript_costs_about_what_the_record_itself_costs(self) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            # Measured: tracing slowed the replay's many small calls about 22 times and the
-            # record's about 6 times, so a ratio under a tracer measures the tracer.
-            self.skipTest("timed without a tracer only")
-        self.many_calls(3000)
-        self.session.save(self.path)
-        # Best of three each: a single sample let one stall on a busy runner decide the ratio.
-        records, lives = [], []
-        for _ in range(3):
-            started = time.perf_counter()
-            claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
-            records.append(time.perf_counter() - started)
+        def transcript(n: int) -> int:
+            self.session.rows = self.session.rows[:1]
+            self.many_calls(n)
+            self.session.save(self.path)
             live_estimate._cache.clear()
-            started = time.perf_counter()
-            self.estimate()
-            lives.append(time.perf_counter() - started)
-        record, live = min(records), min(lives)
-        # The unbounded replay took about 150 times the record's cost on this transcript.
-        # The bounded one measured about 11 times on macOS and 23 times on the Windows
-        # runner (PR #429), so the bound catches the regression without timing the runner.
-        # Keeping each check's entry between listings brought it to about 3 times on macOS
-        # (DRC-5062).
-        self.assertLess(live, 1.0 + 50 * record, (live, record))
+            return n
+
+        # The unbounded replay took about 150 times the record's cost on 3000 calls, and grew
+        # with the square of them.
+        counting.linear(self, transcript, lambda _: self.estimate(), small=300, big=3000)
 
 
 class TheReplayMatchesTheRecordTest(_Replay):
