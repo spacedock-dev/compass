@@ -8,8 +8,9 @@ must occur once), the replacement, what a reader would lose, and the tests expec
 unittest names for Python, test or story files for the frontend. A sample, not mutation testing.
 
 Nothing here writes to the checkout. Each worker gets its own copy of the tree, runs the named
-tests on it unchanged, then plants one fault, runs them again and puts the file back. Exits 1
-unless every fault is caught or carries a `note` saying why it is not.
+tests with a harmless edit to the fault's file, then plants the fault, runs them again and puts the
+file back. A test that fails on the harmless edit pins the file's source, so its failure would say
+nothing about the fault. Exits 1 unless every fault is caught or carries a `note` saying why not.
 
 Do not add a fault that can loop or grow without bound: the timeout stops the run, not the memory.
 """
@@ -40,6 +41,9 @@ STORY_CONFIG = "frontend/.storybook/vitest.config.mts"
 # Caches Vite writes under node_modules: a copy that shared them would write into the checkout.
 UNSHARED = (".vite", ".vite-temp", ".cache", ".vitest")
 TIMEOUT_SECONDS = 120.0
+# A new name in Python changes the syntax tree, which source fingerprints read; a blank line
+# elsewhere changes the bytes. Neither changes what the file does.
+HARMLESS = {".py": b"\n_unused_by_the_fault_run = None\n"}
 MAX_WORKERS = 4
 
 Outcome = dict[str, Any]  # {"status": ..., "detail": ...}
@@ -210,6 +214,17 @@ def run_tests(copy: Path, tests: list[str], timeout: float) -> Outcome:
     return (run_frontend if frontend else run_python)(copy, tests, timeout)
 
 
+def control(copy: Path, file: str, tests: list[str], timeout: float) -> Outcome:
+    """The same tests with an edit that does nothing, which must pass for a failure to count."""
+    target = copy / file
+    original = target.read_bytes()
+    try:
+        target.write_bytes(original + HARMLESS.get(target.suffix, b"\n"))
+        return run_tests(copy, tests, timeout)
+    finally:
+        target.write_bytes(original)
+
+
 def plant(copy: Path, fault: dict[str, Any], timeout: float) -> Outcome:
     target = copy / fault["file"]
     original = target.read_bytes()
@@ -244,23 +259,23 @@ def run_area(
 
     def timed(fault: dict[str, Any]) -> tuple[dict[str, Any], Outcome, float]:
         started = time.perf_counter()
-        before = clean[tuple(fault["tests"])]
+        before = clean[fault["file"], tuple(fault["tests"])]
         if before["status"] == "passed":
             outcome = borrow(lambda copy: plant(copy, fault, timeout))
         elif before["status"] == "failed":
             outcome = {
                 "status": "unclean",
-                "detail": f"fails without the fault: {before['detail']}",
+                "detail": f"fails on a harmless edit, without the fault: {before['detail']}",
             }
         else:
             outcome = before
         return fault, outcome, time.perf_counter() - started
 
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
-        # Every set of tests passes on the unchanged copy first, or a failure says nothing.
-        wanted = sorted({tuple(fault["tests"]) for fault in faults})
+        # Every set of tests passes on a harmless edit first, or a failure says nothing.
+        wanted = sorted({(fault["file"], tuple(fault["tests"])) for fault in faults})
         ran = pool.map(
-            lambda tests: borrow(lambda copy: run_tests(copy, list(tests), timeout)), wanted
+            lambda key: borrow(lambda copy: control(copy, key[0], list(key[1]), timeout)), wanted
         )
         clean = dict(zip(wanted, ran, strict=True))
         return list(pool.map(timed, faults))

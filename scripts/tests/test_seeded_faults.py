@@ -45,6 +45,19 @@ class T(unittest.TestCase):
 """
 
 
+PINNED = """
+import ast
+import pathlib
+import unittest
+
+
+class T(unittest.TestCase):
+    def test_the_source_is_the_recorded_one(self):
+        found = ast.dump(ast.parse(pathlib.Path("lib.py").read_text()))
+        self.assertEqual(found, ast.dump(ast.parse(pathlib.Path("lib.recorded").read_text())))
+"""
+
+
 def fault(name: str, find: str, replace: str, **more: object) -> dict[str, object]:
     return {
         "id": name,
@@ -65,6 +78,8 @@ def tree(root: Path, faults: list[dict[str, object]], suite: str = SUITE + CATCH
         "lib.py": LIB,
         "test_lib.py": suite,
         "late.py": "LATE = 1\n",
+        "lib.recorded": LIB,
+        "test_pinned.py": PINNED,
         "test_red.py": "import unittest\n\nclass T(unittest.TestCase):\n    def test_red(self):\n        self.fail()\n",
         "scripts/faults/tools.json": json.dumps(faults),
     }.items():
@@ -92,6 +107,8 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             # Imported inside a test, so only the compile check keeps this from reading as caught.
             {**fault("unreadable", "LATE = 1", "LATE = ("), "file": "late.py"},
             fault("already-red", "return 1", "return 4", tests=["test_red"]),
+            # Red on any edit at all, so red with this one planted says nothing.
+            fault("fingerprint", "return 1", "return 5", tests=["test_pinned"]),
         ]
         expected = {
             "shown": "caught",
@@ -100,6 +117,7 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             "gone": "missing",
             "unreadable": "broken",
             "already-red": "unclean",
+            "fingerprint": "unclean",
         }
         with tempfile.TemporaryDirectory() as folder:
             root = tree(Path(folder), faults)
