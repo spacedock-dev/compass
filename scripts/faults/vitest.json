@@ -1,0 +1,222 @@
+[
+ {
+  "id": "ui-summaries-off-shown-on",
+  "file": "frontend/src/api/summary.ts",
+  "find": "    off: raw['off'] === true,\n",
+  "replace": "    off: false,\n",
+  "loses": "summaries switched off are shown as on",
+  "tests": [
+   "frontend/src/sessions/ModelPause.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-settings-unconfirmed",
+  "file": "frontend/src/settings/SettingsView.tsx",
+  "find": "    if (!confirmsSettings(load.body, body, values)) {",
+  "replace": "    if (!body) {",
+  "loses": "a setting that did not save is reported as saved",
+  "tests": [
+   "frontend/src/settings/SettingsView.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-loopback-refusal",
+  "file": "frontend/src/api/client.ts",
+  "find": "else if (result.body['reason'] === 'loopback-only') deps.onLoopbackOnly?.();",
+  "replace": "",
+  "loses": "a refused press gives no reason",
+  "tests": [
+   "frontend/src/shell/Shell.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-stale-capability",
+  "file": "frontend/src/api/client.ts",
+  "find": "body['reason'] === 'stale-capability') return 'stale';",
+  "replace": "body['reason'] === 'stale') return 'stale';",
+  "loses": "an outdated page is told it was refused instead of to reload",
+  "tests": [
+   "frontend/src/api/client.test.ts"
+  ]
+ },
+ {
+  "id": "ui-terminal-origin",
+  "file": "frontend/src/terminal/stream.ts",
+  "find": "    if (deps.originHint && frame.origin_id_hint !== deps.originHint) {",
+  "replace": "    if (!deps.originHint) {",
+  "loses": "another terminal is shown under this session",
+  "tests": [
+   "frontend/src/terminal/stream.test.ts"
+  ]
+ },
+ {
+  "id": "ui-notify-permission",
+  "file": "frontend/src/notify/owner.ts",
+  "find": "host.permission() !== 'granted') return false;",
+  "replace": "host.permission() === 'denied') return false;",
+  "loses": "Compass counts on notifications the reader never allowed",
+  "tests": [
+   "frontend/src/notify/owner.differential.test.ts"
+  ]
+ },
+ {
+  "id": "ui-memo-edit-overwritten",
+  "file": "frontend/src/controls/kit.ts",
+  "find": "      if (!memoDrafts.has(key)) {",
+  "replace": "      if (key) {",
+  "loses": "words being typed are lost when the field is opened again",
+  "tests": [
+   "frontend/src/controls/HumanContext.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-memo-refresh-overwrites",
+  "file": "frontend/src/storage/memo.ts",
+  "find": "      if (draft !== undefined && observed.get(key) === read.value) return draft;\n",
+  "replace": "",
+  "loses": "an unsaved note is replaced by the stored one",
+  "tests": [
+   "frontend/src/storage/memo.test.ts"
+  ]
+ },
+ {
+  "id": "ui-goal-draft-ignored",
+  "file": "frontend/src/storage/goal.ts",
+  "find": "      if (draft !== undefined) return draft;\n",
+  "replace": "",
+  "loses": "a goal being typed disappears",
+  "tests": [
+   "frontend/src/storage/project.test.ts"
+  ]
+ },
+ {
+  "id": "ui-pause-selector",
+  "file": "frontend/src/store/selectors.ts",
+  "find": "summaries['reason'] === 'model-calls-paused') return true;",
+  "replace": "summaries['reason'] === 'paused') return true;",
+  "loses": "controls offer model calls while they are paused",
+  "tests": [
+   "frontend/src/capacity/ObserverControls.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-long-double-press",
+  "file": "frontend/src/drift/LongHistoryControl.tsx",
+  "find": "    if (request.current || !allowed.current) return;",
+  "replace": "    if (!allowed.current) return;",
+  "loses": "a second press starts a second paid analysis",
+  "tests": [
+   "frontend/src/drift/LongHistoryControl.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-discarded-goal",
+  "file": "frontend/src/intent/annotation.ts",
+  "find": "  if (!annotationDiscarded(annotation)) return '';",
+  "replace": "  if (annotation) return '';",
+  "loses": "a discarded goal is not said to be discarded",
+  "tests": [
+   "frontend/src/intent/annotation.differential.test.ts"
+  ]
+ },
+ {
+  "id": "ui-stale-record",
+  "file": "frontend/src/transport/record.ts",
+  "find": "        if (body.state === 'stale') {",
+  "replace": "        if (body.state === 'gone') {",
+  "loses": "older entries are shown as the start of the session",
+  "tests": [
+   "frontend/src/drift/record.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-late-reply",
+  "file": "frontend/src/transport/context.ts",
+  "find": "          if (disposed || passive.get(key) !== token) return;",
+  "replace": "          if (disposed) return;",
+  "loses": "a late answer replaces a newer one",
+  "tests": [
+   "frontend/src/transport/context.test.ts"
+  ]
+ },
+ {
+  "id": "ui-pending-token",
+  "file": "frontend/src/transport/pending.ts",
+  "find": "    if (!entry || entry !== token) return false;",
+  "replace": "    if (!entry) return false;",
+  "loses": "an older press ends the wait of a newer one",
+  "tests": [
+   "frontend/src/transport/pending.test.ts"
+  ]
+ },
+ {
+  "id": "ui-send-settings-changed",
+  "file": "frontend/src/drift/actions.ts",
+  "find": "    if (token === latest) return '';",
+  "replace": "    if (latest) return '';",
+  "loses": "words are sent somewhere the reader did not see",
+  "tests": [
+   "frontend/src/drift/DetectedGoalReading.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-sample-writes",
+  "file": "frontend/src/sample/sampleFetch.ts",
+  "find": "        403,\n",
+  "replace": "        200,\n",
+  "loses": "a press in the sample session looks as if it ran",
+  "tests": [
+   "frontend/src/sample/sampleFetch.test.ts"
+  ]
+ },
+ {
+  "id": "ui-origin-route",
+  "file": "frontend/src/router/grammar.ts",
+  "find": "    if (!isOrigin(from)) return session;\n",
+  "replace": "    if (!from) return session;\n",
+  "loses": "a link with an unknown origin sends Back somewhere unknown",
+  "tests": [
+   "frontend/src/router/grammar.test.ts"
+  ]
+ },
+ {
+  "id": "ui-identity-blank",
+  "file": "frontend/src/api/identity.ts",
+  "find": "  if (!harness.trim() || !sid.trim()) return null;",
+  "replace": "  if (!harness.trim()) return null;",
+  "loses": "a row with no session id is acted on as a session",
+  "tests": [
+   "frontend/src/api/identity.test.ts"
+  ]
+ },
+ {
+  "id": "ui-model-calls-paused",
+  "file": "frontend/src/drift/route.ts",
+  "find": "  if (policy['off'] === true || policy['reason'] === 'model-calls-paused')",
+  "replace": "  if (policy['off'] === true)",
+  "loses": "a check is offered while AI use is paused",
+  "tests": [
+   "frontend/src/drift/ReadingStart.test.tsx"
+  ]
+ },
+ {
+  "id": "ui-checks-run-disabled",
+  "file": "frontend/src/drift/route.ts",
+  "find": "  if (policy['reason'] === 'run-disabled') return MODEL_OFF;\n",
+  "replace": "",
+  "loses": "a run with model calls switched off does not say so",
+  "tests": [
+   "frontend/src/drift/route.differential.test.ts"
+  ]
+ },
+ {
+  "id": "ui-discarded-goal-checked",
+  "file": "frontend/src/drift/route.ts",
+  "find": "  if (annotationDiscarded(annotation)) {",
+  "replace": "  if (!annotation) {",
+  "loses": "a goal the reader discarded is still checked against",
+  "tests": [
+   "frontend/src/drift/route.differential.test.ts"
+  ]
+ }
+]

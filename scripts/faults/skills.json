@@ -1,0 +1,52 @@
+[
+ {
+  "id": "skills-scope-outsiders",
+  "file": ".claude/skills/burndown/scripts/guards.py",
+  "find": "    outside = set(issues) - in_scope(state)",
+  "replace": "    outside = set()",
+  "loses": "a burndown takes on issues the owner never approved",
+  "tests": [
+   "scripts.tests.test_burndown_guards.ScopeTest"
+  ]
+ },
+ {
+  "id": "skills-owner-words",
+  "file": ".claude/skills/burndown/scripts/guards.py",
+  "find": "    if not words:\n        raise BurndownError(\"--owner needs",
+  "replace": "    if words is None:\n        raise BurndownError(\"--owner needs",
+  "loses": "scope grows with no words from the owner",
+  "tests": [
+   "scripts.tests.test_burndown_guards.ScopeTest"
+  ]
+ },
+ {
+  "id": "skills-handback-dirty",
+  "file": ".claude/skills/burndown/scripts/check_handback.py",
+  "find": "    if status.strip():\n        count",
+  "replace": "    if not status:\n        count",
+  "loses": "a hand-back is accepted with uncommitted work left behind",
+  "tests": [
+   "scripts.tests.test_burndown_handback.CheckTest"
+  ]
+ },
+ {
+  "id": "skills-handback-head",
+  "file": ".claude/skills/burndown/scripts/check_handback.py",
+  "find": "    if not any(head.startswith(sha) for sha in shas):",
+  "replace": "    if not shas:",
+  "loses": "a hand-back written for an older commit is accepted",
+  "tests": [
+   "scripts.tests.test_burndown_handback.CheckTest"
+  ]
+ },
+ {
+  "id": "skills-coverage-label",
+  "file": "scripts/coverage_exception.py",
+  "find": "        _warn(f\"could not read the labels of #{number} (gh pr view failed)\")\n        return False",
+  "replace": "        _warn(f\"could not read the labels of #{number} (gh pr view failed)\")\n        return True",
+  "loses": "a failed lookup switches the coverage threshold off",
+  "tests": [
+   "scripts.tests.test_coverage_exception.FailsClosedTest"
+  ]
+ }
+]

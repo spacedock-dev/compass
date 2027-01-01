@@ -1,0 +1,34 @@
+{
+ "area": "plan",
+ "baseline": {
+  "cpu_seconds": 137.3,
+  "failed": 0,
+  "lines_only_here": 5615,
+  "lines_reached": 36523,
+  "no_line_reached": 1,
+  "no_own_line": 1114,
+  "over_cpu_limit": 5,
+  "same_lines_as_another": 99,
+  "seconds": 389.9,
+  "skipped": 2,
+  "tests": 1415,
+  "unrecorded": 0
+ },
+ "modules": [
+  "test_model_lane_boundaries",
+  "test_paseo",
+  "test_plan_dates",
+  "test_plan_github",
+  "test_plan_linear",
+  "test_plan_links",
+  "test_plan_publish",
+  "test_plan_readers",
+  "test_plan_settings",
+  "test_plan_summary_hook",
+  "test_plan_trackers",
+  "test_project_context",
+  "test_project_script_checks",
+  "test_reading_source_complete_projection"
+ ],
+ "suite": "dashboard"
+}

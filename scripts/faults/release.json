@@ -1,0 +1,92 @@
+[
+ {
+  "id": "release-hold-unreadable",
+  "file": "scripts/release_transition.py",
+  "find": "    if result.returncode:\n        message = (\n            f\"cannot read main",
+  "replace": "    if result.returncode > 128:\n        message = (\n            f\"cannot read main",
+  "loses": "a release goes out although main cannot be read for a hold",
+  "tests": [
+   "scripts.tests.test_release_transition.ReleaseHoldTest"
+  ]
+ },
+ {
+  "id": "release-forged-commit",
+  "file": "scripts/release_transition.py",
+  "find": "    if committer != BOT_EMAIL:",
+  "replace": "    if not committer:",
+  "loses": "a commit a pull request wrote is resumed and published as the release",
+  "tests": [
+   "scripts.tests.test_release_transition.ResolveTest"
+  ]
+ },
+ {
+  "id": "release-back-tag",
+  "file": "scripts/release_transition.py",
+  "find": "        if old is not None and old >= new:",
+  "replace": "        if old is not None and old > new:",
+  "loses": "two tags can name the same release",
+  "tests": [
+   "scripts.tests.test_release_transition.MonotonicTest"
+  ]
+ },
+ {
+  "id": "release-draft-complete",
+  "file": "scripts/release_transition.py",
+  "find": "        or release[\"draft\"]\n",
+  "replace": "",
+  "loses": "an unpublished draft is reported as a finished release",
+  "tests": [
+   "scripts.tests.test_release_transition.PublishedReleaseTest.test_a_draft_or_missing_github_release_still_resumes"
+  ]
+ },
+ {
+  "id": "release-archive-link",
+  "file": "scripts/verify_release_archive.py",
+  "find": "            if not (member.isfile() or member.isdir()):",
+  "replace": "            if member.ischr():",
+  "loses": "an archive carrying a link passes the release proof",
+  "tests": [
+   "scripts.tests.test_verify_release_archive.ExtractionTest"
+  ]
+ },
+ {
+  "id": "release-checksum-twice",
+  "file": "scripts/update_homebrew.py",
+  "find": "        if name in sums:\n            raise SystemExit(f\"error: {path} lists {name} twice\")\n",
+  "replace": "",
+  "loses": "the tap installs from a checksum list that names one file twice",
+  "tests": [
+   "scripts.tests.test_homebrew_scripts.UpdateHomebrewTest"
+  ]
+ },
+ {
+  "id": "release-tap-backwards",
+  "file": "scripts/update_homebrew.py",
+  "find": "parse_semver(listed) > target:",
+  "replace": "parse_semver(listed) > (99,):",
+  "loses": "re-running an old release moves the Homebrew install backwards",
+  "tests": [
+   "scripts.tests.test_homebrew_scripts.UpdateHomebrewTest"
+  ]
+ },
+ {
+  "id": "release-market-ref",
+  "file": "scripts/update_marketplace.py",
+  "find": "        or source.get(\"ref\") != SOURCE_REF\n",
+  "replace": "",
+  "loses": "the listing is stamped while it installs from another branch",
+  "tests": [
+   "scripts.tests.test_marketplace_scripts.UpdateMarketplaceTest"
+  ]
+ },
+ {
+  "id": "release-bump-backwards",
+  "file": "scripts/bump_version.py",
+  "find": "    if parse_semver(target) <= parse_semver(current):",
+  "replace": "    if parse_semver(target) < parse_semver(current):",
+  "loses": "the same version is released twice",
+  "tests": [
+   "scripts.tests.test_bump_version.BumpVersionTests"
+  ]
+ }
+]

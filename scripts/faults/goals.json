@@ -1,0 +1,112 @@
+[
+ {
+  "id": "goals-quadratic-replay",
+  "file": "compass/skills/compass/compass_runtime/live_estimate.py",
+  "find": "    first = max(0, len(calls) - LIVE_REPLAY_STEPS)\n    if first > len(previous.marks):",
+  "replace": "    first = 0\n    if first > len(previous.marks):",
+  "loses": "the live estimate replays every call after each turn, so a long session stalls",
+  "tests": [
+   "compass.skills.compass.tests.test_live_estimate.TheReplayIsBoundedTest"
+  ]
+ },
+ {
+  "id": "goals-unasked-session-cap",
+  "file": "compass/skills/compass/compass_runtime/unasked.py",
+  "find": "if mine >= self.config.unasked_session_cap:",
+  "replace": "if mine >= self.config.unasked_session_cap * 100:",
+  "loses": "unasked checks spend model calls past the per-session cap",
+  "tests": [
+   "compass.skills.compass.tests.test_unasked.TheCapsBoundSpendAndNotFindingsTest"
+  ]
+ },
+ {
+  "id": "goals-unasked-daily-cap",
+  "file": "compass/skills/compass/compass_runtime/unasked.py",
+  "find": "if today >= self.config.unasked_daily_cap:",
+  "replace": "if today >= self.config.unasked_daily_cap * 100:",
+  "loses": "unasked checks spend past the daily cap",
+  "tests": [
+   "compass.skills.compass.tests.test_unasked.TheCapsStopTheReadingRatherThanTheRaiseTest"
+  ]
+ },
+ {
+  "id": "goals-observer-consent",
+  "file": "compass/skills/compass/compass_runtime/observer.py",
+  "find": "if not self.consent or not self.session_key:",
+  "replace": "if not self.session_key:",
+  "loses": "a model reads a session with no consent",
+  "tests": [
+   "compass.skills.compass.tests.test_observer.ObserverModelSecurityTest"
+  ]
+ },
+ {
+  "id": "goals-annotations-off",
+  "file": "compass/skills/compass/compass_runtime/annotations.py",
+  "find": "if not config.annotations_enabled or not key[0] or not key[1]:",
+  "replace": "if not key[0] or not key[1]:",
+  "loses": "a goal is stored though the reader turned goals off",
+  "tests": [
+   "compass.skills.compass.tests.test_annotations.AnnotationStoreTest"
+  ]
+ },
+ {
+  "id": "goals-replace-range",
+  "file": "compass/skills/compass/compass_runtime/annotations.py",
+  "find": "elif isinstance(replace, bool) or not isinstance(replace, int) or not 0 <= replace < len(lines):",
+  "replace": "elif not isinstance(replace, int):",
+  "loses": "a save replaces a line that does not exist",
+  "tests": [
+   "compass.skills.compass.tests.test_direction_adoption.AddDirectionStoreTest"
+  ]
+ },
+ {
+  "id": "goals-revision-guard",
+  "file": "compass/skills/compass/compass_runtime/annotations.py",
+  "find": "if expected_revision is not None and expected_revision != revision:",
+  "replace": "if expected_revision is not None and expected_revision > revision:",
+  "loses": "a stale save overwrites a newer goal",
+  "tests": [
+   "compass.skills.compass.tests.test_direction_adoption.KeepStoreTest"
+  ]
+ },
+ {
+  "id": "goals-read-cap",
+  "file": "compass/skills/compass/compass_runtime/annotation_file.py",
+  "find": "while dropped < len(others) and total > config.annotation_read_cap_bytes:",
+  "replace": "while dropped < len(others) and total > config.annotation_read_cap_bytes * 10:",
+  "loses": "the goal store grows past what can be read back",
+  "tests": [
+   "compass.skills.compass.tests.test_outcome_lines.TheStoreNeverOutgrowsItsReadLimitTest"
+  ]
+ },
+ {
+  "id": "goals-auto-steer-goal",
+  "file": "compass/skills/compass/compass_runtime/auto_steer.py",
+  "find": "if not revision or words != _approved(store.read()):",
+  "replace": "if not revision:",
+  "loses": "a session is steered with words the reader did not approve",
+  "tests": [
+   "compass.skills.compass.tests.test_auto_steer.AskingForACheck"
+  ]
+ },
+ {
+  "id": "goals-auto-steer-session-checks",
+  "file": "compass/skills/compass/compass_runtime/auto_steer.py",
+  "find": "if used - saved.get(\"forgiven\", 0) >= auto_steer_rule.SESSION_CHECKS[setting]:",
+  "replace": "if used - saved.get(\"forgiven\", 0) >= auto_steer_rule.SESSION_CHECKS[setting] * 100:",
+  "loses": "automatic goal checks run past their limit",
+  "tests": [
+   "compass.skills.compass.tests.test_auto_steer.PermissionAndCount"
+  ]
+ },
+ {
+  "id": "goals-auto-steer-goal-checks",
+  "file": "compass/skills/compass/compass_runtime/auto_steer.py",
+  "find": "if used >= auto_steer_rule.GOAL_CHECKS[setting]:",
+  "replace": "if used >= auto_steer_rule.GOAL_CHECKS[setting] * 100:",
+  "loses": "checks for one goal run past their limit",
+  "tests": [
+   "compass.skills.compass.tests.test_auto_steer.PermissionAndCount"
+  ]
+ }
+]

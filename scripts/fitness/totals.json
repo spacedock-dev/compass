@@ -1,0 +1,22 @@
+{
+ "commit": "0df099f77665c393d666f4254dc26d74ee0d9cad (Python), a3b0bdeee030acd39a89aeb88919a576199ad9b6 (frontend; same tests)",
+ "conditions": "Python times: 6 workers on a 10-core Mac running little else, load average about 7 to 15. Lines and coverage: two more runs of the same source with 5 workers, load up to about 40. Vitest and Storybook: load about 7 to 12.",
+ "cpu_limit_seconds": 2.0,
+ "frontend_coverage": {
+  "branches": 88.32,
+  "functions": 94.27,
+  "lines": 95.06,
+  "statements": 93.47
+ },
+ "note": "One timed test, HiddenCredentialTimeTest.test_pathological_inputs_stay_linear, passed in the run the times come from and went over its limit in the coverage run.",
+ "platform": "Darwin arm64",
+ "python": "3.12.13",
+ "python_coverage": {
+  "branches": 89.47,
+  "statements": 93.69,
+  "suites": [
+   "dashboard",
+   "scripts"
+  ]
+ }
+}

@@ -78,3 +78,6 @@ node_modules/
 # The sample session's mapping holds the original names and paths it replaced: never commit one.
 sample-session/*mapping*.json
 sample-session/*.table.json
+
+# What `scripts/test_fitness.py measure` records; the committed baseline is in scripts/fitness/.
+/.test-fitness/

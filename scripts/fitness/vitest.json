@@ -1,0 +1,12 @@
+{
+ "area": "vitest",
+ "baseline": {
+  "seconds": 520.3,
+  "tests": 4607
+ },
+ "modules": [
+  "frontend/*.test.ts",
+  "frontend/*.test.tsx"
+ ],
+ "suite": "vitest"
+}

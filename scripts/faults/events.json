@@ -1,0 +1,132 @@
+[
+ {
+  "id": "events-terminal-escapes",
+  "file": "compass/skills/compass/compass_runtime/terminal_sessions.py",
+  "find": "text = _ESCAPES.sub(\"\", \"\" if value is None else str(value))",
+  "replace": "text = \"\" if value is None else str(value)",
+  "loses": "a session title can drive the terminal, clipboard included",
+  "tests": [
+   "compass.skills.compass.tests.test_terminal_escapes.PrintableStringSequencesTest"
+  ]
+ },
+ {
+  "id": "events-terminal-controls",
+  "file": "compass/skills/compass/compass_runtime/terminal_sessions.py",
+  "find": "return _CONTROLS.sub(\"\", _UNSAFE.sub(\"\", text)).strip()",
+  "replace": "return _CONTROLS.sub(\"\", text).strip()",
+  "loses": "hidden direction characters rewrite what a terminal line appears to say",
+  "tests": [
+   "compass.skills.compass.tests.test_terminal_sessions.SessionsPrintableTest"
+  ]
+ },
+ {
+  "id": "events-report-lines",
+  "file": "compass/skills/compass/compass_runtime/terminal_sessions.py",
+  "find": "_LINE_CONTROLS.sub(\"\", _UNSAFE.sub(\"\", _OTHER_BLANKS.sub(\" \", _ESCAPES.sub(\"\", line))))",
+  "replace": "_LINE_CONTROLS.sub(\"\", _UNSAFE.sub(\"\", _OTHER_BLANKS.sub(\" \", line)))",
+  "loses": "a multi-line report can steer the terminal",
+  "tests": [
+   "compass.skills.compass.tests.test_terminal_output.DiagnosticOutputTest"
+  ]
+ },
+ {
+  "id": "events-ask-twice",
+  "file": "compass/skills/compass/compass_runtime/asks.py",
+  "find": "        with self._condition:\n            if self._outcome is not None:\n                return False\n            if not 0 <= index",
+  "replace": "        with self._condition:\n            if not 0 <= index",
+  "loses": "a second click overwrites the answer a session already received",
+  "tests": [
+   "compass.skills.compass.tests.test_asks.PendingAskTest"
+  ]
+ },
+ {
+  "id": "events-ask-range",
+  "file": "compass/skills/compass/compass_runtime/asks.py",
+  "find": "if not 0 <= index < len(self.options):",
+  "replace": "if index < 0:",
+  "loses": "an answer that names no option reaches the session",
+  "tests": [
+   "compass.skills.compass.tests.test_asks.PendingAskTest"
+  ]
+ },
+ {
+  "id": "events-text-limit",
+  "file": "compass/skills/compass/compass_runtime/events.py",
+  "find": "if not value or len(value) > limit:",
+  "replace": "if not value:",
+  "loses": "an event can carry an unbounded string onto the board",
+  "tests": [
+   "compass.skills.compass.tests.test_focus.EnvelopeAdmissionTest"
+  ]
+ },
+ {
+  "id": "events-sid-shape",
+  "file": "compass/skills/compass/compass_runtime/events.py",
+  "find": "    if any(char not in _UUID_CHARS for char in session_id):\n        return None\n    return session_id[:_CLAUDE_SID_LEN]",
+  "replace": "    return session_id[:_CLAUDE_SID_LEN]",
+  "loses": "an event with a made-up session id is accepted",
+  "tests": [
+   "compass.skills.compass.tests.test_terminal_sessions.WaitingCallerTest"
+  ]
+ },
+ {
+  "id": "events-sequence",
+  "file": "compass/skills/compass/compass_runtime/events.py",
+  "find": "if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:",
+  "replace": "if not isinstance(sequence, int):",
+  "loses": "a negative or boolean sequence reorders events",
+  "tests": [
+   "compass.skills.compass.tests.test_events.ParseTest"
+  ]
+ },
+ {
+  "id": "events-out-of-order",
+  "file": "compass/skills/compass/compass_runtime/events.py",
+  "find": "    if fired is not None and _fired_before(fired, heard.fired_at):\n        fired = heard.fired_at",
+  "replace": "    if fired is None:\n        fired = heard.fired_at",
+  "loses": "a late event moves a session back in time",
+  "tests": [
+   "compass.skills.compass.tests.test_qwen_hooks.QwenOrderTest"
+  ]
+ },
+ {
+  "id": "events-mcp-duplicate-options",
+  "file": "compass/skills/compass/mcp_server.py",
+  "find": "if len(set(options)) != len(options):",
+  "replace": "if not options:",
+  "loses": "a question with two identical choices is shown, so the answer is ambiguous",
+  "tests": [
+   "compass.skills.compass.tests.test_mcp_server.OperatorConsentTest"
+  ]
+ },
+ {
+  "id": "events-mcp-answer-range",
+  "file": "compass/skills/compass/mcp_server.py",
+  "find": "if state != \"answered\" or index is None or not 0 <= index < len(validated.options):",
+  "replace": "if state != \"answered\" or index is None or index < 0:",
+  "loses": "a session receives an answer outside the choices it offered",
+  "tests": [
+   "compass.skills.compass.tests.test_mcp_server.CallFlowTest"
+  ]
+ },
+ {
+  "id": "events-mcp-frame-cap",
+  "file": "compass/skills/compass/mcp_server.py",
+  "find": "if not line.endswith(b\"\\n\") and len(line) > MAX_FRAME_BYTES:",
+  "replace": "if False:",
+  "loses": "an unbounded message is read into memory",
+  "tests": [
+   "compass.skills.compass.tests.test_mcp_server.FrameContractTest"
+  ]
+ },
+ {
+  "id": "events-reset-epoch",
+  "file": "compass/skills/compass/compass_runtime/quota.py",
+  "find": "    if value is None or not 0 < value <= MAX_RESET_EPOCH:",
+  "replace": "    if value is None:",
+  "loses": "a nonsense reset time is shown for a usage limit",
+  "tests": [
+   "compass.skills.compass.tests.test_quota.NonFiniteNumberTest"
+  ]
+ }
+]

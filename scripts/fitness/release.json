@@ -1,0 +1,25 @@
+{
+ "area": "release",
+ "baseline": {
+  "cpu_seconds": 134.5,
+  "failed": 0,
+  "lines_only_here": 595,
+  "lines_reached": 596,
+  "no_line_reached": 3,
+  "no_own_line": 198,
+  "over_cpu_limit": 6,
+  "same_lines_as_another": 147,
+  "seconds": 342.7,
+  "skipped": 0,
+  "tests": 244,
+  "unrecorded": 0
+ },
+ "modules": [
+  "test_bump_version",
+  "test_homebrew_scripts",
+  "test_marketplace_scripts",
+  "test_release_transition",
+  "test_verify_release_archive"
+ ],
+ "suite": "scripts"
+}

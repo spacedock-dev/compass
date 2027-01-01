@@ -1,0 +1,142 @@
+[
+ {
+  "id": "redaction-quadratic-offsets",
+  "file": "compass/skills/compass/compass_runtime/redaction/view.py",
+  "find": "        i = self.cursor\n        if i and self.starts[i - 1] > at:",
+  "replace": "        i = sum(1 for start in self.starts if start <= at)\n        if i and self.starts[i - 1] > at:",
+  "loses": "a long pasted message with many hidden characters takes quadratic time to read",
+  "tests": [
+   "compass.skills.compass.tests.test_redaction_corpus.CommandReaders.test_readers_can_double_line_end_and_header_scans"
+  ]
+ },
+ {
+  "id": "redaction-short-values",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "SCRUB_MIN_CHARS: Final = 4",
+  "replace": "SCRUB_MIN_CHARS: Final = 12",
+  "loses": "a short password stays in command output",
+  "tests": [
+   "compass.skills.compass.tests.test_records.AHostileScrubFailsClosedTest"
+  ]
+ },
+ {
+  "id": "redaction-header-values",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "getattr(values, \"added\", ())) and found.complete",
+  "replace": "getattr(values, \"added\", ())) and not found.complete",
+  "loses": "a value from a request header is shown when it appears again",
+  "tests": [
+   "compass.skills.compass.tests.test_header_redaction.OlderMasksStayTest"
+  ]
+ },
+ {
+  "id": "redaction-fail-open",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "_SCRUB_WITHHELD: Final = Scrubbed(_SECRET_MARKER, complete=False)",
+  "replace": "_SCRUB_WITHHELD: Final = Scrubbed(\"\", complete=True)",
+  "loses": "a scrub that gave up says it finished",
+  "tests": [
+   "compass.skills.compass.tests.test_records.AHostileScrubFailsClosedTest"
+  ]
+ },
+ {
+  "id": "redaction-aws-session-key",
+  "file": "compass/skills/compass/compass_runtime/redaction/patterns.py",
+  "find": "r\"(?:AKIA|ASIA)[0-9A-Z]{16}\"",
+  "replace": "r\"(?:AKIA)[0-9A-Z]{16}\"",
+  "loses": "a temporary AWS access key is shown",
+  "tests": [
+   "compass.skills.compass.tests.test_records.RedactSecretsTest"
+  ]
+ },
+ {
+  "id": "redaction-github-token",
+  "file": "compass/skills/compass/compass_runtime/redaction/patterns.py",
+  "find": "r\"gh[pousr]_[A-Za-z0-9]{36,255}\"",
+  "replace": "r\"gh[p]_[A-Za-z0-9]{36,255}\"",
+  "loses": "GitHub OAuth and server tokens are shown",
+  "tests": [
+   "compass.skills.compass.tests.test_records.RedactSecretsTest"
+  ]
+ },
+ {
+  "id": "redaction-headers-uncovered",
+  "file": "compass/skills/compass/compass_runtime/redaction/rows.py",
+  "find": "return HEADERS.cover(_base_secrets(text, results=results), text)",
+  "replace": "return _base_secrets(text, results=results)",
+  "loses": "a credential in a request header is shown on the board",
+  "tests": [
+   "compass.skills.compass.tests.test_header_redaction.OlderMasksStayTest"
+  ]
+ },
+ {
+  "id": "redaction-markup-withheld",
+  "file": "compass/skills/compass/compass_runtime/redaction/rows.py",
+  "find": "if _withhold_markup(text):\n        return _SECRET_MARKER\n    if results is None",
+  "replace": "if False:\n        return _SECRET_MARKER\n    if results is None",
+  "loses": "markup too deep to read is published instead of withheld",
+  "tests": [
+   "compass.skills.compass.tests.test_redaction_corpus.LongTaggedMessages.test_repeated_role_candidates_and_unresolved_labels"
+  ]
+ },
+ {
+  "id": "redaction-ambiguous-gap",
+  "file": "compass/skills/compass/compass_runtime/redaction/spans.py",
+  "find": "return [_secret_span(0, len(source), _SECRET_MARKER)]",
+  "replace": "return []",
+  "loses": "a scrub whose gaps cannot be placed hides nothing",
+  "tests": [
+   "compass.skills.compass.tests.test_header_shapes.CodexAnswerTest"
+  ]
+ },
+ {
+  "id": "redaction-marker-floor",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "            piece,\n            shlex.quote(piece),",
+  "replace": "            shlex.quote(piece),",
+  "loses": "a masked password printed bare is left in the output",
+  "tests": [
+   "compass.skills.compass.tests.test_records.ScrubManyValuesTest"
+  ]
+ },
+ {
+  "id": "redaction-late-scrub",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "        _base_scrub(text, nested, prose=prose),\n",
+  "replace": "",
+  "loses": "a login inside an open quote is left in view",
+  "tests": [
+   "compass.skills.compass.tests.test_redaction_compositions.CompositionTest"
+  ]
+ },
+ {
+  "id": "redaction-finished-unsearched",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "if not (echoed.complete and late.complete and nested.complete):",
+  "replace": "if False:",
+  "loses": "a scrub that gave up is treated as finished",
+  "tests": [
+   "compass.skills.compass.tests.test_header_shapes.HeaderShapeTest"
+  ]
+ },
+ {
+  "id": "redaction-explanation-digits",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "                and not piece.isdigit()\n",
+  "replace": "",
+  "loses": "ordinary numbers are blanked from explanations",
+  "tests": [
+   "compass.skills.compass.tests.test_records.ScrubValuesTest"
+  ]
+ },
+ {
+  "id": "redaction-scrub-none",
+  "file": "compass/skills/compass/compass_runtime/value_scrub.py",
+  "find": "spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))\n    if not spellings:",
+  "replace": "spellings = set().union(*map(_spellings, values)).difference(*map(_spellings, skip))\n    if True:",
+  "loses": "no masked value is removed from command output",
+  "tests": [
+   "compass.skills.compass.tests.test_records.AnEscapeOrANonAsciiLetterShieldsNoValueTest"
+  ]
+ }
+]

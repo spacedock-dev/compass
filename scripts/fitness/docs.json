@@ -1,0 +1,29 @@
+{
+ "area": "docs",
+ "baseline": {
+  "cpu_seconds": 37.3,
+  "failed": 0,
+  "lines_only_here": 34,
+  "lines_reached": 19895,
+  "no_line_reached": 424,
+  "no_own_line": 120,
+  "over_cpu_limit": 5,
+  "same_lines_as_another": 65,
+  "seconds": 67.9,
+  "skipped": 4,
+  "tests": 551,
+  "unrecorded": 0
+ },
+ "modules": [
+  "test_documentation",
+  "test_frontend_quality_gate",
+  "test_harness_matrix",
+  "test_quality_gate",
+  "test_reader_words",
+  "test_release_workflow",
+  "test_requeue_workflow",
+  "test_troubleshooting_guide",
+  "test_workflow_caches"
+ ],
+ "suite": "dashboard"
+}

@@ -1,0 +1,105 @@
+[
+ {
+  "id": "study-google-redaction",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if any(redact_google_screen(payload) != payload for payload in snapshot):",
+  "replace": "    if any(redact_google_screen(payload) is None for payload in snapshot):",
+  "loses": "a screen holding a secret is sent to the provider",
+  "tests": [
+   "scripts.tests.test_mark_abstention.GoogleSendApprovalTest"
+  ]
+ },
+ {
+  "id": "study-google-ceiling",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if type(call_ceiling) is not int or call_ceiling < 1:",
+  "replace": "    if type(call_ceiling) is not int:",
+  "loses": "a send is prepared with no room for any call",
+  "tests": [
+   "scripts.tests.test_mark_abstention.GoogleSendApprovalTest"
+  ]
+ },
+ {
+  "id": "study-source-linked",
+  "file": "scripts/codex_case_sources.py",
+  "find": "    if path.is_symlink():\n        raise marker.FreezeError(\"codex-source-linked\")\n",
+  "replace": "",
+  "loses": "a linked file is read as one of the sessions",
+  "tests": [
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_rollouts_from_a_nested_checkout"
+  ],
+  "note": "No behaviour test covers this refusal: only the source fingerprint notices, and it notices any edit."
+ },
+ {
+  "id": "study-source-native",
+  "file": "scripts/codex_case_sources.py",
+  "find": "    elif resolved_root not in native_roots:",
+  "replace": "    elif not native_roots:",
+  "loses": "a folder that is not the session store is read into a study packet",
+  "tests": [
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_rollouts_from_a_nested_checkout"
+  ],
+  "note": "No behaviour test covers this refusal: only the source fingerprint notices, and it notices any edit."
+ },
+ {
+  "id": "study-export-digest",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if not path or not expected_sha256:\n        raise",
+  "replace": "    if not path and not expected_sha256:\n        raise",
+  "loses": "a reviewed export is trusted without its digest",
+  "tests": [
+   "scripts.tests.test_reviewed_exports.ReviewedExportIntakeTest"
+  ]
+ },
+ {
+  "id": "study-prior-digest",
+  "file": "scripts/mark_abstention.py",
+  "find": "    if len(prefix) != size or hashlib.sha256(prefix).hexdigest() != digest:",
+  "replace": "    if len(prefix) != size:",
+  "loses": "a changed transcript passes as the one already vouched",
+  "tests": [
+   "scripts.tests.test_prior_packet_vouch.APriorCommittedPacketVouchesItsOwnStop"
+  ]
+ },
+ {
+  "id": "study-call-ceiling",
+  "file": "scripts/score_abstention.py",
+  "find": "if not 1 <= args.max_calls <= ceiling:",
+  "replace": "if args.max_calls < 1:",
+  "loses": "a run is allowed more model calls than the owner authorized",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_the_cap_is_the_owners_ceiling_and_cannot_be_raised"
+  ]
+ },
+ {
+  "id": "study-spend-cap",
+  "file": "scripts/abstention_ledger.py",
+  "find": "            if len(body[\"calls\"]) >= self.cap:\n                raise SpendCapError\n            grant = continuation()",
+  "replace": "            if len(body[\"calls\"]) > self.cap:\n                raise SpendCapError\n            grant = continuation()",
+  "loses": "one call is spent past the cap",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_the_cap_counts_every_earlier_run"
+  ]
+ },
+ {
+  "id": "study-damaged-ledger",
+  "file": "scripts/abstention_ledger.py",
+  "find": "        or not all(_valid_call(call) for call in calls)\n",
+  "replace": "",
+  "loses": "a damaged spend ledger is read as a good one",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_a_damaged_ledger_refuses_every_call_and_is_left_alone"
+  ]
+ },
+ {
+  "id": "study-ledger-chain",
+  "file": "scripts/abstention_ledger.py",
+  "find": "        and chain(calls[:count]) == committed.get(\"head\")\n",
+  "replace": "",
+  "loses": "a rewritten spend ledger passes as the committed one",
+  "tests": [
+   "scripts.tests.test_abstention_claude.V3eTheChainCoversTheMarksEachCallWasChargedUnder.test_rewriting_marks_digests_in_place_breaks_the_chain"
+  ],
+  "note": "No behaviour test fails when only the chain comparison is removed."
+ }
+]

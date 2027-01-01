@@ -1,0 +1,42 @@
+{
+ "area": "redaction",
+ "baseline": {
+  "cpu_seconds": 319.6,
+  "failed": 0,
+  "lines_only_here": 945,
+  "lines_reached": 39523,
+  "no_line_reached": 28,
+  "no_own_line": 1077,
+  "over_cpu_limit": 36,
+  "same_lines_as_another": 119,
+  "seconds": 323.0,
+  "skipped": 3,
+  "tests": 1170,
+  "unrecorded": 0
+ },
+ "modules": [
+  "test_authorization_redaction",
+  "test_credential_cues",
+  "test_filter_chains",
+  "test_harness_records",
+  "test_header_mask_bounds",
+  "test_header_redaction",
+  "test_header_shapes",
+  "test_inline_credentials",
+  "test_model_prompt_redaction",
+  "test_pasted_correction",
+  "test_pasted_credentials",
+  "test_prefix_credentials",
+  "test_reading_record_guards",
+  "test_reading_record_says_more",
+  "test_record_pages",
+  "test_record_source_stability",
+  "test_records",
+  "test_redaction_canary",
+  "test_redaction_compositions",
+  "test_redaction_corpus",
+  "test_redaction_prose",
+  "test_redaction_view"
+ ],
+ "suite": "dashboard"
+}

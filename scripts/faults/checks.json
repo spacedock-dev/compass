@@ -1,0 +1,112 @@
+[
+ {
+  "id": "checks-quadratic-status",
+  "file": "compass/skills/compass/compass_runtime/shell_calls.py",
+  "find": "        cached = self.__dict__.get(\"_forced\")",
+  "replace": "        cached = None",
+  "loses": "listing a long command checks every later segment again, so the board stalls",
+  "tests": [
+   "compass.skills.compass.tests.test_command_tiers.CommandListingTimeTest"
+  ]
+ },
+ {
+  "id": "checks-recursive-delete",
+  "file": "compass/skills/compass/event_hook.py",
+  "find": "if not paths or any(path.startswith(\"-\") or \"..\" in path.split(\"/\") for path in paths):",
+  "replace": "if not paths:",
+  "loses": "a delete that escapes the temporary folder is not flagged",
+  "tests": [
+   "compass.skills.compass.tests.test_irreversible.CommandSocketTest"
+  ]
+ },
+ {
+  "id": "checks-force-push",
+  "file": "compass/skills/compass/event_hook.py",
+  "find": "flags = {\"--force\", \"-f\", \"--force-with-lease\"}",
+  "replace": "flags = {\"--force\", \"-f\"}",
+  "loses": "a force push with a lease is not flagged",
+  "tests": [
+   "compass.skills.compass.tests.test_irreversible.CommandSocketTest"
+  ]
+ },
+ {
+  "id": "checks-uncited-result",
+  "file": "compass/skills/compass/compass_runtime/drift_view.py",
+  "find": "if result != unverifiable and not refused and not cited:",
+  "replace": "if result != unverifiable and not refused and not cited and False:",
+  "loses": "a verdict with nothing cited is shown as a finding",
+  "tests": [
+   "compass.skills.compass.tests.test_drift_view.RecordPageTest"
+  ]
+ },
+ {
+  "id": "checks-limit-ignored",
+  "file": "compass/skills/compass/compass_runtime/drift_view.py",
+  "find": "if result != unverifiable and not refused and limit:",
+  "replace": "if result != unverifiable and not refused and limit and False:",
+  "loses": "a verdict is shown though the evidence has a known limit",
+  "tests": [
+   "compass.skills.compass.tests.test_drift_view.NamedCasesTest"
+  ]
+ },
+ {
+  "id": "checks-baseline-open",
+  "file": "compass/skills/compass/compass_runtime/drift_view.py",
+  "find": "if result != unverifiable and not refused and unsettled and not claims:",
+  "replace": "if result != unverifiable and not refused and unsettled and claims:",
+  "loses": "a verdict is shown while the earlier state is still unsettled",
+  "tests": [
+   "compass.skills.compass.tests.test_drift_view.LaterDirectionTwinsTest"
+  ]
+ },
+ {
+  "id": "checks-window",
+  "file": "compass/skills/compass/compass_runtime/drift_view.py",
+  "find": "if at is None or at <= 0 or (window_start is not None and at < window_start):",
+  "replace": "if at is None or at <= 0:",
+  "loses": "a check run before the goal counts for it",
+  "tests": [
+   "compass.skills.compass.tests.test_drift_view.GeneratedCasesTest"
+  ]
+ },
+ {
+  "id": "checks-not-reached-scope",
+  "file": "compass/skills/compass/compass_runtime/drift_view.py",
+  "find": "if result == reading_wording.RESULT_NOT_REACHED and scope not in (\"last-turn\", \"mid-flight\"):",
+  "replace": "if result == reading_wording.RESULT_NOT_REACHED and scope == \"never\":",
+  "loses": "not reached is claimed for work that cannot show it",
+  "tests": [
+   "compass.skills.compass.tests.test_drift_view.GeneratedCasesTest"
+  ]
+ },
+ {
+  "id": "checks-unfinished-agent",
+  "file": "compass/skills/compass/compass_runtime/claude_checks.py",
+  "find": "if not valid or any(state != \"completed\" for _, state in valid):",
+  "replace": "if not valid:",
+  "loses": "work from a helper that failed is read as finished",
+  "tests": [
+   "compass.skills.compass.tests.test_subagent_checks.FinishedHelpers"
+  ]
+ },
+ {
+  "id": "checks-ambiguous-status",
+  "file": "compass/skills/compass/compass_runtime/claude_checks.py",
+  "find": "            if first[1] != status:\n                self.ambiguous.add(call)",
+  "replace": "            if first[1] != status:\n                pass",
+  "loses": "two different endings for one call are read as the first",
+  "tests": [
+   "compass.skills.compass.tests.test_subagent_checks.FinishedHelpers"
+  ]
+ },
+ {
+  "id": "checks-repository-case",
+  "file": "compass/skills/compass/compass_runtime/ci_read.py",
+  "find": "if linked.lower() == repository.lower() and 0 < number <= _NUMBER_MAX:",
+  "replace": "if 0 < number <= _NUMBER_MAX:",
+  "loses": "another repository's pull request is read as this one's",
+  "tests": [
+   "compass.skills.compass.tests.test_ci_read.TheBindingNamesOnePullRequest"
+  ]
+ }
+]

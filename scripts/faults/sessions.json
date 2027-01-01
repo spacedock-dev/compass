@@ -1,0 +1,132 @@
+[
+ {
+  "id": "sessions-quadratic-lines",
+  "file": "compass/skills/compass/compass_runtime/io.py",
+  "find": "                    carry.append(chunk)\n                    continue",
+  "replace": "                    carry = [b\"\".join((chunk, *reversed(carry)))]\n                    continue",
+  "loses": "one very long transcript line takes quadratic time to read",
+  "tests": [
+   "compass.skills.compass.tests.test_transcripts.ReviewFixTest"
+  ]
+ },
+ {
+  "id": "sessions-history-off",
+  "file": "compass/skills/compass/compass_runtime/history.py",
+  "find": "    if not config.history_enabled:\n        return (), None",
+  "replace": "    if False:\n        return (), None",
+  "loses": "history a reader turned off is still read",
+  "tests": [
+   "compass.skills.compass.tests.test_history.OffMeansOffTest"
+  ]
+ },
+ {
+  "id": "sessions-history-bytes",
+  "file": "compass/skills/compass/compass_runtime/history.py",
+  "find": "while dropped < len(kept) and size > max_bytes:",
+  "replace": "while dropped < len(kept) and size > max_bytes * 4:",
+  "loses": "the history file grows past its size cap",
+  "tests": [
+   "compass.skills.compass.tests.test_history.TheSizeCapCostsOneSerialisationTest"
+  ]
+ },
+ {
+  "id": "sessions-history-version",
+  "file": "compass/skills/compass/compass_runtime/history.py",
+  "find": "if isinstance(version, bool) or version not in READABLE_VERSIONS:",
+  "replace": "if version is None:",
+  "loses": "a history file from another version is read as this one",
+  "tests": [
+   "compass.skills.compass.tests.test_history.UnreadableStoreIsDiscardedTest"
+  ]
+ },
+ {
+  "id": "sessions-history-retention",
+  "file": "compass/skills/compass/compass_runtime/history.py",
+  "find": "if not fresh and not any(now - e[\"last_activity\"] > retention_sec for e in held):",
+  "replace": "if not fresh:",
+  "loses": "history older than the retention window is never dropped",
+  "tests": [
+   "compass.skills.compass.tests.test_history.AQuietStoreStillExpiresTest"
+  ]
+ },
+ {
+  "id": "sessions-future-time",
+  "file": "compass/skills/compass/compass_runtime/sessions.py",
+  "find": "if timestamp - now > config.future_skew_tolerance_sec:",
+  "replace": "if timestamp - now > 10 ** 9:",
+  "loses": "a timestamp from the future is shown as real",
+  "tests": [
+   "compass.skills.compass.tests.test_sessions.ClockSkewTest"
+  ]
+ },
+ {
+  "id": "sessions-newest-row",
+  "file": "compass/skills/compass/compass_runtime/sessions.py",
+  "find": "if current is None or session[\"last_activity\"] > current[\"last_activity\"]:",
+  "replace": "if current is None:",
+  "loses": "an older copy of a session hides the newer one",
+  "tests": [
+   "compass.skills.compass.tests.test_sessions.ReviewFixTest"
+  ]
+ },
+ {
+  "id": "sessions-short-id",
+  "file": "compass/skills/compass/compass_runtime/sessions.py",
+  "find": "while width < longest and len({sid[:width] for sid in sids}) != len(set(sids)):",
+  "replace": "while width < longest and not sids:",
+  "loses": "two sessions show the same short id",
+  "tests": [
+   "compass.skills.compass.tests.test_sessions.CompassServerTest"
+  ]
+ },
+ {
+  "id": "sessions-list-cap",
+  "file": "compass/skills/compass/compass_runtime/sessions.py",
+  "find": "if len(ordered) > cap:",
+  "replace": "if False:",
+  "loses": "the session list ignores its cap",
+  "tests": [
+   "compass.skills.compass.tests.test_sessions.CompassServerTest"
+  ]
+ },
+ {
+  "id": "sessions-turn-gap",
+  "file": "compass/skills/compass/compass_runtime/turns.py",
+  "find": "if st[\"turn_start\"] and st[\"prev_ts\"] and ep - st[\"prev_ts\"] > config.turn_gap_reset_sec:",
+  "replace": "if False:",
+  "loses": "a break of hours is counted as one long turn",
+  "tests": [
+   "compass.skills.compass.tests.test_turns.FailedAttemptsTest"
+  ]
+ },
+ {
+  "id": "sessions-declared-live-parent",
+  "file": "compass/skills/compass/compass_runtime/declared_sessions.py",
+  "find": "if row.get(\"state\") != \"working\" or row.get(\"ended_at\") or row.get(\"finished_at\"):",
+  "replace": "if row.get(\"state\") != \"working\":",
+  "loses": "an ended session is still shown as running its helpers",
+  "tests": [
+   "compass.skills.compass.tests.test_declared_sessions.ParentDeclarations"
+  ]
+ },
+ {
+  "id": "sessions-declared-one-parent",
+  "file": "compass/skills/compass/compass_runtime/declared_sessions.py",
+  "find": "if len(canonical.get(child_key, [])) != 1 or len(candidates) != 1:",
+  "replace": "if not candidates:",
+  "loses": "a helper claimed by two parents is filed under one of them",
+  "tests": [
+   "compass.skills.compass.tests.test_declared_sessions.ParentDeclarations"
+  ]
+ },
+ {
+  "id": "sessions-project-label-secret",
+  "file": "compass/skills/compass/compass_runtime/sessions.py",
+  "find": "if label != \"(home)\":",
+  "replace": "if label == \"(home)\":",
+  "loses": "a folder name carrying a credential is published on the board",
+  "tests": [
+   "compass.skills.compass.tests.test_history.RedactedHistoryTest"
+  ]
+ }
+]

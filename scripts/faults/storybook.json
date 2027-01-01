@@ -1,0 +1,102 @@
+[
+ {
+  "id": "stories-goal-off-press",
+  "file": "frontend/src/sessions/GoalCheckCard.tsx",
+  "find": "readOnly={saving.on === false}",
+  "replace": "readOnly={false}",
+  "loses": "a press while off is being saved turns the goal check back on",
+  "tests": [
+   "frontend/stories/GoalCheck.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-goal-no-goal",
+  "file": "frontend/src/sessions/GoalCheckCard.tsx",
+  "find": "disabled={!ready && !on}",
+  "replace": "disabled={false}",
+  "loses": "the goal check can be switched on with no goal saved",
+  "tests": [
+   "frontend/stories/GoalCheck.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-sample-view-only",
+  "file": "frontend/src/sample/ViewOnly.tsx",
+  "find": "      onClickCapture={hold}\n",
+  "replace": "",
+  "loses": "a press in the view only sample runs",
+  "tests": [
+   "frontend/stories/SampleSession.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-unasked-paused",
+  "file": "frontend/src/drift/UnaskedPermission.tsx",
+  "find": "disabled={blocked || pending}",
+  "replace": "disabled={pending}",
+  "loses": "unasked checks can be allowed while AI use is paused",
+  "tests": [
+   "frontend/stories/UnaskedChecks.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-pause-resumes",
+  "file": "frontend/src/capacity/ObserverControls.tsx",
+  "find": "(off ? resumeModelCalls : turnOffReadings)",
+  "replace": "(off ? turnOffReadings : resumeModelCalls)",
+  "loses": "Pause all AI use does not pause",
+  "tests": [
+   "frontend/stories/ObserverControls.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-store-busy",
+  "file": "frontend/src/drift/actions.ts",
+  "find": "        ['annotation-store-busy', STORE_BUSY_PRESS],\n",
+  "replace": "",
+  "loses": "a busy store reads as a lost answer",
+  "tests": [
+   "frontend/stories/DriftStoreRefusal.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-update-dismiss",
+  "file": "frontend/src/shell/UpdateNotice.tsx",
+  "find": "storage.updateDismissals.dismiss(version);",
+  "replace": "",
+  "loses": "a dismissed update notice comes back",
+  "tests": [
+   "frontend/stories/UpdateCheck.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-update-off",
+  "file": "frontend/src/settings/SettingsView.tsx",
+  "find": "{ no_update_check: !checked }",
+  "replace": "{ no_update_check: checked }",
+  "loses": "switching update checks off leaves them on",
+  "tests": [
+   "frontend/stories/UpdateCheck.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-note-over-limit",
+  "file": "frontend/src/controls/HumanContextField.tsx",
+  "find": "const over = length > MEMO_LIMIT;",
+  "replace": "const over = false;",
+  "loses": "a note over the limit is accepted and cut",
+  "tests": [
+   "frontend/stories/LocalNotes.stories.tsx"
+  ]
+ },
+ {
+  "id": "stories-loopback-notice",
+  "file": "frontend/src/shell/Notices.tsx",
+  "find": "{snapshot.loopbackOnly ? (",
+  "replace": "{false ? (",
+  "loses": "an action refused behind a proxy says nothing",
+  "tests": [
+   "frontend/stories/LoopbackOnly.stories.tsx"
+  ]
+ }
+]
