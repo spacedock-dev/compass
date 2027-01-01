@@ -12,7 +12,7 @@ Repository facts; scripts read the JSON block. AGENTS.md is the authority.
   fingerprint". The coordinator stamps each affected head after final rebase only.
   Until then `test_codex_case_sources` fails.
 - **macOS-sensitive** (`python3 scripts/ci_scope.py --paths <files>` prints `platform=true`): test
-  on this Mac first. Don't wait for macOS CI.
+  on this Mac first. Never await macOS CI.
 
 ## Checks
 
