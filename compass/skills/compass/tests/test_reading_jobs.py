@@ -917,9 +917,6 @@ class CancelAnAnalysisTest(unittest.TestCase):
     by a sleep: sleep-timed races passed and lied in S5's review.
     """
 
-    # Measures cancellation latency and races real CLI handover and reaping.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.home, True)

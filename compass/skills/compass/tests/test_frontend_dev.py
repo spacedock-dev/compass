@@ -34,9 +34,6 @@ except ImportError:
 
 
 class FrontendDevelopmentTest(unittest.TestCase):
-    # Measures real handshake deadlines and races development server startup.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:
         self.assertIsNotNone(frontend_dev, "development startup admission is missing")
         self.temp = tempfile.TemporaryDirectory(prefix="compass-dev-admission-")
@@ -187,7 +184,7 @@ class FrontendDevelopmentTest(unittest.TestCase):
 
             def do_GET(self) -> None:
                 if bad == "timeout":
-                    time.sleep(2.2)
+                    stop.wait(30)
                 challenge = self.headers.get("x-compass-dev-challenge", "")
                 owner.assertEqual("/__compass_dev_handshake", self.path)
                 owner.assertEqual(
@@ -260,7 +257,7 @@ class FrontendDevelopmentTest(unittest.TestCase):
             admitted.vite_origin = "http://127.0.0.1:9999"  # type: ignore[misc]
 
     def test_foreign_bad_signature_redirect_and_oversized_listener_refuse(self) -> None:
-        for bad in ("signature", "redirect", "oversized", "timeout"):
+        for bad in ("signature", "redirect", "oversized"):
             with self.subTest(bad=bad):
                 server = self.start_listener(bad=bad)
                 with self.assertRaises(RuntimeError):
@@ -269,47 +266,42 @@ class FrontendDevelopmentTest(unittest.TestCase):
                     server.socket.fileno() >= 0, "refusal must not kill an unrelated listener"
                 )
 
-    def test_slow_headers_cannot_extend_elapsed_handshake_deadline(self) -> None:
-        self.assert_slow_listener_deadline("slow-headers")
-
-    def test_slow_chunk_metadata_cannot_extend_elapsed_body_deadline(self) -> None:
-        self.assert_slow_listener_deadline("slow-body")
-
-    def assert_slow_listener_deadline(self, mode: str) -> None:
-        server = self.start_listener(bad=mode)
-        started = time.monotonic()
-        with self.assertRaises(RuntimeError):
-            frontend_dev.admit(self.path, self.config())
-        # The deadline is two seconds; the drip outlasts 30, so this bound separates
-        # a held deadline from a renewed one with room for a loaded runner.
-        self.assertLess(
-            time.monotonic() - started,
-            30,
-            "continuous bytes must not renew the two-second elapsed deadline",
-        )
-        self.assertGreaterEqual(server.socket.fileno(), 0, "only the owned client may close")
-
-    def test_elapsed_watchdog_joins_on_success_and_refusal(self) -> None:
+    def test_a_silent_or_dripping_listener_cannot_extend_the_two_second_handshake_deadline(
+        self,
+    ) -> None:
         timer_factory = threading.Timer
+        asked: list[float] = []
         timers: list[threading.Timer] = []
 
-        def record_timer(*args: Any, **kwargs: Any) -> threading.Timer:
-            timer = timer_factory(*args, **kwargs)
-            timers.append(timer)
-            return timer
+        # The deadline is the interval `admit` gives its watchdog. A watchdog that has to fire is
+        # fired early, so the test reads that interval and the interrupt without waiting it out.
+        bad = ""
 
-        for bad in ("", "signature", "slow-headers", "slow-body"):
+        def early_timer(interval: float, function: Any) -> threading.Timer:
+            asked.append(interval)
+            early = 30.0 if bad in ("", "signature") else 0.05
+            timers.append(timer_factory(early, function))
+            return timers[-1]
+
+        for bad in ("", "signature", "timeout", "slow-headers", "slow-body"):
             with self.subTest(bad=bad):
+                asked.clear()
                 timers.clear()
-                self.start_listener(bad=bad)
-                with mock.patch.object(threading, "Timer", side_effect=record_timer):
+                server = self.start_listener(bad=bad)
+                started = time.monotonic()
+                with mock.patch.object(threading, "Timer", side_effect=early_timer):
                     if bad:
                         with self.assertRaises(RuntimeError):
                             frontend_dev.admit(self.path, self.config())
                     else:
                         frontend_dev.admit(self.path, self.config())
-                self.assertTrue(timers, "elapsed deadline must have an owned watchdog")
+                # Nothing is waited out here: a listener that answers never, or drips for 30 s
+                # or more, is cut off only if the watchdog interrupts the socket.
+                self.assertLess(time.monotonic() - started, 30)
+                self.assertEqual(1, len(asked))
+                self.assertTrue(0 < asked[0] <= 2, f"the watchdog was set for {asked[0]} s")
                 self.assertTrue(all(not timer.is_alive() for timer in timers))
+                self.assertGreaterEqual(server.socket.fileno(), 0, "only the client may close")
 
     def test_cli_dev_requires_a_foreground_loopback_server_and_freezes_safe_services(self) -> None:
         parser = cli.build_parser()

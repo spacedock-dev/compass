@@ -39,9 +39,6 @@ SID = NATIVE[:8]
 
 
 class ProcessTest(unittest.TestCase):
-    # Races real monitor start, replacement and exit against lease deadlines.
-    REAL_TIME_TESTS = True
-
     def setUp(self) -> None:  # noqa: C901 - the synthetic board and its process cleanup share one fixture
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -330,7 +327,7 @@ class ProcessTest(unittest.TestCase):
             env={**self.env, "PYTHONPATH": str(SERVER_PATH.parent)},
             capture_output=True,
             text=True,
-            timeout=1,
+            timeout=30,  # a blocked FIFO open never ends, so any bound catches it
             check=False,
         )
         self.assertEqual(0, result.returncode, result.stderr)

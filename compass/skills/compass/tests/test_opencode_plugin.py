@@ -61,11 +61,7 @@ def native(kind: str, request: str = "req-one", sid: str = SID) -> dict[str, Any
     }
 
 
-@unittest.skipUnless(NODE, "node is required to exercise the JavaScript adapter")
-class OpenCodePluginTest(support.RuntimeTestCase):
-    # Measures permission callback latency and socket release deadlines.
-    REAL_TIME_TESTS = True
-
+class _OpenCodeCase(support.RuntimeTestCase):
     def setUp(self) -> None:
         super().setUp()
         temporary = tempfile.TemporaryDirectory()
@@ -128,6 +124,9 @@ class OpenCodePluginTest(support.RuntimeTestCase):
         observed["elapsed"] = time.monotonic() - started
         return observed
 
+
+@unittest.skipUnless(NODE, "node is required to exercise the JavaScript adapter")
+class OpenCodePluginTest(_OpenCodeCase):
     @unittest.skipIf(os.name == "nt", "POSIX nofollow symlink admission")
     def test_a_linked_capability_file_cannot_send_a_permission_event(self) -> None:
         target = self.home / "another-file"
@@ -230,28 +229,6 @@ class OpenCodePluginTest(support.RuntimeTestCase):
         )
         self.assertEqual([TOKEN, "next-token"], [r["token"] for r in self.records])
 
-    def test_a_slow_server_cannot_hold_the_permission_callback(self) -> None:
-        # A healthy run ends with the runner's settle, 0.67 s plus node's startup.
-        # A deadline that resolves without destroying the socket holds the process
-        # for this delay plus 0.25 s, and no deadline holds it for twice the delay.
-        # The delay was 1.0 s against a 1.6 s bound, which a healthy Windows run
-        # crossed at 1.69 s (PR #456, run 36798591299), then 4.5 s against 3.7 s.
-        # The delay costs a healthy run nothing, so it is 20 s: a 15 s bound leaves
-        # a loaded runner's node startup room and sits 5 s under either defect.
-        self.response_delay = 20.0
-        result = self.run_plugin(
-            [
-                {"event": native("permission.asked"), "delay": 10},
-                {"event": native("permission.replied"), "delay": 10},
-            ],
-            settle=650,
-        )
-        self.assertLess(max(result["times"]), 100)
-        self.assertLess(result["elapsed"], 15.0, "HTTP deadline did not release the host socket")
-        self.assertEqual(
-            ["input_requested", "input_resolved"], [r["body"]["event"] for r in self.records]
-        )
-
     def test_unrelated_or_malformed_native_events_emit_nothing(self) -> None:
         self.run_plugin(
             [
@@ -310,13 +287,6 @@ class OpenCodePluginTest(support.RuntimeTestCase):
             self.assertEqual("event", rows[OTHER]["acquisition"])
             self.assertIsNotNone(rows[OTHER]["blocked_since"])
 
-    def test_a_refused_connection_cannot_throw_into_the_host(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-        result = self.run_plugin([{"event": native("permission.asked")}])
-        self.assertLess(max(result["times"]), 100)
-        self.assertEqual([], self.records)
-
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control is POSIX-only")
     def test_a_state_fifo_cannot_leave_a_host_read_blocked(self) -> None:
         self.state.unlink()
@@ -334,3 +304,38 @@ class OpenCodePluginTest(support.RuntimeTestCase):
         steps += [{"event": native("permission.replied", str(i)), "delay": 0} for i in range(65)]
         self.run_plugin(steps)
         self.assertEqual(["input_requested"], [r["body"]["event"] for r in self.records])
+
+
+@unittest.skipUnless(NODE, "node is required to exercise the JavaScript adapter")
+class OpenCodeLatencyTest(_OpenCodeCase):
+    # Measures how long the permission callback holds the host.
+    REAL_TIME_TESTS = True
+
+    def test_a_slow_server_cannot_hold_the_permission_callback(self) -> None:
+        # A healthy run ends with the runner's settle, 0.67 s plus node's startup.
+        # A deadline that resolves without destroying the socket holds the process
+        # for this delay plus 0.25 s, and no deadline holds it for twice the delay.
+        # The delay was 1.0 s against a 1.6 s bound, which a healthy Windows run
+        # crossed at 1.69 s (PR #456, run 36798591299), then 4.5 s against 3.7 s.
+        # The delay costs a healthy run nothing, so it is 20 s: a 15 s bound leaves
+        # a loaded runner's node startup room and sits 5 s under either defect.
+        self.response_delay = 20.0
+        result = self.run_plugin(
+            [
+                {"event": native("permission.asked"), "delay": 10},
+                {"event": native("permission.replied"), "delay": 10},
+            ],
+            settle=650,
+        )
+        self.assertLess(max(result["times"]), 100)
+        self.assertLess(result["elapsed"], 15.0, "HTTP deadline did not release the host socket")
+        self.assertEqual(
+            ["input_requested", "input_resolved"], [r["body"]["event"] for r in self.records]
+        )
+
+    def test_a_refused_connection_cannot_throw_into_the_host(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        result = self.run_plugin([{"event": native("permission.asked")}])
+        self.assertLess(max(result["times"]), 100)
+        self.assertEqual([], self.records)

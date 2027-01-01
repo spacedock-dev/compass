@@ -173,9 +173,6 @@ class HangGuardTest(unittest.TestCase):
     kills it at a fixed limit, so a regression here is a failure and never a hang.
     """
 
-    # Waits out the real hang guard in a child process.
-    REAL_TIME_TESTS = True
-
     CHILD_LIMIT_SEC = 20.0  # kill limit for the child; the child itself needs about a second
 
     SCRIPT = """
