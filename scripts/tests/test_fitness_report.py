@@ -561,17 +561,53 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
         self.assertIn("`tools`: tests 1 (baseline 1, +0; no earlier run)", body)
         self.assertIn("CPU 0.1s (baseline 1.0s, -0.9s; no earlier run)", body)
 
+    def test_a_reader_of_a_good_week_is_told_that_nothing_slipped(self) -> None:
+        self.measured({"test_a.T.test_x": (0.1, "passed")})
+        self.dashboard()
+        for suite in ("vitest", "storybook"):
+            tree(
+                self.data / f"times-{suite}-1",
+                {
+                    f"{suite}.tests.json": "[]",
+                    f"{suite}.times.json": '{"tests": {}}',
+                    "meta.json": "{}",
+                },
+            )
+        tree(
+            self.data / "coverage-python",
+            {"coverage.json": '{"statements": 90, "branches": 80}'},
+        )
+        tree(
+            self.data / "coverage-frontend",
+            {"meta.json": '{"frontend_coverage": {"lines": 90}}'},
+        )
+        for number in range(1, 5):
+            rows = [{"id": name, "status": "caught"} for name in ("tools-one", "tools-two")]
+            tree(self.data / f"faults-{number}", {"faults.json": json.dumps(rows)})
+        night = {"state": "found", "url": "", "conclusion": "success", "running": False}
+        tree(
+            self.data / "nightly",
+            {"nightly.json": json.dumps({**night, "failed": [], "unrun": []})},
+        )
+        # Never run by `test_fitness.py`, so a standing limit and not something that slipped.
+        tree(self.root, {"frontend/build/page.test.mjs": ""})
+        body = self.body(GitHub())
+        self.assertEqual(body.split("## What slipped")[1].split("\n## ")[0].strip(), "Nothing.")
+        self.assertIn("1 *.test.mjs files", body.split("## Not measured")[1].split("\n## ")[0])
+
     def test_a_reader_sees_what_changed_since_last_week_and_which_slow_test_is_new(self) -> None:
-        self.measured({"test_a.T.test_old_slow": (3.0, "passed")})
+        old = {"test_a.T.test_old_slow": (3.0, "passed"), "test_a.T.test_hovering": (1.9, "passed")}
+        self.measured(old)
         first = self.body(GitHub())
-        self.measured({"test_a.T.test_old_slow": (3.0, "passed"), SLOW_ID: (2.5, "passed")})
+        self.measured({**old, "test_a.T.test_hovering": (2.1, "passed"), SLOW_ID: (2.5, "passed")})
         github = GitHub([issue(4, first)])
         body = self.body(github)
         self.assertEqual(github.writes[0][:2], ("PATCH", "repos/o/r/issues/4"))
-        self.assertIn("tests 2 (baseline 1, +1; last run 1, +1)", body)
+        self.assertIn("tests 3 (baseline 1, +2; last run 2, +1)", body)
         slipped = body.split("## What slipped")[1].split("\n## ")[0]
         self.assertIn(SLOW_ID, slipped)
         self.assertNotIn("test_old_slow", slipped)
+        self.assertNotIn("test_hovering", slipped)
 
     def test_a_reader_is_told_which_ceiling_is_passed(self) -> None:
         self.measured({f"test_a.T.test_{n}": (0.1, "passed") for n in range(3)})

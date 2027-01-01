@@ -177,8 +177,9 @@ def gather_areas(root: Path, found: dict[str, Any], over: float) -> None:
         if all(suite in run["tests"] for suite in suites):
             found["totals"][field] = sum(len(run["tests"][suite]) for suite in suites)
     for suite, tests in run["tests"].items():
-        slow = {t for t, _ in tests if run["times"].get(t, {}).get("s", 0.0) > over}
-        found["slow"][suite] = sorted(slow)
+        # Half the limit, not the limit: see `new_slow`.
+        near = {t for t, _ in tests if run["times"].get(t, {}).get("s", 0.0) > over / 2}
+        found["near_slow"][suite] = sorted(near)
 
 
 def metrics(found: dict[str, Any], kind: str) -> list[str]:
@@ -230,7 +231,7 @@ def gather(root: Path, data: Path) -> dict[str, Any]:
         "legs": {},
         "areas": {},
         "totals": {},
-        "slow": {},
+        "near_slow": {},
         "limit": number(totals.get("cpu_limit_seconds", 2.0)),
         "baseline": totals,
     }
@@ -251,9 +252,6 @@ def gather(root: Path, data: Path) -> dict[str, Any]:
     except BAD:
         found["missing"].append("the nightly Quality Gate run on main")
         found["nightly"] = None
-    node = test_fitness.not_run_by_unittest(root)
-    if node:
-        found["missing"].append(f"{node} *.test.mjs files, which `test_fitness.py` does not run")
     return found
 
 
@@ -285,7 +283,7 @@ def remembered(found: dict[str, Any], before: dict[str, Any], date: str) -> dict
     for kind, _ in COVERAGE:
         block[kind] = {**kept(kind), **found.get(kind, {})}
     slow = kept("slow")
-    for suite, tests in found["slow"].items():
+    for suite, tests in found["near_slow"].items():
         keys = {key(test) for test in tests}
         if suite not in found["whole"]:
             keys |= set(slow.get(suite, []))
@@ -295,13 +293,17 @@ def remembered(found: dict[str, Any], before: dict[str, Any], date: str) -> dict
 
 
 def new_slow(found: dict[str, Any], before: dict[str, Any]) -> list[str] | None:
-    """Tests over the limit now that were not last time, or None with no earlier run."""
+    """Tests over the limit now that were under half of it last time, or None with no earlier run.
+
+    Half, because wall times move by a fifth between runs: on 2027-01-01, 445 tests took over 2s
+    and 103 more took 1.6s to 2s, so a plain "over now, not before" named dozens every run.
+    """
     old = before.get("slow")
     if not isinstance(old, dict):
         return None
     return sorted(
-        (t for suite, tests in found["slow"].items() if suite in old
-         for t in tests if key(t) not in old[suite]),
+        (t for suite, tests in found["near_slow"].items() if suite in old for t in tests
+         if found["run"]["times"][t]["s"] > found["limit"] and key(t) not in old[suite]),
         key=lambda test: (-found["run"]["times"][test]["s"], test),
     )  # fmt: skip
 
@@ -340,9 +342,7 @@ def nightly_lines(night: dict[str, Any] | None) -> tuple[list[str], str]:
         lines.append(f"- Did not run, no runner: {names(night['unrun'])}")
     slipped = ""
     if night["failed"]:
-        slipped = (
-            f"The nightly Quality Gate on main has {len(night['failed'])} failed or cancelled jobs."
-        )
+        slipped = f"Nightly Quality Gate jobs failed or cancelled on main: {len(night['failed'])}."
     elif night["conclusion"] != "success":
         if night["unrun"]:
             lines.append("The run is not green, but nothing that ran failed.")
@@ -395,7 +395,8 @@ def slow_lines(found: dict[str, Any], fresh: list[str] | None) -> list[str]:
 
     slowest = sorted(times, key=lambda test: (-times[test]["s"], test))[:10]
     lines = ["Ten slowest, by wall time:", *(map(row, slowest) if slowest else ["Not measured."])]
-    lines += ["", f"New over {found['limit']:g}s since the last run:"]
+    limit = found["limit"]
+    lines += ["", f"New over {limit:g}s (under {limit / 2:g}s or absent at the last run):"]
     if fresh is None:
         lines.append("No earlier run to compare with.")
     else:
@@ -441,6 +442,15 @@ def area_lines(root: Path, found: dict[str, Any], before: dict[str, Any]) -> lis
     return [row[-1] for row in sorted(rows)]
 
 
+def unmeasured_lines(root: Path, found: dict[str, Any]) -> list[str]:
+    """What this run lost, then what no run measures, which is not something that slipped."""
+    lines = [f"- {line}" for line in found["missing"]]
+    node = test_fitness.not_run_by_unittest(root)
+    if node:
+        lines.append(f"- Never measured: {node} *.test.mjs files, which `test_fitness.py` skips.")
+    return lines or ["Nothing."]
+
+
 def render(
     root: Path, found: dict[str, Any], before: dict[str, Any], date: str, run_url: str
 ) -> str:
@@ -450,13 +460,13 @@ def render(
     ceiling, over = ceiling_lines(found, ceilings)
     slipped = []
     if found["missing"]:
-        slipped.append(f"{len(found['missing'])} things were not measured; see Not measured.")
+        slipped.append(f"Not measured this run: {len(found['missing'])}. See Not measured.")
     slipped += [night_slipped] if night_slipped else []
     faults = found["faults"]
     if faults["not_caught"]:
-        slipped.append(f"{len(faults['not_caught'])} planted faults no test caught.")
+        slipped.append(f"Planted faults no test caught: {len(faults['not_caught'])}.")
     if found["failed"]:
-        slipped.append(f"{len(found['failed'])} tests failed while measuring.")
+        slipped.append(f"Tests that failed while measuring: {len(found['failed'])}.")
     slipped += over
     times = found["run"]["times"]
     slipped += [
@@ -477,7 +487,7 @@ def render(
     sections = (
         ("What slipped", [f"- {line}" for line in slipped] or ["Nothing."]),
         ("Nightly gate on main", night),
-        ("Not measured", [f"- {line}" for line in found["missing"]] or ["Nothing."]),
+        ("Not measured", unmeasured_lines(root, found)),
         ("Seeded faults", fault_lines(faults)),
         ("Tests that failed", [f"- {code(t)}" for t in found["failed"][:SHOWN]] or ["None."]),
         ("Ceilings", ceiling),
