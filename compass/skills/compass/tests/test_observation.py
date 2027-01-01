@@ -2719,7 +2719,7 @@ class GitProbeDispatchTest(ObservationTestCase):
         self.assertTrue(done.wait(timeout=30.0), "the probe never ran")
         self.assertEqual([False], held, "the probe ran while the lock was held")
 
-    def test_git_is_asked_once_per_session_end_and_not_at_all_when_it_cannot_help(self) -> None:
+    def test_git_is_asked_only_when_it_can_help(self) -> None:
         turns = [
             self.envelope(event=name, cwd="/repo/somewhere")
             for name in ("turn_stopped", "turn_started", "turn_stopped")
