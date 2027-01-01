@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_scope
+import run_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -584,7 +585,7 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             ("scripts/tests/test_tenth_replay.py", "true"),
             ("scripts/tests/fixtures/codex-qualification-tree-6370f3cc0.json", "true"),
             ("docs/abstention/claude-results.json", "true"),
-            ("docs/security/readings.md", "true"),
+            ("docs/security/goal-checks.md", "true"),  # only the data rule
             ("SECURITY.md", "true"),
             ("docs/drift-replay/ordinary-driver-preparation.md", "true"),  # only the data rule
             ("compass/skills/compass/launch.py", "true"),  # named, never imported
@@ -594,10 +595,48 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             (".claude/skills/burndown/scripts/affected_tests.py", "true"),
             (".github/workflows/sast.yml", "true"),
             ("requirements-dev.txt", "true"),
+            ("pyproject.toml", "true"),
+            (".claude/skills/burndown/scripts/bdlib.py", "true"),
+            ("tests/annotated_sessions/14dc3d95-b694-4a8b-a913-1671cc2f17de/annotation.md", "true"),
+            # Loaded only by `import_module("claude_route_verification")` and a child's program.
+            ("scripts/claude_route_verification.py", "true"),
+            (".gitattributes", "true"),  # changes the bytes a fixture is checked out with
+            ("scripts/tests/.gitattributes", "true"),
+            ("docs/how-to/.gitattributes", "true"),
             ("somewhere/new.file", "true"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(runs, study_of(path))
+
+    def test_a_study_dependency_after_an_unrelated_path_still_runs_them(self) -> None:
+        # A merge queue entry's diff holds every pull request queued ahead of it.
+        found = ci_scope.scope(
+            ["scripts/update_homebrew.py", "scripts/mark_abstention.py"],
+            ROOT,
+            _REPOSITORY_DOCUMENTS,
+        )
+        self.assertEqual("true", found.outputs()["study"])
+
+    def test_a_module_loaded_by_its_bare_name_is_followed_with_what_it_imports(self) -> None:
+        for source in (
+            'import importlib\nimportlib.import_module("loaded")\n',
+            '__import__("loaded")\n',
+            'CHILD = """\nimport os, loaded as other\n"""\n',
+            'CHILD = "import sys; import loaded"\n',
+            'CHILD = """\n    from loaded import name\n"""\n',
+        ):
+            with (
+                self.subTest(source=source),
+                tempfile.TemporaryDirectory(prefix="ci-scope-") as temp,
+                mock.patch.object(run_tests, "STUDY_MODULES", frozenset({"test_s"})),
+            ):
+                root = Path(temp).resolve()
+                (root / "scripts/tests").mkdir(parents=True)
+                (root / "scripts/tests/test_s.py").write_text(source, encoding="utf-8")
+                (root / "scripts/loaded.py").write_text("import deeper\n", encoding="utf-8")
+                (root / "scripts/deeper.py").write_text("", encoding="utf-8")
+                files, _ = ci_scope.study_inputs(root)
+                self.assertLessEqual({"scripts/loaded.py", "scripts/deeper.py"}, files)
 
     def test_a_file_in_the_parser_fingerprint_runs_them_though_nothing_else_reaches_it(
         self,

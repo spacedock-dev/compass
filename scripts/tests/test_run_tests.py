@@ -268,7 +268,7 @@ class StudyTestsTest(unittest.TestCase):
             root = Path(temp)
             summary = root / "summary.md"
             write_suite(root, {"test_score_abstention.py": STUDY, "test_plain.py": PASSING_ONE})
-            for value, ran in (("false", 2), ("true", 3), ("", 3)):
+            for value, ran in (("false", 2), ("true", 3), ("", 3), ("flase", 3)):
                 with self.subTest(value=value):
                     summary.unlink(missing_ok=True)
                     code, out = run(root, "--study", value, summary=summary)
@@ -279,6 +279,12 @@ class StudyTestsTest(unittest.TestCase):
                     self.assertEqual(said, summary.exists())
                     if said:
                         self.assertIn("nightly", summary.read_text(encoding="utf-8"))
+            # Its always-run classes went with the import, so the run cannot pass.
+            write_suite(root, {"test_score_abstention.py": "import a_module_that_is_not_there\n"})
+            sys.modules.pop("test_score_abstention", None)
+            code, out = run(root, "--study", "false")
+            self.assertNotEqual(0, code, out)
+            self.assertIn("a_module_that_is_not_there", out)
 
     def test_every_study_module_named_is_in_the_scripts_suite(self) -> None:
         here = Path(__file__).resolve().parent
@@ -287,17 +293,28 @@ class StudyTestsTest(unittest.TestCase):
         )
 
     def test_the_guards_that_read_the_whole_tree_run_on_every_change(self) -> None:
-        here = Path(__file__).resolve().parent
-        for module, name in (
-            ("test_codex_parser_stamp", "TheWorkMapReadsStayOutTest"),
-            ("test_live_analyze_campaign", "EveryModelStarterIsOneTheCampaignCovers"),
-            ("test_owned_observer", "NoShippedFileNamesTheObserverTest"),
-        ):
-            with self.subTest(name=name):
-                source = (here / f"{module}.py").read_text(encoding="utf-8")
-                body = source.partition(f"\nclass {name}(")[2].partition("\nclass ")[0]
-                self.assertIn(f"\n    {run_tests.EVERY_CHANGE_MARKER} = True", body)
+        here = str(Path(__file__).resolve().parent)
+        for module, expected in WHOLE_TREE_TESTS.items():
+            with self.subTest(module=module):
+                units = run_tests.discover(here, here, f"{module}.py", skipped=[])
+                kept = {test.id() for tests in units.values() for test in tests}
+                self.assertLessEqual({f"{module}.{name}" for name in expected}, kept)
 
+
+WHOLE_TREE_TESTS = {
+    "test_codex_parser_stamp": (
+        "TheWorkMapReadsStayOutTest.test_the_work_map_reads_stay_out_while_only_the_work_map_uses_them",
+    ),
+    "test_live_analyze_campaign": (
+        "EveryModelStarterIsOneTheCampaignCovers.test_every_function_that_starts_a_process_is_accounted_for",
+    ),
+    "test_owned_observer": (
+        "NoShippedFileNamesTheObserverTest.test_no_shipped_file_names_the_observer",
+    ),
+    "test_score_abstention": (
+        "TheProtocolDigestHashesEveryFileTheSecurityTextLivesIn.test_the_binding_hashes_those_documents",
+    ),
+}
 
 PASSING_ONE = """
 import unittest

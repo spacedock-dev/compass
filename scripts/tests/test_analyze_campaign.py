@@ -18,6 +18,9 @@ import abstention_ledger as ledger
 
 if TYPE_CHECKING:
     from analyze_campaign import Campaign
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
 
 
 def acceptance(campaign: Campaign, lane: str, batch: int | None = None) -> dict[str, Any]:
@@ -592,6 +595,7 @@ class CampaignReservations(unittest.TestCase):
         with mock.patch.object(sys, "path", [str(Path(__file__).parent), *sys.path]):
             fixture = importlib.import_module("test_closure_qualification").GrantFourAllowance()
         self.addCleanup(fixture.doCleanups)
+        stub_runtime_digest(self.addCleanup)
         fixture.setUp()
         old_calls = json.loads(fixture.prefix)["calls"]
         self.assertEqual(28, len(old_calls))

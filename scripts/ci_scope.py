@@ -278,13 +278,15 @@ STUDY_ALWAYS = (
     f"{_AFFECTED}/bdlib.py",
     "pyproject.toml",
     "requirements*",
+    # Any of these can change the bytes a fixture is checked out with.
+    ".gitattributes",
+    "*/.gitattributes",
 )
 # Data the study reads through composed paths and globs, which no scan of names finds.
 STUDY_DATA = (
     "scripts/tests/fixtures/*",
     "tests/*",
     "docs/abstention/*",
-    "docs/drift-levels/*",
     "docs/drift-replay/*",
     "docs/security/*",
 )
@@ -295,6 +297,37 @@ REGISTRY = "compass/skills/compass/compass_runtime/harness_registry.py"
 # it validates, not files the study reads.
 INVENTORY = "scripts/validate_plugins.py"
 STAMP_SECONDS = 60
+# Loads the resolver does not read: a bare name passed to `import_module`, and the imports in a
+# program held in a string for a child process. Matched in the source text, so prose can add a
+# file, which only runs more.
+LOADED_BY_NAME = re.compile(
+    r"""(?:import_module|__import__)\(\s*["'](?P<call>[\w.]+)["']"""
+    r"""|(?:^|;|\\n|["'])[ \t]*(?:"""
+    r"""from[ \t]+(?P<package>[\w.]+)[ \t]+import[ \t]+"""
+    r"""(?:\((?P<wrapped>[\w\s,]+)|(?P<names>[\w \t,]+))"""
+    r"""|import[ \t]+(?P<modules>[\w. \t,]+))""",
+    re.MULTILINE,
+)
+
+
+def _loaded_by_name(source: Path, index: dict[str, set[Path]]) -> set[Path]:
+    """The repository files `source` loads in the ways `LOADED_BY_NAME` matches."""
+    names: set[str] = set()
+    for match in LOADED_BY_NAME.finditer(source.read_text(encoding="utf-8")):
+        listed = match["wrapped"] or match["names"] or match["modules"] or ""
+        # The first word of each entry: `a as b` loads `a`.
+        words = [entry.split()[0] for entry in listed.split(",") if entry.split()]
+        if package := match["package"]:
+            names.add(package)
+            words = [f"{package}.{word}" for word in words]
+        names.update(words)
+        names.add(match["call"] or "")
+    return {
+        path
+        for parts in (name.split(".") for name in names)
+        for end in range(1, len(parts) + 1)
+        for path in index.get(".".join(parts[:end]), ())
+    }
 
 
 def _closure(root: Path) -> list[Path]:
@@ -314,6 +347,7 @@ def _closure(root: Path) -> list[Path]:
     while stack:
         source = stack.pop()
         found = affected_tests.imports_of(source, index)  # raises on a file it cannot read
+        found |= _loaded_by_name(source, index)
         if source == root / REGISTRY:
             found = {path for path in found if path.parent.name != "collectors"}
         stack.extend(found - seen)

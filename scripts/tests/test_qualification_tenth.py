@@ -31,6 +31,16 @@ else:
     import test_analyze_campaign as fixtures
     import test_qualification_conditional_priority as predecessors
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
+
 # The ninth run's thirty exposures: seven semantic failures among them, as result 9 recorded.
 # Each marker and reviewer receipt names the approved AGY model and effort it used.
 RECEIPTS = {

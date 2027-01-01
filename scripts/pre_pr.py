@@ -246,8 +246,11 @@ def _runtime_vitest_files(root: Path) -> list[str]:
     return sorted(found)
 
 
+SKIP_STUDY = " --study false"
+
+
 def _study_flag(lanes: Lanes, every: bool) -> str:
-    return "" if every or lanes.study else " --study false"
+    return "" if every or lanes.study else SKIP_STUDY
 
 
 def _canonical(lanes: Lanes, options: Options) -> list[Item]:
@@ -605,10 +608,6 @@ def _summarize(results: list[tuple[str, int, float]]) -> int:
 def _ci_only(lanes: Lanes) -> list[str]:
     """The checks CI runs for these lanes that this runner does not, so none passes unannounced."""
     lines = []
-    if lanes.suites and not lanes.study:
-        lines.append(
-            "Study tests skipped: no changed file is one they depend on (scripts/ci_scope.py)."
-        )
     if lanes.platform or lanes.python:
         lines.append(
             "CI runs the optional macOS jobs (platform-tests, frontend-macos) when `platform` is"
@@ -707,6 +706,9 @@ def main(
         base=args.base,
         jobs=args.jobs,
     )
+    # Read off the plan, which runs them all when it fails open.
+    if any(item.reason is None and item.text.endswith(SKIP_STUDY) for item in items):
+        print("Study tests skipped: no changed file is one they depend on (scripts/ci_scope.py).")
     print()
     _print_plan(items)
     if args.dry_run:

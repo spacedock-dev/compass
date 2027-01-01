@@ -255,6 +255,9 @@ def is_real_time(tests: list[unittest.TestCase]) -> bool:
 
 def left_out(test: unittest.TestCase) -> bool:
     """Whether `--study false` leaves this test out."""
+    # A module that failed to import stays in, to fail the run: its marked classes went with it.
+    if type(test).__module__ == "unittest.loader":
+        return False
     return module_of([test]) in STUDY_MODULES and not getattr(
         type(test), EVERY_CHANGE_MARKER, False
     )

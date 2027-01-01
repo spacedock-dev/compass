@@ -825,22 +825,22 @@ exit watch takes kqueue there on 3.12 and `os.waitid` on 3.13 or newer.
 
 **The qualification study tests run only when they can be affected** (owner ruling, 2027-01-01).
 The 35 modules in `run_tests.STUDY_MODULES` take over half the script suite's time. `ci_scope.py`
-answers `study=true` when a changed path is a file those modules import, directly or through another;
-a file name that code quotes; a file in the Codex parser fingerprint
-(`codex_parser_stamp.py --files`); the study's data (`scripts/tests/fixtures/`, `tests/`,
-`docs/abstention/`, `docs/drift-levels/`, `docs/drift-replay/`, `docs/security/`); the detector,
-the runner, the import resolver, a workflow, `pyproject.toml` or a requirements file; a deleted
-Python file; or an unknown path. A list it cannot work out runs them all. Two imports are reviewed
-exceptions: the harness registry's imports of collectors are not followed, so a collector nothing
-else imports skips them, and the paths `validate_plugins.py` quotes are its inventory rather than
-study inputs. `runtime_source_digest` hashes every runtime module, and no test pins the value, so
-it is not a dependency.
+answers `study=true` when a changed path is a file those modules import, directly or through another
+(a bare name passed to `import_module`, and an import in a program held in a string, count); a file
+name that code quotes; a file in the Codex parser fingerprint (`codex_parser_stamp.py --files`); the
+study's data (`scripts/tests/fixtures/`, `tests/`, `docs/abstention/`, `docs/drift-replay/`,
+`docs/security/`); the detector, the runner, the import resolver, a workflow, `pyproject.toml`, a
+requirements file or any `.gitattributes`; a deleted Python file; or an unknown path. A list it
+cannot work out runs them all. Two imports are reviewed exceptions: the harness registry's imports
+of collectors are not followed, so a collector nothing else imports skips them, and the paths
+`validate_plugins.py` quotes are its inventory rather than study inputs.
 
 The script suite legs pass the answer to `run_tests.py --study`, which leaves the modules out only
 for the exact value `false` and prints how many tests it skipped and why, in the log and the job
-summary. A class in a study module that reads every source file sets `EVERY_CHANGE = True` and
-always runs. The push to main, the nightly run and a manual run include all of them. A merge queue
-entry is answered from its diff against the base branch, which holds every pull request queued
+summary. A study module that fails to import still fails the run. A class in a study module that
+reads the whole tree, by walking it or through `runtime_source_digest`, sets `EVERY_CHANGE = True`
+and always runs. The push to main, the nightly run and a manual run include all of them. A merge
+queue entry is answered from its diff against the base branch, which holds every pull request queued
 ahead of it, so it never leaves out tests that one of them could affect.
 
 A pull request that skips them measures less of the study scripts, and its coverage comment says

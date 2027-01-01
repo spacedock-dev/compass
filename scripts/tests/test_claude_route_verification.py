@@ -14,6 +14,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
 
 class RouteSidecarGuards(unittest.TestCase):
     def setUp(self) -> None:
@@ -809,6 +814,7 @@ class GenuineQualificationAdmission(unittest.TestCase):
             import test_qualification_conditional_priority as precursor  # noqa: PLC0415 - actual finite authority fixture
 
         cls.route = importlib.import_module("claude_route_verification")
+        stub_runtime_digest(cls.addClassCleanup)
         canonical_tmp = mock.patch("tempfile.tempdir", str(Path(tempfile.gettempdir()).resolve()))
         canonical_tmp.start()
         cls.addClassCleanup(canonical_tmp.stop)

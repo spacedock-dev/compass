@@ -28,6 +28,15 @@ if TYPE_CHECKING:
 else:
     import test_analyze_campaign as campaign_cases
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
 
 NOW = 1_700_000_000.0
 
