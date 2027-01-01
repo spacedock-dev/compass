@@ -6,6 +6,9 @@ FITNESS_OUT is set, and records only tests defined under FITNESS_TESTS: a test t
 fixture suite of its own must not add that suite to the figures.
 """  # noqa: INP001 - found by name at startup, not a package
 
+# A test may start an older Python, which inherits PYTHONPATH and would fail on the hints below.
+from __future__ import annotations
+
 import os
 import sys
 
