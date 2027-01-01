@@ -601,11 +601,16 @@ def over_count(root: Path, kind: str, base: str, parsed: list[dict[str, Any]]) -
 # ---------------------------------------------------------------------------- exceptions
 
 
+def before_the_check(listed: dict[str, Any]) -> list[str]:
+    """Every listed test. The file groups them by area so two cleanups edit different lines."""
+    return [test for tests in listed["before_the_check"].values() for test in tests]
+
+
 def unlisted(root: Path, kind: str, base: str, found: dict[str, str]) -> list[str]:
     path = EXCEPTIONS[kind]
-    empty: dict[str, Any] = {"before_the_check": [], "reasons": {}}
+    empty: dict[str, Any] = {"before_the_check": {}, "reasons": {}}
     listed = test_fitness.read_json(root / path, empty)
-    before, reasons = listed["before_the_check"], listed["reasons"]
+    before, reasons = before_the_check(listed), listed["reasons"]
     said = [
         f"{test}: {PATTERNS[pattern]}. Check what a reader gets, or give it a line under"
         f" reasons in {path}."
@@ -621,7 +626,7 @@ def unlisted(root: Path, kind: str, base: str, found: dict[str, str]) -> list[st
         said += [
             f"{test}: added to before_the_check in {path}. That list only shrinks; the test"
             " needs its own line under reasons."
-            for test in sorted(set(before) - set(json.loads(text)["before_the_check"]))
+            for test in sorted(set(before) - set(before_the_check(json.loads(text))))
         ]
     said += [
         f"{test}: a reason in {path} is one line."

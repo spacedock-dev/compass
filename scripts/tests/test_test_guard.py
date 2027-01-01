@@ -147,7 +147,7 @@ class GuardRunTest(unittest.TestCase):
         self.write("scripts/fitness/small.json", json.dumps(area))
 
     def exceptions(self, before: list[str], reasons: dict[str, str] | None = None) -> None:
-        found = {"before_the_check": before, "reasons": reasons or {}}
+        found = {"before_the_check": {"small": before}, "reasons": reasons or {}}
         self.write("scripts/test_guard_exceptions.json", json.dumps(found))
 
     def guard(self) -> tuple[int, str]:
