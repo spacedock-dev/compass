@@ -113,6 +113,10 @@ class TheObserverIsOffUnlessAskedTest(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "undefined")
         self.assertEqual(list(self.tmp.iterdir()), [])
 
+
+class NoShippedFileNamesTheObserverTest(unittest.TestCase):
+    EVERY_CHANGE = True  # reads every shipped file, so `--study false` keeps it
+
     def test_no_shipped_file_names_the_observer(self) -> None:
         needles = ("owned_observer", owned_observer.ENV_LOG, "addaudithook")
         found = []

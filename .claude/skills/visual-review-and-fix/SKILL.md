@@ -267,30 +267,15 @@ test come from a captured real payload for the same reason.
 
 ## Behavioural testing first
 
-The repository already requires a failing test before the fix. This skill is about what that test is
-allowed to assert.
+[Writing tests worth keeping](../../../docs/contributing/testing.md) says which tests to write or
+change, what they assert and how to prove they can fail. For this walk, drive the page as the reader
+meets it, and run `frontend/e2e` on demand for browser investigations.
 
-A behavioural test here:
-
-- **Drives the page as the reader meets it.** Use a mounted React component test or a Storybook
-  `play` function. A visible change needs a story whose `play` asserts what the reader sees.
-  Run `frontend/e2e` on demand for browser investigations.
-- **Is named as a sentence about a person.** `test_a_stale_capability_names_the_restart_and_the_remedy`
-  reads as a claim someone can check. `test_403_branch` does not. This is the house style rather than
-  a new ask: 82% of the suite's 2,180 test names already carry an article or a pronoun, and six of
-  them are terse enough to be four tokens or fewer. Match what is there.
-- **Asserts the rendered text**, not the shape of the data behind it.
-- **Covers the absence**, because that is where this product fails.
-
-Then prove it. **Break the source the test defends and watch it go red.** A mutation that comes back
-green does not mean the code is safe, it means the test is wrong: that happened five times across
-this project's recent work and every one was a real test defect, including two where a fixture
-constructed both sides of the comparison so they agreed no matter what the code did. In one case a
-single deleted attribute silently un-fixed an entire lane of the interface with the whole suite
-green.
-
-Restore by file copy, never by `git checkout --`. Restoring with git discarded a builder's own
-uncommitted work here and invalidated the loop it was in the middle of.
+A mutation that comes back green means the test is wrong. That happened five times across this
+project's recent work and every one was a real test defect, including two where a fixture built both
+sides of the comparison. In one case a single deleted attribute silently un-fixed an entire lane of
+the interface with the whole suite green. Restoring with `git checkout --` once discarded a builder's
+own uncommitted work.
 
 ## Delegating to Codex and Antigravity
 

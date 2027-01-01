@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -14,14 +15,18 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_scope
+import run_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 _REPOSITORY_DOCUMENTS = (ci_scope.python_documents(ROOT), ci_scope.frontend_documents(ROOT))
+# Read once, like the documents: the import graph takes a couple of seconds to build.
+ci_scope.study_inputs(ROOT)
 
 
 def write_builder(root: Path) -> None:
@@ -38,7 +43,13 @@ def write_builder(root: Path) -> None:
 def lanes_of(*paths: str, root: Path = ROOT) -> dict[str, str]:
     # The repository's own scan is read once; a temporary root is scanned on every call.
     documents = _REPOSITORY_DOCUMENTS if root == ROOT else None
-    return ci_scope.scope(list(paths), root, documents).outputs()
+    found = ci_scope.scope(list(paths), root, documents).outputs()
+    del found["study"]  # not a lane; TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest owns it
+    return found
+
+
+def study_of(path: str) -> str:
+    return ci_scope.scope([path], ROOT, _REPOSITORY_DOCUMENTS).outputs()["study"]
 
 
 ALL_OFF = {
@@ -558,6 +569,114 @@ class EachEventRunsItsModeTest(unittest.TestCase):
                     self.assertEqual(found.python_suites, ran)
 
 
+class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
+    def test_a_change_the_study_tests_can_see_runs_them_and_any_other_skips_them(self) -> None:
+        runtime = "compass/skills/compass/compass_runtime/"
+        for path, runs in (
+            (runtime + "collectors/kilo.py", "false"),
+            ("frontend/src/ui/icons.tsx", "false"),
+            ("scripts/update_homebrew.py", "false"),
+            ("scripts/tests/test_arc.py", "false"),
+            ("docs/" + "design-harness-registry.md", "false"),
+            ("scripts/mark_abstention.py", "true"),  # imported, and in the parser fingerprint
+            (runtime + "collectors/codex.py", "true"),  # in the parser fingerprint
+            (runtime + "collectors/pi.py", "true"),  # imported past the registry
+            (runtime + "harness_registry.py", "true"),
+            ("scripts/tests/test_tenth_replay.py", "true"),
+            ("scripts/tests/fixtures/codex-qualification-tree-6370f3cc0.json", "true"),
+            ("docs/abstention/claude-results.json", "true"),
+            ("docs/security/goal-checks.md", "true"),  # only the data rule
+            ("SECURITY.md", "true"),
+            ("docs/drift-replay/ordinary-driver-preparation.md", "true"),  # only the data rule
+            ("compass/skills/compass/launch.py", "true"),  # named, never imported
+            ("scripts/gone.py", "true"),  # a deleted module: what imported it is unknown
+            ("scripts/ci_scope.py", "true"),
+            ("scripts/run_tests.py", "true"),
+            (".claude/skills/burndown/scripts/affected_tests.py", "true"),
+            (".github/workflows/sast.yml", "true"),
+            ("requirements-dev.txt", "true"),
+            ("pyproject.toml", "true"),
+            (".claude/skills/burndown/scripts/bdlib.py", "true"),
+            ("tests/annotated_sessions/14dc3d95-b694-4a8b-a913-1671cc2f17de/annotation.md", "true"),
+            # Loaded only by `import_module("claude_route_verification")` and a child's program.
+            ("scripts/claude_route_verification.py", "true"),
+            (".gitattributes", "true"),  # changes the bytes a fixture is checked out with
+            ("scripts/tests/.gitattributes", "true"),
+            ("docs/how-to/.gitattributes", "true"),
+            ("somewhere/new.file", "true"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(runs, study_of(path))
+
+    def test_a_study_dependency_after_an_unrelated_path_still_runs_them(self) -> None:
+        # A merge queue entry's diff holds every pull request queued ahead of it.
+        found = ci_scope.scope(
+            ["scripts/update_homebrew.py", "scripts/mark_abstention.py"],
+            ROOT,
+            _REPOSITORY_DOCUMENTS,
+        )
+        self.assertEqual("true", found.outputs()["study"])
+
+    def test_a_module_loaded_by_its_bare_name_is_followed_with_what_it_imports(self) -> None:
+        for source in (
+            'import importlib\nimportlib.import_module("loaded")\n',
+            '__import__("loaded")\n',
+            'CHILD = """\nimport os, loaded as other\n"""\n',
+            'CHILD = "import sys; import loaded"\n',
+            'CHILD = """\n    from loaded import name\n"""\n',
+        ):
+            with (
+                self.subTest(source=source),
+                tempfile.TemporaryDirectory(prefix="ci-scope-") as temp,
+                mock.patch.object(run_tests, "STUDY_MODULES", frozenset({"test_s"})),
+            ):
+                root = Path(temp).resolve()
+                (root / "scripts/tests").mkdir(parents=True)
+                (root / "scripts/tests/test_s.py").write_text(source, encoding="utf-8")
+                (root / "scripts/loaded.py").write_text("import deeper\n", encoding="utf-8")
+                (root / "scripts/deeper.py").write_text("", encoding="utf-8")
+                files, _ = ci_scope.study_inputs(root)
+                self.assertLessEqual({"scripts/loaded.py", "scripts/deeper.py"}, files)
+
+    def test_a_file_in_the_parser_fingerprint_runs_them_though_nothing_else_reaches_it(
+        self,
+    ) -> None:
+        path = "frontend/src/ui/icons.tsx"  # every file fingerprinted today is also imported
+        with mock.patch.object(ci_scope, "parser_fingerprint", return_value=frozenset({path})):
+            self.assertEqual("true", study_of(path))
+
+    def test_a_list_that_cannot_be_worked_out_runs_them_all(self) -> None:
+        # A root with no study module in it, as when the list and the tree disagree.
+        with tempfile.TemporaryDirectory(prefix="ci-scope-") as temp:
+            write_builder(Path(temp))
+            found = ci_scope.scope(["frontend/a.ts"], Path(temp))
+        self.assertEqual("true", found.outputs()["study"])
+        self.assertIn("could not be worked out", found.study_why)
+
+    def test_a_detector_without_its_helpers_still_answers_the_lanes_and_runs_them(self) -> None:
+        with (
+            tempfile.TemporaryDirectory(prefix="ci-scope-") as temp,
+            mock.patch.dict(sys.modules, {"affected_tests": None, "run_tests": None}),
+        ):
+            write_builder(Path(temp))
+            spec = importlib.util.spec_from_file_location("bare_scope", ci_scope.__file__)
+            assert spec is not None
+            assert spec.loader is not None
+            bare = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = bare  # dataclasses looks its module up; patch.dict drops it
+            spec.loader.exec_module(bare)
+            found = bare.scope(["frontend/a.ts"], Path(temp)).outputs()
+        self.assertEqual(
+            {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"}, found
+        )
+
+    def test_the_push_to_main_the_nightly_run_and_a_manual_run_include_them(self) -> None:
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                found = ci_scope.decide(event, "", "", ROOT)
+                self.assertEqual("true", found.outputs()["study"])
+
+
 class RuffAndRenamesTest(unittest.TestCase):
     def test_python_in_a_data_directory_is_linted_and_typed(self) -> None:
         for path in ("tests/raw_sessions/helper.py", ".claude/skills/burndown/helper.py"):
@@ -616,7 +735,7 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         os.chdir(self.tmp)
         self.addCleanup(os.chdir, cwd)
         self.assertEqual(
-            {**ALL_OFF, "frontend": "true", "python_suites": "true"},
+            {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"},
             ci_scope.decide("pull_request", base, head, self.tmp).outputs(),
         )
         # Real SHAs, so only the event can be what turns every lane on.
@@ -658,7 +777,8 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
             with self.subTest(base_ref=base_ref):
                 decided = ci_scope.decide("merge_group", first, second, self.tmp, base_ref)
                 self.assertEqual(
-                    {**ALL_OFF, "frontend": "true", "python_suites": "true"}, decided.outputs()
+                    {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"},
+                    decided.outputs(),
                 )
                 self.assertEqual(
                     ("docs/notes.md: prose", "frontend/a.ts: frontend"), decided.reasons
@@ -749,6 +869,8 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         self.assertEqual(
             "python=false\nlint=false\nfrontend=true\ncontract=false\npython_suites=true\n"
             "frontend_docs=false\nfrontend_docs_tests=\nplatform=false\nworkflows=false\n"
+            # The dev server's page names main.tsx, and the study code imports the dev server.
+            "study=true\n"
             'jobs={"actionlint":false,"lint":false,"typecheck":false,"test":false,'
             '"coverage":false,"runtime-floor":true,"platform-tests":false,'
             '"platform-tests-current":false,"frontend":true,"frontend-macos":false,'

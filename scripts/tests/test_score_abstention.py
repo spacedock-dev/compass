@@ -1081,6 +1081,8 @@ class TheProtocolDigestHashesEveryFileTheSecurityTextLivesIn(unittest.TestCase):
     disclosure change under a frozen run without changing its digest.
     """
 
+    EVERY_CHANGE = True  # hashes every runtime module, so `--study false` keeps it
+
     def expected(self) -> set[str]:
         pages = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/security").glob("*.md")}
         self.assertIn("docs/security/readings.md", pages)

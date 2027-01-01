@@ -482,6 +482,49 @@ def fixture_with(versions: dict[str, str]) -> str:
     return json.dumps({"parser_stamps": versions})
 
 
+class TheWorkMapReadsStayOutTest(unittest.TestCase):
+    EVERY_CHANGE = True  # reads every runtime module and script, so `--study false` keeps it
+
+    def test_the_work_map_reads_stay_out_while_only_the_work_map_uses_them(self) -> None:
+        left_out = {"plan_files", "plan_checkouts"}
+        stamped = set(stamp.fingerprinted_files())
+        runtime = "compass/skills/compass/compass_runtime/"
+        users = set()
+        for root in (REPO / runtime, REPO / "scripts"):
+            for path in root.rglob("*.py"):
+                if "tests" in path.parts:
+                    continue
+                imported, named = set(), set()
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, ast.Import | ast.ImportFrom):
+                        module = node.module or "" if isinstance(node, ast.ImportFrom) else ""
+                        for part in (module, *(alias.name for alias in node.names)):
+                            imported |= set(part.split("."))
+                    # Strings too: the marker loads runtime modules by name.
+                    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        named.add(node.value.rpartition(".")[2])
+                name = path.relative_to(REPO).as_posix()
+                if name in stamped:
+                    self.assertNotIn("plan", imported, name)
+                if (imported | named) & left_out:
+                    users.add(name.removeprefix(runtime))
+        self.assertEqual(
+            {
+                "plan/publish.py",
+                "plan/readers.py",
+                "plan/session_join.py",
+                "plan/settings.py",
+                "plan/sources.py",
+                "plan_checkouts.py",
+            },
+            users,
+            "a new user of these files may carry them into a frozen case: "
+            "put them back on the stamp list, or show here why it cannot",
+        )
+        self.assertFalse({f"{runtime}{name}" for name in users} & stamped)
+        self.assertFalse({f"{runtime}{name}.py" for name in left_out} & stamped)
+
+
 class StampHelperTest(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -556,45 +599,6 @@ class StampHelperTest(unittest.TestCase):
         ):
             self.assertIn(expected, files)
         self.assertNotIn("scripts/codex_case_source_compat.py", files)
-
-    def test_the_work_map_reads_stay_out_while_only_the_work_map_uses_them(self) -> None:
-        left_out = {"plan_files", "plan_checkouts"}
-        stamped = set(stamp.fingerprinted_files())
-        runtime = "compass/skills/compass/compass_runtime/"
-        users = set()
-        for root in (REPO / runtime, REPO / "scripts"):
-            for path in root.rglob("*.py"):
-                if "tests" in path.parts:
-                    continue
-                imported, named = set(), set()
-                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                    if isinstance(node, ast.Import | ast.ImportFrom):
-                        module = node.module or "" if isinstance(node, ast.ImportFrom) else ""
-                        for part in (module, *(alias.name for alias in node.names)):
-                            imported |= set(part.split("."))
-                    # Strings too: the marker loads runtime modules by name.
-                    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                        named.add(node.value.rpartition(".")[2])
-                name = path.relative_to(REPO).as_posix()
-                if name in stamped:
-                    self.assertNotIn("plan", imported, name)
-                if (imported | named) & left_out:
-                    users.add(name.removeprefix(runtime))
-        self.assertEqual(
-            {
-                "plan/publish.py",
-                "plan/readers.py",
-                "plan/session_join.py",
-                "plan/settings.py",
-                "plan/sources.py",
-                "plan_checkouts.py",
-            },
-            users,
-            "a new user of these files may carry them into a frozen case: "
-            "put them back on the stamp list, or show here why it cannot",
-        )
-        self.assertFalse({f"{runtime}{name}" for name in users} & stamped)
-        self.assertFalse({f"{runtime}{name}.py" for name in left_out} & stamped)
 
     def test_a_case_freezes_and_checks_with_the_work_map_reads_missing(self) -> None:
         # A process of its own: another test may have loaded these modules already.

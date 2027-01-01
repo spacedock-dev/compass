@@ -38,6 +38,15 @@ if TYPE_CHECKING:
 else:
     from codex_source_support import AT, config, entry, review_receipt, rollout
 
+if TYPE_CHECKING:
+    from tests.runtime_stub import stub_runtime_digest
+else:
+    from runtime_stub import stub_runtime_digest
+
+
+def setUpModule() -> None:
+    stub_runtime_digest()
+
 
 @functools.cache
 def _study_home() -> Path:

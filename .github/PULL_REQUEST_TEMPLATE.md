@@ -12,6 +12,7 @@ Tick what applies and write "n/a" after anything that doesn't.
 
 - [ ] I ran the [checks for the files I changed](../CONTRIBUTING.md#before-you-open-a-pr).
 - [ ] A change in behavior has a regression test.
+- [ ] Before adding a test, I looked at [the ones already there](../docs/contributing/testing.md#before-you-add-a-test). What I found:
 - [ ] A visible change has a Storybook story that proves what the reader sees, and uses words from the [glossary](../docs/design-calm-compass.md#glossary).
 - [ ] Docs this change made wrong are updated here, by the `sync-docs` skill or by hand.
 - [ ] No version field changed.
