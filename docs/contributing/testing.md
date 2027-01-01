@@ -12,6 +12,9 @@ Read the tests already in the area you are changing, then answer three questions
 
 Add a new test when the first two answers are no. Say what you found in the pull request, briefly.
 
+To see which tests already reach a line, run `python3 scripts/test_fitness.py measure --lines`
+once, then `python3 scripts/test_fitness.py reach FILE:LINE`.
+
 ## What a good test checks
 
 - It checks what a reader gets: the words on screen, the published data, the request that was sent.
