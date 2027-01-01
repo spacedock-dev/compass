@@ -276,7 +276,8 @@ green means stop and find out why before pushing again.
 want one. It asks `scripts/ci_scope.py` which lanes the diff against the merge base with `origin/main` touches,
 uncommitted and untracked files included, and runs those lanes' commands from the list below:
 
-- Always: ruff, `ruff format --check`, mypy, `validate_plugins.py`, the two version checks (the
+- Always: ruff, `ruff format --check`, mypy, `validate_plugins.py`, the Python half of
+  `test_guard.py`, the two version checks (the
   version diff against the working tree, so an uncommitted bump counts), and the dashboard suite.
   With no Python suite lane on it also runs the validator and bump-version tests: that is what
   `validate.yml` runs on such a pull request, as the backstop described below.
@@ -287,7 +288,7 @@ uncommitted and untracked files included, and runs those lanes' commands from th
   for Vitest.
   When `ci_scope.py` answers `study=false`, the scripts suite runs with `--study false`, which
   leaves out the [study tests](#study-tests), and the run says so.
-- The pnpm steps when the frontend lane is on, the Vitest files `ci_scope.py` names in
+- The pnpm steps and the frontend half of `test_guard.py` when the frontend lane is on, the Vitest files `ci_scope.py` names in
   `frontend_docs_tests` when it names any, and the `frontend-contract` job's commands when the
   runtime changed.
 - CI also runs the macOS legs, the direct-launch smoke, `pnpm build:preview` and the two release
@@ -363,6 +364,7 @@ ruff check .
 ruff format --check .
 mypy
 python3 scripts/validate_plugins.py
+python3 scripts/test_guard.py python --base origin/main   # empty tests, and areas over their test budget
 python3 scripts/bump_version.py --current   # version-field parity across all owned locations
 # `--current` proves the three version fields AGREE; `version-guard` additionally proves they
 # have not MOVED since the merge base. Check that half yourself — nothing local does. No
@@ -372,6 +374,7 @@ git diff "$(git merge-base origin/main HEAD)"..HEAD \
 pnpm install --frozen-lockfile   # exact Node from .node-version; pnpm from package.json
 pnpm lint   # Biome: lint rules and formatting; `pnpm format` rewrites the formatting
 pnpm typecheck
+python3 scripts/test_guard.py frontend --base origin/main   # the same check for Vitest tests and stories
 pnpm test:styles --base origin/main   # exact CSS count, scale and live imports; CI uses the actual PR base SHA
 pnpm test
 pnpm test:coverage   # enforces the frontend coverage thresholds in vitest.config.mts
@@ -678,6 +681,11 @@ Every PR must pass the `quality-gate` required check (`.github/workflows/quality
 **The required context always reports; its constituent jobs run by lane.** A `changes` job runs
 `scripts/ci_scope.py`, which decides which lanes the diff can affect, and each measurable job is
 gated on its lane:
+
+`lint` also runs `scripts/test_guard.py python` and `frontend` runs `test_guard.py frontend`: they
+fail a new empty test and an area over its test budget
+([what stops a pull request](docs/contributing/testing.md#what-stops-a-pull-request)). The nightly
+and manual runs also hold each Python area to its CPU time budget, in a `runtime-floor` leg per suite.
 
 The dashboard suite includes four security review tripwires. `test_security_primitives.py`
 walks production Python ASTs in the runtime, top-level shipped scripts and Gemini/Droid hook

@@ -916,10 +916,28 @@ class StorybookChromiumInstallTest(unittest.TestCase):
         self.assertNotIn("lint_embedded", text)
         self.assertNotIn("COMPASS_LEGACY", text)
         lint_steps = [step.get("run", "") for step in jobs()["lint"]["steps"]]
-        self.assertFalse(any("scripts/" in command for command in lint_steps), lint_steps)
+        # The one script the lint job runs is the test check; the frontend half runs with Node.
+        self.assertEqual(
+            ['python3 scripts/test_guard.py python --base "$BASE"'],
+            [command for command in lint_steps if "scripts/" in command],
+        )
         frontend = {step.get("run") for step in jobs()["frontend"]["steps"]}
-        for command in ("pnpm lint", "pnpm typecheck"):
+        guard = 'python3 scripts/test_guard.py frontend --base "$BASE"'
+        for command in ("pnpm lint", "pnpm typecheck", guard):
             self.assertIn(command, frontend)
+        # Each half runs whenever its job does, knows its base and has the history to read it.
+        for name in ("lint", "frontend"):
+            steps = jobs()[name]["steps"]
+            check = next(step for step in steps if "test_guard.py" in step.get("run", ""))
+            self.assertNotIn("if", check)
+            self.assertIn("pull_request.base.sha", check["env"]["BASE"])
+            self.assertIn("merge_group.base_sha", check["env"]["BASE"])
+            self.assertEqual(0, steps[0]["with"]["fetch-depth"])
+        # The nightly time check comes last, so its failure hides no test of its leg.
+        last = jobs()["runtime-floor"]["steps"][-1]
+        self.assertIn("test_guard.py time --strict", last.get("run", ""))
+        self.assertIn("!cancelled()", last["if"])
+        self.assertIn("'schedule'", last["if"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,62 @@
+{
+  "before_the_check": {
+    "checks": [
+      "compass/skills/compass/tests/test_ci_read_gitlab.py::TheWholeGitlabReadHasOneDeadline.test_the_deadline_is_a_minute",
+      "compass/skills/compass/tests/test_codex_checks.py::TheGatesAdmitCodex.test_a_codex_check_is_work",
+      "compass/skills/compass/tests/test_codex_checks.py::TheGatesAdmitCodex.test_a_codex_route_names_tool_output",
+      "compass/skills/compass/tests/test_git_status.py::GitProbeContractTest.test_the_probe_is_exactly_the_one_bounded_command",
+      "compass/skills/compass/tests/test_goal_verdict.py::TheStoredCheckIsValidatedOnTheWayBackIn.test_the_key_is_one_the_assessment_declares",
+      "compass/skills/compass/tests/test_outcome_lines.py::HistoryKeepsEachLineOnItsOwnTest.test_the_store_version_moved_and_still_reads_the_old_ones"
+    ],
+    "events": [
+      "compass/skills/compass/tests/test_asks.py::AskRegistryTest.test_decline_all_with_no_asks_is_a_no_op",
+      "compass/skills/compass/tests/test_asks.py::AskRegistryTest.test_release_of_an_unknown_id_is_a_no_op",
+      "compass/skills/compass/tests/test_deliveries.py::TheOutcomesAreSeparatelyReachableTest.test_the_five_outcomes_are_five_values",
+      "compass/skills/compass/tests/test_deliveries.py::TheSentencesAreDisjointTest.test_an_unreadable_record_does_not_say_undelivered",
+      "compass/skills/compass/tests/test_deliveries.py::TheSentencesAreDisjointTest.test_the_unreported_browser_lane_declines_to_say_the_raise_missed",
+      "compass/skills/compass/tests/test_events.py::ApplyPatchTest.test_the_patchable_set_is_exactly_the_documented_eleven",
+      "compass/skills/compass/tests/test_events.py::NormalizeSessionIdTest.test_the_registry_only_holds_harnesses_whose_adapter_has_shipped",
+      "compass/skills/compass/tests/test_events_ingress.py::AdapterTest.test_precompact_is_not_mapped_and_postcompact_reconciles",
+      "compass/skills/compass/tests/test_events_ingress.py::AdapterTest.test_the_adapter_version_matches_the_servers",
+      "compass/skills/compass/tests/test_events_ingress.py::CodexAdapterTest.test_droid_maps_only_measured_session_start_and_end",
+      "compass/skills/compass/tests/test_events_ingress.py::CodexAdapterTest.test_gemini_bounds_a_turn_with_its_own_vocabulary",
+      "compass/skills/compass/tests/test_events_ingress.py::RouteTest.test_the_comparison_is_constant_time",
+      "compass/skills/compass/tests/test_footer_lines.py::CoordinatorRefreshTest.test_no_writer_means_nothing_to_touch",
+      "compass/skills/compass/tests/test_notifications.py::HarnessNeutralTitleTest.test_the_notify_route_label_is_a_property_of_the_route",
+      "compass/skills/compass/tests/test_prompt_choices.py::AChosenPromptIsAdoptedOnlyAsTheServerFoundIt.test_the_choices_themselves_never_enter_session_history"
+    ],
+    "goals": [
+      "compass/skills/compass/tests/test_observer.py::ReadingTimeoutTest.test_the_two_figures"
+    ],
+    "http": [
+      "compass/skills/compass/tests/test_frontend_client_fixtures.py::ClientContractFixtureTest.test_generation_never_reached_a_model_or_a_native_action",
+      "compass/skills/compass/tests/test_launch.py::FileShapeTest.test_the_launcher_parses_as_python_3_6",
+      "compass/skills/compass/tests/test_stream.py::StreamRegistryTest.test_publish_with_no_clients_is_a_no_op"
+    ],
+    "readings": [
+      "compass/skills/compass/tests/test_reading.py::ACheckReachesAModelOnlyAfterYouAllowToolOutput.test_the_type_the_page_lists_is_the_type_the_ledger_admits",
+      "compass/skills/compass/tests/test_reading.py::AStoredExplanationHoldsTheCallsMaskedValuesMasked.test_the_withheld_sentences_name_no_one_cause",
+      "compass/skills/compass/tests/test_reading_lean.py::TheReplyMayCarryALean.test_the_rule_asks_for_a_lean_from_cited_entries_only"
+    ],
+    "redaction": [
+      "compass/skills/compass/tests/test_reading_record_says_more.py::TheLostRunTimesAreReadAsDefensivelyAsTheyAreBounded.test_the_reader_and_the_publisher_keep_the_same_number"
+    ],
+    "release": [
+      "scripts/tests/test_release_transition.py::ReleaseHoldTest.test_the_marker_is_named_in_one_place_at_the_repository_root"
+    ],
+    "sessions": [
+      "compass/skills/compass/tests/test_claude.py::ClaudeInstructionTest.test_a_malformed_transcript_reads_as_nothing_rather_than_raising",
+      "compass/skills/compass/tests/test_transcripts.py::CodexInstructionTest.test_a_malformed_rollout_reads_as_nothing_rather_than_raising"
+    ],
+    "skills": [
+      "scripts/tests/test_capture_focus_raise.py::ArmTableTest.test_every_arm_the_issue_names_is_implemented",
+      "scripts/tests/test_validate_plugins.py::JavaScriptAdapterContractTest.test_a_missing_javascript_adapter_is_an_installed_runtime_failure"
+    ],
+    "study": [
+      "scripts/tests/test_abstention_claude.py::TheApprovedWordingIsPinnedTest.test_the_system_prompt_is_the_approved_sentence",
+      "scripts/tests/test_levels_cases.py::ReadTest.test_the_default_is_the_cases_the_prep_named",
+      "scripts/tests/test_score_abstention.py::CodexKeepsHistoricalScoringSeparate.test_a_person_keeps_the_historical_claude_stop_contract"
+    ]
+  },
+  "reasons": {}
+}
