@@ -95,7 +95,7 @@ class CodexTurnStopTest(RuntimeTestCase):
         untimed = {"type": "response_item", "payload": {"type": "function_call", "name": "exec"}}
         second = [_started(stop + 20, "t2"), _complete(stop + 40, "t2")]
         # label, records after the finished turn, when the stop is read
-        rows = (
+        rows: tuple[tuple[str, list[dict[str, Any]], float], ...] = (
             ("finished", [], stop),
             ("settings-later", [_settings(stop + 200)], stop),
             ("own-command-later", [_command_done(stop + 200, "t1")], stop),
@@ -169,7 +169,7 @@ class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
     def test_the_newest_turn_record_and_the_stop_follow_the_turns_not_the_file(self) -> None:
         head = [_started(100), _complete(200)]
         # label, records, newest turn record, stop
-        rows = (
+        rows: tuple[tuple[str, list[dict[str, Any]], float, float], ...] = (
             ("settings", [*head, _settings(900)], 200, 200),
             ("late-items", [*head, _command_done(900, "t1")], 200, 200),
             ("late-items", [*head, _command_done(900, "t2")], 900, 0),

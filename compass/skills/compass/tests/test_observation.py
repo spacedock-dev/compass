@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime as dt
+import functools
 import json
 import os
 import tempfile
@@ -48,6 +49,10 @@ SESSION = "abcdef12-3456-7890-abcd-ef1234567890"
 OTHER = "beefcafe-3456-7890-abcd-ef1234567890"
 PREFIX = "abcdef12"
 OTHER_PREFIX = "beefcafe"
+
+
+def _recording(calls: list[str], cwd: str) -> None:
+    calls.append(cwd)
 
 
 class FakeStreams:
@@ -214,7 +219,7 @@ class LedgerTest(ObservationTestCase):
     def test_a_session_keeps_one_overlay_per_fact_however_often_it_reports(self) -> None:
         # Last-writer-wins per kind, so the ledger cannot grow; each subagent is its own
         # fact, and a full ledger still records for a session already in it.
-        rows = (
+        rows: tuple[tuple[str, list[str], dict[str, Any], list[str]], ...] = (
             (
                 "two-kinds",
                 ["input_requested", "turn_stopped"],
@@ -541,7 +546,7 @@ class PendingTest(ObservationTestCase):
         ttl = self.config.event_pending_ttl_sec
         row = {("claude", PREFIX)}
         # label, (wait, rows collected)..., still pending, overlays kept, expiries counted
-        rows = (
+        rows: tuple[tuple[str, list[tuple[float, set[tuple[str, str]]]], bool, int, int], ...] = (
             ("collected", [(0, row)], False, 1, 0),
             ("unknown", [(0, set())], True, 1, 0),
             ("attaches-later", [(0, set()), (0, row)], False, 1, 0),
@@ -565,7 +570,9 @@ class PendingTest(ObservationTestCase):
         row = {("claude", PREFIX)}
         finished = ["turn_stopped", "session_ended"]
         # label, events, mark, (wait, rows collected, still marked)...
-        rows = (
+        rows: tuple[
+            tuple[str, list[str], str, list[tuple[float, set[tuple[str, str]], bool]]], ...
+        ] = (
             ("finished-row-gone", finished, "finished_at", [(0, row, True), (0, set(), False)]),
             ("finished-not-seen-yet", ["turn_stopped"], "finished_at", [(0, set(), True)]),
             ("end-just-made", ["session_ended"], "ended_at", [(0, set(), True)]),
@@ -2727,7 +2734,7 @@ class GitProbeDispatchTest(ObservationTestCase):
             for name in ("turn_stopped", "turn_started", "turn_stopped")
         ]
         end = self.end_envelope()
-        rows = (
+        rows: tuple[tuple[str, list[dict[str, Any]], dict[str, Any], list[str]], ...] = (
             ("turn-edges", [*turns, end], {}, [end["cwd"]]),
             ("two-ends", [end, end], {}, [end["cwd"]] * 2),
             ("no-git", [end], {"git_probe_enabled": False}, []),
@@ -2739,7 +2746,7 @@ class GitProbeDispatchTest(ObservationTestCase):
                 calls: list[str] = []
                 coordinator = self.build(**changes)
                 coordinator._spawn = lambda run: run()
-                coordinator._git_prober = lambda cwd, calls=calls: calls.append(cwd) or None
+                coordinator._git_prober = functools.partial(_recording, calls)
                 for envelope in sent:
                     coordinator.submit("claude", envelope)
                 self.assertEqual(asked, calls)
@@ -3061,7 +3068,7 @@ class GitNullSurfaceTest(ObservationTestCase):
         calls: list[str] = []
         coordinator = self.build()
         coordinator._spawn = lambda run: run()
-        coordinator._git_prober = lambda cwd, calls=calls: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
         # The envelope a Codex adapter could actually send. Its vocabulary has no
         # session-end name, so this is refused before any probe is considered.
         coordinator.submit("codex", {"v": 1, "event": "session_ended", "session_id": SESSION})

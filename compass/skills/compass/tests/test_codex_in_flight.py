@@ -105,7 +105,7 @@ class CodexInFlightTest(RuntimeTestCase):
             },
         )
         fresh = {"fresh_mtime": True}
-        rows = (
+        rows: tuple[tuple[str, list[dict[str, Any]], dict[str, Any], str], ...] = (
             *(
                 ("shell-capable", [self._call(name=name)], {}, f"running {name}")
                 for name in ("exec", "exec_command", "shell_command", "write_stdin")
@@ -256,11 +256,12 @@ class CodexInFlightTest(RuntimeTestCase):
         prompt = _record(
             self.call_at + 1, "response_item", {"type": "message", "role": "user", "content": []}
         )
-        rows = (
+        unusable: tuple[Any, ...] = (None, "", [], {}, True)
+        rows: tuple[tuple[str, list[dict[str, Any]], dict[str, Any]], ...] = (
             ("no-turn", [call()], {"started": False}),
             ("past-ceiling", [call(at=self.now - 901)], {}),
             ("future", [call(at=self.now + 3600)], {}),
-            *(("unusable", [call(key)], {}) for key in (None, "", [], {}, True)),
+            *(("unusable", [call(key)], {}) for key in unusable),
             ("unusable", [untimed], {}),
             *(
                 ("non-shell", [call(name=name)], {})
