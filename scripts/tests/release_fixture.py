@@ -58,7 +58,8 @@ IDENTITY = (
 # into a repository after the command that started them returns, which races both a
 # neighbouring clone of the shared template and the per-test temp-dir cleanup. None
 # of the figures measured here depends on packing, so nothing is lost by switching
-# it off.
+# it off. A push drops these settings on the receiving side, so the origin carries its own:
+# see `_cloned_pair`.
 QUIET_GIT = {
     "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "gc.auto",
@@ -165,6 +166,7 @@ def _cloned_pair() -> Path:
         origin, work = root / "origin.git", root / "work"
         git(root, "clone", "-q", "--no-hardlinks", "--bare", str(template()), str(origin))
         git(root, "clone", "-q", str(origin), str(work))
+        git(origin, "config", "maintenance.auto", "false")
         for repository in (origin, work):
             git(repository, "repack", "-adq")
         _prepared["clone"] = root

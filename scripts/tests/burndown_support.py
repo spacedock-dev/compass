@@ -58,6 +58,9 @@ def make_repo(root: Path) -> tuple[Path, Path]:
     """A bare `origin` and a clone with one pushed commit on `main`."""
     origin = root / "origin.git"
     git(root, "init", "-q", "--bare", "-b", "main", str(origin))
+    # A push starts maintenance here that outlives it, and a copy of this folder then meets its lock
+    # file. The pusher's environment does not reach the receiving side.
+    git(origin, "config", "maintenance.auto", "false")
     clone = root / "clone"
     git(root, "clone", "-q", str(origin), str(clone))
     git(clone, "checkout", "-q", "-b", "main")
