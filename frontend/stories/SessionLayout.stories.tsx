@@ -2143,7 +2143,7 @@ export const RecordFigures: Story = inTurn(meta, {
 
 export const RightNowWhenLittleIsPublished: Story = inTurn(meta, {
   'right now without activity': RightNowWithoutActivity,
-  'right now without': RightNowWithoutState,
+  'right now without state': RightNowWithoutState,
   'right now without block reporting': RightNowWithoutBlockReporting,
   'right now with unreadable block': RightNowWithUnreadableBlock,
   'right now with reported block': RightNowWithReportedBlock,

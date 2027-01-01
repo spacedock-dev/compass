@@ -50,6 +50,11 @@ A good story:
 - Uses synthetic data only. [Calm Compass](../../frontend/stories/CalmCompass.stories.tsx) is the
   reference for approved pieces.
 
+Stories that differ only in their input are one story: loop over the cases under `step`. For
+whole-page states that need their own render, [`inTurn`](../../frontend/stories/inTurn.tsx) shows
+them one at a time, checks each one and leaves a button per state for a person looking. Join only
+states of the same behavior.
+
 A new component in `frontend/src/ui` without a story fails a unit test. Stories also fail on a
 console error, an external request or text with too little contrast: 4.5:1, or 3:1 for large text
 and glyphs. Text over an image or gradient can't be measured, so it fails too unless it has a
