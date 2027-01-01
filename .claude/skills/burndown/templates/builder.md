@@ -63,8 +63,9 @@ Report what you checked for each class in the hand-back.
    older saved data, JSON output and model text must give the same answer for the same input.
 4. **Every spelling and entry point.** Launchers, wrappers, `--` terminators, absolute paths, short
    and long options, encoded and quoted forms, other harnesses: apply the rule to all, not the first.
-5. **Ordering and late replies.** Where two requests, a pause, a save or a page can overlap, decide
-   what wins under one lock and test the late arrival, including when nothing else is happening.
+5. **Ordering and late replies.** Where requests, events, a save or a page can overlap, decide
+   what wins under one lock. Write the full grid, each arrival against each newer kind: a test or a
+   reason per cell.
 
 ## Hand-back
 
