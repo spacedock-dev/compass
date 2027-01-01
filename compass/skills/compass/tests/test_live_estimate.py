@@ -629,7 +629,8 @@ class TheReplayIsBoundedTest(_Replay):
         # runner only adds time, so one slow sample on either side cannot move the minimum.
         warm_best, fresh_best = min(warm_costs), min(fresh_costs)
         if not counting.TIMED:
-            self.assertLess(warm_best, fresh_best)
+            # Measured 2027-01-02: a warm read takes 7% of a fresh one, and 100% with no reuse.
+            self.assertLess(4 * warm_best, fresh_best)
             return
         # A coarse cross-platform performance guard, alongside the bounded-work checks above. Before the
         # listing kept its entries between steps (2026-11-02), both paths took about four seconds on a hosted
