@@ -25,6 +25,9 @@ to tell.
    reference](../../compass/skills/compass/reference/dashboard.md#about-compass). A test checks that
    the paths you list are ones Compass searches.
 7. Add the new module to `COMPASS_RUNTIME_FILES` in `scripts/validate_plugins.py`.
+8. Name it in the `description` of all five plugin manifests, in `longDescription` in
+   `compass/.codex-plugin/plugin.json`, and in `DESCRIPTION` in `compass_runtime/cli.py`. A test
+   compares each list with the registry.
 
 ## Rules for a collector
 
