@@ -60,5 +60,45 @@
   "tests": [
    "scripts.tests.test_prior_packet_vouch.APriorCommittedPacketVouchesItsOwnStop"
   ]
+ },
+ {
+  "id": "study-call-ceiling",
+  "file": "scripts/score_abstention.py",
+  "find": "if not 1 <= args.max_calls <= ceiling:",
+  "replace": "if args.max_calls < 1:",
+  "loses": "a run is allowed more model calls than the owner authorized",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_the_cap_is_the_owners_ceiling_and_cannot_be_raised"
+  ]
+ },
+ {
+  "id": "study-spend-cap",
+  "file": "scripts/abstention_ledger.py",
+  "find": "            if len(body[\"calls\"]) >= self.cap:\n                raise SpendCapError\n            grant = continuation()",
+  "replace": "            if len(body[\"calls\"]) > self.cap:\n                raise SpendCapError\n            grant = continuation()",
+  "loses": "one call is spent past the cap",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_the_cap_counts_every_earlier_run"
+  ]
+ },
+ {
+  "id": "study-damaged-ledger",
+  "file": "scripts/abstention_ledger.py",
+  "find": "        or not all(_valid_call(call) for call in calls)\n",
+  "replace": "",
+  "loses": "a damaged spend ledger is read as a good one",
+  "tests": [
+   "scripts.tests.test_abstention_claude.Q2OneLedgerThatFailsClosedTest.test_a_damaged_ledger_refuses_every_call_and_is_left_alone"
+  ]
+ },
+ {
+  "id": "study-ledger-chain",
+  "file": "scripts/abstention_ledger.py",
+  "find": "        and chain(calls[:count]) == committed.get(\"head\")\n",
+  "replace": "",
+  "loses": "a rewritten spend ledger passes as the committed one",
+  "tests": [
+   "scripts.tests.test_abstention_claude.V3eTheChainCoversTheMarksEachCallWasChargedUnder.test_rewriting_marks_digests_in_place_breaks_the_chain"
+  ]
  }
 ]

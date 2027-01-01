@@ -118,6 +118,15 @@ class Names(unittest.TestCase):
         self.assertEqual(done.returncode, 0)
 
 
+class Helper(unittest.TestCase):
+    def each(self):
+        with self.subTest("one"):
+            self.assertEqual(lib.unused(), 1)
+
+    def test_in_a_subtest(self):
+        self.each()
+
+
 class Wrapped(unittest.TestCase):
     def test_url(self):
         if lib.unused() != 1:
@@ -227,6 +236,23 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             ),
         ]
 
+        expected = {
+            "shown": "caught",
+            "spare": "missed",
+            "explained": "noted",
+            "gone": "missing",
+            "unreadable": "broken",
+            "already-red": "unclean",
+            "fingerprint": "unclean",
+            "waited": "timeout",
+            "closed": "caught",
+        }
+        text = self.assert_reported(faults, expected)
+        self.assertIn(
+            "test_a_key_is_hidden (test_lib.T.test_a_key_is_hidden): AssertionError", text
+        )
+
+    def test_a_test_that_went_red_for_any_other_reason_is_not_a_catch(self) -> None:
         def odd(name: str, test: str, **more: object) -> dict[str, object]:
             return fault(name, "return 1", "return 8", tests=[f"test_odd.{test}"], **more)
 
@@ -234,11 +260,12 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             tests = [f"test_odd.Names.{test}"]
             return {**fault(name, "LATE = 1", replace, tests=tests), "file": "late.py"}
 
-        faults += [
+        faults = [
             # The control leaves nothing behind for the run with the fault to trip over.
             odd("left-behind", "Flaky"),
             odd("sometimes", "SometimesWrong"),
             odd("no-fixture", "Fixture"),
+            odd("in-a-helper", "Helper"),
             odd("no-setup", "Setup"),
             late("no-name", "LATE = undefined_name", "test_late_import"),
             late("no-module", "import no_such_module", "test_late_import"),
@@ -250,18 +277,10 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             {**fault("not-copied", "IGNORED = 1", "IGNORED = 2"), "file": "ignored.py"},
         ]
         expected = {
-            "shown": "caught",
-            "spare": "missed",
-            "explained": "noted",
-            "gone": "missing",
-            "unreadable": "broken",
-            "already-red": "unclean",
-            "fingerprint": "unclean",
-            "waited": "timeout",
-            "closed": "caught",
             "left-behind": "missed",
             "sometimes": "unclean",
             "no-fixture": "broken",
+            "in-a-helper": "caught",
             "no-setup": "broken",
             "no-name": "broken",
             "no-module": "broken",
@@ -271,23 +290,24 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             "store": "missed",
             "not-copied": "broken",
         }
+        self.assert_reported(faults, expected)
+
+    def assert_reported(self, faults: list[dict[str, object]], expected: dict[str, str]) -> str:
         with tempfile.TemporaryDirectory() as folder:
             root = tree(Path(folder).resolve() / "tree", faults)
             caller = Path(folder).resolve() / "store"
             caller.mkdir()
             env = {"COMPASS_HOME": str(caller), "FAULT_ONCE": str(Path(folder) / "once")}
             with mock.patch.dict(os.environ, env):
-                code, text = seed(root)
+                code, text = seed(root, "--workers", "4")
             self.assertEqual((root / "lib.py").read_text(encoding="utf-8"), LIB)
             self.assertEqual(list(caller.iterdir()), [])
             self.assertFalse((root / "node_modules/.cache/written").exists())
         self.assertEqual(code, 1, text)
-        self.assertIn(
-            "test_a_key_is_hidden (test_lib.T.test_a_key_is_hidden): AssertionError", text
-        )
         for name, status in expected.items():
             with self.subTest(name):
                 self.assertRegex(text, rf"(?m)^  {status} +{name} ")
+        return text
 
     def test_removing_the_test_that_catches_a_fault_fails_the_command(self) -> None:
         for suite, code, status in ((SUITE + CATCHES, 0, "caught"), (SUITE, 1, "missed")):

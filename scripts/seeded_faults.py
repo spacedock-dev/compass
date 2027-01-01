@@ -241,6 +241,18 @@ class Reasons(unittest.TestResult):
     """Keeps each failure as its kind, type and message, without the traceback."""
 
     passed = 0
+    in_subtest = False
+
+    def addSubTest(  # noqa: N802
+        self, test: unittest.TestCase, subtest: unittest.TestCase, err: Any
+    ) -> None:
+        # Only a test body opens a subtest, and a helper's `subTest` leaves the method out of
+        # the traceback.
+        self.in_subtest = True
+        try:
+            super().addSubTest(test, subtest, err)
+        finally:
+            self.in_subtest = False
 
     def addSuccess(self, test: unittest.TestCase) -> None:  # noqa: N802
         self.passed += 1
@@ -257,7 +269,7 @@ class Reasons(unittest.TestResult):
         elif any(isinstance(e, (TimeoutError, subprocess.TimeoutExpired)) for e in errors):
             kind = "timeout"
         else:
-            kind = "failed" if body_failed(err[2], test) else "broken"
+            kind = "failed" if self.in_subtest or body_failed(err[2], test) else "broken"
         return f"{kind}|{err[0].__name__}: {' '.join(str(err[1]).split())}"
 
 
