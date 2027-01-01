@@ -145,6 +145,51 @@ MODULE_COST: dict[str, float] = {
 }
 DEFAULT_COST = 2.0
 
+# The qualification study's test modules, over half the script suite's time. `--study false` leaves
+# them out; scripts/ci_scope.py decides when, from what they import and read. A class in one of them
+# that reads every source file sets `EVERY_CHANGE = True` and always runs: no dependency list can
+# say when it is affected. A study module missing from this list always runs.
+STUDY_MODULES = frozenset(
+    {
+        "test_abstention_acceptance",
+        "test_abstention_claude",
+        "test_abstention_codex",
+        "test_abstention_continuation",
+        "test_analyze_campaign",
+        "test_claude_route_verification",
+        "test_closure_qualification",
+        "test_codex_case_candidates",
+        "test_codex_case_sources",
+        "test_codex_parser_stamp",
+        "test_codex_qualification",
+        "test_levels_cases",
+        "test_live_analyze_campaign",
+        "test_mark_abstention",
+        "test_mark_full_production",
+        "test_ordinary_turn_driver",
+        "test_owned_observer",
+        "test_parser_digest_memo",
+        "test_prior_packet_vouch",
+        "test_qualification_clause_continuation",
+        "test_qualification_clause_isolation",
+        "test_qualification_conditional_priority",
+        "test_qualification_diagnostics",
+        "test_qualification_login_resume",
+        "test_qualification_retry",
+        "test_qualification_same_call_binding",
+        "test_qualification_semantic_measurement",
+        "test_qualification_successor",
+        "test_qualification_tenth",
+        "test_qualification_zero_reseal",
+        "test_reviewed_exports",
+        "test_score_abstention",
+        "test_study_home",
+        "test_study_redaction",
+        "test_tenth_replay",
+    }
+)
+EVERY_CHANGE_MARKER = "EVERY_CHANGE"
+
 
 def real_time_beside(choice: str, jobs: int, cores: int | None) -> bool:
     """Whether the real-time units run beside the parallel workers rather than after them.
@@ -208,6 +253,25 @@ def is_real_time(tests: list[unittest.TestCase]) -> bool:
     return declared is True
 
 
+def left_out(test: unittest.TestCase) -> bool:
+    """Whether `--study false` leaves this test out."""
+    # A module that failed to import stays in, to fail the run: its marked classes went with it.
+    if type(test).__module__ == "unittest.loader":
+        return False
+    return module_of([test]) in STUDY_MODULES and not getattr(
+        type(test), EVERY_CHANGE_MARKER, False
+    )
+
+
+def skipped_line(tests: list[unittest.TestCase]) -> str:
+    """What a run that left the study tests out says about them."""
+    modules = len({module_of([test]) for test in tests})
+    return (
+        f"Skipped {len(tests)} study tests in {modules} modules: no changed file is one they "
+        "depend on (scripts/ci_scope.py). The push to main and the nightly run include them."
+    )
+
+
 def iter_tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
     """Yield every test case in a nested suite, in discovery order."""
     for item in suite:
@@ -259,16 +323,24 @@ def test_id_of(test: object) -> str | None:
 
 
 def discover(
-    start: str, top: str | None, pattern: str, shard: tuple[int, int] | None = None
+    start: str,
+    top: str | None,
+    pattern: str,
+    shard: tuple[int, int] | None = None,
+    skipped: list[unittest.TestCase] | None = None,
 ) -> dict[str, list[unittest.TestCase]]:
     """Discover like ``unittest discover`` and group the cases by class.
 
     With ``shard`` (K, N) only the units of the modules assigned to leg K of N are kept. Parent and
     every worker discover with the same shard, so the inventory check still compares like with like.
+    With a ``skipped`` list the study tests are left out, before sharding, and collected into it.
     """
     suite = unittest.TestLoader().discover(start, pattern=pattern, top_level_dir=top)
     units: dict[str, list[unittest.TestCase]] = {}
     for test in iter_tests(suite):
+        if skipped is not None and left_out(test):
+            skipped.append(test)
+            continue
         units.setdefault(unit_of(test), []).append(test)
     if shard is None:
         return units
@@ -330,7 +402,13 @@ def worker(
         cov = coverage.Coverage(data_suffix=True)
         cov.start()
     try:
-        units = discover(config["start"], config["top"], config["pattern"], config["shard"])
+        units = discover(
+            config["start"],
+            config["top"],
+            config["pattern"],
+            config["shard"],
+            None if config["study"] else [],
+        )
         results.put(("inventory", index, {unit: len(tests) for unit, tests in units.items()}))
         lookup = units
         if config.get("by_id"):
@@ -446,6 +524,17 @@ def write_step_summary(total: dict[str, Any], heading: str) -> None:
         lines += [""]
     with open(path, "a", encoding="utf-8") as summary:
         summary.write("\n".join(lines) + "\n")
+
+
+def say_skipped(tests: list[unittest.TestCase]) -> None:
+    """Say which study tests a run left out, and why, in its output and the job summary."""
+    if not tests:
+        return
+    note = skipped_line(tests)
+    sys.stderr.write(f"\n{note}\n")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write(f"{note}\n\n")
 
 
 def new_total() -> dict[str, Any]:
@@ -634,10 +723,12 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
     buffer: bool = True,
     retry: bool = True,
     beside: bool = False,
+    study: bool = True,
 ) -> bool:
     """Discover, fan out across ``jobs`` workers, run the serial pass, retry, report."""
     started = time.perf_counter()
-    units = discover(start, top, pattern, shard)
+    skipped: list[unittest.TestCase] = []
+    units = discover(start, top, pattern, shard, None if study else skipped)
     serial = {unit: tests for unit, tests in units.items() if is_real_time(tests)}
     parallel = {unit: tests for unit, tests in units.items() if unit not in serial}
     expected = {unit: len(tests) for unit, tests in units.items()}
@@ -649,6 +740,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         "coverage": coverage,
         "shard": shard,
         "buffer": buffer,
+        "study": study,
     }
     total = new_total()
     timed = new_total()
@@ -691,6 +783,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         sys.stderr.write(f"\nSlowest {slowest} classes:\n")
         for seconds, unit in sorted(total["durations"], reverse=True)[:slowest]:
             sys.stderr.write(f"  {seconds:7.2f}s  {unit}\n")
+    say_skipped(skipped)
     return report(total, time.perf_counter() - started, max(jobs, 1), beside=beside)
 
 
@@ -735,6 +828,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="K/N",
         help="run only leg K of N, balancing whole modules by measured cost",
     )
+    parser.add_argument(
+        "--study",
+        default="true",
+        metavar="VALUE",
+        help="'false' leaves out the study tests (STUDY_MODULES); any other value runs them",
+    )
     args = parser.parse_args(argv)
     # Every worker inherits this, so no test can resolve Compass's state to the
     # developer's real ~/.compass. The dashboard suite already gets one from
@@ -759,6 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         buffer=args.buffer,
         retry=args.retry,
         beside=real_time_beside(args.real_time, args.jobs, os.cpu_count()),
+        study=args.study != "false",
     )
     state_home.cleanup()
     return 0 if ok else 1
