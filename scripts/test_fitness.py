@@ -183,6 +183,26 @@ def inventory(start: str, top: str) -> list[list[str]]:
     return sorted(found)
 
 
+def list_tests(root: Path, suite: str) -> list[list[str]]:
+    """The suite's `inventory`, taken in a process of its own."""
+    start, top = PYTHON_SUITES[suite]
+    with tempfile.TemporaryDirectory(prefix="fitness-home-") as home:
+        # Discovery imports the test modules, which must not reach the reader's own store.
+        private = {**os.environ, "COMPASS_HOME": home}
+        listing = subprocess.run(  # noqa: S603 - our own commands
+            [sys.executable, str(HERE / "test_fitness.py"), "_inventory", start, top],
+            cwd=root,
+            env=private,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if listing.returncode:
+        raise FitnessError(listing.stderr.strip())
+    found: list[list[str]] = json.loads(listing.stdout.splitlines()[-1])
+    return found
+
+
 def pack(numbers: Iterable[int]) -> int:
     """Distinct line numbers as one integer."""
     return sum(map((1).__lshift__, numbers))
@@ -285,21 +305,7 @@ def measure_python(
     root: Path, out: Path, suite: str, args: argparse.Namespace, source: dict[str, str]
 ) -> bool:
     start, top = PYTHON_SUITES[suite]
-    home = tempfile.TemporaryDirectory(prefix="fitness-home-")
-    with home:
-        # Discovery imports the test modules, which must not reach the reader's own store.
-        private = {**os.environ, "COMPASS_HOME": home.name}
-        listing = subprocess.run(  # noqa: S603 - our own commands
-            [sys.executable, str(HERE / "test_fitness.py"), "_inventory", start, top],
-            cwd=root,
-            env=private,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    if listing.returncode:
-        raise FitnessError(listing.stderr.strip())
-    write_json(out / f"{suite}.tests.json", json.loads(listing.stdout.splitlines()[-1]))
+    write_json(out / f"{suite}.tests.json", list_tests(root, suite))
 
     raw = out / f"raw-{suite}"
     shutil.rmtree(raw, ignore_errors=True)

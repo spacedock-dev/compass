@@ -16,6 +16,30 @@ To see which tests already reach a line, run `python3 scripts/test_fitness.py me
 then `python3 scripts/test_fitness.py reach FILE:LINE`. Treat the answer as a place to look.
 Lines run in a child process, for a value an earlier test cached, or by a thread that outlives its test are not seen, so no test recorded on a line does not mean no test covers it.
 
+## What stops a pull request
+
+`scripts/test_guard.py` fails a pull request that adds a Python, Vitest or story test which:
+
+- asserts nothing (a story with no `play` asserts nothing);
+- only compares values written in the source, such as a constant with its value;
+- only checks that a mock was called, without what it was called with. Checking that nothing was
+  called, or how many times, is let through.
+
+It reads the source and follows helpers in the same file and in the test support modules. Where it
+cannot tell, it lets the test through, so passing it does not make a test worth keeping.
+
+It also fails when an area holds more tests than the `tests` figure in `scripts/fitness/<area>.json`.
+Merge, adjust or remove tests in that area, and it names the ones that look like yours. A budget is a
+ceiling, not a goal.
+
+Tests that broke a pattern before the check are listed in `scripts/test_guard_exceptions.json` and
+`frontend/build/test-exceptions.json`. Remove an entry once it no longer applies. `before_the_check`
+only shrinks. If a test has to break a pattern, add it under `reasons` with one line saying why.
+
+CPU time needs a run, so no pull request is checked for it. The nightly run fails an area whose CPU
+time passes its `cpu_seconds` figure, allowing for a slower machine. To see the same as a warning,
+run `python3 scripts/test_fitness.py measure`, then `python3 scripts/test_guard.py time`.
+
 ## What a good test checks
 
 - It checks what a reader gets: the words on screen, the published data, the request that was sent.

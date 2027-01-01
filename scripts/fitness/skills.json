@@ -63,6 +63,7 @@
   "test_sample_session_files",
   "test_sanitize_session",
   "test_seeded_faults",
+  "test_test_guard",
   "test_session_smoke",
   "test_validate_plugins"
  ],

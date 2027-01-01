@@ -916,9 +916,14 @@ class StorybookChromiumInstallTest(unittest.TestCase):
         self.assertNotIn("lint_embedded", text)
         self.assertNotIn("COMPASS_LEGACY", text)
         lint_steps = [step.get("run", "") for step in jobs()["lint"]["steps"]]
-        self.assertFalse(any("scripts/" in command for command in lint_steps), lint_steps)
+        # The one script the lint job runs is the test check; the frontend half runs with Node.
+        self.assertEqual(
+            ['python3 scripts/test_guard.py python --base "$BASE"'],
+            [command for command in lint_steps if "scripts/" in command],
+        )
         frontend = {step.get("run") for step in jobs()["frontend"]["steps"]}
-        for command in ("pnpm lint", "pnpm typecheck"):
+        guard = 'python3 scripts/test_guard.py frontend --base "$BASE"'
+        for command in ("pnpm lint", "pnpm typecheck", guard):
             self.assertIn(command, frontend)
 
 

@@ -137,6 +137,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          # The test check below reads the tests as they were where this change started.
+          fetch-depth: 0
       # actions/setup-python@v7.0.0 — pinned to immutable SHA.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -148,6 +150,13 @@ jobs:
         run: ruff check --output-format=github .
       - name: Ruff format check
         run: ruff format --check .
+      # Empty tests, and areas over their test budget. Here because every Python test change turns
+      # this job on; docs/contributing/testing.md says what it refuses.
+      - name: Refuse empty tests and areas over their test budget
+        timeout-minutes: 3
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/test_guard.py python --base "$BASE"
 
   typecheck:
     name: Type check (mypy --strict)
@@ -183,7 +192,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.jobs)['runtime-floor']
     runs-on: ubuntu-latest
     # The nightly composition check needs more than a pull request's legs do.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 30 || 15 }}
     strategy:
       fail-fast: false # a red leg must not hide the others
       matrix:
@@ -225,6 +234,19 @@ jobs:
         env:
           SEED: ${{ github.run_id }}
         run: python3 -m compass.skills.compass.tests.test_redaction_compositions --seed "$SEED"
+      # CPU time needs a run that records it, which no pull request makes, so the nightly run holds
+      # each area's budget. One leg per suite measures that whole suite. `measure` exits non-zero
+      # for a failed test, which the legs above report; `time` fails if nothing was recorded.
+      - name: Check each area's CPU time against its budget
+        if: >-
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          ((matrix.suite == 'dashboard' && matrix.shard == 2) || (matrix.suite == 'scripts' && matrix.shard == 3))
+        timeout-minutes: 20
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          python scripts/test_fitness.py measure --suite "$SUITE" || echo "::warning::the measured run failed"
+          python scripts/test_guard.py time --strict
       # Plain unittest, not `coverage run`. The threshold is owned by the `test`
       # job below and is enforced there once; a second `coverage report` on a
       # second interpreter measured nothing new, because nothing in the product
@@ -615,6 +637,11 @@ jobs:
       - name: Strict frontend types
         timeout-minutes: 2
         run: pnpm typecheck
+      - name: Refuse empty tests and stories, and areas over their test budget
+        timeout-minutes: 3
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/test_guard.py frontend --base "$BASE"
       - name: Hand-written CSS ratchet against the actual PR base
         if: github.event_name == 'pull_request'
         timeout-minutes: 1

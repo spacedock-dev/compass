@@ -131,6 +131,8 @@ class EachKindOfChangeRunsItsLaneTest(unittest.TestCase):
             ".github/actions/frontend-toolchain/action.yml",
             "scripts/ci_scope.py",
             "scripts/coverage_exception.py",
+            "scripts/test_guard.py",
+            "scripts/fitness/vitest.json",
             "frontend/test/terminal_backend.py",
         ):
             with self.subTest(path=path):
