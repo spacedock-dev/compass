@@ -71,4 +71,5 @@ module alone on the base and on the head first; a failure only the head reproduc
   owner's yes. Without a logged-in `claude`, say so in the PR. Check for processes it left behind.
 - **Self-verify:** read the diff and checks yourself.
 - **Small fixes inline.** A few lines and their test: fix them yourself, without a round.
+
 Then `groups.<g>.stage REVIEW` (`SUBMIT` for self-verify).

@@ -20,7 +20,7 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 ## How to work
 
 1. Answer the three questions in `docs/contributing/testing.md`, then write a failing test for each
-   behaviour you change, as it says. Watch it fail, then pass. A changed component or
+   behaviour you change, as it says. Watch it fail, then make it pass. A changed component or
    view updates its story, with one story per answer and absence state.
 2. For each new guard, break the code it defends, watch a test go red, and restore it by file copy.
 3. Run the modules you touch while iterating, and one story file at a time
