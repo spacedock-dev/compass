@@ -284,6 +284,18 @@ class StudyTestsTest(unittest.TestCase):
             [], [m for m in sorted(run_tests.STUDY_MODULES) if not (here / f"{m}.py").is_file()]
         )
 
+    def test_the_guards_that_read_the_whole_tree_run_on_every_change(self) -> None:
+        here = Path(__file__).resolve().parent
+        for module, name in (
+            ("test_codex_parser_stamp", "TheWorkMapReadsStayOutTest"),
+            ("test_live_analyze_campaign", "EveryModelStarterIsOneTheCampaignCovers"),
+            ("test_owned_observer", "NoShippedFileNamesTheObserverTest"),
+        ):
+            with self.subTest(name=name):
+                source = (here / f"{module}.py").read_text(encoding="utf-8")
+                body = source.partition(f"\nclass {name}(")[2].partition("\nclass ")[0]
+                self.assertIn(f"\n    {run_tests.EVERY_CHANGE_MARKER} = True", body)
+
 
 PASSING_ONE = """
 import unittest

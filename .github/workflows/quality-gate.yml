@@ -396,6 +396,8 @@ jobs:
       # not written when the threshold step fails.
       - name: Build coverage comment body
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          STUDY: ${{ needs.changes.outputs.study }}
         run: |
           {
             echo "<!-- coverage-marker -->"
@@ -406,6 +408,10 @@ jobs:
             echo '```'
             echo ""
             echo "_Threshold: \`fail_under\` in pyproject.toml · label \`coverage-exception\` to bypass (visible in PR timeline)._"
+            if [ "$STUDY" = "false" ]; then
+              echo ""
+              echo "_The study tests were left out, because no changed file is one they depend on (\`scripts/ci_scope.py\`). The study scripts read lower here than in a run that includes them._"
+            fi
           } > coverage-comment.md
 
       - name: Upload coverage artifact

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_scope
@@ -584,6 +586,8 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             ("docs/abstention/claude-results.json", "true"),
             ("docs/security/readings.md", "true"),
             ("SECURITY.md", "true"),
+            ("docs/drift-replay/ordinary-driver-preparation.md", "true"),  # only the data rule
+            ("compass/skills/compass/launch.py", "true"),  # named, never imported
             ("scripts/gone.py", "true"),  # a deleted module: what imported it is unknown
             ("scripts/ci_scope.py", "true"),
             ("scripts/run_tests.py", "true"),
@@ -595,6 +599,13 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(runs, study_of(path))
 
+    def test_a_file_in_the_parser_fingerprint_runs_them_though_nothing_else_reaches_it(
+        self,
+    ) -> None:
+        path = "frontend/src/ui/icons.tsx"  # every file fingerprinted today is also imported
+        with mock.patch.object(ci_scope, "parser_fingerprint", return_value=frozenset({path})):
+            self.assertEqual("true", study_of(path))
+
     def test_a_list_that_cannot_be_worked_out_runs_them_all(self) -> None:
         # A root with no study module in it, as when the list and the tree disagree.
         with tempfile.TemporaryDirectory(prefix="ci-scope-") as temp:
@@ -602,6 +613,23 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             found = ci_scope.scope(["frontend/a.ts"], Path(temp))
         self.assertEqual("true", found.outputs()["study"])
         self.assertIn("could not be worked out", found.study_why)
+
+    def test_a_detector_without_its_helpers_still_answers_the_lanes_and_runs_them(self) -> None:
+        with (
+            tempfile.TemporaryDirectory(prefix="ci-scope-") as temp,
+            mock.patch.dict(sys.modules, {"affected_tests": None, "run_tests": None}),
+        ):
+            write_builder(Path(temp))
+            spec = importlib.util.spec_from_file_location("bare_scope", ci_scope.__file__)
+            assert spec is not None
+            assert spec.loader is not None
+            bare = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = bare  # dataclasses looks its module up; patch.dict drops it
+            spec.loader.exec_module(bare)
+            found = bare.scope(["frontend/a.ts"], Path(temp)).outputs()
+        self.assertEqual(
+            {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"}, found
+        )
 
     def test_the_push_to_main_the_nightly_run_and_a_manual_run_include_them(self) -> None:
         for event in ("push", "schedule", "workflow_dispatch"):

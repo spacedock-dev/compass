@@ -423,6 +423,29 @@ class CoverageShardsTest(unittest.TestCase):
             "${{ steps.detect.outputs.study }}", gate_jobs()["changes"]["outputs"]["study"]
         )
 
+    @unittest.skipUnless(BASH, "the shipped step uses Bash")
+    def test_the_coverage_comment_says_when_the_study_tests_were_left_out(self) -> None:
+        body = next(
+            s
+            for s in gate_jobs()["coverage"]["steps"]
+            if "> coverage-comment.md" in s.get("run", "")
+        )
+        self.assertEqual("${{ needs.changes.outputs.study }}", body["env"]["STUDY"])
+        with tempfile.TemporaryDirectory(prefix="bld-hyg-cov-") as tmp:
+            Path(tmp, "coverage-report.txt").write_text("TOTAL 80%\n")
+            for study, said in (("false", True), ("true", False)):
+                with self.subTest(study=study):
+                    subprocess.run(
+                        [BASH or "bash", "-c", body["run"]],
+                        cwd=tmp,
+                        env={**os.environ, "STUDY": study},
+                        check=True,
+                        timeout=30,
+                    )
+                    comment = Path(tmp, "coverage-comment.md").read_text(encoding="utf-8")
+                    self.assertEqual(said, "study tests were left out" in comment, comment)
+                    self.assertEqual(said, "`scripts/ci_scope.py`" in comment, comment)
+
 
 class ArtifactRerunTest(unittest.TestCase):
     """A job re-run in the same workflow run can upload its artifact, and no consumer reads an older one.

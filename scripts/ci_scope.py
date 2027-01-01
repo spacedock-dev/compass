@@ -85,14 +85,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-# The burndown's import resolver, reused for what the study tests reach, and the runner that
-# names them. This repository's copies, whatever `--root` is being classified.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude/skills/burndown/scripts"))
-
-import affected_tests
-import run_tests
-
 _AFFECTED = ".claude/skills/burndown/scripts"
 
 if TYPE_CHECKING:
@@ -307,6 +299,14 @@ STAMP_SECONDS = 60
 
 def _closure(root: Path) -> list[Path]:
     """Every repository file the study modules import, directly or through another."""
+    # The burndown's import resolver and the runner that names the study modules, from this
+    # script's own tree whatever `--root` is. Imported here, where a failure runs the study tests:
+    # at the top, a tree without them would lose the lane answers too.
+    here = Path(__file__).resolve()
+    sys.path[:0] = [str(here.parent), str(here.parents[1] / _AFFECTED)]
+    import affected_tests  # noqa: PLC0415
+    import run_tests  # noqa: PLC0415
+
     seeds = [root / f"scripts/tests/{name}.py" for name in sorted(run_tests.STUDY_MODULES)]
     index = affected_tests.module_index(affected_tests.python_files(root), root)
     seen = set(seeds)
