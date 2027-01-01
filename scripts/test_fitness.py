@@ -32,7 +32,10 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -163,6 +166,15 @@ def read_records(raw: Path) -> tuple[dict[str, dict[str, float]], Lines]:
     return times, lines
 
 
+def lines_by_file(reached: Iterable[tuple[str, int]]) -> dict[str, list[int]]:
+    """One test's reached lines by file. One pass: a test reaches thousands of lines, and looking
+    through them again for each file or line held a measurement up for good."""
+    found: dict[str, list[int]] = {}
+    for name, number in reached:
+        found.setdefault(name, []).append(number)
+    return {name: sorted(numbers) for name, numbers in sorted(found.items())}
+
+
 def measure_python(root: Path, out: Path, suite: str, args: argparse.Namespace) -> bool:
     start, top = PYTHON_SUITES[suite]
     listing = subprocess.run(  # noqa: S603 - our own commands
@@ -201,17 +213,14 @@ def measure_python(root: Path, out: Path, suite: str, args: argparse.Namespace) 
         for data in root.glob(".coverage.*"):
             shutil.move(data, out / "coverage" / data.name)
     times, lines = read_records(raw)
-    shutil.rmtree(raw)
     # Line recording slows a test, so a plain run's times are never replaced by a recording run's.
     saved = read_json(out / f"{suite}.times.json")
     if not args.lines or saved is None or saved["with_lines"]:
         write_json(out / f"{suite}.times.json", {"with_lines": args.lines, "tests": times})
     if args.lines:
-        encoded = {
-            test: {name: sorted(n for f, n in reached if f == name) for name, _ in reached}
-            for test, reached in lines.items()
-        }
+        encoded = {test: lines_by_file(reached) for test, reached in lines.items()}
         write_json(out / f"{suite}.lines.json", encoded)
+    shutil.rmtree(raw)
     return passed
 
 

@@ -106,6 +106,11 @@ class AReaderAsksAboutAMeasuredSuiteTest(unittest.TestCase):
         slow = ask_json(self.root, "slow", "--over", "0.01")
         self.assertEqual([row["test"] for row in slow], [IDS[0]])
 
+    def test_saving_a_run_looks_at_each_reached_line_once(self) -> None:
+        # An iterator can be read only once, so looking again for each line would lose some.
+        reached = iter([("b.py", 2), ("a.py", 9), ("b.py", 1)])
+        self.assertEqual(test_fitness.lines_by_file(reached), {"a.py": [9], "b.py": [1, 2]})
+
     def test_a_source_file_a_line_and_a_test_each_name_the_tests_already_there(self) -> None:
         table = {
             "scripts/lib.py": IDS,
