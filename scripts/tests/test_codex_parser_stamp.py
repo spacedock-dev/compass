@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import io
 import json
 import subprocess
@@ -26,7 +27,7 @@ A12, A13, A15 = ("a" * 64, "b" * 64, "c" * 64)
 F12, F13, F15 = ("1" * 64, "2" * 64, "3" * 64)
 R12, R13, R15 = ("d" * 64, "e" * 64, "f" * 64)
 FREEZE_WITHOUT = '''
-"""Freeze and check one Claude and one Codex case while argv[2:] cannot be imported.
+"""Freeze and check one Claude and one Codex case while argv[3:] cannot be imported.
 
 The session's folder is a real checkout, so the reads that run git against it run. What the
 freezes and checks call, and what is loaded after them, goes to root/trace.json.
@@ -36,7 +37,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-root, blocked = Path(sys.argv[1]), set(sys.argv[2:])
+root, TRACED, blocked = Path(sys.argv[1]), sys.argv[2] == "traced", set(sys.argv[3:])
 
 
 class Refuse(importlib.abc.MetaPathFinder):
@@ -152,8 +153,14 @@ spec = {
     "transcript": str(transcript),
 }
 index = {SID[:8]: str(transcript)}
-threading.setprofile(profile)
-sys.setprofile(profile)
+def trace_calls(on):
+    # Tracing triples a freeze's time, so only a caller that reads the trace asks for it.
+    if TRACED:
+        threading.setprofile(profile if on else None)
+        sys.setprofile(profile if on else None)
+
+
+trace_calls(True)
 with mock.patch.object(marker, "CLAUDE_PROJECTS_ROOT", str(root)):
     seen, ends = marker._observed_stores(str(root))
     for production, row in ((False, {}), (True, {}), (False, {"ended_at": START + 21})):
@@ -171,24 +178,47 @@ with mock.patch.object(marker, "CLAUDE_PROJECTS_ROOT", str(root)):
         print("claude", case["origin"], refusal)
 claude_loaded = loaded()
 harness[0] = "codex"
-sys.setprofile(None)
-threading.setprofile(None)
+trace_calls(False)
 # Imported here, so what only a Codex case loads is not counted for Claude.
 import codex_case_sources as sources
 from codex_source_support import config, entry, rollout
 
 path = rollout(root / "codex/sessions/2026/11/07")
 path.write_text(path.read_text().replace("/synthetic/project", str(repo).replace(os.sep, "/")))
-threading.setprofile(profile)
-sys.setprofile(profile)
+trace_calls(True)
 case = sources.freeze_case(config(root), entry(root / "codex/sessions", path))
 print("codex", case["origin"], sources.content_refusal(config(root), case, str(path)))
-sys.setprofile(None)
-threading.setprofile(None)
+trace_calls(False)
 trace = {"claude_loaded": claude_loaded, "codex_loaded": loaded()}
 trace.update({name: sorted(files) for name, files in called.items()})
 (root / "trace.json").write_text(json.dumps(trace))
 '''
+
+
+def run_freeze(*blocked: str, traced: bool = False) -> tuple[subprocess.CompletedProcess[str], str]:
+    """FREEZE_WITHOUT in a process of its own, and the trace it wrote."""
+    names = [f"compass_runtime.{name}" for name in blocked]
+    mode = "traced" if traced else "untraced"
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", FREEZE_WITHOUT, str(root), mode, *names],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        written = root / "trace.json"
+        return done, written.read_text() if written.is_file() else ""
+
+
+@functools.cache
+def whole_freeze() -> tuple[subprocess.CompletedProcess[str], str]:
+    """The traced freeze with nothing blocked, which two tests read."""
+    return run_freeze(traced=True)
+
+
 # Runtime files a freeze loads that neither stamp names: why each cannot change a case, and every
 # name a stamped file may read from it. The test below fails if a freeze calls into one.
 RUNTIME_PREFIX = "compass/skills/compass/compass_runtime/"
@@ -401,8 +431,19 @@ def bound_names(tree: ast.Module, path: str) -> dict[str, str]:
 
 def runtime_names_read(source: str, path: str, module: str) -> set[str]:
     """The names a file reads from `compass_runtime.<module>`, type annotations aside."""
-    tree = ast.parse(source)
     prefix = "".join(f"{part}." for part in ("compass_runtime", module) if part)
+    return {
+        dotted.removeprefix(prefix).partition(".")[0]
+        for dotted in dotted_reads(source, path)
+        if dotted.startswith(prefix)
+    }
+
+
+@functools.cache
+def dotted_reads(source: str, path: str) -> frozenset[str]:
+    """Every dotted name a file reads through an import. Held because the audit below asks about
+    each stamped file once for every unstamped one."""
+    tree = ast.parse(source)
     bound = bound_names(tree, path)
     annotations: set[int] = set()
     for node in ast.walk(tree):
@@ -421,10 +462,8 @@ def runtime_names_read(source: str, path: str, module: str) -> set[str]:
             base = base.value
         if not isinstance(base, ast.Name) or base.id not in bound:
             continue
-        dotted = ".".join([bound[base.id], *reversed(parts)])
-        if dotted.startswith(prefix):
-            read.add(dotted.removeprefix(prefix).partition(".")[0])
-    return read
+        read.add(".".join([bound[base.id], *reversed(parts)]))
+    return frozenset(read)
 
 
 SEED = f'''"""Prior stamps."""
@@ -559,42 +598,21 @@ class StampHelperTest(unittest.TestCase):
 
     def test_a_case_freezes_and_checks_with_the_work_map_reads_missing(self) -> None:
         # A process of its own: another test may have loaded these modules already.
-        def freeze(*blocked: str) -> subprocess.CompletedProcess[str]:
-            names = [f"compass_runtime.{name}" for name in blocked]
-            with tempfile.TemporaryDirectory() as root:
-                return subprocess.run(
-                    [sys.executable, "-B", "-c", FREEZE_WITHOUT, str(Path(root).resolve()), *names],
-                    cwd=REPO,
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    check=False,
-                )
-
-        whole = freeze()
+        whole, _trace = whole_freeze()
         self.assertEqual(0, whole.returncode, whole.stderr)
         self.assertIn("claude recorded []", whole.stdout)
         self.assertIn("codex recorded", whole.stdout)
-        without = freeze("plan_files", "plan_checkouts")
+        without, _trace = run_freeze("plan_files", "plan_checkouts")
         self.assertEqual(0, without.returncode, without.stderr)
         self.assertEqual(whole.stdout, without.stdout)
         # The block works: these cases do need the file that stayed on the list.
-        self.assertIn("REFUSED", freeze("held_directories").stderr)
+        self.assertIn("REFUSED", run_freeze("held_directories")[0].stderr)
 
     def test_a_scorer_is_not_left_unwarned_when_a_freeze_starts_using_another_file(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            done = subprocess.run(
-                [sys.executable, "-B", "-c", FREEZE_WITHOUT, str(root)],
-                cwd=REPO,
-                capture_output=True,
-                text=True,
-                timeout=120,
-                check=False,
-            )
-            self.assertEqual(0, done.returncode, done.stderr)
-            self.assertIn("claude recorded []", done.stdout)
-            trace = json.loads((root / "trace.json").read_text())
+        done, written = whole_freeze()
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("claude recorded []", done.stdout)
+        trace = json.loads(written)
         claude = set(mark_abstention._PARSER_FILES)
         codex = {
             name.removeprefix(RUNTIME_PREFIX)

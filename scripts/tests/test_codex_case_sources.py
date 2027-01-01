@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import itertools
 import json
 import os
 import sys
@@ -595,10 +594,10 @@ class CodexQualificationSourceTest(unittest.TestCase):
             codex_parser_stamp.guidance(),
         )
 
-        read_bytes = Path.read_bytes
         # `reading.py` and every file split out of it.
-        for name, (suffix, reasons) in itertools.product(
-            (
+        split = {
+            f"compass/skills/compass/compass_runtime/{name}.py"
+            for name in (
                 "reading",
                 "reading_wording",
                 "reading_records",
@@ -611,25 +610,45 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 "goal_verdict",
                 "reading_prompt",
                 "reading_verdict",
-            ),
+            )
+        }
+        # Each is on the fingerprint list, so one edit of each kind answers for all of them: a
+        # fingerprint costs over a second, and asking once per file took half a minute.
+        self.assertEqual(set(), split - set(codex_parser_stamp.fingerprinted_files()))
+        read_bytes = Path.read_bytes
+        for edited, suffix, reasons in (
+            (split, b"\n# A comment leaves the parser fingerprint intact.\n", []),
             (
-                (b"\n# A comment leaves the parser fingerprint intact.\n", []),
-                (b"\n_fingerprint_probe = 1\n", ["frozen-on-another-parser"]),
+                {"compass/skills/compass/compass_runtime/reading_verdict.py"},
+                b"\n_fingerprint_probe = 1\n",
+                ["frozen-on-another-parser"],
             ),
         ):
-            runtime_file = Path(marker._SKILL) / f"compass_runtime/{name}.py"
-            with self.subTest(name=name, suffix=suffix):
+            probed = {Path(marker._SKILL) / "compass_runtime" / Path(n).name for n in edited}
+            appended: set[Path] = set()
 
-                def read(path: Path, suffix: bytes = suffix, probed: Path = runtime_file) -> bytes:
-                    data = read_bytes(path)
-                    return data + suffix if path == probed else data
+            def read(
+                path: Path,
+                suffix: bytes = suffix,
+                probed: set[Path] = probed,
+                appended: set[Path] = appended,
+            ) -> bytes:
+                data = read_bytes(path)
+                if path not in probed:
+                    return data
+                appended.add(path)
+                return data + suffix
 
-                with mock.patch.object(Path, "read_bytes", new=read):
-                    self.assertEqual(
-                        reasons,
-                        sources.content_refusal(self.config, case, str(path)),
-                        codex_parser_stamp.guidance() if not reasons else None,
-                    )
+            with (
+                self.subTest(suffix=suffix),
+                mock.patch.object(Path, "read_bytes", new=read),
+            ):
+                self.assertEqual(
+                    reasons,
+                    sources.content_refusal(self.config, case, str(path)),
+                    codex_parser_stamp.guidance() if not reasons else None,
+                )
+                self.assertEqual(probed, appended, "an edited file was never read")
 
     def test_a_persons_long_message_survives_freeze_and_both_replays(self) -> None:
         root = self.home / "codex/sessions"
