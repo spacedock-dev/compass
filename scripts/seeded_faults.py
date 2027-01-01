@@ -10,7 +10,9 @@ unittest names for Python, test or story files for the frontend. A sample, not m
 Nothing here writes to the checkout. Each worker gets its own copy of the tree, runs the named
 tests with a harmless edit to the fault's file, then plants the fault, runs them again and puts the
 file back. A test that fails on the harmless edit pins the file's source, so its failure would say
-nothing about the fault. Exits 1 unless every fault is caught or carries a `note` saying why not.
+nothing about the fault. A test stopped by a time limit, its own or the run's, is a `timeout` and
+not a catch. Each catch prints the failing test and its error.
+Exits 1 unless every fault is caught or carries a `note` saying why not.
 
 Do not add a fault that can loop or grow without bound: the timeout stops the run, not the memory.
 """
@@ -24,6 +26,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -45,6 +48,8 @@ TIMEOUT_SECONDS = 120.0
 # elsewhere changes the bytes. Neither changes what the file does.
 HARMLESS = {".py": b"\n_unused_by_the_fault_run = None\n"}
 MAX_WORKERS = 4
+# How a failure reads when a clock ended the test: a loaded machine does that to correct code.
+TIME_LIMIT = re.compile(r"(TimeoutExpired|TimeoutError|Error: (Test|Hook) timed out)\b")
 
 Outcome = dict[str, Any]  # {"status": ..., "detail": ...}
 
@@ -136,6 +141,13 @@ def run_bounded(argv: list[str], cwd: Path, timeout: float) -> tuple[int, str] |
         return code, out.read()
 
 
+def verdict(failed: list[tuple[str, str]]) -> Outcome:
+    """What failed tests say about a fault, given each one's name and the first line of why."""
+    real = [row for row in failed if not TIME_LIMIT.match(row[1])]
+    shown = "; ".join(f"{name}: {why[:160]}" for name, why in (real or failed)[:3])
+    return {"status": "failed" if real else "timeout", "detail": shown}
+
+
 def run_python(copy: Path, names: list[str], timeout: float) -> Outcome:
     argv = [sys.executable, str(copy / "scripts/seeded_faults.py"), "_run", *names]
     if not (copy / "scripts/seeded_faults.py").is_file():  # a fixture tree
@@ -148,10 +160,17 @@ def run_python(copy: Path, names: list[str], timeout: float) -> Outcome:
     except (ValueError, IndexError):
         return {"status": "broken", "detail": done[1].strip()[-400:]}
     if result["failed"]:
-        return {"status": "failed", "detail": ", ".join(result["failed"][:3])}
+        return verdict(result["failed"])
     if not result["run"]:
         return {"status": "missing", "detail": ", ".join(result["missing"]) or "no test ran"}
     return {"status": "passed", "detail": f"{result['run']} tests passed"}
+
+
+class Reasons(unittest.TestResult):
+    """Keeps each failure as its error's type and message, without the traceback."""
+
+    def _exc_info_to_string(self, err: Any, _test: unittest.TestCase) -> str:
+        return f"{err[0].__name__}: {' '.join(str(err[1]).split())}"
 
 
 def run_here(names: list[str]) -> dict[str, Any]:
@@ -165,11 +184,11 @@ def run_here(names: list[str]) -> dict[str, Any]:
             "failed": [],
             "missing": [str(e).strip().splitlines()[-1] for e in loader.errors],
         }
-    result = unittest.TestResult()
+    result = Reasons()
     result.buffer = True
     suite.run(result)
-    failed = [str(test) for test, _ in result.failures + result.errors]
-    failed += [str(test) for test in result.unexpectedSuccesses]
+    failed = [(str(test), why) for test, why in result.failures + result.errors]
+    failed += [(str(test), "passed unexpectedly") for test in result.unexpectedSuccesses]
     return {"run": result.testsRun, "failed": failed, "missing": []}
 
 
@@ -177,13 +196,13 @@ def judge_vitest(report: dict[str, Any] | None, output: str) -> Outcome:
     if report is None:
         return {"status": "broken", "detail": output.strip()[-400:]}
     failed = [
-        case["fullName"]
+        (case["fullName"], next(iter(case.get("failureMessages") or [""])).split("\n")[0])
         for file in report["testResults"]
         for case in file["assertionResults"]
         if case["status"] == "failed"
     ]
     if failed:
-        return {"status": "failed", "detail": ", ".join(failed[:3])}
+        return verdict(failed)
     unloaded = [f["message"] for f in report["testResults"] if f["status"] == "failed"]
     if unloaded:
         # A file that will not load says the planted text is not code, not that a test noticed.

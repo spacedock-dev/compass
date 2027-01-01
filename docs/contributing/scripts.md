@@ -78,7 +78,8 @@ python3 scripts/test_fitness.py report
 with `--suite`. Then `report` prints each area, `slow` lists the tests over two seconds of CPU,
 `reach` takes a source file or a test and names the tests that run the same lines, and `compare` sets
 two measured folders side by side. Each command takes `--json`. Code a test runs in a subprocess is
-not seen, and the report says so.
+not seen, and the report says so. For a frontend file, `reach` names the tests and stories that import
+it, because Vitest and Storybook record no lines per test.
 
 An area is one file under `scripts/fitness/`, holding its test modules and its baseline. A new test
 module goes in exactly one of them, or the command stops and names it. `baseline` records the last
@@ -92,7 +93,8 @@ python3 scripts/seeded_faults.py --area redaction
 
 Each area's list is in `scripts/faults/`. The run plants one mistake at a time in a copy of the tree,
 never in your checkout, and runs the tests named for it. It exits 1 unless every fault is caught or
-has a `note` saying why not. A fault whose text no longer matches the source exits 2 and is named:
+has a `note` saying why not. Each catch prints the failing test and its error. A test stopped by a
+time limit is a `timeout`, not a catch, because a busy machine does that to correct code. A fault whose text no longer matches the source exits 2 and is named:
 update the entry with the code you changed. Before you delete or merge tests, run their area. Don't
 add a fault that can loop or grow without bound, because the time limit doesn't stop memory use.
 

@@ -57,7 +57,10 @@ STORY_SHARDS = 3
 SLOWEST = 5
 BLIND = "Lines run in a subprocess are not seen, so a test that only drives one reaches no line."
 
-Lines = dict[str, set[tuple[str, int]]]
+# The lines one test reached: for each source file, an integer with bit N set for line N. A full run
+# holds 27.6 million test-and-line pairs, which as tuples in sets took 6.4 GB.
+Reached = dict[str, int]
+Lines = dict[str, Reached]
 
 
 class FitnessError(Exception):
@@ -145,6 +148,68 @@ def inventory(start: str, top: str) -> list[list[str]]:
     return sorted(found)
 
 
+def pack(numbers: Iterable[int]) -> int:
+    """Distinct line numbers as one integer."""
+    return sum(map((1).__lshift__, numbers))
+
+
+def unpack(bits: int) -> list[int]:
+    text = bin(bits)[:1:-1]
+    found, number = [], text.find("1")
+    while number >= 0:
+        found.append(number)
+        number = text.find("1", number + 1)
+    return found
+
+
+def union(many: Iterable[Reached]) -> Reached:
+    total: Reached = {}
+    for reached in many:
+        for name, bits in reached.items():
+            total[name] = total.get(name, 0) | bits
+    return total
+
+
+def reached_twice(many: Iterable[Reached]) -> Reached:
+    """The lines that more than one of these reach."""
+    once: Reached = {}
+    twice: Reached = {}
+    for reached in many:
+        for name, bits in reached.items():
+            seen = once.get(name, 0)
+            twice[name] = twice.get(name, 0) | (seen & bits)
+            once[name] = seen | bits
+    return twice
+
+
+def count(reached: Reached) -> int:
+    return sum(bits.bit_count() for bits in reached.values())
+
+
+def write_lines(path: Path, lines: Lines) -> None:
+    """A test at a time: the whole run as one object of lists would not fit a small machine."""
+    with path.open("w", encoding="utf-8") as out:
+        out.write("{")
+        for number, (test, reached) in enumerate(sorted(lines.items())):
+            files = {name: unpack(bits) for name, bits in sorted(reached.items())}
+            out.write(("," if number else "") + f"\n{json.dumps(test)}:")
+            out.write(json.dumps(files, separators=(",", ":")))
+        out.write("\n}\n")
+
+
+def read_lines(path: Path) -> Lines:
+    def packed(found: dict[str, Any]) -> dict[str, Any]:
+        # Each test's lists are packed as soon as they are parsed, so they never pile up.
+        return {key: pack(v) if isinstance(v, list) else v for key, v in found.items()}
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    found: Lines = json.loads(text, object_hook=packed)
+    return found
+
+
 def read_records(raw: Path) -> tuple[dict[str, dict[str, float]], Lines]:
     """Sum the probe's records by test id: a class imported by two modules runs twice."""
     times: dict[str, dict[str, float]] = {}
@@ -159,20 +224,10 @@ def read_records(raw: Path) -> tuple[dict[str, dict[str, float]], Lines]:
             total["s"] += record["s"]
             total["cpu"] += record["cpu"]
             if "lines" in record:
-                reached = lines.setdefault(record["id"], set())
-                reached.update(
-                    (name, n) for name, numbers in record["lines"].items() for n in numbers
-                )
+                reached = lines.setdefault(record["id"], {})
+                for name, numbers in record["lines"].items():
+                    reached[name] = reached.get(name, 0) | pack(numbers)
     return times, lines
-
-
-def lines_by_file(reached: Iterable[tuple[str, int]]) -> dict[str, list[int]]:
-    """One test's reached lines by file. One pass: a test reaches thousands of lines, and looking
-    through them again for each file or line held a measurement up for good."""
-    found: dict[str, list[int]] = {}
-    for name, number in reached:
-        found.setdefault(name, []).append(number)
-    return {name: sorted(numbers) for name, numbers in sorted(found.items())}
 
 
 def measure_python(root: Path, out: Path, suite: str, args: argparse.Namespace) -> bool:
@@ -218,8 +273,7 @@ def measure_python(root: Path, out: Path, suite: str, args: argparse.Namespace) 
     if not args.lines or saved is None or saved["with_lines"]:
         write_json(out / f"{suite}.times.json", {"with_lines": args.lines, "tests": times})
     if args.lines:
-        encoded = {test: lines_by_file(reached) for test, reached in lines.items()}
-        write_json(out / f"{suite}.lines.json", encoded)
+        write_lines(out / f"{suite}.lines.json", lines)
     shutil.rmtree(raw)
     return passed
 
@@ -328,7 +382,7 @@ def measure(root: Path, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------- reading a run
 
 
-def load_run(root: Path, folder: str) -> dict[str, Any]:
+def load_run(root: Path, folder: str, *, with_lines: bool = True) -> dict[str, Any]:
     """One measured folder: tests by suite, times and reached lines by test id."""
     out = (root / folder).resolve()
     run: dict[str, Any] = {"meta": read_json(out / "meta.json", {}), "tests": {}}
@@ -339,8 +393,8 @@ def load_run(root: Path, folder: str) -> dict[str, Any]:
             continue
         run["tests"][suite] = tests
         run["times"].update(read_json(out / f"{suite}.times.json", {"tests": {}})["tests"])
-        for test, files in read_json(out / f"{suite}.lines.json", {}).items():
-            run["lines"][test] = {(name, n) for name, numbers in files.items() for n in numbers}
+        if with_lines:
+            run["lines"].update(read_lines(out / f"{suite}.lines.json"))
     if not run["tests"]:
         message = f"nothing measured in {out}; run `test_fitness.py measure` first"
         raise FitnessError(message)
@@ -361,8 +415,8 @@ def by_area(areas: list[dict[str, Any]], run: dict[str, Any]) -> dict[str, list[
 def figures(areas: list[dict[str, Any]], run: dict[str, Any], over: float) -> dict[str, Any]:
     grouped = by_area(areas, run)
     lines: Lines = run["lines"]
-    reached_by = collections.Counter(line for reached in lines.values() for line in reached)
-    footprints = collections.Counter(frozenset(reached) for reached in lines.values() if reached)
+    shared = reached_twice(lines.values())
+    footprints = collections.Counter(frozenset(r.items()) for r in lines.values() if r)
     report: dict[str, Any] = {}
     for area, tests in sorted(grouped.items()):
         ids = list(dict.fromkeys(tests))
@@ -377,17 +431,19 @@ def figures(areas: list[dict[str, Any]], run: dict[str, Any], over: float) -> di
         }
         recorded = [test for test in ids if test in lines]
         if recorded:
-            mine = collections.Counter(line for test in recorded for line in lines[test])
+            mine = union(lines[test] for test in recorded)
+            inside = set(recorded)
+            outside = union(reached for test, reached in lines.items() if test not in inside)
             row.update(
-                lines_reached=len(mine),
-                lines_only_here=sum(mine[line] == reached_by[line] for line in mine),
+                lines_reached=count(mine),
+                lines_only_here=count({f: bits & ~outside.get(f, 0) for f, bits in mine.items()}),
                 no_own_line=sum(
-                    bool(lines[t]) and all(reached_by[line] > 1 for line in lines[t])
+                    bool(lines[t]) and not any(b & ~shared.get(f, 0) for f, b in lines[t].items())
                     for t in recorded
                 ),
                 no_line_reached=sum(not lines[t] for t in recorded),
                 same_lines_as_another=sum(
-                    bool(lines[t]) and footprints[frozenset(lines[t])] > 1 for t in recorded
+                    bool(lines[t]) and footprints[frozenset(lines[t].items())] > 1 for t in recorded
                 ),
             )
         report[area] = row
@@ -419,10 +475,6 @@ def report_command(root: Path, areas: list[dict[str, Any]], args: argparse.Names
     return 0
 
 
-def reached_anywhere(run: dict[str, Any]) -> set[tuple[str, int]]:
-    return set().union(*run["lines"].values()) if run["lines"] else set()
-
-
 def comparison(
     areas: list[dict[str, Any]], before: dict[str, Any], after: dict[str, Any], over: float
 ) -> dict[str, Any]:
@@ -443,10 +495,12 @@ def comparison(
         if kind in before["meta"] and kind in after["meta"]:
             result[kind] = [before["meta"][kind], after["meta"][kind]]
     if before["lines"] and after["lines"]:
-        lost = collections.defaultdict(list)
-        for name, number in sorted(reached_anywhere(before) - reached_anywhere(after)):
-            lost[name].append(number)
-        result["lines_no_longer_reached"] = dict(lost)
+        old_lines, new_lines = union(before["lines"].values()), union(after["lines"].values())
+        result["lines_no_longer_reached"] = {
+            name: unpack(gone)
+            for name, bits in sorted(old_lines.items())
+            if (gone := bits & ~new_lines.get(name, 0))
+        }
     return result
 
 
@@ -478,7 +532,7 @@ def compare_command(root: Path, areas: list[dict[str, Any]], args: argparse.Name
 
 
 def slow_command(root: Path, _areas: list[dict[str, Any]], args: argparse.Namespace) -> int:
-    run = load_run(root, args.source)
+    run = load_run(root, args.source, with_lines=False)
     python = {test for suite in PYTHON_SUITES for test, _ in run["tests"].get(suite, [])}
     # Vitest reports no CPU time, so a frontend test is held to its wall time.
     found = [
@@ -551,9 +605,11 @@ def frontend_importers(root: Path, target: str) -> dict[str, int]:
 def reach_source(run: dict[str, Any], name: str, first: int, last: int) -> list[dict[str, Any]]:
     found = []
     for test, reached in run["lines"].items():
-        here = sum(1 for file, n in reached if file == name and first <= n <= last)
-        if here:
-            found.append({"test": test, "lines": here, "elsewhere": len(reached) - here})
+        bits = reached.get(name, 0) >> first
+        if last < sys.maxsize:
+            bits &= (1 << max(0, last - first + 1)) - 1
+        if here := bits.bit_count():
+            found.append({"test": test, "lines": here, "elsewhere": count(reached) - here})
     # Most of the asked lines first; among equals, the most focused test.
     return sorted(found, key=lambda row: (-row["lines"], row["elsewhere"], row["test"]))
 
@@ -567,11 +623,12 @@ def reach_test(run: dict[str, Any], wanted: str) -> tuple[str, list[dict[str, An
     if not mine:
         message = f"{ids[0]} reached no source line in the test process. {BLIND}"
         raise FitnessError(message)
-    found = [
-        {"test": test, "shared": len(mine & reached), "of": len(mine), "its_lines": len(reached)}
-        for test, reached in run["lines"].items()
-        if test != ids[0] and mine & reached
-    ]
+    total = count(mine)
+    found = []
+    for test, reached in run["lines"].items():
+        shared = count({name: bits & reached.get(name, 0) for name, bits in mine.items()})
+        if shared and test != ids[0]:
+            found.append({"test": test, "shared": shared, "of": total, "its_lines": count(reached)})
     found.sort(key=lambda row: (-row["shared"], row["its_lines"], row["test"]))
     return ids[0], found
 

@@ -11,6 +11,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -58,6 +59,19 @@ class T(unittest.TestCase):
 """
 
 
+WAITS = """
+import unittest
+
+import lib
+
+
+class T(unittest.TestCase):
+    def test_the_answer_arrives(self):
+        if lib.unused() != 1:
+            raise TimeoutError("no answer")
+"""
+
+
 def fault(name: str, find: str, replace: str, **more: object) -> dict[str, object]:
     return {
         "id": name,
@@ -80,6 +94,7 @@ def tree(root: Path, faults: list[dict[str, object]], suite: str = SUITE + CATCH
         "late.py": "LATE = 1\n",
         "lib.recorded": LIB,
         "test_pinned.py": PINNED,
+        "test_waits.py": WAITS,
         "test_red.py": "import unittest\n\nclass T(unittest.TestCase):\n    def test_red(self):\n        self.fail()\n",
         "scripts/faults/tools.json": json.dumps(faults),
     }.items():
@@ -109,6 +124,8 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             fault("already-red", "return 1", "return 4", tests=["test_red"]),
             # Red on any edit at all, so red with this one planted says nothing.
             fault("fingerprint", "return 1", "return 5", tests=["test_pinned"]),
+            # A test's own time limit says the machine was slow, not that it saw the mistake.
+            fault("waited", "return 1", "return 6", tests=["test_waits"]),
         ]
         expected = {
             "shown": "caught",
@@ -118,12 +135,16 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
             "unreadable": "broken",
             "already-red": "unclean",
             "fingerprint": "unclean",
+            "waited": "timeout",
         }
         with tempfile.TemporaryDirectory() as folder:
             root = tree(Path(folder), faults)
             code, text = seed(root)
             self.assertEqual((root / "lib.py").read_text(encoding="utf-8"), LIB)
         self.assertEqual(code, 1, text)
+        self.assertIn(
+            "test_a_key_is_hidden (test_lib.T.test_a_key_is_hidden): AssertionError", text
+        )
         for name, status in expected.items():
             with self.subTest(name):
                 self.assertRegex(text, rf"(?m)^  {status} +{name} ")
@@ -153,14 +174,19 @@ class ARunSaysWhatTheTestsCatchTest(unittest.TestCase):
 
 class AFrontendFileThatWillNotLoadIsNotACatchTest(unittest.TestCase):
     def test_only_a_failed_test_counts(self) -> None:
-        def report(file: str, *cases: str) -> dict[str, object]:
+        def report(file: str, *cases: str) -> dict[str, Any]:
             results = [{"fullName": "a story", "status": status} for status in cases]
             return {
                 "numPassedTests": cases.count("passed"),
                 "testResults": [{"status": file, "message": "bad", "assertionResults": results}],
             }
 
+        stopped = report("failed", "failed")
+        stopped["testResults"][0]["assertionResults"][0]["failureMessages"] = [
+            "Error: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout."
+        ]
         table = {
+            "timeout": stopped,
             "failed": report("failed", "failed"),
             "broken": report("failed"),
             "passed": report("passed", "passed"),
