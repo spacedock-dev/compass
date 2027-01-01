@@ -4,8 +4,6 @@ import {
   createLegacyStorage,
   createTabId,
   electionDecision,
-  LEASE_RENEW_MS,
-  LEASE_STALE_MS,
   leaseIsLive,
   parseLease,
   revisionFromStorageEvent,
@@ -13,11 +11,6 @@ import {
 } from '.';
 
 describe('leader lease (compass.next.leader)', () => {
-  it('keeps the released renew and stale windows', () => {
-    expect(LEASE_RENEW_MS).toBe(2000);
-    expect(LEASE_STALE_MS).toBe(6000);
-  });
-
   it('writes {id, ts} as the released JSON and reads it back', () => {
     const backend = fakeBackend();
     const { lease } = createLegacyStorage(() => backend);

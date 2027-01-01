@@ -5,6 +5,7 @@ import { departureTitle, departureWhat, titledEntry } from './result';
 import { CHECK_DOES_NOT_SHOW_IT, CONSISTENT, DEPARTURE, UNCITED, UNVERIFIABLE } from './sentences';
 import { checkSupports, criterion } from './shape';
 import { toolReportParts } from './workList';
+import { eachCase } from '../../test/cases';
 
 /* A tier 3 command and a tier 2 CI read carry a verdict the way a check does, and the page words them as what
    they are
@@ -50,198 +51,228 @@ describe('a command or CI read in the shape contract', () => {
     );
   }
 
-  it.each([
-    'env env env env cat f',
-    'command env env env cat f',
-    'env env env nice git status',
-    'command env env env pytest',
-    'xargs -n 1 git log',
-    'nice xargs pytest',
-  ])('shows the reader %s as work without letting its saved pass prove an outcome', (summary) => {
-    const session = { harness: 'claude', sid: 's' };
-    for (const subject of ['command', 'check']) {
-      const fact = {
-        subject,
-        summary,
-        type: 'tool_report',
-        source_session: session,
-        result: 'passed',
-        at: 150,
-      };
-      expect(workEntries(session, { facts: [fact] })[0]).toMatchObject({ work: true });
-      for (const marker of [{}, { read_only: false }]) {
-        expect(outcome('Tests pass', { ...fact, ...marker })).toMatchObject({
-          result: UNVERIFIABLE,
-          citedIds: [],
-        });
-      }
-    }
-  });
-
-  it.each([
-    "sed -n '1p;w out' input",
-    "sed -n '1p;2w out' f",
-    "sed -n -e'w out' input",
-    "sed -n '-ew out' input",
-    "sed -n '/foo bar/w out' f",
-    "sed -n 's/a b/c/w out' f",
-  ])('lets the reader cite a saved write by %s', (summary) => {
-    for (const subject of ['command', 'check']) {
-      expect(outcome('Done', { subject, summary })).toMatchObject({
-        result: CONSISTENT,
-        citedIds: ['a'],
-      });
-    }
-  });
-
-  it.each([
-    'env nice -n 3 git status',
-    'X=1 cat f',
-    'env --unset NAME -- cat f',
-    'rtk proxy cat f',
-    'rtk read f',
-    'ionice -c 2 cat f',
-    'sudo -u joe cat f',
-    'timeout -k 1 .5s cat f',
-    'poetry run -- cat f',
-    'pipenv run -- cat f',
-    'pnpm exec -- cat f',
-    'npx --yes cat f',
-    'bunx cat f',
-    'git branch --points-at HEAD main',
-    'git -C . branch --points-at HEAD main',
-    'git branch --points-at=HEAD main',
-    'git --exec-path=/tmp status',
-    'git --git-dir=.git status',
-    'git -Csub status',
-    'git -c color.ui=false status',
-    'git -ccolor.ui=false status',
-    'nice sleep 5',
-    'seq 1 5',
-    'test -f foo',
-    'find . -name f',
-    'tree .',
-    'less f',
-    'date -u',
-    "gh api --jq='.[] | .id' repos/a/b/issues",
-    "git -C 'my folder' --no-pager status",
-    'gh api --hostname github.com -q . repos/a/b/issues',
-    'git -C sub status',
-    'git --no-pager log -1',
-    'git -C sub branch --unknown',
-    'git --no-pager branch --unknown',
-    '/usr/bin/git branch --abbrev=8',
-    '/usr/bin/git branch --unknown',
-    '/bin/cat f',
-    '/usr/bin/git status',
-    'env rtk git branch --abbrev=8',
-    'git branch --unknown old',
-    'ls -la',
-    'gh api --paginate repos/a/b/issues',
-    'git branch --unknown',
-    'sed --unknown 1p f',
-    'sed 1p f',
-    'command -- env rtk git branch -vv',
-    'timeout 5 uv run --python 3.12 /usr/bin/git -C sub status',
-  ])('tells the reader a saved %s cannot prove an outcome without a server marker', (summary) => {
-    for (const subject of ['check', 'command']) {
-      expect(outcome('Done', { subject, summary, cannot_fail: false })).toMatchObject({
-        result: UNVERIFIABLE,
-        citedIds: [],
-        unloaded: 0,
-      });
-    }
-  });
-
-  it.each([
-    'gh api repos/a/b/issues/1',
-    'cat results.txt',
-    'git status',
-    'gh api -X GET repos/a/b/issues',
-    'git branch --list main',
-    'git branch --abbrev=8 --sort refname',
-    'git branch --abbrev=8 --',
-    'git branch --abbrev=8 --contains=HEAD main',
-    'git branch --abbrev=8',
-    'git branch --unknown',
-    'sed --unknown 1p f',
-    'sed -n 1p f',
-    'sed 1p f',
-  ])('keeps the reader’s saved %s citation available without proving the outcome', (summary) => {
-    for (const harness of ['claude', 'codex']) {
-      const session = { harness, sid: 's' };
-      for (const listed of [{}, { listed_by_reader: true }]) {
-        for (const flags of [{}, { cannot_fail: false }]) {
-          for (const marker of [{}, { read_only: true }]) {
-            const fact = { subject: 'check', summary, ...listed, ...flags, ...marker };
-            const [saved] = workEntries(session, {
-              facts: [
-                {
-                  ...fact,
-                  source_session: session,
-                  type: 'tool_report',
-                  fact_id: 'a',
-                  at: 150,
-                  result: 'passed',
-                },
-              ],
-            });
-            expect(saved).toMatchObject({ id: 'a', work: false });
-            if (saved) expect(checkSupports(saved, CONSISTENT, 100)).toBe(false);
-            expect(outcome('Tests pass', fact, harness)).toMatchObject({
+  it(
+    'shows the reader a wrapped read-only command as work without letting its saved pass prove an outcome',
+    eachCase(
+      [
+        'env env env env cat f',
+        'command env env env cat f',
+        'env env env nice git status',
+        'command env env env pytest',
+        'xargs -n 1 git log',
+        'nice xargs pytest',
+      ],
+      (summary) => {
+        const session = { harness: 'claude', sid: 's' };
+        for (const subject of ['command', 'check']) {
+          const fact = {
+            subject,
+            summary,
+            type: 'tool_report',
+            source_session: session,
+            result: 'passed',
+            at: 150,
+          };
+          expect(workEntries(session, { facts: [fact] })[0]).toMatchObject({ work: true });
+          for (const marker of [{}, { read_only: false }]) {
+            expect(outcome('Tests pass', { ...fact, ...marker })).toMatchObject({
               result: UNVERIFIABLE,
               citedIds: [],
-              unloaded: 0,
             });
           }
         }
-      }
-    }
-  });
+      },
+    ),
+  );
 
-  it.each([
-    { summary: 'gh api -X POST repos/a/b/issues' },
-    { summary: 'gh api repos/a/b/issues extra' },
-    { summary: 'nice -- -tool cat f' },
-    { summary: 'find . -delete' },
-    { summary: 'tree -o out' },
-    { summary: 'less -o out f' },
-    { summary: 'date -s tomorrow' },
-    { summary: 'git branch --points-at HEAD -d old' },
-    { summary: 'git branch --points-at=HEAD -qD old' },
-    { summary: 'git -C . branch -qD old' },
-    { summary: 'git -C . branch -u origin/main' },
-    { summary: 'gh api graphql' },
-    { summary: 'git branch --unset-upstream' },
-    { summary: 'git branch --list -d old' },
-    { summary: 'git branch --abbrev=8 --sort refname new' },
-    { summary: 'git branch --format x newname' },
-    { summary: "sed -n '1,2w out' f" },
-    { summary: "sed -n '/x/w out' f" },
-    { summary: "sed --expression='1w out' f" },
-    { summary: 'sed -n 1w out f' },
-    { summary: 'sed --in-place 1d f' },
-    { summary: "sed -n 's/a/b/w out' f" },
-    { summary: 'sed -n 1p f', multiline_sed_write: true },
-    { summary: 'git -C sub log --output=file' },
-    { summary: '/usr/bin/git --no-pager branch -d old' },
-    { summary: 'command -- env rtk git status', output_redirected: true, cannot_fail: false },
-    { summary: 'sed 1p f', output_redirected: true, cannot_fail: false },
-    { summary: '/bin/sed -i 1d f', subject: 'command' },
-    { summary: 'timeout 5 env pytest' },
-    { summary: 'gh api repos/a/b/issues -f title=example' },
-    { summary: 'git branch --abbrev=8 -d old' },
-    { summary: 'git branch new' },
-    { summary: 'sed -ni 1p f' },
-    { summary: 'sed -n 1w out f', multiline_sed_write: true },
-    { summary: 'cat f', output_redirected: true, cannot_fail: false },
-    { summary: 'bazel test //...', listed_by_reader: true },
-  ])('keeps the reader’s saved evidence for $summary', (fact) => {
-    expect(outcome('Done', { subject: 'check', ...fact })).toMatchObject({
-      result: CONSISTENT,
-      citedIds: ['a'],
-    });
-  });
+  it(
+    'lets the reader cite a saved write made by a sed script',
+    eachCase(
+      [
+        "sed -n '1p;w out' input",
+        "sed -n '1p;2w out' f",
+        "sed -n -e'w out' input",
+        "sed -n '-ew out' input",
+        "sed -n '/foo bar/w out' f",
+        "sed -n 's/a b/c/w out' f",
+      ],
+      (summary) => {
+        for (const subject of ['command', 'check']) {
+          expect(outcome('Done', { subject, summary })).toMatchObject({
+            result: CONSISTENT,
+            citedIds: ['a'],
+          });
+        }
+      },
+    ),
+  );
+
+  it(
+    'tells the reader a saved lookup cannot prove an outcome without a server marker',
+    eachCase(
+      [
+        'env nice -n 3 git status',
+        'X=1 cat f',
+        'env --unset NAME -- cat f',
+        'rtk proxy cat f',
+        'rtk read f',
+        'ionice -c 2 cat f',
+        'sudo -u joe cat f',
+        'timeout -k 1 .5s cat f',
+        'poetry run -- cat f',
+        'pipenv run -- cat f',
+        'pnpm exec -- cat f',
+        'npx --yes cat f',
+        'bunx cat f',
+        'git branch --points-at HEAD main',
+        'git -C . branch --points-at HEAD main',
+        'git branch --points-at=HEAD main',
+        'git --exec-path=/tmp status',
+        'git --git-dir=.git status',
+        'git -Csub status',
+        'git -c color.ui=false status',
+        'git -ccolor.ui=false status',
+        'nice sleep 5',
+        'seq 1 5',
+        'test -f foo',
+        'find . -name f',
+        'tree .',
+        'less f',
+        'date -u',
+        "gh api --jq='.[] | .id' repos/a/b/issues",
+        "git -C 'my folder' --no-pager status",
+        'gh api --hostname github.com -q . repos/a/b/issues',
+        'git -C sub status',
+        'git --no-pager log -1',
+        'git -C sub branch --unknown',
+        'git --no-pager branch --unknown',
+        '/usr/bin/git branch --abbrev=8',
+        '/usr/bin/git branch --unknown',
+        '/bin/cat f',
+        '/usr/bin/git status',
+        'env rtk git branch --abbrev=8',
+        'git branch --unknown old',
+        'ls -la',
+        'gh api --paginate repos/a/b/issues',
+        'git branch --unknown',
+        'sed --unknown 1p f',
+        'sed 1p f',
+        'command -- env rtk git branch -vv',
+        'timeout 5 uv run --python 3.12 /usr/bin/git -C sub status',
+      ],
+      (summary) => {
+        for (const subject of ['check', 'command']) {
+          expect(outcome('Done', { subject, summary, cannot_fail: false })).toMatchObject({
+            result: UNVERIFIABLE,
+            citedIds: [],
+            unloaded: 0,
+          });
+        }
+      },
+    ),
+  );
+
+  it(
+    'keeps the reader’s saved read-only citation available without proving the outcome',
+    eachCase(
+      [
+        'gh api repos/a/b/issues/1',
+        'cat results.txt',
+        'git status',
+        'gh api -X GET repos/a/b/issues',
+        'git branch --list main',
+        'git branch --abbrev=8 --sort refname',
+        'git branch --abbrev=8 --',
+        'git branch --abbrev=8 --contains=HEAD main',
+        'git branch --abbrev=8',
+        'git branch --unknown',
+        'sed --unknown 1p f',
+        'sed -n 1p f',
+        'sed 1p f',
+      ],
+      (summary) => {
+        for (const harness of ['claude', 'codex']) {
+          const session = { harness, sid: 's' };
+          for (const listed of [{}, { listed_by_reader: true }]) {
+            for (const flags of [{}, { cannot_fail: false }]) {
+              for (const marker of [{}, { read_only: true }]) {
+                const fact = { subject: 'check', summary, ...listed, ...flags, ...marker };
+                const [saved] = workEntries(session, {
+                  facts: [
+                    {
+                      ...fact,
+                      source_session: session,
+                      type: 'tool_report',
+                      fact_id: 'a',
+                      at: 150,
+                      result: 'passed',
+                    },
+                  ],
+                });
+                expect(saved).toMatchObject({ id: 'a', work: false });
+                if (saved) expect(checkSupports(saved, CONSISTENT, 100)).toBe(false);
+                expect(outcome('Tests pass', fact, harness)).toMatchObject({
+                  result: UNVERIFIABLE,
+                  citedIds: [],
+                  unloaded: 0,
+                });
+              }
+            }
+          }
+        }
+      },
+    ),
+  );
+
+  it(
+    'keeps the reader’s saved evidence for a command that may have changed something',
+    eachCase(
+      [
+        { summary: 'gh api -X POST repos/a/b/issues' },
+        { summary: 'gh api repos/a/b/issues extra' },
+        { summary: 'nice -- -tool cat f' },
+        { summary: 'find . -delete' },
+        { summary: 'tree -o out' },
+        { summary: 'less -o out f' },
+        { summary: 'date -s tomorrow' },
+        { summary: 'git branch --points-at HEAD -d old' },
+        { summary: 'git branch --points-at=HEAD -qD old' },
+        { summary: 'git -C . branch -qD old' },
+        { summary: 'git -C . branch -u origin/main' },
+        { summary: 'gh api graphql' },
+        { summary: 'git branch --unset-upstream' },
+        { summary: 'git branch --list -d old' },
+        { summary: 'git branch --abbrev=8 --sort refname new' },
+        { summary: 'git branch --format x newname' },
+        { summary: "sed -n '1,2w out' f" },
+        { summary: "sed -n '/x/w out' f" },
+        { summary: "sed --expression='1w out' f" },
+        { summary: 'sed -n 1w out f' },
+        { summary: 'sed --in-place 1d f' },
+        { summary: "sed -n 's/a/b/w out' f" },
+        { summary: 'sed -n 1p f', multiline_sed_write: true },
+        { summary: 'git -C sub log --output=file' },
+        { summary: '/usr/bin/git --no-pager branch -d old' },
+        { summary: 'command -- env rtk git status', output_redirected: true, cannot_fail: false },
+        { summary: 'sed 1p f', output_redirected: true, cannot_fail: false },
+        { summary: '/bin/sed -i 1d f', subject: 'command' },
+        { summary: 'timeout 5 env pytest' },
+        { summary: 'gh api repos/a/b/issues -f title=example' },
+        { summary: 'git branch --abbrev=8 -d old' },
+        { summary: 'git branch new' },
+        { summary: 'sed -ni 1p f' },
+        { summary: 'sed -n 1w out f', multiline_sed_write: true },
+        { summary: 'cat f', output_redirected: true, cannot_fail: false },
+        { summary: 'bazel test //...', listed_by_reader: true },
+      ],
+      (fact) => {
+        expect(outcome('Done', { subject: 'check', ...fact })).toMatchObject({
+          result: CONSISTENT,
+          citedIds: ['a'],
+        });
+      },
+    ),
+  );
 
   it('respects the current classification and requires more than a redirect flag for a saved write', () => {
     for (const fields of [
@@ -299,13 +330,16 @@ describe('a command or CI read in the shape contract', () => {
     });
   });
 
-  it.each(["sed -n '# print 1w out' input", "sed --quiet -e '# note w out' input"])(
-    'lets the reader cite the parsed write behind %s',
-    (summary) => {
-      expect(
-        outcome('Write the file', { subject: 'command', summary, multiline_sed_write: true }),
-      ).toMatchObject({ result: CONSISTENT, citedIds: ['a'] });
-    },
+  it(
+    'lets the reader cite the write a sed script was parsed to make',
+    eachCase(
+      ["sed -n '# print 1w out' input", "sed --quiet -e '# note w out' input"],
+      (summary) => {
+        expect(
+          outcome('Write the file', { subject: 'command', summary, multiline_sed_write: true }),
+        ).toMatchObject({ result: CONSISTENT, citedIds: ['a'] });
+      },
+    ),
   );
 
   it('gives the reader no citation for a check marked unable to fail', () => {
@@ -384,9 +418,9 @@ describe('a command or CI read in the shape contract', () => {
     expect(entryNumbering(session, { entries }, {}).all.map((row) => row.id)).toEqual(['test']);
   });
 
-  it.each(['command', 'check'])(
-    'keeps a saved %s lookup out of the reader’s evidence',
-    (subject) => {
+  it(
+    'keeps a saved lookup out of the reader’s evidence',
+    eachCase(['command', 'check'], (subject) => {
       const session = { harness: 'claude', sid: 's' };
       for (const cannot_fail of [undefined, false, true]) {
         const [row] = workEntries(session, {
@@ -406,30 +440,36 @@ describe('a command or CI read in the shape contract', () => {
         expect(row?.work).toBe(false);
         expect(row && checkSupports(row, CONSISTENT, 100)).toBe(false);
       }
-    },
+    }),
   );
 
-  it.each([
-    ['check', 'pytest'],
-    ['ci_command', 'gh pr checks 1'],
-  ])('lets the reader count a genuine %s', (subject, summary) => {
-    const session = { harness: 'claude', sid: 's' };
-    const [row] = workEntries(session, {
-      facts: [
-        {
-          source_session: session,
-          type: 'tool_report',
-          subject,
-          summary,
-          listed_by_reader: subject === 'check',
-          result: 'passed',
-          at: 150,
-        },
+  it(
+    'lets the reader count a genuine check or CI read',
+    eachCase(
+      [
+        ['check', 'pytest'],
+        ['ci_command', 'gh pr checks 1'],
       ],
-    });
-    expect(row?.work).toBe(true);
-    expect(row && checkSupports(row, CONSISTENT, 100)).toBe(true);
-  });
+      (subject, summary) => {
+        const session = { harness: 'claude', sid: 's' };
+        const [row] = workEntries(session, {
+          facts: [
+            {
+              source_session: session,
+              type: 'tool_report',
+              subject,
+              summary,
+              listed_by_reader: subject === 'check',
+              result: 'passed',
+              at: 150,
+            },
+          ],
+        });
+        expect(row?.work).toBe(true);
+        expect(row && checkSupports(row, CONSISTENT, 100)).toBe(true);
+      },
+    ),
+  );
 
   it('lets the reader keep a verified creation after a later write', () => {
     const session = { harness: 'claude', sid: 's' };
@@ -452,16 +492,22 @@ describe('a command or CI read in the shape contract', () => {
     expect(plain && checkSupports(plain, CONSISTENT, 100)).toBe(false);
   });
 
-  it.each(['command', 'ci_command'])('carries a consistent or a departure (%s)', (subject) => {
-    expect(checkSupports(entry(subject, 'passed'), CONSISTENT, 100)).toBe(true);
-    expect(checkSupports(entry(subject, 'failed'), DEPARTURE, 100)).toBe(true);
-  });
+  it(
+    'lets a command or CI read carry a consistent or a departure',
+    eachCase(['command', 'ci_command'], (subject) => {
+      expect(checkSupports(entry(subject, 'passed'), CONSISTENT, 100)).toBe(true);
+      expect(checkSupports(entry(subject, 'failed'), DEPARTURE, 100)).toBe(true);
+    }),
+  );
 
-  it.each(['command', 'ci_command'])('carries nothing once it cannot fail (%s)', (subject) => {
-    const forced = entry(subject, 'passed', { cannotFail: true });
-    expect(checkSupports(forced, CONSISTENT, 100)).toBe(false);
-    expect(checkSupports(forced, DEPARTURE, 100)).toBe(false);
-  });
+  it(
+    'lets a command or CI read carry nothing once it cannot fail',
+    eachCase(['command', 'ci_command'], (subject) => {
+      const forced = entry(subject, 'passed', { cannotFail: true });
+      expect(checkSupports(forced, CONSISTENT, 100)).toBe(false);
+      expect(checkSupports(forced, DEPARTURE, 100)).toBe(false);
+    }),
+  );
 });
 
 describe('a departure that rests on a command', () => {

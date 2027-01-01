@@ -8,6 +8,7 @@ import { BOARD, mountShell } from './testing';
 import { SAMPLE_FIXTURE } from '../sample/fixture';
 import { SAMPLE_FRAGMENT, SAMPLE_HARNESS, SAMPLE_PROJECT, SAMPLE_SID } from '../sample/ids';
 import { findSession, sessionTitle } from './derive';
+import { eachCase } from '../../test/cases';
 
 const primary = () => within(screen.getByRole('navigation', { name: 'Primary' }));
 const crumb = () => {
@@ -39,36 +40,42 @@ describe('the primary navigation', () => {
     for (const link of links) expect(link.getAttribute('tabindex')).not.toBe('-1');
   });
 
-  it.each([
-    ['#n=sessions', 'Sessions'],
-    ['#n=attention', 'Needs you'],
-    ['#n=projects', 'Projects'],
-    ['#n=intent', 'Goal history'],
-    ['#n=settings', 'Settings'],
-    ['#n=help', 'Help'],
-    ['#n=project:alpha%2Fapp', 'Projects'],
-    ['#n=project:alpha%2Fapp:course', 'Projects'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid', 'Sessions'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid&from=attention', 'Needs you'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid&from=intent', 'Goal history'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid&from=projects', 'Projects'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid&from=project', 'Projects'],
-    ['#n=bogus', 'Sessions'],
-  ])('marks the current location for %s as %s', async (hash, label) => {
-    const page = mountShell({ hash, data: BOARD });
-    await page.settle();
-    expect(
-      primary().getByRole('link', {
-        name: label === 'Needs you' ? 'Needs you 1' : label,
-        current: 'page',
-      }),
-    ).toBe(current());
-    expect(
-      primary()
-        .getAllByRole('link')
-        .filter((link) => link.getAttribute('aria-current') === 'page'),
-    ).toHaveLength(1);
-  });
+  it(
+    'marks the current location for every address',
+    eachCase(
+      [
+        ['#n=sessions', 'Sessions'],
+        ['#n=attention', 'Needs you'],
+        ['#n=projects', 'Projects'],
+        ['#n=intent', 'Goal history'],
+        ['#n=settings', 'Settings'],
+        ['#n=help', 'Help'],
+        ['#n=project:alpha%2Fapp', 'Projects'],
+        ['#n=project:alpha%2Fapp:course', 'Projects'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid', 'Sessions'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid&from=attention', 'Needs you'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid&from=intent', 'Goal history'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid&from=projects', 'Projects'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid&from=project', 'Projects'],
+        ['#n=bogus', 'Sessions'],
+      ],
+      async (hash, label) => {
+        const page = mountShell({ hash, data: BOARD });
+        await page.settle();
+        expect(
+          primary().getByRole('link', {
+            name: label === 'Needs you' ? 'Needs you 1' : label,
+            current: 'page',
+          }),
+        ).toBe(current());
+        expect(
+          primary()
+            .getAllByRole('link')
+            .filter((link) => link.getAttribute('aria-current') === 'page'),
+        ).toHaveLength(1);
+      },
+    ),
+  );
 
   it('follows a link from one view to the next and keeps Back honest', async () => {
     const page = mountShell({ data: BOARD });
@@ -92,53 +99,59 @@ describe('the breadcrumb', () => {
     }
   });
 
-  it.each([
-    ['a project page', '#n=project:alpha%2Fapp', 'Projects › alpha/app'],
-    [
-      'a session opened from nowhere',
-      '#n=session:alpha%2Fapp:claude:shared-sid',
-      'Sessions › Alpha shared claude',
-    ],
-    [
-      'the same sid under the other harness',
-      '#n=session:alpha%2Fapp:codex:shared-sid',
-      'Sessions › Alpha shared codex',
-    ],
-    [
-      'a session with no published title',
-      '#n=session:beta%2Fapi:claude:colon%3Asid',
-      'Sessions › Title not published',
-    ],
-    [
-      'a session opened from Attention',
-      '#n=session:alpha%2Fapp:claude:shared-sid&from=attention',
-      'Needs you › Alpha shared claude',
-    ],
-    [
-      'a session opened from the Goal history',
-      '#n=session:alpha%2Fapp:claude:shared-sid&from=intent',
-      'Goal history › Alpha shared claude',
-    ],
-    [
-      'a session opened from a project',
-      '#n=session:alpha%2Fapp:claude:shared-sid&from=project',
-      'Projects › alpha/app › Alpha shared claude',
-    ],
-    [
-      'a project-less session opened from Projects',
-      '#n=session::codex:bare-project-sid&from=projects',
-      'Projects › No project label',
-    ],
-    [
-      'a session the board does not hold',
-      '#n=session:alpha%2Fapp:claude:missing',
-      'Sessions › Session',
-    ],
-  ])('reads %s', async (_name, hash, text) => {
-    const page = mountShell({ hash, data: BOARD });
-    await page.settle();
-    expect(crumb()).toBe(text);
-  });
+  it(
+    'reads the words a reader sees for every place',
+    eachCase(
+      [
+        ['a project page', '#n=project:alpha%2Fapp', 'Projects › alpha/app'],
+        [
+          'a session opened from nowhere',
+          '#n=session:alpha%2Fapp:claude:shared-sid',
+          'Sessions › Alpha shared claude',
+        ],
+        [
+          'the same sid under the other harness',
+          '#n=session:alpha%2Fapp:codex:shared-sid',
+          'Sessions › Alpha shared codex',
+        ],
+        [
+          'a session with no published title',
+          '#n=session:beta%2Fapi:claude:colon%3Asid',
+          'Sessions › Title not published',
+        ],
+        [
+          'a session opened from Attention',
+          '#n=session:alpha%2Fapp:claude:shared-sid&from=attention',
+          'Needs you › Alpha shared claude',
+        ],
+        [
+          'a session opened from the Goal history',
+          '#n=session:alpha%2Fapp:claude:shared-sid&from=intent',
+          'Goal history › Alpha shared claude',
+        ],
+        [
+          'a session opened from a project',
+          '#n=session:alpha%2Fapp:claude:shared-sid&from=project',
+          'Projects › alpha/app › Alpha shared claude',
+        ],
+        [
+          'a project-less session opened from Projects',
+          '#n=session::codex:bare-project-sid&from=projects',
+          'Projects › No project label',
+        ],
+        [
+          'a session the board does not hold',
+          '#n=session:alpha%2Fapp:claude:missing',
+          'Sessions › Session',
+        ],
+      ],
+      async (_name, hash, text) => {
+        const page = mountShell({ hash, data: BOARD });
+        await page.settle();
+        expect(crumb()).toBe(text);
+      },
+    ),
+  );
 
   it('marks the current segment and links every earlier one', async () => {
     const page = mountShell({
@@ -185,29 +198,40 @@ describe('the breadcrumb', () => {
 });
 
 describe('the document title is one per view and does not move while the board refreshes', () => {
-  it.each([
-    ['#n=sessions', 'Compass — Sessions'],
-    ['#n=attention', 'Compass — Needs you'],
-    ['#n=projects', 'Compass — Projects'],
-    ['#n=intent', 'Compass — Goal history'],
-    ['#n=settings', 'Compass — Settings'],
-    ['#n=help', 'Compass — Help'],
-    ['#n=project:alpha%2Fapp', 'alpha/app — Compass'],
-    ['#n=session:alpha%2Fapp:claude:shared-sid', 'Alpha shared claude — alpha/app — Compass'],
-    // This fixture session waits on you, so its tab says so first.
-    [
-      '#n=session:beta%2Fapi:claude:colon%3Asid',
-      '● Needs you · Title not published — beta/api — Compass',
-    ],
-    // The released id-only link names no harness and still opens that one session, so its tab says so too.
-    ['#n=session:beta%2Fapi:colon%3Asid', '● Needs you · Title not published — beta/api — Compass'],
-    // An empty project leaves two dashes side by side, which `document.title` collapses to one space, as the legacy page's does.
-    ['#n=session::codex:bare-project-sid', 'No project label — — Compass'],
-  ])('%s is titled %s', async (hash, title) => {
-    const page = mountShell({ hash, data: BOARD });
-    await page.settle();
-    expect(document.title).toBe(title);
-  });
+  it(
+    'titles every view',
+    eachCase(
+      [
+        ['#n=sessions', 'Compass — Sessions'],
+        ['#n=attention', 'Compass — Needs you'],
+        ['#n=projects', 'Compass — Projects'],
+        ['#n=intent', 'Compass — Goal history'],
+        ['#n=settings', 'Compass — Settings'],
+        ['#n=help', 'Compass — Help'],
+        ['#n=project:alpha%2Fapp', 'alpha/app — Compass'],
+        ['#n=session:alpha%2Fapp:claude:shared-sid', 'Alpha shared claude — alpha/app — Compass'],
+        // This fixture session waits on you, so its tab says so first.
+        [
+          '#n=session:beta%2Fapi:claude:colon%3Asid',
+          '● Needs you · Title not published — beta/api — Compass',
+        ],
+        // The released id-only link names no harness and still opens that one session, so its tab says so too.
+        [
+          '#n=session:beta%2Fapi:colon%3Asid',
+          '● Needs you · Title not published — beta/api — Compass',
+        ],
+        // An empty project leaves two dashes side by side, which `document.title` collapses to one space, as the legacy page's does.
+        ['#n=session::codex:bare-project-sid', 'No project label — — Compass'],
+      ],
+      async (hash, title) => {
+        // The page outlives a row, so a row that writes no title must not pass on the one before it.
+        document.title = 'not set by this row';
+        const page = mountShell({ hash, data: BOARD });
+        await page.settle();
+        expect(document.title).toBe(title);
+      },
+    ),
+  );
 
   it('names a session the board does not hold by its own id, never an invented title', async () => {
     const page = mountShell({ hash: '#n=session:alpha%2Fapp:claude:missing', data: BOARD });

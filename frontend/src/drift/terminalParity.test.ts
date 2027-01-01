@@ -21,6 +21,7 @@ import {
   type DriftCase,
 } from './terminalParity.corpus.test.helper';
 import { pageView } from './terminalParity.view.test.helper';
+import { eachCase } from '../../test/cases';
 
 const NAMED_FILE = new URL('../../test/fixtures/drift-parity.json', import.meta.url);
 const GENERATED_FILE = new URL(
@@ -101,9 +102,15 @@ describe('the shape the terminal is held to', () => {
       expect(JSON.parse(JSON.stringify(built))).toEqual(held);
     });
 
-    it.each(cases.map((item) => [item.name, item] as const))('%s', (_name, item) => {
-      expect(pageView(item)).toEqual(item.expected);
-    });
+    it(
+      'draws every named case as the page does',
+      eachCase(
+        cases.map((item) => [item.name, item] as const),
+        (_name, item) => {
+          expect(pageView(item)).toEqual(item.expected);
+        },
+      ),
+    );
   });
 
   describe('the generated cases', () => {

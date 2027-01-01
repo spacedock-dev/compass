@@ -1,16 +1,6 @@
 {
   "before_the_check": {
-    "vitest": [
-      "frontend/src/drift/budgets.test.ts::the line budgets shared with the runtime > names the cap it enforces when it refuses a composition",
-      "frontend/src/drift/budgets.test.ts::the line budgets shared with the runtime > says why the prompt did not pose the lines",
-      "frontend/src/drift/monitor.test.ts::the note each end is shown with > points at the settings the check reads",
-      "frontend/src/drift/sentences.test.ts::tells the reader pausing AI use that earlier sends can still cost tokens",
-      "frontend/src/drift/sentences.test.ts::the live estimate line > keeps the clause the design record quotes and names the files it does not weigh",
-      "frontend/src/intent/endedCaveat.test.ts::the ended-session notice > avoids the phrase \"read against\", which a new reader cannot parse",
-      "frontend/src/intent/endedCaveat.test.ts::the ended-session notice > says what a reader can still do, and what saving now does and does not do",
-      "frontend/src/storage/flags.test.ts::the persisted keys > are spelled exactly as released",
-      "frontend/src/storage/lease.test.ts::leader lease (compass.next.leader) > keeps the released renew and stale windows"
-    ]
+    "vitest": []
   },
   "reasons": {}
 }

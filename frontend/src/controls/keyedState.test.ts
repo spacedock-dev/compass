@@ -88,10 +88,10 @@ describe('a keyed cue that outlives the node that drew it', () => {
 
   it('notifies subscribers once per remembered entry', () => {
     const { store } = cues();
-    const listener = vi.fn();
-    store.subscribe(listener);
+    const seen: (string | undefined)[] = [];
+    store.subscribe(() => seen.push(store.read('a')));
     store.remember('a', 'copied');
-    expect(listener).toHaveBeenCalledOnce();
+    expect(seen).toEqual(['copied']);
   });
 
   it('stops its timer on deactivate and re-arms it on activate', () => {

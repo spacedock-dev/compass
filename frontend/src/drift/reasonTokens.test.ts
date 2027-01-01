@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GLOSSARY } from '../language/glossary';
 import { driftReasons, liveTokens } from './level';
 import { BLOCKER_LINES, readScopeLine } from './sentences';
+import { eachCase } from '../../test/cases';
 
 /* Malformed analysis data may name a token the page never registered, including names every plain object
    inherits. Those must render nothing and throw nothing: the page reads only the closed tables. */
@@ -13,11 +14,14 @@ function reasons(level: string, tokens: unknown) {
 }
 
 describe('unknown and inherited reason tokens', () => {
-  it.each(INHERITED)('renders no explanation for %s on a live or analysis level', (token) => {
-    expect(() => reasons('medium', [token])).not.toThrow();
-    expect(reasons('medium', [token])).toEqual(NONE);
-    expect(reasons('high', [token, 'unknown-token'])).toEqual(NONE);
-  });
+  it(
+    'renders no explanation for a token that needs none on a live or analysis level',
+    eachCase(INHERITED, (token) => {
+      expect(() => reasons('medium', [token])).not.toThrow();
+      expect(reasons('medium', [token])).toEqual(NONE);
+      expect(reasons('high', [token, 'unknown-token'])).toEqual(NONE);
+    }),
+  );
 
   it('renders no blocker for inherited names when the level is not enough', () => {
     expect(reasons('not_enough', INHERITED)).toEqual(NONE);
@@ -52,38 +56,53 @@ describe('registered reasons keep their explanation and level', () => {
     );
   });
 
-  it.each([
-    ['failed-check', 'A failed check is counted but its entry is not listed.'],
-    ['departure', 'The model assessed a departure from your intent.'],
-    ['claim-contradicted', 'The record contradicts what the agent said.'],
-    ['claim-not-shown', 'The record read does not show what the agent said.'],
-    ['pass-then-write', 'A check passed, then files were written after it.'],
-    ['writes-outside-folders', 'Some files were written outside the folders your intent names.'],
-    [
-      'most-writes-outside-folders',
-      'Most files were written outside the folders your intent names.',
-    ],
-  ])('%s reads its registered line at a drawn level', (token, line) => {
-    const result = reasons('high', [token]);
-    expect(result.blockers).toEqual([]);
-    expect(result.first).toBe(line);
-  });
+  it(
+    'reads each registered line at a drawn level',
+    eachCase(
+      [
+        ['failed-check', 'A failed check is counted but its entry is not listed.'],
+        ['departure', 'The model assessed a departure from your intent.'],
+        ['claim-contradicted', 'The record contradicts what the agent said.'],
+        ['claim-not-shown', 'The record read does not show what the agent said.'],
+        ['pass-then-write', 'A check passed, then files were written after it.'],
+        [
+          'writes-outside-folders',
+          'Some files were written outside the folders your intent names.',
+        ],
+        [
+          'most-writes-outside-folders',
+          'Most files were written outside the folders your intent names.',
+        ],
+      ],
+      (token, line) => {
+        const result = reasons('high', [token]);
+        expect(result.blockers).toEqual([]);
+        expect(result.first).toBe(line);
+      },
+    ),
+  );
 
-  it.each([
-    'no-passing-check',
-    'check-not-recorded',
-    'background-run',
-    'command-after-pass',
-    'pass-older-than-read',
-    'later-direction',
-    'entries-not-listed',
-    'record-changed',
-  ])('%s is held back as a blocker at not_enough', (token) => {
-    const result = reasons('not_enough', [token]);
-    expect(result.first).toBe('');
-    expect(result.blockers).toHaveLength(1);
-    expect(result.blockers[0]).not.toBe('');
-  });
+  it(
+    'holds each blocker token back at not_enough',
+    eachCase(
+      [
+        'no-passing-check',
+        'check-not-recorded',
+        'background-run',
+        'command-after-pass',
+        'pass-older-than-read',
+        'later-direction',
+        'entries-not-listed',
+        'record-changed',
+      ],
+      (token) => {
+        const result = reasons('not_enough', [token]);
+        expect(result.first).toBe('');
+        expect(result.blockers).toHaveLength(1);
+        expect(result.blockers[0]).not.toBe('');
+      },
+    ),
+  );
 
   it('keeps the not_enough level text for an intent that names no folder out of the blockers', () => {
     expect(reasons('not_enough', ['intent-names-no-folder'])).toEqual(NONE);

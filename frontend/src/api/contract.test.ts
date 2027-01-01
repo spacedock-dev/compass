@@ -18,6 +18,7 @@ import { createFakeClock, createFakeEnvironment, createFakeStorageHub } from '..
 import { expandExplanations } from './explanations';
 import { createApiClient, type ApiClient, type FetchLike } from './client';
 import type { ApiResult, FocusOutcome, PayloadData } from './types';
+import { eachCase } from '../../test/cases';
 
 interface Fixture {
   readonly name: string;
@@ -142,8 +143,9 @@ describe('every recorded GET answers as recorded', () => {
     );
   });
 
-  for (const fixture of reads) {
-    it(`${fixture.name}: asks the recorded URL and classifies the recorded answer`, async () => {
+  it(
+    'asks each recorded URL and classifies the recorded answer',
+    eachCase(reads, async (fixture) => {
       const { sent, client } = replayOf(fixture);
       const params = new URLSearchParams(fixture.request.query);
       const result =
@@ -182,8 +184,8 @@ describe('every recorded GET answers as recorded', () => {
             : '',
         );
       }
-    });
-  }
+    }),
+  );
 });
 
 describe('every recorded POST is sent once, as recorded, and answered as recorded', () => {
@@ -201,8 +203,9 @@ describe('every recorded POST is sent once, as recorded, and answered as recorde
     );
   });
 
-  for (const fixture of writes) {
-    it(`${fixture.name}`, async () => {
+  it(
+    'sends each recorded body once to its own route and classifies the answer',
+    eachCase(writes, async (fixture) => {
       const { sent, client } = replayOf(fixture);
       const method = (
         fixture.request.path === '/api/direction' &&
@@ -219,8 +222,8 @@ describe('every recorded POST is sent once, as recorded, and answered as recorde
       expect(sent[0]?.init?.method).toBe('POST');
       expect(JSON.parse(String(sent[0]?.init?.body))).toEqual(fixture.request.body ?? {});
       expectClassified(result, fixture);
-    });
-  }
+    }),
+  );
 });
 
 describe('focus fixtures map to the closed outcomes', () => {
@@ -232,8 +235,9 @@ describe('focus fixtures map to the closed outcomes', () => {
     'focus-disabled': 'failed',
     'focus-too-large': 'failed',
   };
-  for (const [name, outcome] of Object.entries(EXPECTED)) {
-    it(`${name} is ${outcome}`, async () => {
+  it(
+    'maps every recorded focus answer to one closed outcome',
+    eachCase(Object.entries(EXPECTED), async (name: string, outcome: FocusOutcome) => {
       const fixture = byName(name);
       const { sent, client } = replayOf(fixture);
       // The oversize request was recorded with no body: the 413 is the server's, not something the client builds.
@@ -244,8 +248,8 @@ describe('focus fixtures map to the closed outcomes', () => {
       expect(await client.focus({ identity, capability: 'present' })).toBe(outcome);
       expect(sent).toHaveLength(1);
       expect(sent[0]?.init?.headers).toMatchObject({ 'X-Compass-Capability': 'present' });
-    });
-  }
+    }),
+  );
 
   it('sends nothing without a capability, which the server would refuse with 403', async () => {
     const fixture = byName('focus-missing-capability');

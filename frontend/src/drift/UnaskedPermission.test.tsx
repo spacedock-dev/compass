@@ -6,6 +6,7 @@ import revokeReply from '../../test/fixtures/client-contract/reading-unasked-rev
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { driftBoard, json, mountDrift, press, readingPosts, ROUTE, POLICY } from './testing';
+import { eachCase } from '../../test/cases';
 
 const CODEX = {
   ...ROUTE,
@@ -180,24 +181,27 @@ const harnessPayload = (harness: string, route = unavailableRoute, allowed = fal
 });
 
 describe('A session without a record reader', () => {
-  it.each(['gemini', 'copilot', 'cursor', 'opencode', 'goose', 'droid', 'kilo', 'kimi', 'qwen'])(
-    'tells a reader why %s cannot run unasked checks and never asks for permission',
-    async (harness) => {
-      const page = mountDrift({
-        hash: `#n=session:alpha%2Fapp:${harness}:s1`,
-        session: { harness },
-        store: { goal_source: 'typed' },
-        payload: harnessPayload(harness),
-      });
-      await page.settle();
-      expect(screen.getByText(unavailableNote)).toBeTruthy();
-      expect(screen.queryByRole('switch', { name: /Codex/ })).toBeNull();
-      await page.go('#n=attention');
-      expect(
-        screen.queryByRole('region', { name: 'Unasked checks waiting for permission' }),
-      ).toBeNull();
-      expect(readingPosts(page)).toHaveLength(0);
-    },
+  it(
+    'tells a reader why each unsupported harness cannot run unasked checks and never asks for permission',
+    eachCase(
+      ['gemini', 'copilot', 'cursor', 'opencode', 'goose', 'droid', 'kilo', 'kimi', 'qwen'],
+      async (harness) => {
+        const page = mountDrift({
+          hash: `#n=session:alpha%2Fapp:${harness}:s1`,
+          session: { harness },
+          store: { goal_source: 'typed' },
+          payload: harnessPayload(harness),
+        });
+        await page.settle();
+        expect(screen.getByText(unavailableNote)).toBeTruthy();
+        expect(screen.queryByRole('switch', { name: /Codex/ })).toBeNull();
+        await page.go('#n=attention');
+        expect(
+          screen.queryByRole('region', { name: 'Unasked checks waiting for permission' }),
+        ).toBeNull();
+        expect(readingPosts(page)).toHaveLength(0);
+      },
+    ),
   );
 
   it.each(['pi', 'omp', 'antigravity'])(
@@ -557,29 +561,32 @@ describe('A reader finding sessions a dormant grant cannot check', () => {
     expect(readingPosts(page)).toHaveLength(0);
   });
 
-  it.each([
-    ['covered grant', policy(true), CODEX, {}, true],
-    ['revoked grant', revokedPolicy, CODEX, {}, true],
-    ['Claude-routed session', dormantPolicy, ROUTE, {}, true],
-    ['unsupported record reader', dormantPolicy, unavailableRoute, {}, true],
-    ['missing route', dormantPolicy, {}, {}, true],
-    ['no typed goal', dormantPolicy, CODEX, { goal: '' }, true],
-    ['adopted goal', dormantPolicy, CODEX, { goal_source: 'first-prompt' }, true],
-    ['discarded goal', dormantPolicy, CODEX, { discarded_at: 1000 }, true],
-    ['unasked lane off', dormantPolicy, CODEX, {}, false],
-  ])(
-    'does not warn the reader about a dormant Codex grant for %s',
-    async (_name, reading, route, store, unasked) => {
-      const page = mountDrift({
-        hash: '#n=attention',
-        store: { goal_source: 'typed', ...store },
-        session: 'discarded_at' in store ? { annotation_discarded_at: store.discarded_at } : {},
-        payload: { unasked, reading, unasked_routes: { claude: route } },
-      });
-      await page.settle();
-      expect(screen.queryByRole('region', { name: cannotRun })).toBeNull();
-      expect(screen.queryByText(dormantNote)).toBeNull();
-    },
+  it(
+    'does not warn the reader about a dormant Codex grant',
+    eachCase(
+      [
+        ['covered grant', policy(true), CODEX, {}, true],
+        ['revoked grant', revokedPolicy, CODEX, {}, true],
+        ['Claude-routed session', dormantPolicy, ROUTE, {}, true],
+        ['unsupported record reader', dormantPolicy, unavailableRoute, {}, true],
+        ['missing route', dormantPolicy, {}, {}, true],
+        ['no typed goal', dormantPolicy, CODEX, { goal: '' }, true],
+        ['adopted goal', dormantPolicy, CODEX, { goal_source: 'first-prompt' }, true],
+        ['discarded goal', dormantPolicy, CODEX, { discarded_at: 1000 }, true],
+        ['unasked lane off', dormantPolicy, CODEX, {}, false],
+      ],
+      async (_name, reading, route, store, unasked) => {
+        const page = mountDrift({
+          hash: '#n=attention',
+          store: { goal_source: 'typed', ...store },
+          session: 'discarded_at' in store ? { annotation_discarded_at: store.discarded_at } : {},
+          payload: { unasked, reading, unasked_routes: { claude: route } },
+        });
+        await page.settle();
+        expect(screen.queryByRole('region', { name: cannotRun })).toBeNull();
+        expect(screen.queryByText(dormantNote)).toBeNull();
+      },
+    ),
   );
 
   it.each([undefined, '', 37])(

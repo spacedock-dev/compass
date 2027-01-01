@@ -9,6 +9,7 @@ import {
   type RouteInput,
 } from './grammar';
 import { loadLegacyBoot } from './legacyBoot.test.helper';
+import { eachCase } from '../../test/cases';
 
 const enc = encodeURIComponent;
 
@@ -286,15 +287,18 @@ describe('every released fragment parses to its route and prints back canonicall
     },
   ];
 
-  it.each(table)('$name', ({ fragment, route, canonical }) => {
-    const parsed = parseFragment(fragment);
-    expect(parsed).toEqual(route);
-    expect(fragmentForRoute(parsed)).toBe(canonical);
-    expect(canonicalFragment(fragment)).toBe(canonical);
-    // Canonical output is a fixed point. The route may differ (an explicit Now tab is the default
-    // and is not printed), but the fragment it prints never moves again.
-    expect(canonicalFragment(canonical)).toBe(canonical);
-  });
+  it(
+    'reads every recorded address as the routing table says',
+    eachCase(table, ({ fragment, route, canonical }) => {
+      const parsed = parseFragment(fragment);
+      expect(parsed).toEqual(route);
+      expect(fragmentForRoute(parsed)).toBe(canonical);
+      expect(canonicalFragment(fragment)).toBe(canonical);
+      // Canonical output is a fixed point. The route may differ (an explicit Now tab is the default
+      // and is not printed), but the fragment it prints never moves again.
+      expect(canonicalFragment(canonical)).toBe(canonical);
+    }),
+  );
 });
 
 describe('printing a route', () => {
@@ -486,11 +490,17 @@ describe('the port agrees with the legacy grammar', () => {
   });
 });
 
-it.each([
-  ['#n=project:recce:claude%3Aone', '#n=session:recce:claude:one&from=project'],
-  ['#n=project:recce:codex%3Aa%3Ab:course', '#n=session:recce:codex:a%3Ab&from=project'],
-  ['#n=project:recce:loose:console', '#n=session:recce:loose&from=project'],
-  ['#n=project:recce:claude%3Aone:held-to', '#n=session:recce:claude:one&from=project'],
-])('opens the session named by the old bookmark %s', (old, replacement) => {
-  expect(canonicalFragment(old)).toBe(replacement);
-});
+it(
+  'opens the session named by an old bookmark',
+  eachCase(
+    [
+      ['#n=project:recce:claude%3Aone', '#n=session:recce:claude:one&from=project'],
+      ['#n=project:recce:codex%3Aa%3Ab:course', '#n=session:recce:codex:a%3Ab&from=project'],
+      ['#n=project:recce:loose:console', '#n=session:recce:loose&from=project'],
+      ['#n=project:recce:claude%3Aone:held-to', '#n=session:recce:claude:one&from=project'],
+    ],
+    (old, replacement) => {
+      expect(canonicalFragment(old)).toBe(replacement);
+    },
+  ),
+);

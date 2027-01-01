@@ -6,6 +6,7 @@ import declared from '../../test/fixtures/declared-sessions.json';
 import liveBoard from '../../test/fixtures/client-contract/data-live-row.json';
 import { observe, sessionTile } from '../observed';
 import { GLOSSARY } from '../language/glossary';
+import { eachCase } from '../../test/cases';
 
 const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
 
@@ -498,53 +499,59 @@ describe('the groups', () => {
       `article[data-next-session="${sid}"] [data-next-row-absence]`,
     );
 
-  it.each([
-    ['a row with no goal', {}],
-    ['a Codex row without a goal', { harness: 'codex' }],
-    ['a Codex row with a goal', { harness: 'codex', annotation_goal: 'Ship it' }],
-    ['a saved departure', assessed],
-    [
-      'a non-departing reading',
-      {
-        ...assessed,
-        annotation_assessment: {
-          ...reading,
-          criteria: {
-            goal: { ...reading.criteria.goal, result: 'consistent with the evidence read' },
+  it(
+    'draws no absence line and no pill where nothing was found wrong',
+    eachCase(
+      [
+        ['a row with no goal', {}],
+        ['a Codex row without a goal', { harness: 'codex' }],
+        ['a Codex row with a goal', { harness: 'codex', annotation_goal: 'Ship it' }],
+        ['a saved departure', assessed],
+        [
+          'a non-departing reading',
+          {
+            ...assessed,
+            annotation_assessment: {
+              ...reading,
+              criteria: {
+                goal: { ...reading.criteria.goal, result: 'consistent with the evidence read' },
+              },
+            },
           },
-        },
+        ],
+        ['a Codex reading', { ...assessed, harness: 'codex' }],
+        [
+          'a withdrawn reading',
+          { ...assessed, annotation_assessment: { ...reading, scope: 'withdrawn' } },
+        ],
+        ['an inaccurate reading', { ...assessed, annotation_not_accurate: true }],
+        ['a mismatched revision', { ...assessed, annotation_revision: 3 }],
+        ['a refused reading', { annotation_goal: 'Ship it', annotation_reading_refused: true }],
+        ['a withheld reading', { annotation_goal: 'Ship it', annotation_reading_withheld: 'idle' }],
+        ['a press with no reading', { annotation_goal: 'Ship it', annotation_reading_count: 1 }],
+        [
+          'an unasked check that found nothing',
+          { annotation_goal: 'Ship it', departure_checked: true },
+        ],
+      ],
+      async (_kind, fields) => {
+        await open(
+          board([{ harness: 'claude', sid: 'read', state: 'working', ...fields }], {
+            annotate: true,
+            reading_routes: ROUTES,
+          }),
+        );
+        const row = document.querySelector('article[data-next-session="read"]');
+        expect(row).toBeInTheDocument();
+        expect(absence()).toBeNull();
+        expect(row?.querySelector('.next-operation-progress')).toBeNull();
+        expect(row?.querySelector('[data-variant="progress"]')).toBeNull();
+        expect(row?.querySelector('.next-operation-identity')?.textContent).not.toMatch(
+          /No goal yet|Not checked yet/,
+        );
       },
-    ],
-    ['a Codex reading', { ...assessed, harness: 'codex' }],
-    [
-      'a withdrawn reading',
-      { ...assessed, annotation_assessment: { ...reading, scope: 'withdrawn' } },
-    ],
-    ['an inaccurate reading', { ...assessed, annotation_not_accurate: true }],
-    ['a mismatched revision', { ...assessed, annotation_revision: 3 }],
-    ['a refused reading', { annotation_goal: 'Ship it', annotation_reading_refused: true }],
-    ['a withheld reading', { annotation_goal: 'Ship it', annotation_reading_withheld: 'idle' }],
-    ['a press with no reading', { annotation_goal: 'Ship it', annotation_reading_count: 1 }],
-    [
-      'an unasked check that found nothing',
-      { annotation_goal: 'Ship it', departure_checked: true },
-    ],
-  ])('draws no absence line and no pill for %s', async (_kind, fields) => {
-    await open(
-      board([{ harness: 'claude', sid: 'read', state: 'working', ...fields }], {
-        annotate: true,
-        reading_routes: ROUTES,
-      }),
-    );
-    const row = document.querySelector('article[data-next-session="read"]');
-    expect(row).toBeInTheDocument();
-    expect(absence()).toBeNull();
-    expect(row?.querySelector('.next-operation-progress')).toBeNull();
-    expect(row?.querySelector('[data-variant="progress"]')).toBeNull();
-    expect(row?.querySelector('.next-operation-identity')?.textContent).not.toMatch(
-      /No goal yet|Not checked yet/,
-    );
-  });
+    ),
+  );
 
   it('says Not checked yet at the right of a row whose saved goal nothing has checked', async () => {
     await open(

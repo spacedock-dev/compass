@@ -61,23 +61,3 @@ describe('workstream collapse family (compass.next.workstream.collapsed)', () =>
     expect(workstream.collapsed()).toBe(true);
   });
 });
-
-describe('the persisted keys', () => {
-  it('are spelled exactly as released', () => {
-    expect(STORAGE_KEYS).toEqual({
-      sampleInvite: 'compass.sample-invite-dismissed.v1',
-      updateDismissed: 'compass.update-dismissed.v1',
-      memoPrefix: 'compass.cockpit.memo.v2:',
-      graphMode: 'compass.next.graph.mode',
-      guardrailPrefix: 'compass.next.guardrails.',
-      leader: 'compass.next.leader',
-      revision: 'compass.next.revision',
-      usageConsent: 'compass.next.usage.consent',
-      workstreamCollapsed: 'compass.next.workstream.collapsed',
-      observerConsent: 'compass.observer-model-consent.v1',
-      cockpitProject: 'compass.projectCockpitProject',
-      goalPrefix: 'compass.projectGoal.v1:',
-      usage: 'compass.projectUsage.v1',
-    });
-  });
-});

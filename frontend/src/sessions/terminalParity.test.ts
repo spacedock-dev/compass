@@ -20,6 +20,7 @@ import { asPayload } from '../observed/values';
 import { buildSessionsScreen } from './rows';
 import { groupLabel } from './declared';
 import { mountSessions } from './testing';
+import { eachCase } from '../../test/cases';
 
 const read = (path: string): unknown =>
   JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -128,23 +129,26 @@ describe('the board against the terminal listing', () => {
   });
 
   const headings = expected['headings'] as ({ labels: string[] } & Row)[];
-  it.each(headings)('names its groups from $labels', async ({ labels, ...window }) => {
-    const { window_hours: _hours, ...data } = payload;
-    const board = mountSessions({ data: { ...data, ...window } });
-    await board.settle();
-    const groups = board.container.querySelectorAll(
-      '.next-operation-group h2, .next-operation-group h3',
-    );
-    expect([...groups].map((heading) => heading.textContent)).toEqual(labels);
-  });
+  it(
+    'names the terminal groups from the page’s own labels',
+    eachCase(headings, async ({ labels, ...window }) => {
+      const { window_hours: _hours, ...data } = payload;
+      const board = mountSessions({ data: { ...data, ...window } });
+      await board.settle();
+      const groups = board.container.querySelectorAll(
+        '.next-operation-group h2, .next-operation-group h3',
+      );
+      expect([...groups].map((heading) => heading.textContent)).toEqual(labels);
+    }),
+  );
 
   const progress = [
     ...(expected['unpublishedProgress'] as Row[]),
     ...(expected['publishedProgress'] as Row[]),
   ] as ({ name: string; mark: string | null; word?: string | null } & Row)[];
-  it.each(progress)(
-    'shows the reader the available progress: $name',
-    async ({ name: _name, mark, word, ...fields }) => {
+  it(
+    'shows the reader the available progress',
+    eachCase(progress, async ({ name: _name, mark, word, ...fields }) => {
       const sid = 'f6a7b8c9';
       const sessions = (payload['sessions'] as Row[]).map((row) =>
         row['sid'] === sid ? { ...row, ...fields } : row,
@@ -154,7 +158,7 @@ describe('the board against the terminal listing', () => {
       const row = sessionRow(board.container, String(fields['harness'] ?? 'claude'), sid);
       expect(rowProgress(row)).toBe(mark);
       expect(row.querySelector('[data-next-row-absence]')?.textContent ?? null).toBe(word ?? null);
-    },
+    }),
   );
 
   it('reads the progress pill independently of the session title', async () => {
@@ -168,10 +172,15 @@ describe('the board against the terminal listing', () => {
     expect(rowProgress(sessionRow(board.container, 'claude', sid))).toBeNull();
   });
 
-  it.each(finishedRuns)('holds the terminal Now reading: $name', ({ payload, now }) => {
-    const screen = buildSessionsScreen(payload, observe(payload));
-    expect([...screen.active, ...screen.history].map((row) => row.session.nowWords)).toEqual([now]);
-  });
+  it(
+    'holds the terminal Now reading',
+    eachCase(finishedRuns, ({ payload, now }) => {
+      const screen = buildSessionsScreen(payload, observe(payload));
+      expect([...screen.active, ...screen.history].map((row) => row.session.nowWords)).toEqual([
+        now,
+      ]);
+    }),
+  );
 
   it('keeps the published wait of an unowned request on the board card', () => {
     const questions = observe(payload).boardRisks.filter((risk) => risk.kind === 'ask');

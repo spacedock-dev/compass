@@ -3,6 +3,7 @@ import { worthALookBoard, GENERATED } from '../../test/worthALookBoard';
 import { sessionKey, type Row } from '../observed';
 import { attentionSelectionFor } from './select';
 import { KIND_LABELS } from './text';
+import { eachCase } from '../../test/cases';
 
 const base = { harness: 'claude', sid: 's1', project: 'demo', last_activity: GENERATED - 100 };
 const ended = { state: 'idle', ended_at: GENERATED - 100 };
@@ -103,21 +104,27 @@ describe('a session Needs you lists says why on its page', () => {
     });
   });
 
-  it.each([
-    [{ changed: 3 }, '3 changes · the checkout could not be read; last read 5 minutes ago'],
-    [{}, 'The checkout could not be read; last read 5 minutes ago'],
-  ])('a reader of an unreadable folder is told what to check: %o', (fields, detail) => {
-    const [reason] = reasons({
-      ...ended,
-      dirty: true,
-      ...fields,
-      git_reading: { read_at: GENERATED - 300, state: 'unreadable' },
-    });
-    expect(reason).toMatchObject({
-      detail,
-      step: 'Check that the session’s folder is still there and can be opened.',
-    });
-  });
+  it(
+    'a reader of an unreadable folder is told what to check',
+    eachCase(
+      [
+        [{ changed: 3 }, '3 changes · the checkout could not be read; last read 5 minutes ago'],
+        [{}, 'The checkout could not be read; last read 5 minutes ago'],
+      ],
+      (fields, detail) => {
+        const [reason] = reasons({
+          ...ended,
+          dirty: true,
+          ...fields,
+          git_reading: { read_at: GENERATED - 300, state: 'unreadable' },
+        });
+        expect(reason).toMatchObject({
+          detail,
+          step: 'Check that the session’s folder is still there and can be opened.',
+        });
+      },
+    ),
+  );
 
   it('a reader of failures hears that later calls worked, in the words of the row', () => {
     const [reason] = reasons({
@@ -132,26 +139,38 @@ describe('a session Needs you lists says why on its page', () => {
     });
   });
 
-  it.each([
-    [{ headless: false }, 'terminal'],
-    [{ focusable: true }, 'terminal'],
-    [{}, 'transcript'],
-    [{ headless: true }, 'transcript'],
-    [{ headless: false, ended_at: GENERATED - 50, state: 'idle' }, 'transcript'],
-  ])('a reader is sent only to a place their session has: %o', (fields, place) => {
-    const [reason] = reasons({ state: 'working', loop: { errors: 5 }, ...fields });
-    expect(reason?.step).toBe(`Look at the last failure in the session’s ${place}.`);
-  });
+  it(
+    'a reader is sent only to a place their session has',
+    eachCase(
+      [
+        [{ headless: false }, 'terminal'],
+        [{ focusable: true }, 'terminal'],
+        [{}, 'transcript'],
+        [{ headless: true }, 'transcript'],
+        [{ headless: false, ended_at: GENERATED - 50, state: 'idle' }, 'transcript'],
+      ],
+      (fields, place) => {
+        const [reason] = reasons({ state: 'working', loop: { errors: 5 }, ...fields });
+        expect(reason?.step).toBe(`Look at the last failure in the session’s ${place}.`);
+      },
+    ),
+  );
 
-  it.each([
-    [{ headless: false }, 'Look in the session’s terminal to see whether it is still running.'],
-    [
-      { headless: true },
-      'Check whether anything this session started is still running on this computer.',
-    ],
-  ])('a reader of background work can do the step: %o', (fields, step) => {
-    expect(reasons({ ...launch, ...fields })[0]?.step).toBe(step);
-  });
+  it(
+    'a reader of background work can do the step',
+    eachCase(
+      [
+        [{ headless: false }, 'Look in the session’s terminal to see whether it is still running.'],
+        [
+          { headless: true },
+          'Check whether anything this session started is still running on this computer.',
+        ],
+      ],
+      (fields, step) => {
+        expect(reasons({ ...launch, ...fields })[0]?.step).toBe(step);
+      },
+    ),
+  );
 
   it('a reader of quiet background work is told plainly what has no end and what Compass misses', () => {
     const [reason] = reasons(launch);
@@ -163,14 +182,22 @@ describe('a session Needs you lists says why on its page', () => {
     });
   });
 
-  it.each([
-    [{ delegated_launches: 1, delegated_unpaired: 2 }],
-    [{ delegated_launches: 0, delegated_unpaired: 1 }],
-  ])('a reader is given no count when the two counts contradict: %o', (counts) => {
-    const [reason] = reasons({ ...launch, ...counts });
-    expect(reason?.detail).toMatch(/^Background work this session started has no recorded end\. /);
-    expect(reason?.detail).not.toMatch(/\d (of|background)/);
-  });
+  it(
+    'a reader is given no count when the two counts contradict',
+    eachCase(
+      [
+        [{ delegated_launches: 1, delegated_unpaired: 2 }],
+        [{ delegated_launches: 0, delegated_unpaired: 1 }],
+      ],
+      (counts) => {
+        const [reason] = reasons({ ...launch, ...counts });
+        expect(reason?.detail).toMatch(
+          /^Background work this session started has no recorded end\. /,
+        );
+        expect(reason?.detail).not.toMatch(/\d (of|background)/);
+      },
+    ),
+  );
 
   it('a reader of two unfinished tasks sees the plural', () => {
     expect(reasons({ ...launch, delegated_unpaired: 2 })[0]?.detail).toContain(
@@ -178,20 +205,23 @@ describe('a session Needs you lists says why on its page', () => {
     );
   });
 
-  it.each([
-    ['linked', false],
-    ['recorded', false],
-    ['partial', true],
-    ['unattributed', true],
-    ['not-recorded', true],
-    [undefined, true],
-    ['a-new-value', true],
-  ])(
-    'a reader is told Compass may miss work unless all of it is seen: %s',
-    (visibility, limited) => {
-      const [reason] = reasons({ ...launch, delegated_visibility: visibility });
-      expect(reason?.detail.includes('Compass cannot see all work')).toBe(limited);
-    },
+  it(
+    'a reader is told Compass may miss work unless all of it is seen',
+    eachCase(
+      [
+        ['linked', false],
+        ['recorded', false],
+        ['partial', true],
+        ['unattributed', true],
+        ['not-recorded', true],
+        [undefined, true],
+        ['a-new-value', true],
+      ],
+      (visibility, limited) => {
+        const [reason] = reasons({ ...launch, delegated_visibility: visibility });
+        expect(reason?.detail.includes('Compass cannot see all work')).toBe(limited);
+      },
+    ),
   );
 
   it('a reader with two reasons gets both, the one that lists the session first', () => {
@@ -212,28 +242,34 @@ describe('a session Needs you lists says why on its page', () => {
     expect(reasonsOf([row, { ...row, project: 'other' }])).toHaveLength(1);
   });
 
-  it.each([
-    [
-      {},
-      'Check the session ID in Show technical details to be sure this is the session you meant.',
-    ],
-    [
-      { started_at: GENERATED - 500 },
-      'Check the start time under the title to be sure this is the session you meant.',
-    ],
-    [
-      { first_prompt_at: GENERATED - 500, worktree: 'fix' },
-      'Check the worktree and start time under the title to be sure this is the session you meant.',
-    ],
-    [
-      { worktree: 'fix' },
-      'Check the worktree under the title to be sure this is the session you meant.',
-    ],
-  ])('a reader of a shared label is sent only to what is shown: %o', (fields, step) => {
-    const [first, second] = twins;
-    const [reason] = reasonsOf([{ ...first, ...fields }, second as Row]);
-    expect(reason?.step).toBe(step);
-  });
+  it(
+    'a reader of a shared label is sent only to what is shown',
+    eachCase(
+      [
+        [
+          {},
+          'Check the session ID in Show technical details to be sure this is the session you meant.',
+        ],
+        [
+          { started_at: GENERATED - 500 },
+          'Check the start time under the title to be sure this is the session you meant.',
+        ],
+        [
+          { first_prompt_at: GENERATED - 500, worktree: 'fix' },
+          'Check the worktree and start time under the title to be sure this is the session you meant.',
+        ],
+        [
+          { worktree: 'fix' },
+          'Check the worktree under the title to be sure this is the session you meant.',
+        ],
+      ],
+      (fields, step) => {
+        const [first, second] = twins;
+        const [reason] = reasonsOf([{ ...first, ...fields }, second as Row]);
+        expect(reason?.step).toBe(step);
+      },
+    ),
+  );
 
   it('a reader is told of a shared label beside the reason that lists the session', () => {
     const [first, second] = twins;

@@ -1,8 +1,8 @@
 {
  "area": "vitest",
  "baseline": {
-  "seconds": 520.3,
-  "tests": 4607
+  "seconds": 159.8,
+  "tests": 3527
  },
  "modules": [
   "frontend/*.test.ts",

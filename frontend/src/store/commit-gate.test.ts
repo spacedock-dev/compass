@@ -91,11 +91,13 @@ describe('disclosure motion hold', () => {
     return { clock, hold };
   }
 
-  it('paints at once when no toggle is in flight', () => {
-    const { hold } = motion();
-    const paint = vi.fn();
-    hold.paint(paint);
-    expect(paint).toHaveBeenCalledOnce();
+  it('paints at once with no toggle in flight, and always under reduced motion', () => {
+    const painted: string[] = [];
+    motion().hold.paint(() => painted.push('idle'));
+    const { hold } = motion(true);
+    hold.noteToggle();
+    hold.paint(() => painted.push('reduced'));
+    expect(painted).toEqual(['idle', 'reduced']);
   });
 
   it('waits out a reader toggle and coalesces to the newest paint', () => {
@@ -114,14 +116,6 @@ describe('disclosure motion hold', () => {
     expect(first).not.toHaveBeenCalled();
     expect(newest).toHaveBeenCalledOnce();
     expect(clock.activeTimers()).toBe(0);
-  });
-
-  it('holds nothing under reduced motion', () => {
-    const { hold } = motion(true);
-    hold.noteToggle();
-    const paint = vi.fn();
-    hold.paint(paint);
-    expect(paint).toHaveBeenCalledOnce();
   });
 
   it('drops a held paint and its timer on dispose', () => {

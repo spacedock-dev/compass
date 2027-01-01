@@ -28,6 +28,7 @@ import {
   summaryStamp,
   summaryNotes,
 } from './summary';
+import { eachCase } from '../../test/cases';
 
 it.each(['#25', ''])(
   'names the summary omission without certifying an outline (%s)',
@@ -192,18 +193,27 @@ const WITHHELD_REASONS = ['completion_claim', 'no_citation', 'shape_fault', 'too
 const COMPLETION = /\b(done|fixed|works|working|verified|complete[ds]?|succeeded|green)\b/i;
 
 describe('every published token has its sentence', () => {
-  it.each([...GRANT_REASONS, ...START_REFUSALS, ...JOB_REASONS])('%s', (token) => {
-    expect(SUMMARY_REASONS[token]).toBeDefined();
-    const sentence = reasonSentence(token, { grant: null, harness: 'Codex', largest: null });
-    if (/[-_]/.test(token)) expect(sentence).not.toContain(token);
-    expect(sentence).not.toMatch(COMPLETION);
-  });
-  it.each(GAP_REASONS)('gap %s', (token) => {
-    expect(GAP_LINES[token]).toBeDefined();
-  });
-  it.each(WITHHELD_REASONS)('withheld %s', (token) => {
-    expect(WITHHELD_LINES[token]).toBeDefined();
-  });
+  it(
+    'says each recorded gap and omission',
+    eachCase([...GRANT_REASONS, ...START_REFUSALS, ...JOB_REASONS], (token) => {
+      expect(SUMMARY_REASONS[token]).toBeDefined();
+      const sentence = reasonSentence(token, { grant: null, harness: 'Codex', largest: null });
+      if (/[-_]/.test(token)) expect(sentence).not.toContain(token);
+      expect(sentence).not.toMatch(COMPLETION);
+    }),
+  );
+  it(
+    'says every recorded gap',
+    eachCase(GAP_REASONS, (token) => {
+      expect(GAP_LINES[token]).toBeDefined();
+    }),
+  );
+  it(
+    'says every recorded withheld part',
+    eachCase(WITHHELD_REASONS, (token) => {
+      expect(WITHHELD_LINES[token]).toBeDefined();
+    }),
+  );
 });
 
 it('does not treat a previous refusal as the current switch after Resume', () => {

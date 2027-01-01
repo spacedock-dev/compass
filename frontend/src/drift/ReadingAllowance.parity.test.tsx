@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ReadingAllowance } from './ReadingAllowance';
+import { eachCase } from '../../test/cases';
 
 interface AllowanceCase {
   readonly name: string;
@@ -44,14 +45,17 @@ describe('the allowance the terminal prints before it spends', () => {
     }
   });
 
-  it.each(fixture.cases.map((each) => [each.name, each] as const))(
-    'reads as the page draws it: %s',
-    (_name, each) => {
-      const { container } = render(<ReadingAllowance route={{ capacity: each.capacity }} />);
-      const drawn = [...container.querySelectorAll('[data-next-reading-allowance] p')].map(
-        (paragraph) => paragraph.textContent,
-      );
-      expect(drawn).toEqual(each.lines);
-    },
+  it(
+    'reads every recorded allowance as the page draws it',
+    eachCase(
+      fixture.cases.map((each) => [each.name, each] as const),
+      (_name, each) => {
+        const { container } = render(<ReadingAllowance route={{ capacity: each.capacity }} />);
+        const drawn = [...container.querySelectorAll('[data-next-reading-allowance] p')].map(
+          (paragraph) => paragraph.textContent,
+        );
+        expect(drawn).toEqual(each.lines);
+      },
+    ),
   );
 });

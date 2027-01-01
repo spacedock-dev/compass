@@ -17,17 +17,13 @@ function guidePrompt(): string {
 describe('the Plan setup prompt', () => {
   it('is the prompt the guide gives, word for word', () => {
     expect(PLAN_SETUP_PROMPT).toBe(guidePrompt());
+    // The screen links the same guide, so its address has to name the file read here.
+    expect(PLAN_GUIDE_URL).toBe(`https://github.com/spacedock-dev/compass/blob/main/${GUIDE}`);
   });
 
   it('opens with the request the guide opens with', () => {
     expect(PLAN_SETUP_PROMPT).toContain('Open Work map and check Sources');
     expect(PLAN_SETUP_PROMPT).toContain('Ask me to open Work map on the dashboard');
     expect(PLAN_SETUP_PROMPT.split('\n')[0]).toBe('Please set up Work map in Compass for me.');
-  });
-
-  it('links to the public guide', () => {
-    expect(PLAN_GUIDE_URL).toBe(
-      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/17-work-map.md',
-    );
   });
 });

@@ -55,7 +55,9 @@ no recorded time. To see the same as a warning, run `python3 scripts/test_fitnes
 - It covers the absence too (nothing found, stale, unreadable, off), where Compass goes wrong most.
 - It is named as a sentence about a person, such as
   `test_a_reader_can_retry_after_a_limit_saved_by_the_earlier_store`.
-- Cases that differ only in their input go in one table, not one test each.
+- Cases that differ only in their input go in one table, not one test each. In Vitest that is one
+  `it` with `eachCase` from `frontend/test/cases.ts`, which names the failing row. `it.each` counts
+  every row as a test.
 
 ## What not to write
 

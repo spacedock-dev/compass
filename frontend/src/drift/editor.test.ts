@@ -159,7 +159,7 @@ describe('the refusal says whether the browser could undo it', () => {
     });
     compose(r, ROOM + 'あ'.repeat(40));
     expect(r.input.value).toBe(ROOM);
-    expect(r.held.editWhy).toBe(CORRECTION_COMPOSITION_REFUSED);
+    expect(r.held.editWhy).toBe('This composition would exceed 9,700 characters and was not kept.');
     expect(r.held.restoring).toBe(false);
     r.detach();
   });

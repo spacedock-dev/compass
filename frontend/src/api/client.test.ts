@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApiClient, fetchBounded, type FetchLike } from './client';
+import { eachCase } from '../../test/cases';
 
 function json(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -453,8 +454,9 @@ describe('no adapter ever retries an action', () => {
     expect(Object.keys(adapters).sort()).toEqual(exposed.sort());
   });
 
-  for (const [name, call] of Object.entries(adapters)) {
-    it(`${name} makes exactly one fetch on a network failure and on an HTTP failure`, async () => {
+  it(
+    'makes exactly one fetch from every adapter on a network failure and on an HTTP failure',
+    eachCase(Object.values(adapters), async (call) => {
       for (const failure of [
         () => Promise.reject(new TypeError('offline')),
         () => Promise.resolve(new Response('', { status: 503 })),
@@ -463,8 +465,8 @@ describe('no adapter ever retries an action', () => {
         await call(createApiClient({ fetch }));
         expect(fetch).toHaveBeenCalledTimes(1);
       }
-    });
-  }
+    }),
+  );
 });
 
 describe('settling', () => {

@@ -222,12 +222,16 @@ describe('reader-started goal summaries', () => {
     expect(text()).toContain('Provider: Codex');
     const off = document.querySelector<HTMLButtonElement>('[data-next-observer-action="off"]');
     expect(off?.textContent).toBe('Pause all AI use');
+    expect(text()).toContain(
+      'Pause stops Compass from sending session text to Claude Code or Codex until you resume. It cannot undo charges for text already sent.',
+    );
     fireEvent.click(off as HTMLElement);
     await page.settle();
     expect(
       page.state.requests.filter((r) => r.method === 'POST' && r.path === '/api/reading')[0]?.body,
     ).toEqual({ consent: 'off', press: true, observer_model: 1 });
     expect(text()).toContain('AI use is paused. Nothing is sent until you resume.');
+    expect(text()).toContain('cannot undo charges for text already sent');
     expect(action('request')).toBeNull();
   });
 

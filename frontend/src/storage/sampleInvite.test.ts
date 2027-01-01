@@ -7,6 +7,7 @@ it('remembers the dismissal on a fresh page', () => {
   const load = () => createLegacyStorage(() => backend).sampleInvite;
   expect(load().dismissed()).toBe(false);
   load().dismiss();
+  expect([...backend.data.keys()]).toEqual(['compass.sample-invite-dismissed.v1']);
   expect(load().dismissed()).toBe(true);
 });
 
