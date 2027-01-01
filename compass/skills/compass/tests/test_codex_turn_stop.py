@@ -106,6 +106,7 @@ class CodexTurnStopTest(RuntimeTestCase):
         )
         for label, later, at in rows:
             with self.subTest(label):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 session = self._collect([*self._head(), *later])
                 self.assertAlmostEqual(at, session["turn_end_at"], delta=1.0)
                 self.assertEqual("idle", session["state"])
@@ -148,6 +149,7 @@ class CodexTurnStopTest(RuntimeTestCase):
         )
         for label, entries, worked, headless in rows:
             with self.subTest(label, last=entries[-1]["payload"].get("type")):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 session = self._collect(entries)
                 self.assertIsNone(session["turn_end_at"])
                 self.assertNotEqual("run finished", session["state_detail"])
@@ -180,6 +182,6 @@ class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
         )
         for label, entries, newest, stop in rows:
             with self.subTest(label, last=len(entries)):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 info = self._analyze(entries)
-                self.assertAlmostEqual(newest, info["last_turn_ts"], delta=1.0)
-            self.assertAlmostEqual(stop, info["turn_stop_ts"], delta=1.0)
+                self.assertEqual((newest, stop), (info["last_turn_ts"], info["turn_stop_ts"]))

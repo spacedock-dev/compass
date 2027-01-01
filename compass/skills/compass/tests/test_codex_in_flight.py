@@ -126,6 +126,7 @@ class CodexInFlightTest(RuntimeTestCase):
         )
         for index, (label, tail, options, detail) in enumerate(rows):
             with self.subTest(label, row=index):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 row = self._collect(tail, **options)
                 self.assertEqual(("working", detail), (row["state"], row["state_detail"]))
 
@@ -197,6 +198,7 @@ class CodexInFlightTest(RuntimeTestCase):
         )
         for label, tail, state in rows:
             with self.subTest(label, tail=[item["payload"].get("type") for item in tail]):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 self.assertEqual(state, self._collect(tail)["state"])
 
     def _plan(self) -> dict[str, Any]:
@@ -280,11 +282,13 @@ class CodexInFlightTest(RuntimeTestCase):
         )
         for index, (label, tail, options) in enumerate(rows):
             with self.subTest(label, row=index):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 self.assertEqual("idle", self._collect(tail, **options)["state"])
 
     def test_a_finished_or_aborted_turn_retires_its_pending_call(self) -> None:
         for end, detail in ((_complete, "run finished"), (_aborted, "awaiting your message")):
             with self.subTest(end=end.__name__):
+                RuntimeTestCase.setUp(self)  # no row reads what the last one cached
                 row = self._collect([self._call(), end(self.call_at + 1)], fresh_mtime=True)
                 self.assertEqual(("idle", detail), (row["state"], row["state_detail"]))
                 config, _ = runtime()
