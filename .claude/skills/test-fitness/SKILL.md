@@ -49,9 +49,9 @@ no honest fix for it, say why and take the next.
 1. A planted mistake no test caught ("Seeded faults"; not the noted, timed out or not run ones).
 2. A test added in the last eight days that passes without checking anything. The guard lets some
    through: `git log -p --since='8 days ago' origin/main -- compass/skills/compass/tests scripts/tests frontend`.
-3. A count over its limit: a "Ceilings" total, or an area over its figure. For a total, take the
+3. The slowest test under "New over 2s".
+4. A count over its limit: a "Ceilings" total, or an area over its figure. For a total, take the
    first area of that suite under "Areas". Times alone are not a limit: they come from other machines.
-4. The slowest test under "New over 2s".
 5. A test from that same log that an existing test could have covered.
 
 If none applies, say nothing slipped and open nothing. Old `before_the_check` entries are not a slip;
