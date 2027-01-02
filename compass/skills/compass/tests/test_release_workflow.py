@@ -2143,6 +2143,27 @@ class WeeklyTestReportJobTest(unittest.TestCase):
     """The weekly report's issue token never shares a job with a test or an installed package."""
 
     def test_only_the_report_job_can_write_and_it_still_runs_when_a_leg_breaks(self) -> None:
+        with self.subTest("the job that follows every scheduled run"):
+            # YAML reads the key `on` as true.
+            every: list[dict[Any, Any]] = [load(path) for path in WORKFLOWS.glob("*.yml")]
+            scheduled = {w["name"] for w in every if "schedule" in (w[True] or {})}
+            (follower,) = [w for w in every if "workflow_run" in (w[True] or {})]
+            self.assertEqual(scheduled, set(follower[True]["workflow_run"]["workflows"]))
+            self.assertEqual(["completed"], follower[True]["workflow_run"]["types"])
+            # Two at once could each open an issue, and one cut short could leave half a change.
+            self.assertIs(False, follower["concurrency"]["cancel-in-progress"])
+            self.assertEqual({}, follower["permissions"])
+            (job,) = follower["jobs"].values()
+            self.assertEqual("github.event.workflow_run.event == 'schedule'", job["if"])
+            self.assertEqual(
+                {"contents": "read", "actions": "read", "issues": "write"}, job["permissions"]
+            )
+            # The default branch, which a checkout with no `ref` is on this event.
+            checkout, tell = job["steps"]
+            self.assertEqual({"persist-credentials": False}, checkout["with"])
+            self.assertEqual("${{ github.event.workflow_run.id }}", tell["env"]["RUN"])
+            self.assertEqual("${{ github.token }}", tell["env"]["GH_TOKEN"])
+            self.assertRegex(tell["run"], r"\Apython3 scripts/scheduled_failure\.py [^;&|\n]+\Z")
         workflow = load(WORKFLOWS / "weekly-tests.yml")
         self.assertEqual({"contents": "read"}, workflow["permissions"])
         writers = [
