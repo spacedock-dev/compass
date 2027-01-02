@@ -1,7 +1,7 @@
 {
  "area": "docs",
  "baseline": {
-  "cpu_seconds": 37.3,
+  "cpu_seconds": 19.6,
   "failed": 0,
   "lines_only_here": 34,
   "lines_reached": 19895,
@@ -11,7 +11,7 @@
   "same_lines_as_another": 65,
   "seconds": 67.9,
   "skipped": 4,
-  "tests": 551,
+  "tests": 550,
   "unrecorded": 0
  },
  "modules": [
