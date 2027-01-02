@@ -789,6 +789,7 @@ class TheLaunchAndSendTableNamesRealTestsTest(unittest.TestCase):
         cited = sorted(set(self.CITATION.findall(self.section())))
         self.assertGreaterEqual(len(cited), 20, "the pattern found almost nothing to check")
         missing = []
+        parsed: dict[str, dict[str, ast.ClassDef]] = {}
         for name in cited:
             module, _, rest = name.partition(".")
             path = self.TESTS / f"{module}.py"
@@ -796,8 +797,11 @@ class TheLaunchAndSendTableNamesRealTestsTest(unittest.TestCase):
             if not path.exists():
                 missing.append(name)
                 continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+            # Once per module: many rows cite the same large files.
+            if module not in parsed:
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                parsed[module] = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+            classes = parsed[module]
             found = classes.get(owner)
             if found is None or (
                 method

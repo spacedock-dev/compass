@@ -1626,14 +1626,14 @@ class SessionListDeadlineTest(_SessionsCase):
     REAL_TIME_TESTS = True
 
     def test_a_person_is_not_left_waiting_forever_for_their_session_list(self) -> None:
-        # The existing timeout parameter is injected through its default at one tenth scale.
+        # The existing timeout parameter is injected through its default, far below the shipped 30.
         with (
-            mock.patch.dict(terminal_client.read_sessions.__kwdefaults__, timeout=3.0),
+            mock.patch.dict(terminal_client.read_sessions.__kwdefaults__, timeout=1.2),
             FakeDashboard(answers=data_reply(BOARD), delays={"/api/sessions": None}) as fake,
         ):
             # Release the fixture even if the client's deadline is broken, so that the test
             # reports a failure instead of leaving a listener and a blocked request behind.
-            guard = threading.Timer(3.5, fake.release.set)
+            guard = threading.Timer(2.3, fake.release.set)
             guard.start()
             try:
                 started = time.monotonic()
@@ -1648,7 +1648,7 @@ class SessionListDeadlineTest(_SessionsCase):
             (code, out, err),
         )
         self.assertGreater(elapsed, 0.6)
-        self.assertLess(elapsed, 3.4)
+        self.assertLess(elapsed, 2.2)
 
 
 class DriftOperationTest(unittest.TestCase):

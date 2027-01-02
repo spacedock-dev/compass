@@ -984,9 +984,8 @@ class QwenHookTimingTest(_QwenHookCase):
             stdin = json.dumps(payload(name, NOW)).encode()
             for case, port in (("silent", silent), ("no dashboard", 9)):
                 with self.subTest(name, case=case):
-                    # The best of three: a busy machine is not the hook being slow.
-                    took = min(self.run_hook(stdin, port) for _ in range(3))
-                    self.assertLess(took, 0.5)
+                    # One of three: a busy machine is not the hook being slow.
+                    self.assertTrue(any(self.run_hook(stdin, port) < 0.5 for _ in range(3)))
         # The dashboard still has the event that Qwen did not wait for.
         self.assertIn(b'"turn_stopped"', self.received[-1])
 
