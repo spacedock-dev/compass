@@ -987,6 +987,7 @@ class TheCapsStopTheReadingRatherThanTheRaiseTest(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def _harness(self, **changes: Any) -> _Harness:
+        _installed_providers(self)
         return _Harness(
             _config(self.root, **changes), _assessment(reading_wording.RESULT_DEPARTURE)
         )

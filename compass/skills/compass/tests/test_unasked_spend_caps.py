@@ -199,8 +199,8 @@ class _Scenario:
         self.poll("working")
         self.poll("idle")
 
-    def attempts(self, *, daily: bool) -> None:
-        for index in range(20):
+    def attempts(self, *, daily: bool, count: int = 20) -> None:
+        for index in range(count):
             self.now += STEP
             self.offer(f"attempt-{index}" if daily else SID)
 
@@ -239,6 +239,18 @@ def _stop(app: aggregate.Application, action: str) -> str:
     handler._send.assert_called_once()
     reply = json.loads(handler._send.call_args.args[0])
     return str(reply.get("outcome", "stored" if reply.get("ok") else reply))
+
+
+def _processes() -> Any:
+    """Real child processes, forked from a server that has this module imported already.
+
+    A spawned one imports the package for itself, which costs more than its test does.
+    """
+    if "forkserver" not in multiprocessing.get_all_start_methods():
+        return multiprocessing.get_context("spawn")
+    context = multiprocessing.get_context("forkserver")
+    context.set_forkserver_preload([__name__])
+    return context
 
 
 def _worker(root: Path, mode: str, now: float, sid: str, channel: Connection) -> None:
@@ -300,7 +312,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
 
     @contextlib.contextmanager
     def child(self, target: Callable[..., None], *args: Any) -> Iterator[tuple[Any, Connection]]:
-        ctx = multiprocessing.get_context("spawn")
+        ctx = _processes()
         parent, child = ctx.Pipe()
         process = ctx.Process(target=target, args=(*args, child))
         process.start()
@@ -434,7 +446,11 @@ class UnaskedSpendCapsTest(unittest.TestCase):
                 ]
                 self.assertTrue(departures.save(s.config, historical))
                 self.assertEqual(360, len(departures.load(s.config)))
-                s.attempts(daily=daily)
+                # Two past the cap.
+                s.attempts(daily=daily, count=limit + 2)
+                # Late in the same rolling day the cap still holds.
+                s.now = START + unasked.DAY_SEC
+                s.offer("late" if daily else SID)
                 totals = s.totals()
                 self.assertTrue(1 <= totals.calls <= limit, totals)
                 self.assertEqual(

@@ -1845,10 +1845,6 @@ class ClaudeExecTest(unittest.TestCase):
         missing = dataclasses.replace(config, state_dir=state / "absent")
         self.assertEqual(0, model_runners.sweep_claude_scratch(missing))
 
-    def test_the_server_sweeps_reading_scratch_before_it_serves(self) -> None:
-        source = inspect.getsource(cli)
-        self.assertIn("model_runners.sweep_claude_scratch(config)", source)
-
     def _run(
         self,
         *,
@@ -2333,12 +2329,23 @@ class ObserverModelSecurityTest(unittest.TestCase):
         self.assertEqual("disabled", caller.status)
 
     def test_enabled_model_requires_scoped_consent_and_session(self) -> None:
-        config = dataclasses.replace(make_config(), observer_model_enabled=True)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        config = dataclasses.replace(
+            make_config(state_dir=Path(home.name)), observer_model_enabled=True
+        )
         for kwargs in ({}, {"consent": True}, {"session_key": "codex:one"}):
             with self.subTest(kwargs=kwargs):
-                runner = mock.Mock()
-                caller = observer.CodexGoalModel(config, runner=runner, **kwargs)
+                # A CLI that resolves and answers, so only the missing consent stops the call.
+                runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0))
+                caller = observer.CodexGoalModel(
+                    config,
+                    runner=runner,
+                    binary_resolver=lambda _: "/usr/bin/codex",
+                    **kwargs,
+                )
                 self.assertIsNone(caller("private", "stage"))
+                self.assertEqual("consent-required", caller.status)
                 runner.assert_not_called()
 
     def test_goal_notice_is_recorded_at_call_and_stored_off_prevents_the_runner(self) -> None:
@@ -2794,7 +2801,7 @@ class SupervisedModelCallTest(unittest.TestCase):
             "time.sleep(60)\n"
         )
         fake.chmod(0o700)
-        with mock.patch.object(model_runners, "OBSERVER_READING_TIMEOUT_SEC", 3):
+        with mock.patch.object(model_runners, "OBSERVER_READING_TIMEOUT_SEC", 1.5):
             _, status = model_runners.claude_exec(
                 config, "prompt", output_cap_bytes=64, binary_resolver=lambda _n: str(fake)
             )

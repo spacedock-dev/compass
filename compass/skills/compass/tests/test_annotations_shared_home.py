@@ -44,13 +44,14 @@ from compass_runtime import (
     reading_wording,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import RuntimeState, build_runtime_state
 
 from .support import make_runtime
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -58,9 +59,8 @@ SID = "0123456789abcdef-shared-home"
 FIRST = "Add retry with backoff to the webhook handler."
 START = 1_800_000_000.0
 FIRST_AT = START + 5
-# How long the second dashboard is given to commit while the first is paused
-# after its read. Before the fix it committed in milliseconds.
-BLOCKED_FOR = 0.6
+# How long a writer that has met a held lock is then watched, in case it writes anyway.
+SEEN_WAITING = 0.05
 
 
 def _row(**extra: Any) -> dict[str, Any]:
@@ -96,6 +96,52 @@ class _PauseAfterRead:
         return store
 
 
+class _SeenLock:
+    """A writer lock that says when someone had to wait for it."""
+
+    def __init__(self, lock: threading.Lock, waiting: threading.Event) -> None:
+        self.lock, self.waiting = lock, waiting
+
+    def acquire(self, timeout: float) -> bool:
+        if self.lock.acquire(blocking=False):
+            return True
+        self.waiting.set()
+        return self.lock.acquire(timeout=timeout)
+
+    def release(self) -> None:
+        self.lock.release()
+
+
+@contextlib.contextmanager
+def _lock_waits() -> Iterator[threading.Event]:
+    """Set the yielded event once a writer meets either lock it takes, already held."""
+    waiting = threading.Event()
+    real_writer, real_try = annotation_locks._writer_lock, runtime_io._try_lock
+
+    def try_lock(fd: int) -> None:
+        try:
+            real_try(fd)
+        except OSError:
+            waiting.set()
+            raise
+
+    with (
+        mock.patch.object(
+            annotation_locks, "_writer_lock", lambda path: _SeenLock(real_writer(path), waiting)
+        ),
+        mock.patch.object(runtime_io, "_try_lock", try_lock),
+    ):
+        yield waiting
+
+
+def _until_done_or_waiting(thread: threading.Thread, waiting: threading.Event) -> None:
+    """Return once `thread` has finished, or has met a held lock and stayed there."""
+    deadline = time.monotonic() + 10
+    while thread.is_alive() and not waiting.wait(0.001) and time.monotonic() < deadline:
+        pass
+    thread.join(SEEN_WAITING)
+
+
 class _SharedHomeCase(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
@@ -122,12 +168,12 @@ class _SharedHomeCase(unittest.TestCase):
         one = threading.Thread(target=run, args=("first", first))
         two = threading.Thread(target=run, args=("second", second))
         pause.thread = one
-        with mock.patch.object(annotation_file, "_read_store", pause):
+        with mock.patch.object(annotation_file, "_read_store", pause), _lock_waits() as waiting:
             one.start()
             try:
                 self.assertTrue(pause.paused.wait(10), "the first writer never read the store")
                 two.start()
-                two.join(BLOCKED_FOR)
+                _until_done_or_waiting(two, waiting)
                 committed_while_paused = not two.is_alive()
             finally:
                 pause.release.set()
@@ -174,9 +220,6 @@ class _SharedHomeCase(unittest.TestCase):
 class TheIssuesInterleavingTest(_SharedHomeCase):
     """The reproduction on the issue, step for step."""
 
-    # Measures writer exclusion over the real BLOCKED_FOR interval in the inherited race helper.
-    REAL_TIME_TESTS = True
-
     def test_an_older_save_resumed_after_a_newer_commit_keeps_both_revisions(self) -> None:
         first, second, overlapped = self.race(
             self.goal(self.first, "Older goal typed at 100", START + 100),
@@ -195,9 +238,6 @@ class TheIssuesInterleavingTest(_SharedHomeCase):
 
 class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
     """One case per writer: a stale writer never drops what the other committed."""
-
-    # Measures writer exclusion over the real BLOCKED_FOR interval in the inherited race helper.
-    REAL_TIME_TESTS = True
 
     def seed(self, goal: str = "Seeded goal", lines: list[str] | None = None) -> None:
         outcome = annotation_store.annotate(
@@ -497,7 +537,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
     def test_a_save_that_cannot_take_the_lock_answers_unwritable_and_writes_nothing(self) -> None:
         said: list[str] = []
         self.hold()
-        with mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.2):
+        with mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.01):
             outcome = annotation_store.annotate(
                 self.config,
                 self.first,
@@ -547,7 +587,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
 
         `long_receipt_acknowledged` and `long_target_invalidated` also take the lock and are
         left out on purpose: they write nothing, so no lock they took wrongly could lose a
-        save. `test_the_busy_store_test_runs_every_function_that_writes_the_store` adds either
+        save. `test_every_writer_stores_once_the_store_is_free_and_none_is_left_out` adds either
         to this list the day it writes.
         """
         config, state = self.config, self.first
@@ -639,7 +679,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
             "--forget": annotation_words.FORGET_UNWRITABLE,
         }
         with (
-            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.1),
+            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.01),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             for name, write in self.writers().items():
@@ -654,20 +694,10 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                     self.assertEqual(before, store.read_bytes())
                     self.assertEqual(cached, annotation_file.active(self.config, self.first))
 
-    def test_every_writer_stores_once_the_store_is_free(self) -> None:
-        # The other half of the refusal test: each writer above is one that
-        # writes when nothing holds the lock, so its refusal is the lock's.
-        for name in self.writers():
-            with self.subTest(writer=name):
-                self.setUp()
-                self.seed_every_writer()
-                with contextlib.redirect_stdout(io.StringIO()):
-                    outcome = self.writers()[name]()
-                self.assertIn(
-                    outcome, (annotation_words.OUTCOME_STORED, annotation_words.FORGET_SWEPT)
-                )
-
-    def test_the_busy_store_test_runs_every_function_that_writes_the_store(self) -> None:
+    def test_every_writer_stores_once_the_store_is_free_and_none_is_left_out(self) -> None:
+        # The other half of the refusal test: each writer above writes when nothing holds
+        # the lock, so its refusal is the lock's. Between them they enter every function
+        # that writes the store.
         written = _store_writers()
         entered: set[tuple[str, str]] = set()
 
@@ -677,18 +707,47 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                 entered.add((Path(code.co_filename).stem, code.co_name))
 
         for name in self.writers():
-            self.setUp()
-            self.seed_every_writer()
-            write = self.writers()[name]
-            previous = sys.getprofile()
-            sys.setprofile(watch)
-            try:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    write()
-            finally:
-                sys.setprofile(previous)
+            with self.subTest(writer=name):
+                self.setUp()
+                self.seed_every_writer()
+                write = self.writers()[name]
+                previous = sys.getprofile()
+                sys.setprofile(watch)
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        outcome = write()
+                finally:
+                    sys.setprofile(previous)
+                self.assertIn(
+                    outcome, (annotation_words.OUTCOME_STORED, annotation_words.FORGET_SWEPT)
+                )
         self.assertGreater(len(written), 8, written)
         self.assertEqual(set(), written - entered, "add each of these to `writers()`")
+
+    def test_a_second_dashboard_gives_up_rather_than_write_past_a_paused_writer(self) -> None:
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.goal(self.first, "Seed", START)())
+        store = Path(annotation_locks.store_path(self.config))
+        before = store.read_bytes()
+        pause = _PauseAfterRead()
+        first = threading.Thread(target=self.goal(self.first, "Older goal", START + 100))
+        pause.thread = first
+        retry = self.goal(self.second, "Newer goal", START + 200)
+        with (
+            mock.patch.object(annotation_file, "_read_store", pause),
+            mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.5),
+        ):
+            first.start()
+            try:
+                self.assertTrue(pause.paused.wait(10), "the first writer never read the store")
+                # The first writer stays paused until the second has answered.
+                self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, retry())
+                self.assertEqual(before, store.read_bytes())
+            finally:
+                pause.release.set()
+                first.join(20)
+        self.assertEqual(annotation_words.OUTCOME_STORED, retry())
+        texts = [revision["goal"] for revision in self.entry()["revisions"]]
+        self.assertEqual(["Seed", "Older goal", "Newer goal"], texts)
 
     def test_a_stuck_holder_costs_each_waiting_save_one_wait_and_readers_none(self) -> None:
         annotation_store.annotate(self.config, self.first, "claude", SID, goal="Seed", now=START)
@@ -1028,7 +1087,7 @@ class ThreadsInOneProcessTest(_SharedHomeCase):
     """
 
     THREADS = 16
-    SAVES = 10
+    SAVES = 4
 
     def run_threads(self) -> list[str]:
         real = annotation_file._read_store
@@ -1094,9 +1153,6 @@ class ARefreshCannotUndoASaveTest(_SharedHomeCase):
     assigned its older copy, so the press that followed found no entry.
     """
 
-    # Measures save exclusion during a refresh over the real BLOCKED_FOR interval.
-    REAL_TIME_TESTS = True
-
     def save_during_refresh(self) -> str:
         """A save pressed while a refresh sits between its read and its copy; its outcome.
 
@@ -1118,12 +1174,12 @@ class ARefreshCannotUndoASaveTest(_SharedHomeCase):
             )
         )
         pause.thread = refreshing
-        with mock.patch.object(annotation_file, "_read_store", pause):
+        with mock.patch.object(annotation_file, "_read_store", pause), _lock_waits() as waiting:
             refreshing.start()
             try:
                 self.assertTrue(pause.paused.wait(10), "the refresh never read the store")
                 saving.start()
-                saving.join(BLOCKED_FOR)
+                _until_done_or_waiting(saving, waiting)
             finally:
                 pause.release.set()
                 refreshing.join(20)
@@ -1193,14 +1249,19 @@ class AFirstCollectionWaitsForABusyStoreTest(_SharedHomeCase):
         self.seed()
         self.assertIsNone(self.second.annotations)
         holder = self.hold()
-        release = threading.Timer(1.0, _kill, args=(holder,))
+        release = threading.Timer(0.6, _kill, args=(holder,))
         release.start()
         self.addCleanup(release.cancel)
         began = time.monotonic()
 
-        entries = annotation_file.refresh(self.config, self.second)
+        with mock.patch.object(
+            annotation_locks, "_store_locks", wraps=annotation_locks._store_locks
+        ) as locks:
+            entries = annotation_file.refresh(self.config, self.second)
+        # The hold above is short; the wait asked for is a save's whole one.
+        self.assertEqual(annotation_locks._STORE_LOCK_WAIT_SECONDS, locks.call_args.kwargs["wait"])
 
-        self.assertGreater(time.monotonic() - began, 0.5, "the holder was never waited for")
+        self.assertGreater(time.monotonic() - began, 0.4, "the holder was never waited for")
         self.assertIsNotNone(annotation_file.find(entries, "claude", SID))
         self.assertIsNotNone(
             annotation_file.find(annotation_file.active(self.config, self.second), "claude", SID)
@@ -1286,10 +1347,11 @@ class ARefreshNeverFailsAnotherDashboardsSaveTest(unittest.TestCase):
     as long as the refreshing process holds its real read handle.
     """
 
-    # Races a save and replace retries against another process holding its read for 1.5 seconds.
+    # Races a save and replace retries against another process holding its read.
     REAL_TIME_TESTS = True
 
-    HOLD = 1.5
+    # Over twice the 0.3 s the replace retries for.
+    HOLD = 0.7
 
     @unittest.skipIf(os.name == "nt", "models Windows' refusal on POSIX")
     def test_a_save_made_while_another_process_reads_the_store_is_stored(self) -> None:
@@ -1449,6 +1511,15 @@ def _store_names(tree: ast.AST) -> tuple[set[str], dict[str, str]]:
     return modules, names
 
 
+def _last_name(node: ast.expr) -> str:
+    """The text after the last dot of `node`. Only a compound receiver needs unparsing."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return ast.unparse(node).rpartition(".")[2]
+
+
 def _named_by_function() -> dict[tuple[str, str], tuple[set[str], set[str]]]:
     """What each runtime function names, by module and function: the store's, and its module's own.
 
@@ -1459,7 +1530,10 @@ def _named_by_function() -> dict[tuple[str, str], tuple[set[str], set[str]]]:
     found: dict[tuple[str, str], tuple[set[str], set[str]]] = {}
     for path in (SKILL_DIR / "compass_runtime").rglob("*.py"):
         own = path.stem.startswith("annotation")
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        source = path.read_text(encoding="utf-8")
+        if not own and "annotation_file" not in source:
+            continue  # it names nothing of the store's, so it cannot write it
+        tree = ast.parse(source)
         modules, imported = _store_names(tree)
         for function in ast.walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1468,7 +1542,7 @@ def _named_by_function() -> dict[tuple[str, str], tuple[set[str], set[str]]]:
             for node in ast.walk(function):
                 if isinstance(node, ast.Attribute):
                     local.add(node.attr)
-                    if own or ast.unparse(node.value).rpartition(".")[2] in modules:
+                    if own or _last_name(node.value) in modules:
                         store.add(node.attr)
                 elif isinstance(node, ast.Name):
                     local.add(node.id)

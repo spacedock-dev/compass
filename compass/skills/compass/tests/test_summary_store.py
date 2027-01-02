@@ -359,8 +359,9 @@ class SummaryStoreTest(_StoreCase):
         big = dataclasses.replace(record.summary, blocks=blocks)
         self.assertGreater(len(json.dumps(big.as_dict(), ensure_ascii=False).encode()), 500_000)
         self.store.delete(self.config, "claude", "root")
+        # Records of the shipped size, in a store with room for two of them.
         small = dataclasses.replace(self.config, summary_store_max_bytes=2 * 524_288)
-        for n in range(4):
+        for n in range(3):
             self.assertEqual(
                 "stored",
                 self.store.put(

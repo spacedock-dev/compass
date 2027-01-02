@@ -316,7 +316,9 @@ class ProcessTest(unittest.TestCase):
         self.assertTrue(client.probe(self.port))
 
     def test_slow_lookup_start_and_repeat_keep_the_real_holder_running(self) -> None:
-        self.delays = {"/api/session": 6, "start": 6, "beat": 6, "/api/live-monitor": 6}
+        # Each answer comes just after the client's five-second default, which a lookup, the
+        # start or the holder's beat would give up at.
+        self.delays = dict.fromkeys(("/api/session", "start", "beat", "/api/live-monitor"), 5.25)
         start = self.launch()
         out, err = start.communicate(timeout=40)
         self.assertEqual(0, start.returncode, err)
