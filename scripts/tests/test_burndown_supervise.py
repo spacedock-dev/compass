@@ -1380,13 +1380,11 @@ class SupervisorRealJobTest(TempDirTest):
         )
         events = sup.tick()
         self.assertIn("paused", [e["type"] for e in events])
-        status = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(job["pid"])],  # noqa: S607 - system ps
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-        self.assertIn("T", status)
+        # A stop signal returns before the system shows the process as stopped.
+        deadline = time.time() + 5
+        while time.time() < deadline and "T" not in self.stat(job["pid"]):
+            time.sleep(0.05)
+        self.assertIn("T", self.stat(job["pid"]))
         reading["value"] = fake_reading(free_pct=80)
         self.assertIn("resumed", [e["type"] for e in sup.tick()])
         deadline = time.time() + 5
