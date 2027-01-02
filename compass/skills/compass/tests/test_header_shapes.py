@@ -19,7 +19,7 @@ from compass_runtime import (
     shell_calls,
     value_scrub,
 )
-from compass_runtime.redaction import prose, rows
+from compass_runtime.redaction import header_masks, prose, rows
 from compass_runtime.redaction.words import mask_words, masked_values
 
 from . import redaction_compositions as compositions
@@ -489,6 +489,16 @@ class CodexAnswerTest(unittest.TestCase):
         self.assertEqual(3, shown.count("\n"))
 
 
+# Anchored on a short opening: a miss by any other pattern counts as a read to the end.
+QUICK_MISSES = (
+    header_masks._PHRASE,
+    header_masks._COVERED_NAME,
+    header_masks._ARGUMENT_FLAG,
+    header_masks._KEY_CHARS,
+    header_masks._ANY_NAME,
+)
+
+
 class HeaderShapeTimeTest(unittest.TestCase):
     # Steps on every run; process CPU for long runs of these shapes and short values nightly.
     REAL_TIME_TESTS = steps.TIMED
@@ -511,6 +521,8 @@ class HeaderShapeTimeTest(unittest.TestCase):
                         clean,
                         small=2_000,
                         big=50_000,
+                        watch=(header_masks,),
+                        quick=QUICK_MISSES,
                         # Linear measured under 2 s for the slowest; quadratic is minutes.
                         seconds=6.0,
                     )

@@ -2334,12 +2334,14 @@ class ProjectLabelTimingTest(unittest.TestCase):
         seconds: float,
         lead: str = "",
     ) -> None:
+        # `once` is just past 32 KiB, so a label masked only up to there shows.
         steps.linear(
             self,
             steps.repeat(unit, lead),
             run,
             small=4_000,
             big=100_000,
+            once=34_000,
             seconds=seconds,
             check=shows and (lambda raw, shown: self.assertTrue(shows(raw, shown))),
         )

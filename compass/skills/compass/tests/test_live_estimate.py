@@ -587,7 +587,7 @@ class TheReplayIsBoundedTest(_Replay):
             {k: v for k, v in grown.items() if k != "computed_at"},
         )
 
-    def test_a_turn_over_eight_megabytes_is_faster_than_a_fresh_replay(self) -> None:
+    def test_a_turn_that_grew_is_read_again_for_less_than_a_fresh_replay(self) -> None:
         # Nightly the turn is over eight megabytes and timed; otherwise the steps are counted.
         calls = 5000 if counting.TIMED else 300
         self.session.rows = self.session.rows[:1]
@@ -757,9 +757,28 @@ class TheReplayIsBoundedTest(_Replay):
             live_estimate._cache.clear()
             return n
 
-        # The unbounded replay took about 150 times the record's cost on 3000 calls, and grew
-        # with the square of them.
-        counting.linear(self, transcript, lambda _: self.estimate(), small=300, big=3000)
+        # The unbounded replay grew with the square of the calls.
+        counting.linear(self, transcript, lambda _: self.estimate(), small=300)
+        if not counting.TIMED:
+            return
+        transcript(3000)
+        # Best of three each: a single sample let one stall on a busy runner decide the ratio.
+        records, lives = [], []
+        for _ in range(3):
+            started = time.perf_counter()
+            claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
+            records.append(time.perf_counter() - started)
+            live_estimate._cache.clear()
+            started = time.perf_counter()
+            self.estimate()
+            lives.append(time.perf_counter() - started)
+        record, live = min(records), min(lives)
+        # The unbounded replay took about 150 times the record's cost on this transcript.
+        # The bounded one measured about 11 times on macOS and 23 times on the Windows
+        # runner (PR #429), so the bound catches the regression without timing the runner.
+        # Keeping each check's entry between listings brought it to about 3 times on macOS
+        # (DRC-5062).
+        self.assertLess(live, 1.0 + 50 * record, (live, record))
 
 
 class TheReplayMatchesTheRecordTest(_Replay):

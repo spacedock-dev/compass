@@ -697,6 +697,17 @@ class OlderMasksStayTest(HeaderCase):
         self.assertEqual(tuple(map(str.lower, SERVICE_HEADERS)), header_masks.SERVICE_HEADERS)
 
 
+# Anchored on a short opening: a miss by any other pattern counts as a read to the end.
+QUICK_MISSES = (
+    header_masks._PHRASE,
+    header_masks._COVERED_NAME,
+    header_masks._ARGUMENT_FLAG,
+    header_masks._SETTING,
+    header_masks._PADDED,
+    header_masks._KEY_CHARS,
+)
+
+
 class HeaderTimeTest(unittest.TestCase):
     # Steps on every run; process CPU for long runs of header names and separators nightly.
     REAL_TIME_TESTS = steps.TIMED
@@ -725,6 +736,12 @@ class HeaderTimeTest(unittest.TestCase):
                         clean,
                         small=2_000,
                         big=50_000,
+                        watch=(header_masks,),
+                        quick=QUICK_MISSES,
+                        # A path run is one word with no header: its count does not grow.
+                        growth=steps.FLAT
+                        if unit == "src/app/" and clean is not prose.mask_prose
+                        else steps.GROWTH,
                         # Linear measured under 1 s for the slowest; quadratic is minutes.
                         seconds=4.0,
                     )

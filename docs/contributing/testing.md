@@ -162,16 +162,19 @@ Don't wait on real time. A slow machine fails the test, and every run pays for t
 
 In the dashboard tests, `tests/steps.py` counts the work for you:
 
-- `steps.linear` runs a call at a size and at twice that size, and fails when the steps grow by more
-  than 2.5 times. Its timed half, at a large size, runs only nightly.
-- `steps.Scanned` is a string that also counts how far `find` reads, for a rescan that happens inside
-  Python's own C code and so takes no extra steps.
+- `steps.linear` runs a call at a size and at twice that size, and fails when the steps grow by 2.2
+  times or more, or by 1.5 for a case whose steps don't grow at all (`growth=steps.FLAT`). Its timed
+  half, at a large size, runs only nightly. `once` reads a large input one time on every run, to check
+  that a value in long text is still hidden.
+- `steps.Scanned` is a string that also counts how far `find` reads, and `watch=` names modules whose
+  regular expressions are measured by how far each search is asked to look.
 - `steps.sample` runs a few cases of a randomized comparison on each change and all of them nightly.
 
 Nightly means GitHub's scheduled run. Set `COMPASS_TIMED_TESTS=1` to run the same thing yourself.
 
-A step count does not see work inside one regular expression match, such as backtracking. Only the
-nightly timed half does.
+A step count does not see work done inside C: backtracking in one regular expression match, a
+`str.find`, a slice or another copy. The two helpers above cover how far a search is asked to look.
+Only the nightly timed half sees the rest.
 
 Before you shrink an input or a sample, plant the mistake the test guards against and check that the
 small version still fails.
@@ -179,14 +182,15 @@ small version still fails.
 ## Tests over two seconds
 
 A dashboard test on a pull request should use under two seconds of CPU time. These modules hold
-tests that still use more. `python3 scripts/test_fitness.py slow` prints the current list.
+tests that still use more. `python3 scripts/test_fitness.py slow` prints the current list from a
+measurement, so run `python3 scripts/test_fitness.py measure --suite dashboard` first.
 
 | Modules (`test_` left off) | Why they are still slow |
 |---|---|
 | `reading_long_coordinator`, `reading_long_reconcile`, `reading_long_worker`, `reading_native`, `reading_partial_publication`, `reading_source_admission`, `reading_source_collect`, `reading_useful_long` | They run a check at the real size limits: records of several megabytes, sent in 512 KiB parts. |
 | `check_line_parser`, `header_redaction`, `history`, `nested_logins`, `records`, `redaction_canary`, `redaction_compositions`, `redaction_corpus` | Each tries many spellings of a hidden value on every surface. A smaller set would check less masking. |
 | `filter_chains`, `launch_and_send_pins`, `loopback_servers`, `security_primitives`, `frontend_quality_gate` | They read the whole source tree, or run the gate's scripts. |
-| `analysis_result`, `codex_holds`, `http_admission_matrix`, `http_api`, `live_lease`, `typed_press` | They drive a local server, or spend a real limit to its end. |
+| `analysis_result`, `codex_holds`, `http_admission_matrix`, `http_api`, `live_lease` | They drive a local server, or spend a real limit to its end. |
 | `annotations`, `annotations_shared_home`, `claude_checks`, `git_status`, `listing_cache`, `plan_links`, `plan_summary_hook`, `session_outline`, `summary_store`, `unasked_spend_caps` | They fill a store or a record to its real bound, or start Git. |
 
 ## Break the code to see the test fail

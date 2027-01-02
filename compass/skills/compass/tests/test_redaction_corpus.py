@@ -434,7 +434,10 @@ class ReaderOperandTime(unittest.TestCase):
                     rows.redact_secrets,
                     small=4_000,
                     big=100_000,
+                    # Thousands of masks in one text, and one quoted value that long.
+                    once=100_000 if unit in ("x", r'password="value\ncontinued" ') else None,
                     seconds=4.0,
+                    growth=steps.FLAT if unit == "x" else steps.GROWTH,
                     check=lambda _, shown: self.assertTrue(hidden(shown, parts)),
                 )
 
@@ -1774,6 +1777,7 @@ class CommandReaders(unittest.TestCase):
                     ),
                     small=4_000,
                     big=100_000,
+                    once=34_000,
                     check=lambda _, shown: self.assertTrue(hidden(shown, parts)),
                 )
 
@@ -1822,6 +1826,7 @@ class CommandReaders(unittest.TestCase):
                     run,
                     small=2_000,
                     big=100_000,
+                    once=100_000 if "redis-cli" in unit else None,
                     check=check,
                 )
 
@@ -2510,17 +2515,30 @@ class ReaderJoins(unittest.TestCase):
 
     def test_a_reader_can_double_nested_commands_without_copying_each_suffix(self) -> None:
         _, plant, parts = spelling("b00000")
+
+        def run(raw: str) -> tuple[list[str], str, str]:
+            values = word_masks.masked_values(raw.split())
+            return values, rows.redact_secrets(raw), value_scrub.scrub_values(plant, values)
+
+        def check(raw: str, answer: tuple[list[str], str, str]) -> None:
+            values, shown, echoed = answer
+            self.assertTrue(hidden(shown, parts))
+            self.assertTrue(hidden(echoed, parts))
+            self.assertLess(sum(map(len, values)), 20 * len(raw))
+
         for unit in (",", '<b title="a"> ', "/--token\0", '"x" --token\0'):
-            elapsed = []
-            for n in (128, 256):
-                raw = "cmd --token\0" + unit * n + plant
-                start = time.process_time()
-                values = word_masks.masked_values(raw.split())
-                self.assertTrue(hidden(rows.redact_secrets(raw), parts))
-                self.assertTrue(hidden(value_scrub.scrub_values(plant, values), parts))
-                elapsed.append(time.process_time() - start)
-                self.assertLess(sum(map(len, values)), 20 * len(raw))
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            with self.subTest(unit=unit):
+                # A slice is a copy inside C, which no count sees: only the nightly time does.
+                steps.linear(
+                    self,
+                    lambda n: "cmd --token\0" + unit * n + plant,  # noqa: B023
+                    run,
+                    # Past the short-text path, so both sizes read the text the same way.
+                    small=512,
+                    big=2_048,
+                    check=check,
+                    growth=steps.FLAT if unit == "," else steps.GROWTH,
+                )
 
     def test_a_reader_can_split_words_after_an_earlier_rejected_option(self) -> None:
         self.private("--token=$ref/--password\0")

@@ -42,7 +42,7 @@ from compass_runtime import (
     value_scrub,
 )
 from compass_runtime.annotation_prompts import direction_review
-from compass_runtime.redaction import headers, recognition, rows, view
+from compass_runtime.redaction import headers, recognition, recognizers, rows, view
 from compass_runtime.redaction import patterns as redaction_patterns
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import words as redaction_words
@@ -3374,7 +3374,9 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
         marker = redaction_patterns.SECRET_MARKER
         compared = 0
         cases = steps.sample(1_000, 300)
-        for _ in range(cases):
+        # Every draw is made so the named one keeps its words. Draw 474 ends a flag value with
+        # an escaped line break after a host name, which no draw of the first 300 does.
+        for draw in range(1, 1_001):
             alphabet = rng.choice(("ab1:-p", "Fk9 -p", "ab:p-", "aP-p1", "\u00e9\u5bc6:a", "a!:"))
             values = ["".join(rng.choices(alphabet, k=rng.randint(4, 8))) for _ in range(2)]
             values.append(values[0] + rng.choice(("-p", ":", " -p", ":-p", "!")))
@@ -3384,6 +3386,8 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                 + rng.choice(("", ":", ".py", " ", "x", "@h"))
                 for _ in range(rng.randint(1, 8))
             )
+            if draw > cases and draw != 474:
+                continue
             spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
             alternation = value_scrub._trie_alternation(spellings)
             if not spellings or alternation is None:
@@ -4475,7 +4479,11 @@ class HiddenCredentialTimeTest(unittest.TestCase):
             rows.redact_secrets,
             small=200,
             big=32_000,
+            once=1_000,
             seconds=4.0,
+            # The PEM rescan stays inside C: each nested opener read to the closing line again.
+            watch=(recognizers,),
+            quick=(redaction_patterns._OVERLAP_PREFIX_RE,),
             check=lambda _, shown: self.assertEqual("-----BEGIN …REDACTED", shown),
         )
 
@@ -4539,6 +4547,11 @@ class HiddenCredentialTimeTest(unittest.TestCase):
                     big=125_000,
                     # 4.0 s until 2027-01-01: slow CI runners took 4.0 to 4.2 s on linear scans.
                     seconds=4.5,
+                    # Their steps do not grow, and an opener read again is a search inside C.
+                    growth=steps.FLAT
+                    if name in ("unclosed comment openers", "invisible run", "unclosed wbr")
+                    else steps.GROWTH,
+                    watch=(view,),
                 )
 
 

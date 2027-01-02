@@ -60,7 +60,7 @@ from .test_project_script_checks import GIT, git
 from .test_sessions import DECLARED_SESSION_FIELDS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 READY_FIELDS = {
     "state",
@@ -5121,19 +5121,64 @@ class KnownLinkOffsetsTest(unittest.TestCase):
                     )
 
 
+# Their steps do not grow with the input (measured 2027-01-02), so a rescan gets less room.
+FLAT_LINKS = frozenset(
+    {
+        "scheme characters after plus signs",
+        "ideographic dots",
+        "full-width dotted labels",
+        "non-ascii labels",
+        "dashes",
+        "userinfo",
+        "cyrillic",
+        "digits and dots",
+        "backslashes",
+        "brackets",
+        "long s labels",
+        "kelvin labels",
+        "bracketed zones",
+        "full-width solidi after labels",
+        "zero-width characters after labels",
+        "a zero-width run before a path",
+    }
+)
+
+
 class LinkProjectionTimingTest(unittest.TestCase):
     # Steps and characters searched on every run; elapsed time nightly, to keep matchers linear.
     REAL_TIME_TESTS = steps.TIMED
 
-    def projected(self, head: str, unit: str, tail: str, *, seconds: float | None = None) -> None:
+    def projected(
+        self,
+        head: str,
+        unit: str,
+        tail: str,
+        *,
+        big: int | None = None,
+        seconds: float | None = None,
+        growth: float = steps.GROWTH,
+    ) -> None:
         steps.linear(
             self,
             lambda size: steps.Scanned(head + unit * ((size - len(head)) // len(unit)) + tail),
             link_hosts.hosts_only,
             small=4_000,
-            big=125_000,
+            big=big,
             seconds=seconds,
+            growth=growth,
         )
+
+    def timed_at_250_kb(self, make: Callable[[int], str]) -> None:
+        # Linear time quadruples from 250 KB to 1 MB; a rescan to the line end for each added
+        # link grows sixteenfold.
+        took = []
+        for size in (250_000, 1_000_000):
+            text = make(size)
+            started = time.monotonic()
+            link_hosts.hosts_only(text)
+            took.append(time.monotonic() - started)
+        self.assertLess(took[0], 5.0)
+        self.assertLess(took[1], 8 * took[0])
 
     def test_adversarial_text_is_projected_in_linear_time(self) -> None:
         for name, head, unit, tail in (
@@ -5181,7 +5226,16 @@ class LinkProjectionTimingTest(unittest.TestCase):
                 # The slow shapes took 90 to 105 s before; linear projection takes under 0.4 s
                 # here and up to 1.1 s on CI's 3.12 runner (measured 2026-11-27), so 5 s separates
                 # them without failing on a slow runner.
-                self.projected(head, unit, tail, seconds=5.0)
+                # The direct link-start search (`_URL_START` from each position) stays inside C
+                # and no count sees it: only the nightly timed run catches that one.
+                self.projected(
+                    head,
+                    unit,
+                    tail,
+                    big=125_000,
+                    seconds=5.0,
+                    growth=steps.FLAT if name in FLAT_LINKS else steps.GROWTH,
+                )
 
     def test_an_added_link_before_a_known_one_scans_in_linear_time(self) -> None:
         for head, unit, tail in (
@@ -5198,6 +5252,8 @@ class LinkProjectionTimingTest(unittest.TestCase):
         ):
             with self.subTest(unit=unit):
                 self.projected(head, unit, tail)
+                if steps.TIMED:
+                    self.timed_at_250_kb(steps.repeat(unit, head, tail))
 
     def test_a_long_userinfo_after_many_added_links_is_read_once(self) -> None:
         # Reading the userinfo back again for each added link before it was quadratic: 20 KB
@@ -5209,12 +5265,15 @@ class LinkProjectionTimingTest(unittest.TestCase):
             ("//x ", 8, "!", "a.bc\uff0f"),
         ):
             with self.subTest(links=links):
+
+                def make(size: int) -> str:
+                    return links * (size // link) + token * (size // 2) + tail  # noqa: B023
+
                 steps.linear(
                     self,
-                    lambda size: steps.Scanned(
-                        links * (size // link) + token * (size // 2) + tail  # noqa: B023
-                    ),
+                    lambda size: steps.Scanned(make(size)),
                     link_hosts.hosts_only,
                     small=4_000,
-                    big=250_000,
                 )
+                if steps.TIMED:
+                    self.timed_at_250_kb(make)
