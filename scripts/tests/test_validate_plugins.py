@@ -1012,10 +1012,20 @@ class ValidatorTests(unittest.TestCase):
             )
             validation = validator.Validation()
 
-            with mock.patch.object(validator, "ROOT", root):
+            with (
+                mock.patch.object(validator, "ROOT", root),
+                mock.patch.object(
+                    validator, "heading_slugs", wraps=validator.heading_slugs
+                ) as read,
+            ):
+                validator.validate_repo_docs(validation)
+                self.assertEqual([], validation.errors)
+                # Two files link to this one, and reading it again for each link is slow.
+                self.assertEqual(read.mock_calls.count(mock.call(root / "AGENTS.md")), 1)
+                (root / "AGENTS.md").write_text("## Renamed mid-run\n", encoding="utf-8")
                 validator.validate_repo_docs(validation)
 
-            self.assertEqual([], validation.errors)
+            self.assertEqual(2, sum("anchor does not exist" in e for e in validation.errors))
 
 
 class DocBudgetTests(unittest.TestCase):

@@ -43,6 +43,8 @@ class RecordTest(ArcTest):
         self.assertTrue(shown.startswith("# wait-reasons\n"))
         self.assertEqual(git(self.repo, "rev-list", "--count", "refs/heads/arcs").strip(), "1")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        # Every worktree shares the main checkout's `arcs/`, an intent's own included.
+        self.repo = self.lines
         code, text = self.arc("new", "wait-reasons")
         self.assertEqual(code, 1)
         self.assertIn("already there", text)

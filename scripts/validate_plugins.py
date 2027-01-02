@@ -842,6 +842,16 @@ COMPASS_RUNTIME_FILES = (
 class Validation:
     def __init__(self) -> None:
         self.errors: list[str] = []
+        self._slugs: dict[tuple[Path, int, int, int], set[str]] = {}
+
+    def slugs(self, path: Path) -> set[str]:
+        """`heading_slugs`, read once for each version of a linked file in this run."""
+        # Keyed by version: a file rewritten mid-run must not pass on its old headings.
+        now = path.stat()
+        key = (path, now.st_ino, now.st_size, now.st_mtime_ns)
+        if key not in self._slugs:
+            self._slugs[key] = heading_slugs(path)
+        return self._slugs[key]
 
     def error(self, path: Path | str, message: str) -> None:
         candidate = Path(path)
@@ -1130,7 +1140,7 @@ def validate_markdown_links(path: Path, validation: Validation) -> None:
         target, _, fragment = stripped.partition("#")
         if not target:
             # Same-file anchor: resolve it against this file's own headings.
-            if fragment and fragment not in heading_slugs(path):
+            if fragment and fragment not in validation.slugs(path):
                 validation.error(path, f"Markdown anchor does not exist: {raw_target}")
             continue
         # Bare prose placeholders such as `(url)` are not filesystem links.
@@ -1147,7 +1157,7 @@ def validate_markdown_links(path: Path, validation: Validation) -> None:
             continue
         # A fragment that points at a heading which no longer exists is a
         # dangling link the reader only discovers by clicking it.
-        if fragment and resolved.suffix == ".md" and fragment not in heading_slugs(resolved):
+        if fragment and resolved.suffix == ".md" and fragment not in validation.slugs(resolved):
             validation.error(path, f"Markdown anchor does not exist: {raw_target}")
 
 
