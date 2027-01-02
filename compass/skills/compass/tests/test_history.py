@@ -39,6 +39,7 @@ from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 
+from . import steps
 from .support import (
     SERVER_PATH,
     handler_sources,
@@ -49,6 +50,8 @@ from .support import (
 from .support import os_name as support_os_name
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from compass_runtime.config import RuntimeConfig
 
 # Every field that can carry operator text onto a row. The first four are the
@@ -2307,7 +2310,7 @@ class ForegroundHistoryOutputTest(unittest.TestCase):
 
 
 class ProjectLabelTimingTest(unittest.TestCase):
-    REAL_TIME_TESTS = True  # CPU time to publish a dash-heavy fallback.
+    REAL_TIME_TESTS = True  # The first test times every run; the others only nightly.
 
     def test_a_reader_can_open_twice_as_many_encoded_segments_in_linear_time(self) -> None:
         config = make_config()
@@ -2322,54 +2325,58 @@ class ProjectLabelTimingTest(unittest.TestCase):
             self.assertLess(times[1], 3 * times[0] + 0.1)
             self.assertLess(times[1], 2.0)
 
+    def doubled(
+        self,
+        unit: str,
+        run: Callable[[str], str],
+        shows: Callable[[str, str], bool] | None = None,
+        *,
+        seconds: float,
+        lead: str = "",
+    ) -> None:
+        # `once` is just past 32 KiB, so a label masked only up to there shows.
+        steps.linear(
+            self,
+            steps.repeat(unit, lead),
+            run,
+            small=4_000,
+            big=100_000,
+            once=34_000,
+            seconds=seconds,
+            check=shows and (lambda raw, shown: self.assertTrue(shows(raw, shown))),
+        )
+
     def test_a_reader_can_double_encoded_header_joins_in_a_project_label(self) -> None:
         value = "violet" + str(742815)
-        unit = "team%2DAuthorization%3A+Bearer+" + value + "\r\n"
-        elapsed = []
-        for size in (100_000, 200_000):
-            raw = unit * (size // len(unit))
-            start = time.process_time()
-            shown = redaction_rows.redact_project_label(raw)
-            elapsed.append(time.process_time() - start)
-            self.assertFalse(value in shown)
-        if sys.gettrace() is None and "coverage" not in sys.modules:
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
-            self.assertLess(elapsed[1], 4.0)
+        self.doubled(
+            "team%2DAuthorization%3A+Bearer+" + value + "\r\n",
+            redaction_rows.redact_project_label,
+            lambda _, shown: value not in shown,
+            seconds=4.0,
+        )
 
     def test_a_reader_can_double_a_label_with_markup_and_headers_in_linear_time(self) -> None:
         body = "violet" + str(742815)
-        unit = "repo%2DCookie: id=" + body + "\r\nteam-sk<b>_test_" + "Q" * 20 + "\r\n"
-        elapsed = []
-        for size in (100_000, 200_000):
-            raw = unit * (size // len(unit))
-            start = time.process_time()
-            shown = redaction_rows.redact_project_label(raw)
-            elapsed.append(time.process_time() - start)
-            self.assertTrue(
+        self.doubled(
+            "repo%2DCookie: id=" + body + "\r\nteam-sk<b>_test_" + "Q" * 20 + "\r\n",
+            redaction_rows.redact_project_label,
+            lambda raw, shown: (
                 body not in shown
                 and "Q" * 6 not in shown
                 and shown.count(patterns.SECRET_MARKER) == 2 * raw.count(body)
-            )
-        if sys.gettrace() is None and "coverage" not in sys.modules:
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
-            self.assertLess(elapsed[1], 4.0)
+            ),
+            seconds=4.0,
+        )
 
     def test_a_reader_can_double_wrapped_project_values_in_linear_time(self) -> None:
         value = "violet" + str(742815)
-        unit = (
+        self.doubled(
             "team-_Cookie: id=indigo%20" + value + "\r\nteam---token " + value + "\r\n"
-            "team-Cookie: id=\r\n " + value + "\r\nteam-X-API-Key: a-Authorization=" + value + " "
+            "team-Cookie: id=\r\n " + value + "\r\nteam-X-API-Key: a-Authorization=" + value + " ",
+            redaction_rows.redact_project_label,
+            lambda _, shown: value not in shown,
+            seconds=5.0,
         )
-        elapsed = []
-        for size in (100_000, 200_000):
-            raw = unit * (size // len(unit))
-            start = time.process_time()
-            shown = redaction_rows.redact_project_label(raw)
-            elapsed.append(time.process_time() - start)
-            self.assertFalse(value in shown)
-        if sys.gettrace() is None and "coverage" not in sys.modules:
-            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
-            self.assertLess(elapsed[1], 5.0)
 
     def test_a_reader_can_double_a_label_of_uncued_dashes_in_linear_time(self) -> None:
         for unit in (
@@ -2382,15 +2389,8 @@ class ProjectLabelTimingTest(unittest.TestCase):
             "=a1b2.c3d4;\n",
             "kie: id=a%20\n",
         ):
-            elapsed = []
-            for size in (100_000, 200_000):
-                raw = "->" + unit * (size // len(unit))
-                start = time.process_time()
-                redaction_rows.redact_project_label(raw)
-                elapsed.append(time.process_time() - start)
-            if sys.gettrace() is None and "coverage" not in sys.modules:
-                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
-                self.assertLess(elapsed[1], 5.0)
+            with self.subTest(unit=unit):
+                self.doubled(unit, redaction_rows.redact_project_label, seconds=5.0, lead="->")
 
     def test_a_reader_can_double_an_unmatched_selector_in_linear_time(self) -> None:
         value = "violet" + str(742815)
@@ -2401,16 +2401,13 @@ class ProjectLabelTimingTest(unittest.TestCase):
             "cookie=\n",
             "a1b2%20",
         ):
-            elapsed = []
-            for size in (100_000, 200_000):
-                focus = ("Cookie", unit * (size // len(unit)))
-                start = time.process_time()
-                shown = project_context.masked_focus(focus)
-                elapsed.append(time.process_time() - start)
-                self.assertFalse(value in shown[1])
-            if sys.gettrace() is None and "coverage" not in sys.modules:
-                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
-                self.assertLess(elapsed[1], 4.0)
+            with self.subTest(unit=unit):
+                self.doubled(
+                    unit,
+                    lambda focus: project_context.masked_focus(("Cookie", focus))[1],
+                    lambda _, shown: value not in shown,
+                    seconds=4.0,
+                )
 
 
 class RedactedHistoryTest(HistoryStoreTestCase):

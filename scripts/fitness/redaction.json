@@ -11,7 +11,7 @@
   "same_lines_as_another": 119,
   "seconds": 323.0,
   "skipped": 3,
-  "tests": 1170,
+  "tests": 1173,
   "unrecorded": 0
  },
  "modules": [
@@ -36,7 +36,9 @@
   "test_redaction_compositions",
   "test_redaction_corpus",
   "test_redaction_prose",
-  "test_redaction_view"
+  "test_redaction_view",
+  "test_steps"
  ],
- "suite": "dashboard"
+ "suite": "dashboard",
+ "raised": "Three tests for the new work counter, which replaces timing in the scaling tests."
 }

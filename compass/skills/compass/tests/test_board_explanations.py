@@ -20,6 +20,8 @@ from compass_runtime import (
 from compass_runtime import annotations as annotation_store
 from compass_runtime.board_explanations import expand
 
+from . import steps
+
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "scripts"))
 import regen_client_fixtures as regen  # noqa: E402 - repository recorder
@@ -27,6 +29,8 @@ import regen_client_fixtures as regen  # noqa: E402 - repository recorder
 
 class BoardExplanationsTest(unittest.TestCase):
     def test_a_person_downloads_shared_words_once_on_a_long_history(self) -> None:
+        # A few hundred rows show the sharing; nightly there are enough to near the client's cap.
+        count = 3750 if steps.NIGHTLY else 300
         scratch = regen.Scratch()
         self.addCleanup(scratch.close)
         rows = [
@@ -37,7 +41,7 @@ class BoardExplanationsTest(unittest.TestCase):
                 title=f"Synthetic task {n}",
                 age=90000 + n,
             )
-            for n in range(3750)
+            for n in range(count)
         ]
         with regen.guarded():
             rig = regen.Rig(scratch, "long-history", rows={"claude": rows})
@@ -48,9 +52,10 @@ class BoardExplanationsTest(unittest.TestCase):
                 _, wire = rig.application.collect_json(show_all=show_all)
                 payload = json.loads(wire)
                 self.assertTrue("explanations" in payload, "shared vocabulary is absent")
-                self.assertEqual(3750, len(payload["sessions"]))
-                self.assertLessEqual(len(wire), terminal_client.DATA_CAP_BYTES)
-                self.assertLess(len(wire), len(before) - 2_000_000)
+                self.assertEqual(count, len(payload["sessions"]))
+                # 3750 rows of this size fit the cap, and sharing saves over 533 bytes a row.
+                self.assertLessEqual(len(wire) * 3750 // count, terminal_client.DATA_CAP_BYTES)
+                self.assertLess(len(wire), len(before) - 533 * count)
                 sentence = annotation_records.NO_GOAL_TYPED
                 self.assertEqual(1, wire.decode().count(sentence))
                 self.assertEqual(full["sessions"], expand(payload)["sessions"])

@@ -42,11 +42,12 @@ from compass_runtime import (
     value_scrub,
 )
 from compass_runtime.annotation_prompts import direction_review
-from compass_runtime.redaction import headers, recognition, rows, view
+from compass_runtime.redaction import headers, recognition, recognizers, rows, view
 from compass_runtime.redaction import patterns as redaction_patterns
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import words as redaction_words
 
+from . import steps
 from .redaction_surfaces import render_text
 
 if TYPE_CHECKING:
@@ -2828,6 +2829,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
 
     def test_the_run_reader_masks_exactly_what_the_run_regex_masked(self) -> None:
         rng = random.Random(5018)
+        cases = steps.sample(1_500, 300)
         alphabets = (
             "a b'\"1:",
             "\u00e9\u5bc6:a",
@@ -2839,7 +2841,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
             "a!:",
         )
         compared = 0
-        for _ in range(1_500):
+        for _ in range(cases):
             alphabet = rng.choice(alphabets)
             values = [
                 "".join(rng.choices(alphabet, k=rng.randint(2, 7)))
@@ -2887,7 +2889,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                         )
                     compared += 1
                     current = value_scrub._scrub_pass(current, patterns, "\ufdd0")
-        self.assertGreater(compared, 5_000)
+        self.assertGreater(compared, cases * 3)
 
 
 def _scrub_on_main(  # noqa: C901, PLR0911 - a frozen copy keeps the shape it was copied in
@@ -3371,7 +3373,10 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
         rng = random.Random(5077)
         marker = redaction_patterns.SECRET_MARKER
         compared = 0
-        for _ in range(1_000):
+        cases = steps.sample(1_000, 300)
+        # Every draw is made so the named one keeps its words. Draw 474 ends a flag value with
+        # an escaped line break after a host name, which no draw of the first 300 does.
+        for draw in range(1, 1_001):
             alphabet = rng.choice(("ab1:-p", "Fk9 -p", "ab:p-", "aP-p1", "\u00e9\u5bc6:a", "a!:"))
             values = ["".join(rng.choices(alphabet, k=rng.randint(4, 8))) for _ in range(2)]
             values.append(values[0] + rng.choice(("-p", ":", " -p", ":-p", "!")))
@@ -3381,6 +3386,8 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                 + rng.choice(("", ":", ".py", " ", "x", "@h"))
                 for _ in range(rng.randint(1, 8))
             )
+            if draw > cases and draw != 474:
+                continue
             spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
             alternation = value_scrub._trie_alternation(spellings)
             if not spellings or alternation is None:
@@ -3400,7 +3407,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                         ),
                     )
                 compared += 1
-        self.assertGreater(compared, 1_500)
+        self.assertGreater(compared, cases * 3 // 2)
 
     def test_a_chain_of_single_values_is_read_in_linear_work(self) -> None:
         for prose in (False, True):
@@ -3535,7 +3542,8 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
     def test_the_indexed_scrub_masks_exactly_what_the_regex_scrub_masked(self) -> None:
         rng = random.Random(5080)
         compared = indexed = 0
-        for _ in range(3_000):
+        cases = steps.sample(3_000, 400)
+        for _ in range(cases):
             alphabet = rng.choice(self.ALPHABETS)
             values = [
                 "".join(rng.choices(alphabet, k=rng.randint(4, 8)))
@@ -3551,8 +3559,8 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
                     self.assertEqual(oracle, indexed_result)
                 compared += 1
                 indexed += built
-        self.assertGreater(compared, 1_500)
-        self.assertGreater(indexed, 1_000)
+        self.assertGreater(compared, cases // 2)
+        self.assertGreater(indexed, cases // 3)
 
 
 class LongIndexTest(unittest.TestCase):
@@ -4464,18 +4472,20 @@ class HiddenCredentialTimeTest(unittest.TestCase):
     def test_repeated_pem_headers_are_hidden_within_four_cpu_seconds_and_scale_linearly(
         self,
     ) -> None:
-        if sys.gettrace() is not None or "coverage" in sys.modules:
-            self.skipTest("timed without a tracer only")
-        elapsed = []
-        for count in (32_000, 64_000):
-            # 1.15 MB then 2.30 MB; doubling may cost at most 3x plus 0.1 CPU seconds.
-            raw = "-----BEGIN PRIVATE KEY----------END " * count + "-----"
-            started = time.process_time()
-            shown = rows.redact_secrets(raw)
-            elapsed.append(time.process_time() - started)
-            self.assertEqual("-----BEGIN …REDACTED", shown)
-        self.assertLess(elapsed[1], 4.0)
-        self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
+        # 1.15 MB then 2.30 MB nightly.
+        steps.linear(
+            self,
+            lambda count: "-----BEGIN PRIVATE KEY----------END " * count + "-----",
+            rows.redact_secrets,
+            small=200,
+            big=32_000,
+            once=1_000,
+            seconds=4.0,
+            # The PEM rescan stays inside C: each nested opener read to the closing line again.
+            watch=(recognizers,),
+            quick=(redaction_patterns._OVERLAP_PREFIX_RE,),
+            check=lambda _, shown: self.assertEqual("-----BEGIN …REDACTED", shown),
+        )
 
     def test_credentials_inside_long_preserved_words_and_prose_scale_linearly(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
@@ -4517,24 +4527,32 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         # tens of thousands of times. Quadratic at this size is minutes; linear measured under
         # 1.0 s for the slowest on a loaded laptop (2026-11-14), and a megabyte of each doubled
         # cleanly at 2 MB, the slowest 3.8 s against 1.6 s for the raw scan alone before.
-        size = 250_000
-        inputs = {
-            "unclosed comment openers": "<!--" * (size // 4),
-            "closed empty comments": "<!---->" * (size // 7),
-            "one opener then hints": "<!--" + "sk-ant-" * (size // 7),
-            "invisible run": "\u2060" * size,
-            "hint then invisible": ("sk-\u2060") * (size // 4),
-            "cue then zero-width space": ("token=\u200b") * (size // 7),
-            "joined emoji": ("\U0001f468\u200d") * (size // 2),
-            "unclosed wbr": "<wbr" * (size // 4),
+        inputs: dict[str, Callable[[int], str]] = {
+            "unclosed comment openers": lambda size: "<!--" * (size // 4),
+            "closed empty comments": lambda size: "<!---->" * (size // 7),
+            "one opener then hints": lambda size: "<!--" + "sk-ant-" * (size // 7),
+            "invisible run": lambda size: "\u2060" * size,
+            "hint then invisible": lambda size: ("sk-\u2060") * (size // 4),
+            "cue then zero-width space": lambda size: ("token=\u200b") * (size // 7),
+            "joined emoji": lambda size: ("\U0001f468\u200d") * (size // 2),
+            "unclosed wbr": lambda size: "<wbr" * (size // 4),
         }
-        for name, text in inputs.items():
+        for name, make in inputs.items():
             with self.subTest(name=name):
-                started = time.process_time()
-                rows.redact_secrets(text)
-                rows.safe_text(text, 140)
-                # 4.0 s until 2027-01-01: slow CI runners took 4.0 to 4.2 s on linear scans.
-                self.assertLess(time.process_time() - started, 4.5)
+                steps.linear(
+                    self,
+                    make,
+                    lambda text: (rows.redact_secrets(text), rows.safe_text(text, 140)),
+                    small=4_000,
+                    big=125_000,
+                    # 4.0 s until 2027-01-01: slow CI runners took 4.0 to 4.2 s on linear scans.
+                    seconds=4.5,
+                    # Their steps do not grow, and an opener read again is a search inside C.
+                    growth=steps.FLAT
+                    if name in ("unclosed comment openers", "invisible run", "unclosed wbr")
+                    else steps.GROWTH,
+                    watch=(view,),
+                )
 
 
 class ScrubDriverTimeTest(unittest.TestCase):

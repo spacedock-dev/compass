@@ -158,6 +158,42 @@ Don't wait on real time. A slow machine fails the test, and every run pays for t
 - To show that work stays small, count it (reads, calls or bytes) instead of timing it.
 - A test that must measure real time is marked as [Flaky tests](../../AGENTS.md#flaky-tests) says.
 
+### Checking that work stays linear
+
+In the dashboard tests, `tests/steps.py` counts the work for you:
+
+- `steps.linear` runs a call at a size and at twice that size, and fails when the steps grow by 2.2
+  times or more, or by 1.5 for a case whose steps don't grow at all (`growth=steps.FLAT`). Its timed
+  half, at a large size, runs only nightly. `once` reads a large input one time on every run, to check
+  that a value in long text is still hidden.
+- `steps.Scanned` is a string that also counts how far `find` reads, and `watch=` names modules whose
+  regular expressions are measured by how far each search is asked to look.
+- `steps.sample` runs a few cases of a randomized comparison on each change and all of them nightly.
+
+Nightly means GitHub's scheduled run. Set `COMPASS_TIMED_TESTS=1` to run the same thing yourself.
+
+A step count does not see work done inside C: backtracking in one regular expression match, a
+`str.find`, a slice or another copy. The two helpers above cover how far a search is asked to look.
+Only the nightly timed half sees the rest.
+
+Before you shrink an input or a sample, plant the mistake the test guards against and check that the
+small version still fails.
+
+## Tests over two seconds
+
+A dashboard test on a pull request should use under two seconds of CPU time. These modules hold
+tests that still use more. `python3 scripts/test_fitness.py slow` prints the current list from a
+measurement, so run `python3 scripts/test_fitness.py measure --suite dashboard` first.
+
+| Modules (`test_` left off) | Why they are still slow |
+|---|---|
+| `reading_long_reconcile`, `reading_long_worker`, `reading_native`, `reading_partial_publication`, `reading_source_admission`, `reading_source_collect`, `reading_useful_long` | They run a check at the real size limits: records of several megabytes, sent in 512 KiB parts. |
+| `check_line_parser`, `header_redaction`, `history`, `nested_logins`, `pasted_credentials`, `records`, `redaction_canary`, `redaction_compositions`, `redaction_corpus` | Each tries many spellings of a hidden value on every surface. A smaller set would check less masking. |
+| `filter_chains`, `git_status`, `launch_and_send_pins`, `security_primitives` | They read the whole source tree. |
+| `frontend_quality_gate`, `quality_gate` | They run the gate's own script, which reads every test to decide what a change needs. |
+| `analysis_result`, `codex_holds`, `http_admission_matrix`, `live_lease` | They drive a local server, or spend a real limit to its end. |
+| `plan_links`, `session_outline`, `summary_store` | They fill a store or a record to its real bound, or start Git. |
+
 ## Break the code to see the test fail
 
 Before you keep a test, break the behavior it guards (change a `<` to `<=`, or delete the line) and

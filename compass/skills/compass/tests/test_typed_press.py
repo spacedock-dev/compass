@@ -656,13 +656,16 @@ class ReadingRouteTest(TypedPressCase):
         return str(answer["reason"])
 
     def test_a_persons_spent_command_cannot_pay_again_after_many_other_consumptions(self) -> None:
+        # The shipped soft limit, then a small one crossed the same way.
+        self.assertEqual(512, typed_press.KEEP)
+        keep = mock.patch.object(typed_press, "KEEP", 16)
         for kind in ("none", "notification-string", "compaction"):
-            with self.subTest(after=kind):
+            with self.subTest(after=kind), keep:
                 self.typed("drift again")
                 self.press(typed_action="drift again")._reading_press.assert_called_once()
                 if kind != "none":
                     self.machinery(kind)
-                for index in range(512):
+                for index in range(16):
                     self.assertEqual("", typed_press.consume(self.config, f"{kind}-other-{index}"))
                 self.assertEqual(
                     typed_press.REQUIRED,
