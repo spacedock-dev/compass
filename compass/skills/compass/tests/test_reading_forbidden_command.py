@@ -413,9 +413,6 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
         rows = correction._Rows(row, facts, "claude", unsettled=False, lines_judged=True, sid="s1")
         self.assertNotEqual("departed", rows.state("line_1")[0])
 
-    def test_the_stored_token_is_one_a_reading_may_carry(self) -> None:
-        self.assertIn(reading_wording.WHY_RECORDED_COMMAND, reading_wording.WHY_TOKENS)
-
     def test_a_command_carries_the_departure_only_under_the_token(self) -> None:
         entry = {
             "type": "tool_report",

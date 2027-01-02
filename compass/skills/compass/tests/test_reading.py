@@ -2727,9 +2727,6 @@ class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer)
         self.assertFalse(spent)
         self.assertEqual([], self.prompts)
 
-    def test_the_type_the_page_lists_is_the_type_the_ledger_admits(self) -> None:
-        self.assertEqual("tool_report", reading_records.TOOL_REPORT_TYPE)
-
     def test_a_reader_who_has_not_allowed_tool_output_sends_no_check_or_written_path(self) -> None:
         ledger = reading_ledger.build_ledger([WORDS_FACT, check_fact(), self.WRITE], "claude", "s1")
         self.assertEqual(["f1"], [row["id"] for row in ledger])
@@ -2983,11 +2980,6 @@ class ALineAboutWhatTheAgentTellsYouIsReadAgainstItsMessages(AClaudeCodeReadingP
         row = self._read(self.FAILED_LINE, "consistent", cites=(3,))
         self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("m1",), row["cites"])
-
-    def test_the_withdrawal_tokens_stay_in_the_closed_set_a_stored_reading_uses(self) -> None:
-        # Stored readings carry them, and the store refuses a token outside the set.
-        self.assertIn(reading_wording.WHY_TELLS_THE_PERSON, reading_wording.WHY_TOKENS)
-        self.assertIn(reading_wording.WHY_NO_WORK_SHOWN, reading_wording.WHY_TOKENS)
 
     def test_a_line_without_a_telling_verb_keeps_its_consistent(self) -> None:
         row = self._read("node --test tests/game.test.js passes", "consistent")

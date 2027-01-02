@@ -28,7 +28,13 @@ from .test_claude_checks import SHORT
 from .test_reading_source import CompleteReadingSourceFixture
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+
+def production_sizes(test: Callable[..., None]) -> Callable[..., None]:
+    """Build this test's record at the sizes a reader meets: 3 MiB in 512 KiB passes."""
+    test.production_sizes = True  # type: ignore[attr-defined]
+    return test
 
 
 class UsefulLongReconciliationTest(unittest.TestCase):
@@ -54,8 +60,14 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self.agent_hypothesis = False
 
     def collect_large(self, *, repair: bool = False, write: bool = False) -> None:
+        # Redaction reads every byte, so only a test marked for production sizes pays for
+        # them; the others keep the same 24 messages and passes at an eighth.
+        case = getattr(self, self._testMethodName, None)
+        scale = 1 if getattr(case, "production_sizes", False) else 8
+        message_bytes = 128 * 1024 // scale
+        self.marker.declared["limits"]["prompt_bytes"] = 512 * 1024 // scale
         for index in range(24):
-            self.source.say(f"Context {index:02}. " + "x" * (128 * 1024 - 15), "tool_use")
+            self.source.say(f"Context {index:02}. " + "x" * (message_bytes - 15), "tool_use")
             if index == 12:
                 self.source.parent.bash("pytest tests/retry.py", "1 failed", is_error=True)
         if repair:
@@ -69,7 +81,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         assert collection.evidence is not None
         assert collection.words is not None
         assert collection.final is not None
-        self.assertGreater(self.source.path.stat().st_size, 3 * 1024 * 1024)
+        self.assertGreater(self.source.path.stat().st_size, 24 * message_bytes)
         self.assertTrue(collection.source_verified)
         self.assertEqual("", collection.reason)
         self.assertEqual("whole", collection.final["outcome"])
@@ -227,6 +239,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
             line_cap_chars=800,
         )
 
+    @production_sizes
     def test_three_megabyte_actual_plan_retains_middle_check_departure_without_global_reassurance(
         self,
     ) -> None:

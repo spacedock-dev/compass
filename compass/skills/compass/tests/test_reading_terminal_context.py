@@ -232,6 +232,7 @@ class TerminalContextTest(unittest.TestCase):
 
         with (
             mock.patch.object(supervise, "_group_running", return_value=None),
+            mock.patch.object(supervise, "REAP_TIMEOUT_SEC", 0.2),
             self.assertRaises(supervise.UnstoppedError),
         ):
             supervise.run(

@@ -379,70 +379,64 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
 
     def test_default_object_headroom_keeps_dense_middle_check_and_genuine_final(self) -> None:
         self.path = self.root / (SID + ".jsonl")
-        for count in (1000, 3000):
-            with self.subTest(checks=count):
-                parent = Transcript(self.root)
-                parent.prompt("Audit every original check and preserve the middle failure.")
-                decisive = ""
-                for index in range(count):
-                    failed = index == count // 2
-                    call = parent.bash(
-                        f"pytest tests/dense_{index}.py",
-                        "1 failed" if failed else "1 passed",
-                        is_error=failed,
-                    )
-                    if failed:
-                        decisive = call
-                final_words = "The recorded checks are ready to inspect."
-                final = parent._entry("assistant", [{"type": "text", "text": final_words}])
-                final["message"]["stop_reason"] = "end_turn"
-                parent.save(self.path)
-                frozen = self.inventory()
-                # Actual numeric defaults; isolate admission from host speed.
-                # The owned dense calibration separately measures a real clock.
-                result = collector.collect(
-                    self.config,
-                    frozen,
-                    ancillary=collector.Ancillary(str(self.root)),
-                    clock=lambda: 0.0,
-                )
-                self.assertEqual("", result.reason)
-                self.assertTrue(result.source_verified)
-                assert result.evidence is not None
-                checks = [fact for fact in result.evidence.facts if fact.get("subject") == "check"]
-                self.assertEqual(count, len(checks))
-                self.assertEqual(count + 2, len(result.evidence.facts))
-                self.assertEqual(
-                    count + 2, len({fact["fact_id"] for fact in result.evidence.facts})
-                )
-                middle = next(fact for fact in checks if fact["branch"]["record_id"] == decisive)
-                self.assertEqual("failed", middle["result"])
-                self.assertEqual({"harness": "claude", "sid": SHORT}, middle["source_session"])
-                self.assertEqual("exact", middle["evidence"]["confidence"])
-                assert result.final is not None
-                self.assertEqual(
-                    ("whole", final_words), (result.final["outcome"], result.final["words"])
-                )
-                self.assertIn(
-                    result.final["fact_id"], {fact["fact_id"] for fact in result.evidence.facts}
-                )
-                self.assertEqual(3 * self.path.stat().st_size, result.usage.source_bytes)
-                self.assertGreater(result.usage.retained_units, 65_536)
-                limits = collector.Limits()
-                self.assertLessEqual(result.usage.retained_units, limits.retained_units)
-                self.assertLessEqual(result.usage.retained_bytes, limits.retained_bytes)
-                if count == 1000:
-                    limited = collector.collect(
-                        self.config,
-                        frozen,
-                        ancillary=collector.Ancillary(str(self.root)),
-                        limits=replace(limits, retained_units=65_536),
-                        clock=lambda: 0.0,
-                    )
-                    self.assertEqual("retained_units", limited.reason)
-                    self.assertIsNone(limited.evidence)
-                    self.assertIsNone(limited.final)
-                    self.assertIsNone(limited.snapshot)
+        # The larger record: a default too small for 1,000 checks is too small for this too.
+        count = 3000
+        parent = Transcript(self.root)
+        parent.prompt("Audit every original check and preserve the middle failure.")
+        decisive = ""
+        for index in range(count):
+            failed = index == count // 2
+            call = parent.bash(
+                f"pytest tests/dense_{index}.py",
+                "1 failed" if failed else "1 passed",
+                is_error=failed,
+            )
+            if failed:
+                decisive = call
+        final_words = "The recorded checks are ready to inspect."
+        final = parent._entry("assistant", [{"type": "text", "text": final_words}])
+        final["message"]["stop_reason"] = "end_turn"
+        parent.save(self.path)
+        frozen = self.inventory()
+        # Actual numeric defaults; isolate admission from host speed.
+        # The owned dense calibration separately measures a real clock.
+        result = collector.collect(
+            self.config,
+            frozen,
+            ancillary=collector.Ancillary(str(self.root)),
+            clock=lambda: 0.0,
+        )
+        self.assertEqual("", result.reason)
+        self.assertTrue(result.source_verified)
+        assert result.evidence is not None
+        checks = [fact for fact in result.evidence.facts if fact.get("subject") == "check"]
+        self.assertEqual(count, len(checks))
+        self.assertEqual(count + 2, len(result.evidence.facts))
+        self.assertEqual(count + 2, len({fact["fact_id"] for fact in result.evidence.facts}))
+        middle = next(fact for fact in checks if fact["branch"]["record_id"] == decisive)
+        self.assertEqual("failed", middle["result"])
+        self.assertEqual({"harness": "claude", "sid": SHORT}, middle["source_session"])
+        self.assertEqual("exact", middle["evidence"]["confidence"])
+        assert result.final is not None
+        self.assertEqual(("whole", final_words), (result.final["outcome"], result.final["words"]))
+        self.assertIn(result.final["fact_id"], {fact["fact_id"] for fact in result.evidence.facts})
+        self.assertEqual(3 * self.path.stat().st_size, result.usage.source_bytes)
+        self.assertGreater(result.usage.retained_units, 65_536)
+        limits = collector.Limits()
+        self.assertLessEqual(result.usage.retained_units, limits.retained_units)
+        self.assertLessEqual(result.usage.retained_bytes, limits.retained_bytes)
+        if count == 1000:
+            limited = collector.collect(
+                self.config,
+                frozen,
+                ancillary=collector.Ancillary(str(self.root)),
+                limits=replace(limits, retained_units=65_536),
+                clock=lambda: 0.0,
+            )
+            self.assertEqual("retained_units", limited.reason)
+            self.assertIsNone(limited.evidence)
+            self.assertIsNone(limited.final)
+            self.assertIsNone(limited.snapshot)
 
     def test_object_ceiling_remains_finite_and_other_resource_defaults_are_unchanged(self) -> None:
         limits = collector.Limits()

@@ -1729,7 +1729,9 @@ class CancelAnAnalysisTest(unittest.TestCase):
         def write(path: str, text: str, **options: Any) -> Any:
             if threading.current_thread() is holder.get("canceller") and "reason" in text:
                 holder["job"].group.cancel()
-                holder["thread"].join(3)
+                # With the lock the job cannot finish here, so this wait always runs out;
+                # without it the job finishes within milliseconds.
+                holder["thread"].join(0.5)
             return real(path, text, **options)
 
         with mock.patch.object(runtime_io, "atomic_write_owner_only", write):

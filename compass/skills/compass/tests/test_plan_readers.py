@@ -15,7 +15,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import git_status, plan_files, supervise
-from compass_runtime.plan import readers, settings, sources
+from compass_runtime.plan import markdown, readers, settings, sources
 from compass_runtime.plan.model import ItemDate
 
 from .test_project_script_checks import BEFORE_THE_SESSION, GIT, git
@@ -1191,26 +1191,26 @@ class PlanReadersTest(PlanRepoTestCase):
                 self.assertEqual([s.reason for s in model.sources[:5]], ["branch missing"] * 5)
 
     def test_diagram_directives_discard_the_source_before_any_diagram_survives(self) -> None:
-        for directive in (
-            "%%{init: {}}%%",
-            "click A B",
-            "href value",
-            "CALLBACK",
-            "<script>",
-            "javascript:value",
-        ):
-            with self.subTest(directive=directive):
-                self.write_sources(
-                    {
-                        "diagrams": "```mermaid\nflowchart LR\nA --> B\n```\n"
-                        "```mermaid\nsequenceDiagram\n" + directive + "\n```\n"
-                    }
-                )
-                model = readers.read_plan(self.configure()).model
-                self.assertEqual(model.diagrams, ())
-                self.assertEqual(
-                    next(s.reason for s in model.sources if s.kind == "diagrams"), "malformed"
-                )
+        def with_directive(directive: str) -> str:
+            return (
+                "```mermaid\nflowchart LR\nA --> B\n```\n"
+                "```mermaid\nsequenceDiagram\n" + directive + "\n```\n"
+            )
+
+        # One read shows what a reader gets; the parser shows the rest without a Git read each.
+        self.write_sources({"diagrams": with_directive("%%{init: {}}%%")})
+        config = self.configure()
+        model = readers.read_plan(config).model
+        self.assertEqual(model.diagrams, ())
+        source = next(s for s in model.sources if s.kind == "diagrams")
+        self.assertEqual(source.reason, "malformed")
+        assert config.diagrams is not None
+        self.assertEqual(
+            len(markdown.diagrams(with_directive("B-->A"), config.diagrams, source)), 2
+        )
+        for directive in ("click A B", "href value", "CALLBACK", "<script>", "javascript:value"):
+            with self.subTest(directive=directive), self.assertRaises(markdown.ParseError):
+                markdown.diagrams(with_directive(directive), config.diagrams, source)
 
     def test_json_inventory_uses_declared_field_names(self) -> None:
         self.write_sources(
