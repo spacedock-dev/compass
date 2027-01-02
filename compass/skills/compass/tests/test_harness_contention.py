@@ -44,13 +44,15 @@ threading.Thread.start = delayed_start
 lifecycle._register_sigterm_exit()""",
         )
         with mock.patch.object(test_lifecycle, "_HANGUP_DAEMON", script):
-            # One signal shows it: the delayed start holds the main thread the same way for both,
-            # and `test_lifecycle` runs each signal and inherited disposition on its own.
-            case = test_lifecycle.ATerminalHangupStillCleansUpTest()
-            try:
-                case._hang_up(signal.SIGHUP, signal.SIG_DFL)
-            finally:
-                case.doCleanups()
+            # The child resets what it inherits, so one inherited disposition is enough here.
+            # `test_lifecycle` runs both.
+            for number in (signal.SIGHUP, signal.SIGQUIT):
+                with self.subTest(signal=number.name):
+                    case = test_lifecycle.ATerminalHangupStillCleansUpTest()
+                    try:
+                        case._hang_up(number, signal.SIG_DFL)
+                    finally:
+                        case.doCleanups()
 
     def test_a_reader_of_a_long_record_is_not_charged_for_another_processes_cpu(self) -> None:
         # The old best-of-three baseline was 10 ms; one scheduler stall on every

@@ -17,6 +17,7 @@ import socket
 import socketserver
 import threading
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -102,7 +103,8 @@ class ATestServerBindsWithoutAReverseLookupTest(unittest.TestCase):
             f"{name}:{line}"
             for name, source in sources.items()
             # Only a file that spells a stock name is parsed: parsing every module took 3 s.
-            if _STOCK_WORD.search(source)
+            # Python reads an identifier in this normal form, so the search does too.
+            if _STOCK_WORD.search(unicodedata.normalize("NFKC", source))
             for line in _stock_server_uses(source)
         ]
         self.assertEqual(

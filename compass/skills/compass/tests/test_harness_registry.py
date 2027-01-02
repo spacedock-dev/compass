@@ -804,8 +804,13 @@ class PageHarnessCountTest(unittest.TestCase):
             self.assertIn(part, found)
 
     def test_a_page_that_lost_its_count_is_named(self) -> None:
-        with self.assertRaisesRegex(AssertionError, "no count left on README.md:"):
-            self._assert_names({"README.md", "docs/other.md"}, {"docs/other.md": ["stale"]})
+        pages = {**_reader_pages(), "README.md": "Every harness you use."}
+        result = unittest.TestResult()
+        with mock.patch(f"{__name__}._reader_pages", lambda: pages):
+            PageHarnessCountTest(
+                "test_a_new_harness_names_every_page_that_still_counts_without_it"
+            ).run(result)
+        self.assertIn("no count left on README.md", result.failures[0][1])
 
 
 class JavaScriptGateReachTest(unittest.TestCase):

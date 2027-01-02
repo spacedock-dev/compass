@@ -417,20 +417,23 @@ class InstalledFrontendTest(unittest.TestCase):
             with socket.socket() as held:
                 held.bind(("127.0.0.1", 0))
                 port = str(held.getsockname()[1])
-                (web / "react.integrity.json").write_bytes(b"corrupt")
-                result = subprocess.run(
-                    [sys.executable, str(launcher), "--daemon", "--port", port],
-                    capture_output=True,
-                    text=True,
-                    env=env,
-                    timeout=60,
-                    check=False,
-                )
-                self.assertEqual(1, result.returncode)
-                self.assertIn("cannot load frontend assets", result.stderr)
-                self.assertFalse((root / "state").exists())
+                manifest = web / "react.integrity.json"
+                # Every other file, missing and corrupt, is in the loader's own table.
+                for damage in (manifest.unlink, lambda: manifest.write_bytes(b"corrupt")):
+                    damage()
+                    result = subprocess.run(
+                        [sys.executable, str(launcher), "--daemon", "--port", port],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        timeout=60,
+                        check=False,
+                    )
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn("cannot load frontend assets", result.stderr)
+                    self.assertFalse((root / "state").exists())
             (web / "react.html").unlink()
-            for option in ("--status", "--stop"):
+            for option in ("--help", "--status", "--stop"):
                 result = subprocess.run(
                     [sys.executable, str(launcher), "--port", port, option],
                     capture_output=True,
@@ -620,58 +623,67 @@ class InstalledFrontendTest(unittest.TestCase):
                 repo / "compass", plugin, ignore=shutil.ignore_patterns("tests", "__pycache__")
             )
             env = self.child_environment(root)
-            proc = subprocess.Popen(
-                [
-                    sys.executable,
-                    str(helper),
-                    "--plugin-root",
-                    str(plugin),
-                    "--port",
-                    "0",
-                    "--focus-token",
-                    "abcdef",
-                    "--terminal-fixture",
-                ],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=env,
-                text=True,
-            )
-            try:
-                assert proc.stdout is not None
-                ready_line = proc.stdout.readline()
-                if not ready_line:
-                    assert proc.stderr is not None
-                    self.fail(proc.stderr.read())
-                ready = json.loads(ready_line)
-                self.assertTrue(ready["ready"])
-                self.assertTrue(Path(ready["runtime"]).is_relative_to(plugin.resolve()))
-                conn = http.client.HTTPConnection("127.0.0.1", ready["port"], timeout=30)
-                conn.request("GET", "/")
-                response = conn.getresponse()
-                body = response.read()
-                self.assertEqual(200, response.status)
-                meta = b'<meta name="compass-focus" content="abcdef">'
-                self.assertEqual(1, body.count(meta))
-                conn.request("GET", "/?frontend=legacy")
-                response = conn.getresponse()
-                self.assertEqual(body, response.read())
-                conn.request("GET", "/api/data")
-                response = conn.getresponse()
-                payload = json.loads(response.read())
-                self.assert_terminal_fixture(conn, ready, plugin)
-                conn.close()
-                self.assertEqual(
-                    "react-" + hashlib.sha256(body.replace(meta, b"")).hexdigest()[:16],
-                    payload["build"],
-                )
-                assert proc.stdin is not None
-                proc.stdin.close()
-                proc.wait(timeout=10)
-                self.assertEqual(0, proc.returncode)
-            finally:
-                self.close_owned_process(proc)
+            for label, extra in (
+                ("focus capability", ["--focus-token", "abcdef"]),
+                ("terminal fixture", ["--terminal-fixture"]),
+            ):
+                with self.subTest(label=label):
+                    proc = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(helper),
+                            "--plugin-root",
+                            str(plugin),
+                            "--port",
+                            "0",
+                            *extra,
+                        ],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        env=env,
+                        text=True,
+                    )
+                    try:
+                        assert proc.stdout is not None
+                        ready_line = proc.stdout.readline()
+                        if not ready_line:
+                            assert proc.stderr is not None
+                            self.fail(proc.stderr.read())
+                        ready = json.loads(ready_line)
+                        self.assertTrue(ready["ready"])
+                        self.assertTrue(Path(ready["runtime"]).is_relative_to(plugin.resolve()))
+                        conn = http.client.HTTPConnection("127.0.0.1", ready["port"], timeout=30)
+                        conn.request("GET", "/")
+                        response = conn.getresponse()
+                        body = response.read()
+                        self.assertEqual(200, response.status)
+                        if label == "focus capability":
+                            self.assertEqual(
+                                1, body.count(b'<meta name="compass-focus" content="abcdef">')
+                            )
+                        conn.request("GET", "/?frontend=legacy")
+                        response = conn.getresponse()
+                        self.assertEqual(body, response.read())
+                        conn.request("GET", "/api/data")
+                        response = conn.getresponse()
+                        payload = json.loads(response.read())
+                        if label == "terminal fixture":
+                            self.assert_terminal_fixture(conn, ready, plugin)
+                        conn.close()
+                        self.assertEqual(
+                            "react-"
+                            + hashlib.sha256(
+                                body.replace(b'<meta name="compass-focus" content="abcdef">', b"")
+                            ).hexdigest()[:16],
+                            payload["build"],
+                        )
+                        assert proc.stdin is not None
+                        proc.stdin.close()
+                        proc.wait(timeout=10)
+                        self.assertEqual(0, proc.returncode)
+                    finally:
+                        self.close_owned_process(proc)
 
 
 if __name__ == "__main__":
