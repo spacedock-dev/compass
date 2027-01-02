@@ -1,15 +1,15 @@
 {
  "area": "http",
  "baseline": {
-  "cpu_seconds": 60.7,
+  "cpu_seconds": 57.2,
   "failed": 0,
-  "lines_only_here": 3134,
-  "lines_reached": 44593,
-  "no_line_reached": 72,
-  "no_own_line": 1278,
-  "over_cpu_limit": 4,
-  "same_lines_as_another": 252,
-  "seconds": 218.8,
+  "lines_only_here": 3156,
+  "lines_reached": 44608,
+  "no_line_reached": 71,
+  "no_own_line": 1277,
+  "over_cpu_limit": 3,
+  "same_lines_as_another": 247,
+  "seconds": 179.4,
   "skipped": 2,
   "tests": 1532,
   "unrecorded": 0

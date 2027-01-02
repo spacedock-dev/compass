@@ -1,15 +1,15 @@
 {
  "area": "readings",
  "baseline": {
-  "cpu_seconds": 110.2,
+  "cpu_seconds": 126.3,
   "failed": 0,
-  "lines_only_here": 3613,
-  "lines_reached": 30154,
-  "no_line_reached": 16,
+  "lines_only_here": 3610,
+  "lines_reached": 30147,
+  "no_line_reached": 14,
   "no_own_line": 1332,
-  "over_cpu_limit": 30,
-  "same_lines_as_another": 203,
-  "seconds": 266.2,
+  "over_cpu_limit": 10,
+  "same_lines_as_another": 197,
+  "seconds": 153.8,
   "skipped": 1,
   "tests": 1585,
   "unrecorded": 0

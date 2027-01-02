@@ -1,15 +1,15 @@
 {
  "area": "redaction",
  "baseline": {
-  "cpu_seconds": 319.6,
+  "cpu_seconds": 177.5,
   "failed": 0,
-  "lines_only_here": 945,
-  "lines_reached": 39523,
-  "no_line_reached": 28,
-  "no_own_line": 1077,
-  "over_cpu_limit": 36,
-  "same_lines_as_another": 119,
-  "seconds": 323.0,
+  "lines_only_here": 943,
+  "lines_reached": 39521,
+  "no_line_reached": 31,
+  "no_own_line": 1078,
+  "over_cpu_limit": 25,
+  "same_lines_as_another": 116,
+  "seconds": 179.5,
   "skipped": 3,
   "tests": 1173,
   "unrecorded": 0
@@ -39,6 +39,6 @@
   "test_redaction_view",
   "test_steps"
  ],
- "suite": "dashboard",
- "raised": "Three tests for the new work counter, which replaces timing in the scaling tests."
+ "raised": "Three tests for the new work counter, which replaces timing in the scaling tests.",
+ "suite": "dashboard"
 }

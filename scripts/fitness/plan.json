@@ -1,15 +1,15 @@
 {
  "area": "plan",
  "baseline": {
-  "cpu_seconds": 137.3,
+  "cpu_seconds": 92.9,
   "failed": 0,
-  "lines_only_here": 5615,
-  "lines_reached": 36523,
+  "lines_only_here": 5637,
+  "lines_reached": 36556,
   "no_line_reached": 1,
-  "no_own_line": 1114,
-  "over_cpu_limit": 5,
-  "same_lines_as_another": 99,
-  "seconds": 389.9,
+  "no_own_line": 1112,
+  "over_cpu_limit": 1,
+  "same_lines_as_another": 98,
+  "seconds": 270.5,
   "skipped": 2,
   "tests": 1415,
   "unrecorded": 0
