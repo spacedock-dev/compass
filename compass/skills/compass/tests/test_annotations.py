@@ -823,6 +823,10 @@ class AnnotationStoreTest(unittest.TestCase):
         A TTL would delete what the reader asked for while the session it
         describes is still on the board.
         """
+        shipped = self.config
+        self.config = dataclasses.replace(
+            self.config, annotation_max_sessions=4, annotation_max_revisions=3
+        )
         limit = self.config.annotation_max_sessions
         for index in range(limit + 3):
             annotation_store.annotate(
@@ -851,6 +855,30 @@ class AnnotationStoreTest(unittest.TestCase):
         # Numbering keeps counting, so a dropped revision reads as dropped
         # rather than as one that never existed.
         self.assertEqual(revision_limit + 3, entry["revisions"][-1]["n"])
+
+        # The shipped 256 and 16, from a store seeded one short of both: one save
+        # fits and the next one makes room.
+        self.config = shipped
+        revisions = tuple({**entry["revisions"][-1], "n": n} for n in range(1, 16))
+        others = tuple({**entry, "sid": f"old{n}"} for n in range(254))
+        seeded: tuple[Any, ...] = (*others, {**entry, "revisions": revisions})
+        self.assertTrue(annotation_file.save(self.config, seeded))
+        for sid, kept, oldest in (("new", 256, True), ("newer", 256, False)):
+            annotation_store.annotate(
+                self.config, self.state, "pi", sid, goal="G", now=self.NOW + 20_000
+            )
+            stored = annotation_file.load(self.config)
+            self.assertEqual(kept, len(stored))
+            self.assertEqual(oldest, annotation_file.find(stored, "pi", "old0") is not None)
+        for n, first in ((16, 1), (17, 2)):
+            annotation_store.annotate(
+                self.config, self.state, "pi", "many", goal=f"G{n}", now=self.NOW + 30_000 + n
+            )
+            kept_revisions = annotation_file.find(annotation_file.load(self.config), "pi", "many")
+            assert kept_revisions is not None
+            self.assertEqual(
+                list(range(first, n + 1)), [r["n"] for r in kept_revisions["revisions"]]
+            )
 
     # --- a repeated save is already stored (spec ui3 item 1) ----------------
 

@@ -1354,7 +1354,14 @@ class FindGoalRouteTest(unittest.TestCase):
             self.assertEqual(1, self._post(port, None, path="/api/data")[1]["reading"]["used"])
         self.assertEqual(1, self._used(config))
 
+    def shorten_the_pause_wait(self) -> None:
+        """Pause waits a second for a call it cannot stop. How long is not what these check."""
+        self.enterContext(
+            mock.patch.object(reading_policy.await_launches, "__kwdefaults__", {"timeout": 0.05})
+        )
+
     def test_a_reader_sees_pause_hold_when_a_search_is_still_starting(self) -> None:
+        self.shorten_the_pause_wait()
         config, state = self._runtime()
         with self._held_find(config, state) as (port, _, release, _launch):
             try:
@@ -1452,6 +1459,7 @@ class FindGoalRouteTest(unittest.TestCase):
         self.assertEqual(contents, marker.read_text())
 
     def test_pause_finds_a_summary_writing_from_a_replaced_store(self) -> None:
+        self.shorten_the_pause_wait()
         config, state = self._runtime(collect_memo_sec=0)
         app = self._app(config, state)
         grant = lane_permission.summary_job_status(config, now=NOW, admit=True)
@@ -1486,6 +1494,7 @@ class FindGoalRouteTest(unittest.TestCase):
                 self.assertNotIn("pause_pending", settled[lane])
 
     def test_a_reader_sees_the_first_poll_warn_while_pause_checks_a_failed_kill(self) -> None:
+        self.shorten_the_pause_wait()
         config, state = self._runtime(collect_memo_sec=60)
         group = runtime_supervise.Group(mock.Mock())
         entered, finish = threading.Event(), threading.Event()
@@ -1534,6 +1543,7 @@ class FindGoalRouteTest(unittest.TestCase):
         self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
 
     def test_a_reader_waits_for_an_in_progress_prompt_even_if_the_kill_fails(self) -> None:
+        self.shorten_the_pause_wait()
         config, state = self._runtime()
         group = runtime_supervise.Group(mock.Mock())
         entered, finish = threading.Event(), threading.Event()

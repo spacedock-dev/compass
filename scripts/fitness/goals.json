@@ -1,7 +1,7 @@
 {
  "area": "goals",
  "baseline": {
-  "cpu_seconds": 115.0,
+  "cpu_seconds": 93.0,
   "failed": 0,
   "lines_only_here": 2708,
   "lines_reached": 37441,
@@ -11,7 +11,7 @@
   "same_lines_as_another": 305,
   "seconds": 209.7,
   "skipped": 4,
-  "tests": 2057,
+  "tests": 2056,
   "unrecorded": 0
  },
  "modules": [

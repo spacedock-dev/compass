@@ -28,7 +28,7 @@ class CodexCutCleanupTest(unittest.TestCase):
 
     def start(self) -> None:
         with (
-            mock.patch.object(model_runners, "sweep_claude_scratch"),
+            mock.patch.object(model_runners, "sweep_claude_scratch") as scratch,
             mock.patch.object(model_runners, "sweep_reading_workdirs"),
         ):
             cli.prepare_serving(
@@ -37,6 +37,8 @@ class CodexCutCleanupTest(unittest.TestCase):
                 mock.Mock(daemon=True, interaction_origin_session=None),
                 None,
             )
+        # Starting also clears what an interrupted reading left behind.
+        scratch.assert_called_once_with(self.config)
 
     def old(self, folder: Path) -> None:
         for path in [*folder.rglob("*"), folder]:

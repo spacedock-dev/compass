@@ -1119,7 +1119,15 @@ class MonitorAtTheConnectionCapTest(unittest.TestCase):
             self.assertTrue(monitor._stop_holder(dashboard, "one", "a" * 32))
 
     def test_a_stop_is_busy_when_the_cap_never_clears_for_the_probe_or_the_post(self) -> None:
-        with support.saturated_server() as (httpd, _release):
+        post = client.post
+
+        def short(*args: Any, **kwargs: Any) -> client.Reply:
+            return post(*args, **{**kwargs, "timeout": 0.3})
+
+        with (
+            support.saturated_server() as (httpd, _release),
+            mock.patch.object(client, "post", short),
+        ):
             dashboard = client.Dashboard(httpd.server_port, 7, 1.0, None)
             self.assertTrue(monitor._stop_holder(dashboard, "one", "a" * 32))
 

@@ -842,11 +842,15 @@ class ATerminalReaderGetsRealChecks(Rig):
 
     def test_a_terminal_reader_in_a_working_loop_stops_at_the_boards_rolling_day_cap(self) -> None:
         leases, runner = self.make_real()
+        # The shipped 240, with all but 35 already spent today: past the thirty of one
+        # window, so the day's cap is what stops the loop.
+        for _ in range(205):
+            lane_permission.reserve_monitor(self.config, now=NOW)
         leases.start(HARNESS, SID, TAB_A, holder_kind="terminal")
-        self.work(leases, 14500)
+        self.work(leases, 2400)
         state = leases.state(HARNESS, SID)
         self.assertEqual((False, "cap"), (state["on"], state["last_end"]["reason"]))
-        self.assertEqual(240, len(runner.calls))
+        self.assertEqual(35, len(runner.calls))
         self.assertEqual(240, lane_permission.monitor_status(self.config, now=self.now)["used"])
 
 

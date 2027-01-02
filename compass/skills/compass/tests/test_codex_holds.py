@@ -1816,10 +1816,15 @@ class CodexHoldTest(unittest.TestCase):
         )
         assert isinstance(terminal, dict)
         chunk = self.config.record_page_chunk_bytes
-        for order in (
-            ("timestamp", "type", "payload"),
-            ("type", "payload", "timestamp"),
-            ("timestamp", "payload", "type"),
+        # Where a record's keys sit decides what the scan of an oversized line finds. The picker
+        # and the latest-prompt save each scan for themselves, so both run on every order; the
+        # other routes refuse on the picker's answer, so one order does for them.
+        every_route = ("latest-prompt", "first-prompt", "chosen-prompt", "find", "terminal")
+        latest_only = ("latest-prompt",)
+        for order, adopted in (
+            (("timestamp", "type", "payload"), every_route),
+            (("type", "payload", "timestamp"), latest_only),
+            (("timestamp", "payload", "type"), latest_only),
         ):
             collision = deepcopy(opening[-1])
             collision["payload"]["content"][0]["text"] += "\nUse the other queue."
@@ -1833,13 +1838,7 @@ class CodexHoldTest(unittest.TestCase):
                 context = self.context(port, prompts=True)
                 self.assertEqual([], context["prompt_choices"])
                 self.assertTrue(context["prompt_scan"]["ambiguous"])
-                for source in (
-                    "latest-prompt",
-                    "first-prompt",
-                    "chosen-prompt",
-                    "find",
-                    "terminal",
-                ):
+                for source in adopted:
                     with self.subTest(source=source):
                         payload = {
                             "adopt": source,
