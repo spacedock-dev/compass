@@ -919,6 +919,7 @@ class ValidatorTests(unittest.TestCase):
                 ("image", "![alt](real.md)\n"),
                 ("link inside a tilde fence", "~~~\n[x](absent.md)\n~~~\n"),
                 ("fragment on a resolving target", "[x](real.md#heading)\n"),
+                ("bare prose placeholder", "Write [the link](url) there.\n"),
             ]:
                 with self.subTest(case=label):
                     (root / "doc.md").write_text(body, encoding="utf-8")
