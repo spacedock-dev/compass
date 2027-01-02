@@ -8,7 +8,15 @@ from __future__ import annotations
 
 from compass_runtime import shell_checks
 
-from .test_claude_checks import ClaudeChecksTestCase, Transcript
+from .test_claude_checks import (
+    ClaudeChecksTestCase,
+    Transcript,
+    skip_git_where_there_is_no_repository,
+)
+
+
+def setUpModule() -> None:
+    skip_git_where_there_is_no_repository()
 
 
 class TypedCheckGuardCase(ClaudeChecksTestCase):

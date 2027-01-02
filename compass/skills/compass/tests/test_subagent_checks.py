@@ -37,7 +37,18 @@ from compass_runtime import io as runtime_io
 from compass_runtime.state import build_runtime_state
 
 from . import test_reading
-from .test_claude_checks import SHORT, SID, START, ClaudeChecksTestCase, Transcript
+from .test_claude_checks import (
+    SHORT,
+    SID,
+    START,
+    ClaudeChecksTestCase,
+    Transcript,
+    skip_git_where_there_is_no_repository,
+)
+
+
+def setUpModule() -> None:
+    skip_git_where_there_is_no_repository()
 
 
 class Subagent(Transcript):
