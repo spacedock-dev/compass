@@ -203,4 +203,5 @@ of a longer word, or the test built both sides of the comparison from the same d
 
 When you join, shrink or remove a test, do this for each check it made, on `main` and on your branch.
 When a test patches a limit, a wait or a size to something small, keep one test at the real value:
-one input just inside it and one just past it. Otherwise nothing fails when the real value changes.
+one input just inside it and one just past it. For a wait, pass in the clock. Otherwise nothing fails
+when the real value changes.

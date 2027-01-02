@@ -790,7 +790,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("watch", help="stream new events from a saved cursor")
     p.add_argument("run_dir")
     p.add_argument("--name", default=WATCH_NAME)
-    p.add_argument("--max-seconds", type=float, default=1700)
+    p.add_argument("--max-seconds", type=float, default=1200)
     p.add_argument("--poll", type=float, default=2.0)
     return parser
 
