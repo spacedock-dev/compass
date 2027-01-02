@@ -2405,13 +2405,12 @@ class HostAndSocketTest(unittest.TestCase):
         thread = threading.Thread(target=poll_fast(httpd), daemon=True)
         thread.start()
         try:
+            self.assertEqual("127.0.0.1", httpd.server_address[0])
             port = httpd.server_port
             refused = False
             try:
-                conn = http.client.HTTPConnection(ip, port, timeout=WAIT_SEC)
-                conn.request("GET", "/")
-                conn.getresponse()
-                conn.close()
+                # Accepted is enough to fail: a slow answer is not a refusal.
+                socket.create_connection((ip, port), timeout=1.0).close()
             except OSError:
                 refused = True
             self.assertTrue(refused, "a loopback bind must refuse non-loopback connections")
@@ -4130,9 +4129,9 @@ class RequestDeadlineTest(unittest.TestCase):
     # Measures request deadlines against trickling peers and stream heartbeats.
     REAL_TIME_TESTS = True
 
-    PER_WAIT = 0.5
-    DEADLINE = 1.5
-    TRICKLE_EVERY = 0.2
+    PER_WAIT = 0.25
+    DEADLINE = 0.6
+    TRICKLE_EVERY = 0.08
 
     def setUp(self) -> None:
         for name, value in (("timeout", self.PER_WAIT), ("REQUEST_DEADLINE_SEC", self.DEADLINE)):
@@ -4236,6 +4235,10 @@ class RequestDeadlineTest(unittest.TestCase):
     def test_a_slow_but_honest_request_is_still_answered(self) -> None:
         # Each pause sits inside the per-wait timeout and the whole request inside the deadline,
         # so the server sees a request that took longer than one wait and still finishes it.
+        # Wider figures than the class's: here a pause that a busy machine stretches past the
+        # per-wait timeout fails the test, where a trickling peer is cut off either way.
+        self.PER_WAIT, self.DEADLINE, self.TRICKLE_EVERY = 0.5, 1.5, 0.2
+        self.setUp()
         httpd = self._serve()
         client = socket.create_connection(("127.0.0.1", httpd.server_port), timeout=WAIT_SEC)
         self.addCleanup(client.close)
@@ -4254,7 +4257,7 @@ class RequestDeadlineTest(unittest.TestCase):
         # keeps sending heartbeats long after the deadline has passed.
         httpd = self._serve(limit=4)
         httpd.application.config = dataclasses.replace(
-            httpd.application.config, stream_heartbeat_sec=0.2
+            httpd.application.config, stream_heartbeat_sec=0.1
         )
         connection = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=WAIT_SEC)
         self.addCleanup(connection.close)
@@ -6362,13 +6365,17 @@ class ReadingRouteTest(unittest.TestCase):
 
     def test_daily_limit_refuses_before_call_and_reports_the_release_time(self) -> None:
         config, state = self._runtime()
+        # Twenty short of the limit, later than the presses, so the release time is the first press's.
+        for index in range(reading_policy.DAILY_CAP - 20):
+            reading_policy.reserve(config, now=1_700_000_200.0 + index, provider="claude")
         with self._counting_model() as calls, self._serving(self._app(config, state)) as port:
-            for _ in range(reading_policy.DAILY_CAP):
+            for _ in range(20):
                 status, _ = self._post(port, self._press(allow=True, words_destination=""))
                 self.assertEqual(202, status)
             status, body = self._post(port, self._press(allow=True, words_destination=""))
         self.assertEqual(429, status)
-        self.assertEqual(reading_policy.DAILY_CAP, len(calls))
+        self.assertEqual(20, len(calls))
+        self.assertEqual(100, reading_policy.DAILY_CAP)
         self.assertEqual(1_700_086_500.0, json.loads(body)["reading"]["retry_at"])
 
     @staticmethod
