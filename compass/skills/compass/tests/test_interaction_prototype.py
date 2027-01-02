@@ -622,7 +622,7 @@ class InteractionPrototypeHTTPTest(unittest.TestCase):
             client = self._open_stream()
             try:
                 self._read_stream_frame(client)
-                time.sleep(0.5)
+                time.sleep(1.0)
                 self.adapter.emit_frame()
                 opcode, payload = self._read_stream_frame(client)
                 self.assertEqual(1, opcode)
@@ -697,7 +697,7 @@ class LeaseAtTheConnectionCapTest(unittest.TestCase):
     # Waits through a real connection cap while the lease renews.
     REAL_TIME_TESTS = True
 
-    LEASE_SEC = 1.8
+    LEASE_SEC = 3.0
 
     def setUp(self) -> None:
         self.adapter = _ClientlessAdapter()
@@ -778,12 +778,9 @@ class LeaseAtTheConnectionCapTest(unittest.TestCase):
             before = self._renewals_reach(1)
             held = self._hold_the_slot()
             refused_before = len(self.refusals)
-            # Held from the first refused renewal for half a second, well inside the
+            # Longer than one renewal interval (a third of the lease), shorter than the
             # client's own two-second budget for one request.
-            deadline = time.monotonic() + 30.0
-            while len(self.refusals) == refused_before and time.monotonic() < deadline:
-                time.sleep(0.02)
-            time.sleep(0.5)
+            time.sleep(1.5)
             held.close()
             after = self._renewals_reach(before + 1)
             self.prototype.expire(port)

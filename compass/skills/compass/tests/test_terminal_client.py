@@ -1633,7 +1633,7 @@ class SessionListDeadlineTest(_SessionsCase):
         ):
             # Release the fixture even if the client's deadline is broken, so that the test
             # reports a failure instead of leaving a listener and a blocked request behind.
-            guard = threading.Timer(2.3, fake.release.set)
+            guard = threading.Timer(1.7, fake.release.set)
             guard.start()
             try:
                 started = time.monotonic()
@@ -1648,7 +1648,7 @@ class SessionListDeadlineTest(_SessionsCase):
             (code, out, err),
         )
         self.assertGreater(elapsed, 0.6)
-        self.assertLess(elapsed, 2.2)
+        self.assertLess(elapsed, 1.6)
 
 
 class DriftOperationTest(unittest.TestCase):

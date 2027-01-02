@@ -2409,10 +2409,8 @@ class HostAndSocketTest(unittest.TestCase):
             port = httpd.server_port
             refused = False
             try:
-                conn = http.client.HTTPConnection(ip, port, timeout=1.0)
-                conn.request("GET", "/")
-                conn.getresponse()
-                conn.close()
+                # Accepted is enough to fail: a slow answer is not a refusal.
+                socket.create_connection((ip, port), timeout=1.0).close()
             except OSError:
                 refused = True
             self.assertTrue(refused, "a loopback bind must refuse non-loopback connections")
@@ -6367,16 +6365,16 @@ class ReadingRouteTest(unittest.TestCase):
 
     def test_daily_limit_refuses_before_call_and_reports_the_release_time(self) -> None:
         config, state = self._runtime()
-        # Two short of the limit, later than the presses, so the release time is the first press's.
-        for index in range(reading_policy.DAILY_CAP - 2):
+        # Twenty short of the limit, later than the presses, so the release time is the first press's.
+        for index in range(reading_policy.DAILY_CAP - 20):
             reading_policy.reserve(config, now=1_700_000_200.0 + index, provider="claude")
         with self._counting_model() as calls, self._serving(self._app(config, state)) as port:
-            for _ in range(2):
+            for _ in range(20):
                 status, _ = self._post(port, self._press(allow=True, words_destination=""))
                 self.assertEqual(202, status)
             status, body = self._post(port, self._press(allow=True, words_destination=""))
         self.assertEqual(429, status)
-        self.assertEqual(2, len(calls))
+        self.assertEqual(20, len(calls))
         self.assertEqual(100, reading_policy.DAILY_CAP)
         self.assertEqual(1_700_086_500.0, json.loads(body)["reading"]["retry_at"])
 
