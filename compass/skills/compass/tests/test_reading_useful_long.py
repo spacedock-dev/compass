@@ -47,9 +47,10 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self.addCleanup(self.marker.doCleanups)
         self.marker.declared.update(max_evidence_passes=16, max_calls=17)
         # Redaction reads every byte, so only a test marked for production sizes pays for
-        # them; the others keep the same 24 messages and passes at an eighth.
-        case = getattr(self, self._testMethodName)
-        self.scale = 1 if getattr(case, "production_sizes", False) else 8
+        # them; the others keep the same 24 messages and passes at an eighth. Another module
+        # borrowing this fixture names no test here, and keeps the production sizes.
+        case = getattr(self, self._testMethodName, None)
+        self.scale = 1 if case is None or hasattr(case, "production_sizes") else 8
         self.marker.declared["limits"].update(
             prompt_bytes=512 * 1024 // self.scale,
             input_bytes=17 * 512 * 1024,
