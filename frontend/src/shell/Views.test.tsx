@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BOARD, mountShell } from './testing';
+import { GLOSSARY } from '../language/glossary';
 
 const READING = 'Compass is reading your sessions. The first time after a start can take a minute.';
 
@@ -20,24 +21,24 @@ describe('every top-level view is drawn by its own screen', () => {
   });
 
   it('draws the Projects list and a project page themselves, with a stated slot only where the steering step is still to come', async () => {
-    await open('#n=projects');
+    const list = await open('#n=projects');
     expect(document.querySelector('[data-next-placeholder]')).toBeNull();
-    expect(document.querySelectorAll('a.project-list-row').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /alpha\/app/ }).length).toBeGreaterThan(0);
+    list.unmount();
     await open('#n=project:alpha%2Fapp');
-    expect(document.querySelector('article.next-project-detail')).not.toBeNull();
+    expect(screen.getByRole('article')).toBeInTheDocument();
     expect(document.querySelector('[data-next-placeholder]')).toBeNull();
   });
 
   it('draws the Sessions screen, the session page, the Intent panel and the drift reading themselves, with no stated slot left', async () => {
-    await open('#n=sessions');
+    const rows = await open('#n=sessions');
     expect(document.querySelector('[data-next-placeholder]')).toBeNull();
-    expect(document.querySelectorAll('article.next-operation-row')).toHaveLength(
-      BOARD.sessions.length,
-    );
+    expect(screen.getAllByRole('article')).toHaveLength(BOARD.sessions.length);
+    rows.unmount();
     await open('#n=session:alpha%2Fapp:claude:shared-sid');
-    expect(document.querySelector('article.next-session-detail')).not.toBeNull();
+    expect(screen.getByRole('article')).toBeInTheDocument();
     expect(document.querySelector('[data-next-placeholder]')).toBeNull();
-    expect(document.querySelector('.next-session-drift')).not.toBeNull();
+    expect(screen.getByRole('region', { name: GLOSSARY.isItOnTrack.plain })).toBeInTheDocument();
   });
 
   it('draws Settings from its own read, before and without a board', async () => {

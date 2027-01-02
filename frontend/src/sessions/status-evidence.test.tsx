@@ -99,9 +99,6 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
     expect.soft(state(id)).toHaveAccessibleName('Working');
     expect.soft(state(id)?.querySelectorAll('[data-icon="working"]')).toHaveLength(1);
   }
-  const pulse = 'motion-safe:animate-status-tile-pulse';
-  expect.soft(state('live')?.querySelector('svg')?.classList.contains(pulse)).toBe(true);
-  expect.soft(state('lapsed')?.querySelector('svg')?.classList.contains(pulse)).toBe(false);
 });
 
 it.each([

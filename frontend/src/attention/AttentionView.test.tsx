@@ -55,18 +55,20 @@ describe('before a board, and without one', () => {
   });
 
   it('says a board with no session collection published none, not that no session needs the reader', async () => {
+    const emptyLine = () => screen.queryByText(/^No sessions in this /);
+    const empty = await open({ generated: 1, sessions: [], harnesses: [] });
+    expect(emptyLine()).toBeInTheDocument();
+    empty.unmount();
     await open({ generated: 1, harnesses: [] });
     expect(screen.getByText('The board published no session collection.')).toBeInTheDocument();
     expect(document.querySelector('[data-next-fleet-fact]')).toBeNull();
-    expect(document.querySelector('.next-attention-empty')).toBeNull();
+    expect(emptyLine()).toBeNull();
     expect(document.body.textContent).not.toContain('sessions carry a subject');
   });
 
   it('says an empty collection is empty, in the payload window it was read over', async () => {
     await open({ generated: 1, window_hours: 24, sessions: [], harnesses: [] });
-    expect(document.querySelector('.next-attention-empty')?.textContent).toBe(
-      'No sessions in this 24-hour payload',
-    );
+    expect(screen.getByText('No sessions in this 24-hour payload')).toBeInTheDocument();
   });
 });
 
@@ -78,9 +80,7 @@ describe('the four queues', () => {
         .filter((row) => row.sid === 'scan')
         .map((row) => ({ ...row, harness: 'goose' })),
     });
-    expect(document.querySelector('.next-attention-brief')?.textContent).toContain(
-      '1 with limited state evidence.',
-    );
+    expect(screen.getByText(/1 with limited state evidence\./)).toBeInTheDocument();
     expect(section('risk')).toBeNull();
   });
 
@@ -490,16 +490,14 @@ describe('the way back into a waiting session', () => {
   it('draws no raise without the run’s capability, and says so once in the coverage', async () => {
     await open(attentionBoard({ terminals: true }));
     expect(section('needs').querySelector('[data-control="raise"]')).toBeNull();
-    expect(document.querySelector('.next-attention-caveats')?.textContent).toContain(
-      'Terminal raise: off for this run.',
-    );
+    expect(screen.getByText(/Terminal raise: off for this run\./)).toBeInTheDocument();
   });
 
   it('says how far the raise reaches when the run has the capability', async () => {
     await open(attentionBoard({ terminals: true }), { focusCapability: 'abcdef' });
-    expect(document.querySelector('.next-attention-caveats')?.textContent).toContain(
-      'Terminal raise: 2 of 5 waiting rows carry a terminal Compass can reach.',
-    );
+    expect(
+      screen.getByText(/Terminal raise: 2 of 5 waiting rows carry a terminal Compass can reach\./),
+    ).toBeInTheDocument();
   });
 
   it('sends nothing on its own: opening the screen reads the board and posts and copies nothing', async () => {

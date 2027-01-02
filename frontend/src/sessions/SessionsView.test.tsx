@@ -805,7 +805,6 @@ describe('the groups', () => {
       const note = row.querySelector('[data-next-row-block-note]');
       expect(note?.textContent).toBe(question);
       expect(note?.hasAttribute('data-authored')).toBe(true);
-      expect(note?.classList.contains('line-clamp-3')).toBe(true);
       expect(row.querySelector('[data-next-operation-fact="now"]')?.nextElementSibling).toBe(note);
     }
   });

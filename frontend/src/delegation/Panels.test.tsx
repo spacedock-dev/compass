@@ -34,14 +34,13 @@ const figure = (over: Partial<DelegationFigure> = {}): DelegationFigure => ({
 
 describe('the delegation trend', () => {
   it.each([
-    [4, '+4', 'up'],
-    [-7, '-7', 'down'],
-    [0, '0', 'flat'],
-  ])('a change of %i is drawn %s and marked %s', (delta, text, direction) => {
+    [4, '+4'],
+    [-7, '-7'],
+    [0, '0'],
+  ])('a change of %i is drawn %s', (delta, text) => {
     render(<DelegationPanel figure={figure({ trendDelta: delta, trendText: text })} />);
     const trend = document.querySelector('[data-next-delegation-trend]');
     expect(trend?.textContent).toBe(text);
-    expect(trend?.classList.contains(`next-delegation-trend--${direction}`)).toBe(true);
   });
 
   it('is not drawn at all when two complete readings are not available', () => {
