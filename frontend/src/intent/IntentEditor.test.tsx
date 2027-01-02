@@ -75,7 +75,7 @@ describe('typing in the goal box', () => {
     type(goalBox(), 'x'.repeat(1100));
     expect(goalBox().value).toHaveLength(1100);
     expect(inert(control('held-save'))).toBe(true);
-    expect(text('.next-cockpit-held')).toContain(
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).toContain(
       'The goal is 1,100 characters; the limit is 1,000.',
     );
     type(goalBox(), 'g'.repeat(1000));

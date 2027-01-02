@@ -10,7 +10,9 @@ const settle = async (page: { settle: () => Promise<void> }) => {
 };
 
 const outcomes = () =>
-  document.querySelector<HTMLElement>('.next-cockpit-held-lines [data-slot="accordion-trigger"]');
+  document.querySelector<HTMLElement>(
+    '[data-next-cockpit-held-field="lines"] [data-slot="accordion-trigger"]',
+  );
 
 describe('the first view of a session', () => {
   it('folds the expected outcome into a closed accordion, and keeps Add a line inside it', async () => {
@@ -90,7 +92,7 @@ describe('the first view of a session', () => {
     const page = mountSession();
     await settle(page);
     expect(lineBoxes()).toHaveLength(1);
-    expect(text('.next-cockpit-held-lines [data-slot="accordion-trigger"]')).toBe(
+    expect(text('[data-next-cockpit-held-field="lines"] [data-slot="accordion-trigger"]')).toBe(
       'What “done” looks like (optional) · up to 6 lines',
     );
     // Drawn before the reader types, as the design has them.

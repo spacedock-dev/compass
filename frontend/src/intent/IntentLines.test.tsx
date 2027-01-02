@@ -139,7 +139,9 @@ describe('the outcome checklist', () => {
       annotate_unreadable: 'The annotation store could not be read.',
     };
     await page.poll(page.state.data);
-    expect(text('.next-cockpit-held')).toContain('The annotation store could not be read.');
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).toContain(
+      'The annotation store could not be read.',
+    );
     // Nothing is drafted over a store Save goal could not write.
     expect(document.querySelector('[data-next-cockpit-draft-marks]')).toBeNull();
     expect(json({})).toBeTruthy();
@@ -158,13 +160,15 @@ describe('an over-limit paste stays visible', () => {
     expect(
       document.querySelector('[data-next-cockpit-held-line-count="0"]')?.getAttribute('data-over'),
     ).toBe('true');
-    expect(text('.next-cockpit-held')).toContain('Line 1 is 900 characters; the limit is 800.');
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).toContain(
+      'Line 1 is 900 characters; the limit is 800.',
+    );
     expect(inert(control('held-save'))).toBe(true);
     await press(control('held-save'));
     expect(page.posts()).toBe(0);
     type(lineBoxes()[0] as HTMLTextAreaElement, 'l'.repeat(800));
     expect(inert(control('held-save'))).toBe(false);
-    expect(text('.next-cockpit-held')).not.toContain('Line 1 is 900');
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).not.toContain('Line 1 is 900');
     fireEvent.keyDown(lineBoxes()[0] as HTMLTextAreaElement, { key: 'Escape' });
     await settle(page);
     expect(lineBoxes()[0]?.value).toBe('Original');

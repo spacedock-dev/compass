@@ -104,7 +104,8 @@ describe('Discard everything', () => {
     const armedBlock = document.querySelector('[data-next-intent-armed-discard]');
     expect(armedBlock?.contains(discard() ?? null)).toBe(true);
     expect(armedBlock?.closest('[data-slot=popover-content]')).toBeNull();
-    expect(document.querySelector('.next-cockpit-held-discard-offer')).toBeNull();
+    // The card holds the one discard press, the armed one: the menu's offer is not drawn beside it.
+    expect(document.querySelectorAll('[data-next-cockpit-action="held-discard"]')).toHaveLength(1);
   });
 
   it('keeps the words on Keep my words and on Escape, and the offer is back in the menu', async () => {
@@ -234,7 +235,7 @@ describe('Discard everything', () => {
     });
     await press(discard());
     await settle(page);
-    const said = text('.next-session-drift-caveats');
+    const said = text('[aria-labelledby="next-session-intent-heading"]');
     expect(said).toContain(SENTENCES.stored);
     expect(said).not.toContain(SENTENCES.record);
     // The record stands once the result's own thirty seconds have lapsed.
@@ -242,8 +243,8 @@ describe('Discard everything', () => {
       page.clock.advance(31_000);
     });
     await page.settle();
-    expect(text('.next-session-drift-caveats')).toContain(SENTENCES.record);
-    expect(text('.next-session-drift-caveats')).not.toContain(SENTENCES.stored);
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).toContain(SENTENCES.record);
+    expect(text('[aria-labelledby="next-session-intent-heading"]')).not.toContain(SENTENCES.stored);
   });
 
   it('names a summary the server could not delete, and says Delete summary finishes it', async () => {

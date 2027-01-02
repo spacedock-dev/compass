@@ -2,7 +2,7 @@ import { openSelect } from '../../test/select';
 import { act, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json } from './testing';
-import { editGoal, board, control, goalBox, mountSession, text, type } from './panel.testing';
+import { editGoal, board, control, goalBox, mountSession, type } from './panel.testing';
 
 /* Nothing here starts a write, a notification, a clipboard action or a model reading from a mount, a second
    mount under StrictMode, a poll, a reconnect, a retry or a route change. The counts are requests the
@@ -116,7 +116,7 @@ describe('the Intent surfaces start nothing on their own', () => {
     await page.go('#n=sessions');
     await page.go('#n=session:alpha%2Fapp:claude:s1');
     expect(page.posts('/api/annotate')).toBe(1);
-    expect(text('.next-cockpit-held-footer')).toBeTypeOf('string');
+    expect(control('held-save')).not.toBeNull();
     expect(board).toBeTypeOf('function');
   });
 });

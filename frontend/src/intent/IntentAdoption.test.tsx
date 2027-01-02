@@ -224,7 +224,7 @@ describe('Save goal over an adopted prompt', () => {
       expected_revision: 3,
     });
     expect(goalBox().value).toBe('Fix the login redirect');
-    expect(text('.next-cockpit-held-field[data-next-cockpit-held-field="goal"] small')).toMatch(
+    expect(text('[data-next-cockpit-held-field="goal"] small')).toMatch(
       /^From the prompt you chose · saved$/,
     );
   });
