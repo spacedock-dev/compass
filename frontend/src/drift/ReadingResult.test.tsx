@@ -246,7 +246,7 @@ describe('a stored reading', () => {
     // The card's What is the cited entry, with its number; no Evidence fold restates it as a status.
     expect(goal.textContent).toContain('Failed check: pytest -q#1');
     expect(goal.textContent).not.toContain('Departs; evidence');
-    const line = document.querySelector('.next-cockpit-result-lines li') as HTMLElement;
+    const line = document.querySelector('li[data-next-result-state]') as HTMLElement;
     expect(line.getAttribute('data-next-result-state')).toBe('consistent');
     expect(line.textContent).toContain('Consistent with #2');
     expect(result.textContent).not.toMatch(/[✓✔]/);
@@ -261,7 +261,9 @@ describe('a stored reading', () => {
     // The run control is the header's, from the first reading on.
     expect(byAction('reading-ask')?.textContent).toBe('Check progress again');
     expect(
-      document.querySelector('.next-session-detail-header')?.contains(byAction('reading-ask')),
+      document
+        .querySelector('[data-next-session-detail] header')
+        ?.contains(byAction('reading-ask')),
     ).toBe(true);
     expect(textOf('[data-next-technical-evidence]')).toContain('1 drift check requested');
     // Under the cap the budget is not mentioned anywhere.
@@ -386,7 +388,9 @@ describe('result focus', () => {
     const page = mountDrift({ payload: { reading_jobs: { 'claude:s1': job } } });
     await page.settle();
     await page.settle();
-    const title = document.querySelector<HTMLElement>('.next-cockpit-reading-job-title');
+    const title = document.querySelector<HTMLElement>(
+      '[data-next-analyzing] [data-next-focus^="reading:"]',
+    );
     expect(title).not.toBeNull();
     await act(async () => title?.focus());
     expect(document.activeElement).toBe(title);

@@ -87,7 +87,7 @@ describe('the departures section', () => {
     // and the hand-over count the board never published.
     expect(textOf('.next-cockpit-departure-counts')).toContain('A notification service accepted');
     expect(
-      [...document.querySelectorAll('.next-cockpit-count-value[data-next-absent]')].map(
+      [...document.querySelectorAll('.next-cockpit-departure-counts [data-next-absent]')].map(
         (node) => node.textContent,
       ),
     ).toEqual(['not published', 'not published']);

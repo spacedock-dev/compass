@@ -133,10 +133,12 @@ describe('a press uses the settings and revision the reader saw', () => {
       await press(byAction('reading-ask'));
       await page.settle();
       expect(readingPosts(page)).toEqual([]);
-      expect(textOf('.next-session-drift')).toContain(
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
         'Update and restart Compass on the computer running the board.',
       );
-      expect(textOf('.next-session-drift')).not.toContain('Check settings changed.');
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).not.toContain(
+        'Check settings changed.',
+      );
     },
   );
 
@@ -150,7 +152,9 @@ describe('a press uses the settings and revision the reader saw', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     expect(readingPosts(page)).toEqual([]);
-    expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Check settings changed. No check started.',
+    );
     expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
   });
 
@@ -170,7 +174,9 @@ describe('a press uses the settings and revision the reader saw', () => {
     await page.settle();
     await page.poll(later({}));
     expect(textOf('[data-next-result-stale]')).toContain('Out of date');
-    expect(textOf('.next-session-drift')).not.toContain('Check progress again');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).not.toContain(
+      'Check progress again',
+    );
     expect(byAction('next-step-check')).toBeNull();
     expect(readingPosts(page)).toHaveLength(1);
   });
@@ -213,7 +219,7 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(document.activeElement).toBe(editor);
     expect(editor.value).toBe(draft);
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([5, 14]);
-    expect(textOf('.next-session-drift').split(refusal)).toHaveLength(2);
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]').split(refusal)).toHaveLength(2);
     const cue = document.getElementById(REGION_IDS.cue);
     expect(cue?.getAttribute('aria-live')).toBe('polite');
     expect(cue?.textContent).toBe(refusal);
@@ -267,7 +273,9 @@ describe('a press uses the settings and revision the reader saw', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     expect(readingPosts(page)).toEqual([]);
-    expect(textOf('.next-session-drift')).toContain('your goal changed since this page was drawn');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'your goal changed since this page was drawn',
+    );
   });
 });
 

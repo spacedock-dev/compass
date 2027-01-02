@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, within, cleanup } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { contextKey } from '../api/identity';
 import { annotationOf } from '../intent/annotation';
@@ -171,11 +171,21 @@ describe('the header pill and the card', () => {
     return page;
   };
 
+  /* Found or it fails: a lost header would otherwise read as one that says nothing. */
+  const headerText = () => {
+    expect(document.querySelector('[data-next-session-detail] header')).not.toBeNull();
+    return textOf('[data-next-session-detail] header');
+  };
+
   it('draw no level for a reading that cannot tell, though a level row says Medium', async () => {
     await open([CANT_TELL, CANT_TELL], 'medium');
     expect(document.querySelector('[data-next-drift-pill]')).toBeNull();
     expect(document.querySelector('[data-next-drift-level]')).toBeNull();
     expect(document.querySelector('.next-session-drift-meter')).toBeNull();
+    // The same look finds the meter once a reading departs.
+    cleanup();
+    await open([DEPARTS, CANT_TELL], 'medium');
+    expect(document.querySelector('.next-session-drift-meter')).not.toBeNull();
   });
 
   it('draw the level of a reading that departs', async () => {
@@ -196,7 +206,7 @@ describe('the header pill and the card', () => {
     expect(document.querySelector('[data-next-drift-pill]')).toBeNull();
     expect(document.querySelector('[data-next-drift-level]')).toBeNull();
     expect(document.body.textContent).not.toContain('From the progress check at');
-    expect(textOf('.next-session-detail-header')).not.toContain('Slightly off course');
+    expect(headerText()).not.toContain('Slightly off course');
   });
 
   it.each(['claude', 'pi', 'omp', 'codex'])(
@@ -222,7 +232,7 @@ describe('the header pill and the card', () => {
     expect(card.getByText('What the earlier check found')).toBeVisible();
     expect(card.queryByText(/Checked .* against your goal/)).toBeNull();
     expect(document.querySelector('[data-next-drift-pill]')).toBeNull();
-    expect(textOf('.next-session-detail-header')).not.toContain('Slightly off course');
+    expect(headerText()).not.toContain('Slightly off course');
   });
 
   it('shows a withdrawn check as out of date, with its own explanation', async () => {
@@ -233,14 +243,14 @@ describe('the header pill and the card', () => {
     expect(card.getByText('Out of date')).toBeVisible();
     expect(card.getByText(/This check was withdrawn/)).toBeVisible();
     expect(card.queryByText(/Checked .* against your goal/)).toBeNull();
-    expect(textOf('.next-session-detail-header')).not.toContain('Slightly off course');
+    expect(headerText()).not.toContain('Slightly off course');
     expect(card.queryByText('Where it went off course')).toBeNull();
     expect(document.querySelector('[data-next-drift-pill]')).toBeNull();
   });
 
   it('says so far in the header while the session works', async () => {
     await open([DEPARTS, CANT_TELL], 'medium', { state: 'working' });
-    const header = textOf('.next-session-detail-header');
+    const header = headerText();
     expect(header).toContain('Slightly off course so far');
   });
 
@@ -248,14 +258,14 @@ describe('the header pill and the card', () => {
     await open([DEPARTS, CANT_TELL], 'medium', {
       annotation_assessment: { ...assessment([DEPARTS, CANT_TELL]), scope: 'mid-flight' },
     });
-    const header = textOf('.next-session-detail-header');
+    const header = headerText();
     expect(header).toContain('Slightly off course so far');
     expect(textOf('[data-next-progress-summary]')).toMatch(/^So far, Compass found/);
   });
 
   it('shows the level without so far in the header and summary after a finished turn', async () => {
     await open([DEPARTS, CANT_TELL], 'medium');
-    const header = textOf('.next-session-detail-header');
+    const header = headerText();
     expect(header).toContain('Slightly off course');
     expect(header).not.toContain('so far');
     expect(textOf('[data-next-progress-summary]')).not.toMatch(/^So far, Compass found/);

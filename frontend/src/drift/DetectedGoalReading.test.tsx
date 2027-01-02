@@ -117,7 +117,7 @@ describe('a check that saves a found goal first', () => {
     const page = await saveWith(ROUTE, latest, 2);
     expect(readingPosts(page)).toEqual([]);
     expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(latest);
-    expect(textOf('.next-session-drift')).toContain(
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
       'Review the saved goal before pressing Check progress again.',
     );
     await press(byAction('reading-ask'));
@@ -129,7 +129,7 @@ describe('a check that saves a found goal first', () => {
     const page = await saveWith(ROUTE, GOAL, 1, new Response('not json'));
     expect(readingPosts(page)).toEqual([]);
     expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
-    expect(textOf('.next-session-drift')).toContain(
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
       'Review the saved goal before pressing Check progress again.',
     );
   });
@@ -146,7 +146,7 @@ describe('a check that saves a found goal first', () => {
     const page = await saveWith({ provider: '', note });
     expect(readingPosts(page)).toEqual([]);
     expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
-    const shown = textOf('.next-session-drift');
+    const shown = textOf('[aria-labelledby="next-session-drift-heading"]');
     expect(shown).toContain(note);
     expect(shown).not.toContain('Update and restart Compass');
     expect(shown).not.toContain('Check settings changed');
@@ -156,7 +156,9 @@ describe('a check that saves a found goal first', () => {
     const page = await saveWith({ ...ROUTE, consent_token: 'b'.repeat(64), ci_read: 'off' });
     expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
     expect(readingPosts(page)).toEqual([]);
-    expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Check settings changed. No check started.',
+    );
     await press(byAction('reading-ask'));
     expect(readingPosts(page).map((p) => p.body)).toMatchObject([
       { expected_revision: 1, consent_token: 'b'.repeat(64) },

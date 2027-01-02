@@ -184,7 +184,9 @@ describe('a refusal is a state', () => {
     expect(textOf('#next-cockpit-reading-refused')).toContain('unavailable in this build');
     await page.poll({ ...(page.state.data as object), generated: 1100, reading_check: 'passed' });
     expect(document.querySelector('#next-cockpit-reading-refused')).toBeNull();
-    expect(textOf('.next-session-drift-check')).not.toContain('unavailable in this build');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).not.toContain(
+      'unavailable in this build',
+    );
     expect(byAction('reading-ask')?.getAttribute('aria-disabled')).toBeNull();
   });
 });
@@ -216,7 +218,7 @@ describe('what a reader agrees to send', () => {
       await press(byAction('reading-ask'));
       await page.settle();
       expect(readingPosts(page)).toEqual([]);
-      expect(textOf('.next-session-drift')).toContain(
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
         'Update and restart Compass on the computer running the board.',
       );
     },
@@ -254,14 +256,18 @@ describe('what a reader agrees to send', () => {
       await openSessionTechnicalTab('Check settings');
       await press(byAction('reading-ask'));
       await page.settle();
-      expect(textOf('.next-session-drift')).toContain(message);
-      expect(textOf('.next-session-drift')).not.toContain('Reload this page');
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(message);
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).not.toContain(
+        'Reload this page',
+      );
       expect(
         screen.getByRole('button', { name: 'Long check for very long sessions' }),
       ).toBeTruthy();
       await page.poll({ ...driftBoard(), generated: 1200 });
-      expect(textOf('.next-session-drift')).toContain(message);
-      expect(textOf('.next-session-drift')).not.toContain('Reload this page');
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(message);
+      expect(textOf('[aria-labelledby="next-session-drift-heading"]')).not.toContain(
+        'Reload this page',
+      );
       expect(byAction('reading-ask')).not.toBeNull();
       expect(readingPosts(page)).toHaveLength(1);
     },
@@ -278,7 +284,9 @@ describe('what a reader agrees to send', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     await page.poll({ ...driftBoard({ store }), generated: 1200 });
-    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Reload this page and review What is sent.',
+    );
     expect(screen.queryByRole('button', { name: 'Find goal' })).toBeNull();
     await act(() => findGoal(driftCtxFor(page.shell).intent, { harness: 'claude', sid: 's1' }));
     expect(
@@ -295,7 +303,7 @@ describe('what a reader agrees to send', () => {
     await page.settle();
     await press(byAction('reading-ask'));
     await page.settle();
-    expect(textOf('.next-session-drift')).toContain(
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
       'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.',
     );
     await page.poll({ ...driftBoard(), generated: 1200 });
@@ -311,7 +319,9 @@ describe('what a reader agrees to send', () => {
     await page.settle();
     const checks = screen.getAllByRole('button', { name: 'Check progress' });
     expect(checks.map((button) => button.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
-    expect(textOf('.next-session-drift')).toContain('Annotations are off for this run.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Annotations are off for this run.',
+    );
     for (const button of checks) await press(button);
     await page.settle();
     expect(readingPosts(page)).toHaveLength(0);
@@ -352,7 +362,9 @@ describe('what a reader agrees to send', () => {
     await page.go('#n=session:alpha%2Fapp:claude:s1');
     await page.settle();
     expect(byAction('reading-ask')).toBeNull();
-    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Reload this page and review What is sent.',
+    );
   });
 
   it('keeps the reload notice when the reader pauses AI use in privacy settings', async () => {
@@ -374,8 +386,10 @@ describe('what a reader agrees to send', () => {
     await press(screen.getByRole('switch', { name: 'Pause all AI use' }));
     await page.settle();
     expect(readingPosts(page).map(({ body }) => body?.consent)).toEqual([undefined, 'off']);
-    expect(textOf('.next-session-drift')).toContain('AI use is paused.');
-    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain('AI use is paused.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Reload this page and review What is sent.',
+    );
     expect(byAction('reading-ask')).toBeNull();
   });
 
@@ -398,7 +412,7 @@ describe('what a reader agrees to send', () => {
     await page.settle();
     await press(byAction('reading-ask'));
     await page.settle();
-    expect(textOf('.next-session-drift')).toContain(
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
       'Check settings changed. No check started. Review What is sent, then press Check progress again.',
     );
     expect(screen.getByRole('button', { name: 'What is sent' }).getAttribute('aria-expanded')).toBe(
@@ -510,7 +524,9 @@ describe('notices and the durable off switch', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     await page.poll({ ...driftBoard(), generated: 1200 });
-    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(textOf('[aria-labelledby="next-session-drift-heading"]')).toContain(
+      'Reload this page and review What is sent.',
+    );
     expect(sentText()).toBe('');
     expect(byAction('reading-ask')).toBeNull();
     await openSessionTechnicalTab('AI use and privacy');

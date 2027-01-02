@@ -276,7 +276,8 @@ describe('the session activity list', () => {
     expect(head.querySelector('[aria-label="An earlier run failed"]')).not.toBeNull();
     expect(head.querySelector('[aria-label="from the last turn"]')?.textContent).toBe('Last turn');
     expect(head.querySelector('.next-cockpit-work-at')?.textContent).toBe('1m ago');
-    expect(row.querySelector('.next-cockpit-work-body > .next-cockpit-work-at')).toBeNull();
+    // Said once, in the head, and not again under the entry.
+    expect(row.querySelectorAll('.next-cockpit-work-at')).toHaveLength(1);
     expect(row.getAttribute('data-next-entry-words')).toBe(
       'Agent · check · ran, result not recorded · an earlier run failed · before the last change',
     );
