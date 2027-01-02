@@ -1,0 +1,44 @@
+name: Scheduled failure
+
+# Opens an issue when a scheduled run on main really fails, and closes it once one passes.
+# scripts/scheduled_failure.py decides. Nobody saw the nightly run go red for eleven nights.
+#
+# Why `workflow_run`: it runs this file and the script as they are on the default branch, and it
+# also hears of a run that broke before its first job. The run it follows is only read, through
+# the API: none of its code, artifacts or caches reach this job, which can write issues.
+
+on:
+  workflow_run:
+    # Every workflow with a schedule; `test_release_workflow.py` holds the list to that.
+    workflows: [Quality Gate, Weekly test report, Semgrep SAST, Plugin Compatibility]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# Two runs at once could each find no issue and open one.
+concurrency:
+  group: scheduled-failure-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.workflow_id }}
+  cancel-in-progress: false
+
+jobs:
+  tell:
+    name: Tell the maintainer
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ASSIGNEE: gcko
+        run: python3 scripts/scheduled_failure.py --repo "$REPO" --run "$RUN" --assignee "$ASSIGNEE"

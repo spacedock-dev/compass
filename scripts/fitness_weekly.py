@@ -590,9 +590,11 @@ def fitted(block: dict[str, Any], about: str, text: str) -> str:
 # ---------------------------------------------------------------------------- GitHub
 
 
-def own_issue(repo: str, gh: GitHub) -> dict[str, Any] | None:
-    """The report's issue: written by the workflow and starting with the marker. Never by title."""
-    query = f"repos/{repo}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100"
+def own_issue(
+    repo: str, gh: GitHub, marker: str = MARKER, state: str = "all"
+) -> dict[str, Any] | None:
+    """The issue a workflow wrote that starts with `marker`. Never by title."""
+    query = f"repos/{repo}/issues?state={state}&creator=github-actions%5Bbot%5D&per_page=100"
     pages = json.loads(gh(["api", "--paginate", "--slurp", query]))
     mine = [
         found
@@ -600,7 +602,7 @@ def own_issue(repo: str, gh: GitHub) -> dict[str, Any] | None:
         for found in page
         if "pull_request" not in found
         and found["user"]["login"] == AUTHOR
-        and (found["body"] or "").startswith(MARKER)
+        and (found["body"] or "").startswith(marker)
     ]
     return min(mine, key=lambda found: found["number"], default=None)
 
@@ -627,6 +629,31 @@ def publish(root: Path, args: argparse.Namespace, gh: GitHub) -> int:
     return 0
 
 
+def ended_badly(jobs: list[dict[str, Any]]) -> tuple[list[list[str]], list[str]]:
+    """The jobs that ran and did not pass, as [name, how], and the macOS jobs no runner took."""
+    failed, unrun = [], []
+    for job in jobs:
+        how, waiting = job["conclusion"], job["status"] != "completed"
+        if how in ("success", "skipped", "neutral"):
+            continue
+        # An optional macOS job that no runner has taken.
+        optional = "macos" in job["name"].lower() and not job["runner_name"]
+        if optional and (waiting or how == "cancelled"):
+            unrun.append(job["name"])
+        elif not waiting:
+            failed.append([job["name"], how])
+    return failed, unrun
+
+
+def jobs_of(repo: str, run: int, gh: GitHub) -> list[dict[str, Any]]:
+    path = f"repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    return [
+        job
+        for page in json.loads(gh(["api", "--paginate", "--slurp", path]))
+        for job in page["jobs"]
+    ]
+
+
 def nightly(args: argparse.Namespace, gh: GitHub) -> int:
     """The latest nightly run, judged by its `quality-gate` job."""
     gate_runs = f"repos/{args.repo}/actions/workflows/quality-gate.yml/runs"
@@ -634,9 +661,7 @@ def nightly(args: argparse.Namespace, gh: GitHub) -> int:
     runs = json.loads(gh(["api", query]))["workflow_runs"]
     run, jobs = (runs[0] if runs else None), []
     if run:
-        path = f"repos/{args.repo}/actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100"
-        pages = json.loads(gh(["api", "--paginate", "--slurp", path]))
-        jobs = [job for page in pages for job in page["jobs"]]
+        jobs = jobs_of(args.repo, int(run["id"]), gh)
     gate = next((job for job in jobs if job["name"] == GATE), None)
     done = gate is not None and gate["status"] == "completed"
     state = "missing" if gate is None else "found" if done else "unfinished"
@@ -651,16 +676,8 @@ def nightly(args: argparse.Namespace, gh: GitHub) -> int:
         "failed": [],
         "unrun": [],
     }
-    for job in jobs if state != "missing" else []:
-        how, waiting = job["conclusion"], job["status"] != "completed"
-        if job is gate or how in ("success", "skipped", "neutral"):
-            continue
-        # An optional macOS job that no runner has taken.
-        optional = "macos" in job["name"].lower() and not job["runner_name"]
-        if optional and (waiting or how == "cancelled"):
-            found["unrun"].append(job["name"])
-        elif not waiting:
-            found["failed"].append([job["name"], how])
+    if state != "missing":
+        found["failed"], found["unrun"] = ended_badly([job for job in jobs if job is not gate])
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     test_fitness.write_json(out, found)

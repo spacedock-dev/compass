@@ -971,6 +971,11 @@ or a run from another branch, prints the report and writes nothing. A leg added 
 the workflow changes `LEGS` or `FAULT_SHARDS` with it. What holds the issue token is in
 [docs/security/repository-ci.md](docs/security/repository-ci.md#weekly-test-report-the-issue-token).
 
+**A scheduled run that really fails opens an issue.** `scheduled-failure.yml` runs
+`scripts/scheduled_failure.py` after every scheduled run on `main`. Each workflow has at most one
+open issue, which the next failure updates and a passing run closes. A macOS job that no runner took
+is named there and opens nothing. A new scheduled workflow goes in its `workflows:` list.
+
 ## Measured Invariants
 
 Three rules the code keeps that a green suite does not enforce. Each was learned by shipping the

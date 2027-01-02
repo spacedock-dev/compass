@@ -1,7 +1,6 @@
 # Security: repository CI and releases
 
-The part of Compass's [security policy](../../SECURITY.md) on this repository's CI and release
-workflows.
+The part of Compass's [security policy](../../SECURITY.md) on this repository's CI and releases.
 
 ## Dependency checks
 
@@ -11,9 +10,8 @@ high or above fail the check for the project and bootstrap lockfiles. The Python
 queries OSV for every exact version in `requirements-*.txt`, including conditional dependencies
 for other platforms, and fails on any returned advisory. It installs no audit tool or dependency.
 Only public package names and versions are sent to OSV. npm audit uses the configured public npm
-registry. An unavailable or incomplete advisory response fails the check instead of reporting a
-clean scan. Neither check rewrites pins or resolves a fix. They run in CI, not in an installed
-Compass dashboard, with read-only tokens, no secrets and no persisted checkout credentials.
+registry. An unavailable or incomplete advisory response fails the check. Neither check rewrites pins or resolves a fix. They run in CI with read-only tokens, no
+secrets and no persisted checkout credentials.
 
 Dependabot proposes weekly npm updates for the root and pnpm bootstrap, and pip and GitHub Actions
 updates. Its fourteen-day cooldown matches the hashed requirements generator's two-week
@@ -114,9 +112,8 @@ read workflow runs. Enqueueing needs a second credential, `MERGE_QUEUE_TOKEN`, b
 made with the workflow's own token starts no merge queue checks. That secret sits in a job of its
 own that checks out nothing and runs one `gh` command. It can push to unprotected branches of this
 repository, so it should be a token limited to this repository alone. Without it, nothing is
-re-queued. When that command fails, the job passes on only one of three fixed failure names, never
-GitHub's reply, and a third job holding the workflow's own token corrects the pull request's
-comment.
+re-queued. If that command fails, the job passes on only one of three fixed failure names, never GitHub's
+reply, and a third job with the workflow's own token corrects the pull request's comment.
 
 Since 2026-12-02 GitHub blocks `pull_request_target` in public repositories unless an Actions
 policy allows it. This repository has one policy for it, under Settings, Actions, Policies. It
@@ -126,15 +123,16 @@ reviewed entry in the policy, not a wider path.
 
 ## Weekly test report (the issue token)
 
-The jobs of `weekly-tests.yml` that run tests have read-only tokens. One job, `report`, can
-write issues. It installs nothing, restores no cache and takes names and numbers from their
-files, written as inline code so that none mentions anybody. It writes only from `main`, and
-edits only a marked issue that `github-actions[bot]` wrote. No model is used.
+The jobs of `weekly-tests.yml` that run tests have read-only tokens. Its `report` job and the one
+job of `scheduled-failure.yml` can write issues. Both install nothing, restore no cache and write
+names as inline code, so none mentions anybody. They write only about `main` and edit only a marked
+issue `github-actions[bot]` wrote. No model is used. `scheduled-failure.yml` runs
+the default branch's script after a scheduled run and reads only its job list.
 
 <a id="no-runner-re-runs"></a>
 
 ## Jobs that get no runner
 
-The macOS jobs are optional: the Quality Gate aggregator neither waits for them nor reads
-them, and its token can only read contents. A pull request can merge without those checks. The push to main
-and the nightly run still queue them.
+The macOS jobs are optional: the Quality Gate aggregator neither waits for nor reads them, and its
+token can only read contents. A pull request can merge without them. Pushes to main and
+nightly runs still queue them.
