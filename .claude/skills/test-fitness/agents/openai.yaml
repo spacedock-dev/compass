@@ -1,0 +1,4 @@
+interface:
+  display_name: "Keep Compass Tests Fit"
+  short_description: "Fix what the weekly test report found"
+  default_prompt: "Use $test-fitness to fix one thing the weekly test report says slipped."

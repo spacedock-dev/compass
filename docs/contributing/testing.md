@@ -19,6 +19,7 @@ Lines run in a child process, for a value an earlier test cached, or by a thread
 A weekly workflow (`weekly-tests.yml`) keeps one GitHub issue, "Weekly test report", saying
 what grew, what got slow and which planted mistakes no test caught. The ceilings it holds the
 counts to are in `scripts/fitness/ceilings.json`.
+The repository's `test-fitness` skill acts on that issue: one draft pull request at a time.
 
 ## What stops a pull request
 
