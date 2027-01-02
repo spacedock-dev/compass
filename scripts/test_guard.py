@@ -867,6 +867,12 @@ def area_of(areas: list[dict[str, Any]], file: str) -> str:
     return ""
 
 
+NO_REASON = (
+    "with no new reason. Merge, adjust or remove tests first. If a big feature needs them,"
+    ' say why in one line under "raised" in its area file.'
+)
+
+
 def load_areas(root: Path) -> list[dict[str, Any]]:
     areas = test_fitness.load_areas(root)
     for area in areas:
@@ -876,11 +882,38 @@ def load_areas(root: Path) -> list[dict[str, Any]]:
     return areas
 
 
-def moved(root: Path, kind: str, base: str, areas: list[dict[str, Any]]) -> list[str]:
-    """What happened to the figures since the base, for the reader of the log."""
+def reason(area: dict[str, Any]) -> str:
+    """Why an area's figure went up, when its file says so in one line."""
+    why = area.get("raised")
+    return why.strip() if isinstance(why, str) and "\n" not in why.strip() else ""
+
+
+def hidden_raises(
+    kind: str, before: dict[str, tuple[str, int]], areas: list[dict[str, Any]]
+) -> list[str]:
+    """Areas with no old figure of their own, such as a renamed one, in a suite whose total rose."""
+    refused = []
+    for area in areas:
+        suite = area["suite"]
+        if area["area"] in before or suite not in SUITES[kind] or reason(area):
+            continue
+        was = sum(tests for its, tests in before.values() if its == suite)
+        is_now = sum(a["baseline"]["tests"] for a in areas if a["suite"] == suite)
+        if before and is_now > was:
+            text = f"a new area, and the {suite} figures went up from {was} to {is_now}"
+            refused.append(f"{area['area']}: {text} {NO_REASON}")
+    return refused
+
+
+def moved(
+    root: Path, kind: str, base: str, areas: list[dict[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """The refusals for figures raised without a reason, and what else moved since the base."""
     names = git(root, "ls-tree", "--name-only", base, f"{test_fitness.AREAS}/") or ""
     now = {area["area"]: area for area in areas}
-    said = []
+    refused: list[str] = []
+    said: list[str] = []
+    before: dict[str, tuple[str, int]] = {}
     for name in names.splitlines():
         if Path(name).name == test_fitness.TOTALS or not name.endswith(".json"):
             continue
@@ -888,15 +921,23 @@ def moved(root: Path, kind: str, base: str, areas: list[dict[str, Any]]) -> list
         if old.get("suite") not in SUITES[kind]:
             continue
         area, new = old["area"], now.get(old["area"])
+        before[area] = (old["suite"], old["baseline"]["tests"])
         if new is None:
             said.append(f"{area}: its area file is gone")
             continue
         was, is_now = old["baseline"]["tests"], new["baseline"]["tests"]
         if is_now > was:
-            said.append(f"{area}: its figure went up from {was} to {is_now}")
+            # A big feature may need more tests than its area holds (owner, 2027-01-02).
+            why = reason(new)
+            text = f"{area}: its figure went up from {was} to {is_now}"
+            if why and why != reason(old):
+                said.append(f"{text}. {why}")
+            else:
+                refused.append(f"{text} {NO_REASON}")
         if (old["suite"], old["modules"]) != (new["suite"], new["modules"]):
             said.append(f"{area}: what it claims changed")
-    return said
+    refused += hidden_raises(kind, before, areas)
+    return refused, said
 
 
 def over_count(
@@ -909,7 +950,7 @@ def over_count(
     if orphans:
         message = f"tests with no single area: {', '.join(orphans)}"
         raise test_fitness.FitnessError(message)
-    notes = moved(root, kind, base, areas) if base else []
+    refused, notes = moved(root, kind, base, areas) if base else ([], [])
     sizes = {
         a["area"]: (len(grouped.get(a["area"], [])), a["baseline"]["tests"])
         for a in areas
@@ -922,10 +963,10 @@ def over_count(
     ]
     over = {area: (have, budget) for area, (have, budget) in sizes.items() if have > budget}
     if not over:
-        return [], notes
+        return refused, notes
     now = python_described(root, suites) if kind == "python" else frontend_described(parsed)
     added = new_tests(root, kind, base, now) if base else None
-    said = []
+    said = refused
     for area, (have, budget) in sorted(over.items()):
         said.append(
             f"{area} has {have} tests; its budget is {budget}."

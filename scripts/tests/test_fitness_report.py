@@ -515,14 +515,7 @@ class AWeek(unittest.TestCase):
                         "frontend_coverage": {"lines": 90.0},
                     }
                 ),
-                "scripts/fitness/ceilings.json": json.dumps(
-                    {
-                        "python_tests": 2,
-                        "vitest_tests": 5,
-                        "storybook_tests": 5,
-                        "coverage_points_under_baseline": 5,
-                    }
-                ),
+                "scripts/fitness/ceilings.json": '{"coverage_points_under_baseline": 5}',
                 "scripts/faults/tools.json": json.dumps([{"id": "tools-one"}, {"id": "tools-two"}]),
             },
         )
@@ -633,8 +626,9 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
         self.dashboard()
         for suite in ("vitest", "storybook"):
             self.frontend(suite)
-            area = {"area": suite, "suite": suite, "modules": ["frontend/*"]}
-            tree(self.root, {f"scripts/fitness/{suite}.json": json.dumps(area)})
+            claimed = {**json.loads(area(suite, "frontend/*")), "suite": suite}
+            claimed["baseline"] = {"tests": 1}
+            tree(self.root, {f"scripts/fitness/{suite}.json": json.dumps(claimed)})
         tree(
             self.data / "coverage-python",
             {"coverage.json": '{"statements": 90, "branches": 80}'},
@@ -782,6 +776,7 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                 # The whole of the section, up to the next heading.
                 {
                     "": ["\n## What slipped\n\nNothing.\n\n## "],
+                    "Ceilings": ["Vitest tests: 1, within the ceiling of 1"],
                     "Not measured": ["1 *.test.mjs files"],
                 },
                 {},
@@ -871,7 +866,7 @@ class AReaderOpensTheWeeklyReportTest(AWeek):
                 NEW_ISSUE,
                 {
                     "What slipped": [
-                        "Python tests: 3, over the ceiling of 2",
+                        "Python tests: 3, over the ceiling of 1",
                         "Python statements coverage: 84.9%, more than 5 points under",
                     ]
                 },

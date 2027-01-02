@@ -25,8 +25,8 @@ The [builder template](../templates/builder.md) carries these to a delegate or s
 3. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
    `pnpm test:stories` runs once per layer, and `pnpm exec vitest run` once per touched component
    directory.
-4. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
-   <run-dir>/suite.lock` (profile, Checks).
+4. **No full dashboard suite** before hand-back: CI runs it. Run the changed modules and those
+   that import them. Lock any full run (profile, Checks).
    On macOS keep `TMPDIR` outside `/private/tmp`, at the system default.
    Time a nightly-only check the change can slow on base and head, and raise its limit in this layer.
    Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the

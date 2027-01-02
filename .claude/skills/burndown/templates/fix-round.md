@@ -30,8 +30,8 @@ names the test that must fail first and the probe that reproduces it under `{{RU
 Run the modules you edited while you work. For each frontend directory you
 touched, run every Vitest file in it (`pnpm exec vitest run <dir>`), `*.differential.test.ts`
 included: they hold the retired page's recorded answers, and running only your own files misses
-them. Run static checks. Unless the findings waive full suites, run the dashboard suite
-through the lock and the scripts suite only if you touched `scripts/`.
+them. Run static checks. CI runs the dashboard suite. Run the modules that import
+the ones you changed, and the scripts suite only if you touched `scripts/`.
 If you touched `compass/`, always run
 `python3 -m unittest scripts.tests.test_owned_observer scripts.tests.test_validate_plugins`.
 Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only

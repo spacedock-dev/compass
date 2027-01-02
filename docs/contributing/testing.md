@@ -17,8 +17,8 @@ then `python3 scripts/test_fitness.py reach FILE:LINE`. Treat the answer as a pl
 Lines run in a child process, for a value an earlier test cached, or by a thread that outlives its test are not seen, so no test recorded on a line does not mean no test covers it.
 
 A weekly workflow (`weekly-tests.yml`) keeps one GitHub issue, "Weekly test report", saying
-what grew, what got slow and which planted mistakes no test caught. The ceilings it holds the
-counts to are in `scripts/fitness/ceilings.json`.
+what grew, what got slow and which planted mistakes no test caught. It holds each suite's
+count to its areas' figures added up, and coverage to `scripts/fitness/ceilings.json`.
 The repository's `test-fitness` skill acts on that issue: one draft pull request at a time.
 
 ## What stops a pull request
@@ -39,8 +39,10 @@ make a test worth keeping. A skipped Vitest test is neither judged nor counted.
 
 It also fails when an area holds more tests than the `tests` figure in `scripts/fitness/<area>.json`.
 Merge, adjust or remove tests in that area, and it names the ones that look like yours. A budget is a
-ceiling, not a goal. The check also prints, without failing, each figure that went up or whose area
-file was removed or claims other modules, and each figure that is above its area's count.
+ceiling, not a goal. A big feature may raise it: change the figure and say why in one line under
+`raised` in the same file. The check fails a test count that went up with no new reason. It also prints,
+without failing, each raise with its reason, each area file that was removed or claims other modules,
+and each figure that is above its area's count.
 
 Tests that broke a pattern before the check are listed in `scripts/test_guard_exceptions.json` and
 `frontend/build/test-exceptions.json`. Remove an entry once it no longer applies. `before_the_check`

@@ -27,8 +27,9 @@ runs only when a lane it belongs to is on. There are seven lanes:
 
 ``platform`` is not a lane of its own: it says whether the macOS jobs of the ``python``,
 ``frontend`` and ``contract`` lanes run. They are optional: the aggregator does not wait for them
-(owner, 2026-12-24). On for the reviewed PLATFORM_PATHS, the gate's wiring, an unknown path,
-and every push to main, nightly run and manual dispatch. Never in the merge queue.
+(owner, 2026-12-24), and no pull request starts them (owner, 2027-01-02). On for the reviewed
+PLATFORM_PATHS, the gate's wiring, an unknown path, and every push to main, nightly run and manual
+dispatch. On a pull request it says only that the change needs a run on a Mac before it lands.
 
 The Python suites read nearly every file under ``frontend/`` (measured 2026-11-01 with an audit
 hook: every tracked frontend file was opened by at least one test), so a frontend change also runs
@@ -52,19 +53,19 @@ union diff, so it never leaves out tests that one of its pull requests could aff
 Each event runs one of four modes (``Scope.mode``), and ``Scope.jobs`` turns lanes and mode into
 the one yes or no per gate job that both the job's ``if:`` and the aggregator read:
 
-- A pull request runs its lanes, on 3.12 and under coverage on 3.14, and with ``platform`` on
-  macOS. The 3.15 leg waits for the push to main (owner ruling), so a failure only 3.15 shows is
-  found just after the merge.
+- A pull request runs its lanes on Linux, on 3.12 and under coverage on 3.14. The 3.15 and macOS
+  legs wait for the push to main (owner rulings), so a failure only they show is found just after
+  the merge.
 - A merge queue entry checks integration, not portability. It runs its lanes once on Linux and
   skips the portability legs: the 3.12 floor (unless it is the entry's only suite run), the 3.15
-  leg and every macOS leg. The pull request ran all but 3.15 on its own head, and the queue sat
+  leg and every macOS leg. The pull request ran the floor on its own head, and the queue sat
   waiting for macOS runners for hours on 2026-11-24 while nothing it would have measured had
   changed. ``platform`` is off in the queue even when the detector fails open.
 - A push to main runs only those portability legs, every lane and macOS included. The queue has
   just run everything else on that exact commit, which is what lands.
 - The nightly schedule and a manual dispatch run every job, so a fail-open gap surfaces within a
-  day. A pull request the detector cannot read runs every lane too, macOS included but not the
-  3.15 leg, and a queue entry every lane without the portability legs.
+  day. A pull request the detector cannot read runs every lane too, without the macOS and
+  3.15 legs, and a queue entry every lane without the portability legs.
 
 It FAILS OPEN. Anything it cannot compute, and any path it does not recognise, turns every lane
 on: a wrong "off" skips a job that could catch a regression, and a wrong "on" costs a runner. A
@@ -470,7 +471,8 @@ class Scope:
         """
         integration = self.mode != MAIN
         portability = self.mode != QUEUE
-        macos = self.platform and portability
+        # macOS runs after the merge and nightly, never on a pull request (owner, 2027-01-02).
+        macos = self.platform and self.mode in (MAIN, FULL)
         return {
             "actionlint": self.workflows and integration,
             "lint": (self.python or self.lint) and integration,

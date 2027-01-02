@@ -291,7 +291,7 @@ uncommitted and untracked files included, and runs those lanes' commands from th
 - The pnpm steps and the frontend half of `test_guard.py` when the frontend lane is on, the Vitest files `ci_scope.py` names in
   `frontend_docs_tests` when it names any, and the `frontend-contract` job's commands when the
   runtime changed.
-- CI also runs the macOS legs, the direct-launch smoke, `pnpm build:preview` and the two release
+- CI also runs the direct-launch smoke, `pnpm build:preview` and the two release
   browser proofs. These are outside the local runner's command list.
 
 It prints every command it skips and why, and the lanes CI will run. `--dry-run` prints that plan
@@ -766,19 +766,20 @@ osascript notifications, the development server
 footer timing bounds that failed only on the slower macOS runners; the shared test config, which takes
 `sys.platform`; and the toolchain and dependency pins the macOS legs install, whose native bindings
 differ per OS), for the gate's own wiring and any unrecognised path, and for every push to main,
-nightly run and manual dispatch. It is always off in the merge queue.
+nightly run and manual dispatch. It is always off in the merge queue. On a pull request it starts no
+macOS job (owner, 2027-01-02): it says the change needs a run on a Mac before it lands.
 
 **Each event runs only what it alone can check.** The lanes say what a change can affect. The
 event's mode, in `scripts/ci_scope.py`, says which of those jobs run:
 
 | Event | Runs | Skips |
 |---|---|---|
-| Pull request | every job its lanes turn on but the 3.15 leg, with the optional macOS jobs when `platform` is on | `platform-tests-current` |
+| Pull request | every job its lanes turn on, on Linux | `platform-tests-current` (3.15) and the macOS jobs |
 | Merge queue entry | its lanes once on Linux: lint, types, the coverage run, the frontend jobs, Storybook, actionlint, and the 3.12 floor only when it is the entry's one suite run | the 3.15 and macOS portability legs. `platform` stays off even when the detector fails open |
 | Push to main | the portability legs for every lane, macOS included | the jobs the queue just ran on the same commit, which is the commit that lands |
 | Nightly schedule, manual dispatch | every job | nothing |
 
-The queue checks integration. Each pull request queues the portability legs its changes need.
+The queue checks integration. Each pull request runs the 3.12 floor its changes need.
 The push to main requests all of them on what landed. Measured on 2026-11-25 over the last six
 green runs of each kind: a queue run took 26.9 minutes from start to finish against 12.6 for a pull
 request run, because it waited on macOS. On 2026-11-24 GitHub's arm64 macOS runners were short for
@@ -825,7 +826,7 @@ cannot read leaves the threshold in force and says why in the log.
 
 **CI exercises macOS and Linux.** Windows is no longer exercised by CI for the dashboard unit
 suite or the frontend. The Linux coverage and runtime-floor jobs run both Python suites on every Python
-change, and `platform-tests-current` runs the dashboard suite there on 3.15 after the merge. When `platform` is on,
+change, and `platform-tests-current` runs the dashboard suite there on 3.15 after the merge. Also after the merge,
 `platform-tests` runs the script suite on macOS on 3.12 and the dashboard suite on 3.12 and 3.15: the
 exit watch takes kqueue there on 3.12 and `os.waitid` on 3.13 or newer.
 
@@ -866,16 +867,17 @@ so. A new study module goes in `STUDY_MODULES`; one that is not listed always ru
 
 <a id="optional-macos-jobs"></a>
 
-**The macOS jobs are optional** (owner ruling, 2026-12-24). `platform-tests` and `frontend-macos` run
-and report on the pull request, and `quality-gate` neither waits for them nor reads their result. GitHub's
+**The macOS jobs are optional** (owner ruling, 2026-12-24) and run after the merge, not on a pull
+request (owner ruling, 2027-01-02). `platform-tests` and `frontend-macos` run on the push to main and
+nightly, and `quality-gate` neither waits for them nor reads their result. (`cli-package.yml`, which is
+not a required check, still builds on macOS for a pull request that touches the packaged program.) GitHub's
 macOS runners had held one stack for over an hour with every Linux check green, and the builders
 already run the suites on a Mac. That leaves the rest to whoever lands the change:
 
 - **Run it on a Mac first.** For a change that turns `platform` on, run its focused tests on macOS
   before it lands. No required check does.
-- **A red macOS job is a real failure.** If one shows before the merge, fix it there. If it shows
-  after, on the pull request, the push to main or the nightly run, fix it in the next pull request, or
-  record a flake as [Flaky tests](#flaky-tests) says.
+- **A red macOS job is a real failure.** Look at the push to main after your change lands. Fix a
+  failure there or in the nightly run in the next pull request, or record a flake as [Flaky tests](#flaky-tests) says.
 - **A cancelled macOS job checked nothing.** GitHub cancels one that never gets a runner. Say it did
   not run, never that it passed.
 
@@ -887,7 +889,7 @@ strict types, the Node build tests and a clean preview build, checks the hand-wr
 against the actual pull request base, and exercises owned development startup and cleanup
 (`pnpm test:dev`). It does not run Vitest a second time: `Frontend tests + coverage threshold` is the
 Linux run of that suite. `Frontend (macos-latest)` runs `pnpm test`, `pnpm test:dev` and the preview
-build natively when `platform` is on. The parity proofs run on demand. Storybook verifies the interface.
+build natively after the merge. The parity proofs run on demand. Storybook verifies the interface.
 
 `Frontend tests + coverage threshold` runs the Vitest suite under coverage on Linux (`pnpm test:coverage`)
 and fails below the thresholds in `vitest.config.mts`, unless the PR carries `coverage-exception`. It keeps
@@ -963,7 +965,7 @@ requirements remain independent of this build toolchain.
 measures the four suites in legs with `test_fitness.py`, plants the faults in `scripts/faults/`
 with `seeded_faults.py`, reads the latest nightly Quality Gate on `main`, and
 `scripts/fitness_weekly.py` keeps one issue with the result. It compares each figure with
-`scripts/fitness/` (the area baselines, and the ceilings in `ceilings.json`) and with the last run,
+`scripts/fitness/` (the area baselines, added up as each suite's ceiling, and the coverage ceiling in `ceilings.json`) and with the last run,
 whose figures it keeps in a comment at the top of the issue. It is not a required check. A dry run,
 or a run from another branch, prints the report and writes nothing. A leg added to or removed from
 the workflow changes `LEGS` or `FAULT_SHARDS` with it. What holds the issue token is in
