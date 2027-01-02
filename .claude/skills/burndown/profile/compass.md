@@ -63,7 +63,7 @@ Proven on Codex CLI 0.173:
 ## Ports, queue and seed times
 
 Review servers use ports 4800 to 4899; 4553 is the owner's dashboard. A job's cap is twice its
-kind's seed minutes (below): pass `--typical 80` for a large two-issue layer, `--typical 45` for a
+kind's seed minutes: pass `--typical 80` for a large two-issue layer, `--typical 45` for a
 full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
 
 ```json
@@ -94,7 +94,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
   "push_hosts": ["https://github.com/", "git@github.com:", "ssh://git@github.com/"],
   "suites": {
     "scope_command": ["scripts/ci_scope.py", "--paths"],
-    "known_lanes": ["python", "lint", "platform", "workflows", "study"],
+    "known_lanes": ["python", "lint", "platform", "workflows", "study", "arc"],
     "commands": [
       {"name": "dashboard", "lanes": ["python_suites"], "typical_s": 616,
        "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},

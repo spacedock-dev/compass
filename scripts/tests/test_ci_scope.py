@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 _REPOSITORY_DOCUMENTS = (ci_scope.python_documents(ROOT), ci_scope.frontend_documents(ROOT))
 # Read once, like the documents: the import graph takes a couple of seconds to build.
-ci_scope.study_inputs(ROOT)
+ci_scope.group_inputs(ROOT, ci_scope.STUDY)
 
 
 def write_builder(root: Path) -> None:
@@ -44,12 +44,13 @@ def lanes_of(*paths: str, root: Path = ROOT) -> dict[str, str]:
     # The repository's own scan is read once; a temporary root is scanned on every call.
     documents = _REPOSITORY_DOCUMENTS if root == ROOT else None
     found = ci_scope.scope(list(paths), root, documents).outputs()
-    del found["study"]  # not a lane; TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest owns it
+    for group in ci_scope.OPTIONAL_TESTS:
+        del found[group.name]  # not a lane; TheSlowTestsRunOnlyWhenTheyCanBeAffectedTest owns it
     return found
 
 
-def study_of(path: str) -> str:
-    return ci_scope.scope([path], ROOT, _REPOSITORY_DOCUMENTS).outputs()["study"]
+def answer_of(group: str, path: str) -> str:
+    return ci_scope.scope([path], ROOT, _REPOSITORY_DOCUMENTS).outputs()[group]
 
 
 ALL_OFF = {
@@ -583,10 +584,10 @@ class EachEventRunsItsModeTest(unittest.TestCase):
                     self.assertEqual(found.python_suites, ran)
 
 
-class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
-    def test_a_change_the_study_tests_can_see_runs_them_and_any_other_skips_them(self) -> None:
+class TheSlowTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
+    def test_a_change_a_group_of_tests_can_see_runs_it_and_any_other_skips_it(self) -> None:
         runtime = "compass/skills/compass/compass_runtime/"
-        for path, runs in (
+        study = (
             (runtime + "collectors/kilo.py", "false"),
             ("frontend/src/ui/icons.tsx", "false"),
             ("scripts/update_homebrew.py", "false"),
@@ -618,9 +619,43 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             ("scripts/tests/.gitattributes", "true"),
             ("docs/how-to/.gitattributes", "true"),
             ("somewhere/new.file", "true"),
+        )
+        arc = (
+            # A `from tests.x` import must not reach the dashboard suite's package and the runtime.
+            (runtime + "quota.py", "false"),
+            ("scripts/mark_abstention.py", "false"),
+            (
+                ".agents/skills/project-planning",
+                "false",
+            ),  # a link to a folder is not a deleted file
+            (".claude/skills/arc/cards/git.md", "true"),
+            (".agents/skills/arc", "true"),
+            ("scripts/tests/test_arc_land.py", "true"),
+            ("scripts/tests/arc_support.py", "true"),
+            (".claude/skills/burndown/scripts/checkpoint.py", "true"),  # imported
+            (runtime + "cli.py", "true"),  # named, never imported
+            (runtime + "web/react.html", "true"),
+            ("docs/" + "design-sample-session.md", "true"),
+            ("sample-session/milestone-session.jsonl", "true"),
+            ("docs/gone.md", "true"),  # the skill may name it
+            ("scripts/ci_scope.py", "true"),
+            ("somewhere/new.file", "true"),
+        )
+        for group, table in (("study", study), ("arc", arc)):
+            for path, runs in table:
+                with self.subTest(group=group, path=path):
+                    self.assertEqual(runs, answer_of(group, path))
+        # A new arc script nothing imports yet: the arc tests hold every one to a length limit.
+        with (
+            tempfile.TemporaryDirectory(prefix="ci-scope-") as temp,
+            mock.patch.object(run_tests, "ARC_MODULES", frozenset({"test_s"})),
         ):
-            with self.subTest(path=path):
-                self.assertEqual(runs, study_of(path))
+            root = Path(temp).resolve()
+            new = ".claude/skills/arc/scripts/arc_new.py"
+            for name in ("scripts/tests/test_s.py", new):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("", encoding="utf-8")
+            self.assertTrue(ci_scope.optional_scope([new], root, ci_scope.ARC)[0])
 
     def test_a_study_dependency_after_an_unrelated_path_still_runs_them(self) -> None:
         # A merge queue entry's diff holds every pull request queued ahead of it.
@@ -649,7 +684,7 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
                 (root / "scripts/tests/test_s.py").write_text(source, encoding="utf-8")
                 (root / "scripts/loaded.py").write_text("import deeper\n", encoding="utf-8")
                 (root / "scripts/deeper.py").write_text("", encoding="utf-8")
-                files, _ = ci_scope.study_inputs(root)
+                files, _ = ci_scope.group_inputs(root, ci_scope.STUDY)
                 self.assertLessEqual({"scripts/loaded.py", "scripts/deeper.py"}, files)
 
     def test_a_file_in_the_parser_fingerprint_runs_them_though_nothing_else_reaches_it(
@@ -657,15 +692,17 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
     ) -> None:
         path = "frontend/src/ui/icons.tsx"  # every file fingerprinted today is also imported
         with mock.patch.object(ci_scope, "parser_fingerprint", return_value=frozenset({path})):
-            self.assertEqual("true", study_of(path))
+            self.assertEqual("true", answer_of("study", path))
 
     def test_a_list_that_cannot_be_worked_out_runs_them_all(self) -> None:
         # A root with no study module in it, as when the list and the tree disagree.
         with tempfile.TemporaryDirectory(prefix="ci-scope-") as temp:
             write_builder(Path(temp))
             found = ci_scope.scope(["frontend/a.ts"], Path(temp))
-        self.assertEqual("true", found.outputs()["study"])
-        self.assertIn("could not be worked out", found.study_why)
+        for group, why in (("study", found.study_why), ("arc", found.arc_why)):
+            with self.subTest(group=group):
+                self.assertEqual("true", found.outputs()[group])
+                self.assertIn("could not be worked out", why)
 
     def test_a_detector_without_its_helpers_still_answers_the_lanes_and_runs_them(self) -> None:
         with (
@@ -681,14 +718,21 @@ class TheStudyTestsRunOnlyWhenTheyCanBeAffectedTest(unittest.TestCase):
             spec.loader.exec_module(bare)
             found = bare.scope(["frontend/a.ts"], Path(temp)).outputs()
         self.assertEqual(
-            {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"}, found
+            {
+                **ALL_OFF,
+                "frontend": "true",
+                "python_suites": "true",
+                "study": "true",
+                "arc": "true",
+            },
+            found,
         )
 
     def test_the_push_to_main_the_nightly_run_and_a_manual_run_include_them(self) -> None:
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                found = ci_scope.decide(event, "", "", ROOT)
-                self.assertEqual("true", found.outputs()["study"])
+                found = ci_scope.decide(event, "", "", ROOT).outputs()
+                self.assertEqual(("true", "true"), (found["study"], found["arc"]))
 
 
 class RuffAndRenamesTest(unittest.TestCase):
@@ -749,7 +793,13 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         os.chdir(self.tmp)
         self.addCleanup(os.chdir, cwd)
         self.assertEqual(
-            {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"},
+            {
+                **ALL_OFF,
+                "frontend": "true",
+                "python_suites": "true",
+                "study": "true",
+                "arc": "true",
+            },
             ci_scope.decide("pull_request", base, head, self.tmp).outputs(),
         )
         # Real SHAs, so only the event can be what turns every lane on.
@@ -790,7 +840,13 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
             with self.subTest(base_ref=base_ref):
                 decided = ci_scope.decide("merge_group", first, second, self.tmp, base_ref)
                 self.assertEqual(
-                    {**ALL_OFF, "frontend": "true", "python_suites": "true", "study": "true"},
+                    {
+                        **ALL_OFF,
+                        "frontend": "true",
+                        "python_suites": "true",
+                        "study": "true",
+                        "arc": "true",
+                    },
                     decided.outputs(),
                 )
                 self.assertEqual(
@@ -878,11 +934,13 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         )
         with redirect_stdout(out):
             ci_scope.main(["--root", str(ROOT), "--paths", "frontend/src/main.tsx"])
+        self.assertIn("\nstudy tests run: frontend/src/main.tsx ", out.getvalue())
+        self.assertIn("\narc tests skipped: ", out.getvalue())
         self.assertEqual(
             "python=false\nlint=false\nfrontend=true\ncontract=false\npython_suites=true\n"
             "frontend_docs=false\nfrontend_docs_tests=\nplatform=false\nworkflows=false\n"
             # The dev server's page names main.tsx, and the study code imports the dev server.
-            "study=true\n"
+            "study=true\narc=false\n"
             'jobs={"actionlint":false,"lint":false,"typecheck":false,"test":false,'
             '"coverage":false,"runtime-floor":true,"platform-tests":false,'
             '"platform-tests-current":false,"frontend":true,"frontend-macos":false,'
