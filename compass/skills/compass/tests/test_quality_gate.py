@@ -144,7 +144,13 @@ class QualityGateDetectorTest(unittest.TestCase):
 
     def test_the_shipped_step_agrees_with_the_in_process_call(self) -> None:
         """The one real run of the workflow step the in-process cases stand in for."""
-        for changed in ("docs/promise-map.md", "docs/" + "design-harness-registry.md", "README.md"):
+        for changed in (
+            "docs/promise-map.md",
+            "docs/" + "design-harness-registry.md",
+            "README.md",
+            # Only the frontend lane claims it, so a fail-open answer would differ.
+            "frontend/src/main.tsx",
+        ):
             with self.subTest(changed=changed):
                 self.assertEqual(detect_in_process(changed), self.detect(changed))
 

@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import contextlib
 import functools
-import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
-from unittest import mock
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -122,6 +120,27 @@ def verify_step() -> dict[str, Any]:
     return found
 
 
+# Runs a program once for each environment and prints the statuses a shell would see.
+VERDICTS = """
+import contextlib, io, json, os, sys
+program, envs = json.load(sys.stdin)
+statuses = []
+for env in envs:
+    os.environ.update(env)
+    status = 0
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            exec(program, {})
+        except SystemExit as stopped:
+            code = stopped.code
+            status = 0 if code is None else code & 255 if isinstance(code, int) else 1
+        except Exception:
+            status = 1
+    statuses.append(status)
+print(json.dumps(statuses))
+"""
+
+
 @unittest.skipUnless(detector.BASH, "the shipped aggregate uses Bash")
 class FrontendAggregateControlsTest(unittest.TestCase):
     def aggregate(
@@ -150,40 +169,50 @@ class FrontendAggregateControlsTest(unittest.TestCase):
             timeout=30,
         )
 
-    def verdict(self, runs: Mapping[str, object], results: dict[str, str]) -> int:
-        """The exit status of the step's Python, run here, for the loops that ask once per job.
+    def verdicts(self, cases: list[tuple[Mapping[str, object], dict[str, str]]]) -> list[int]:
+        """The step's Python for each case, in one child that sees only the standard library.
 
-        Starting Bash and Python for each took seconds. The Bash lines around it, and the exit
-        status reaching the job, are held by the tests below that call `aggregate`.
+        Starting Bash and Python for each job took seconds. The Bash around the program, and the
+        exit status reaching the job, are held by the tests that call `aggregate`.
         """
-        program = re.search(
-            r"^python3 - <<'PY'\n(.*)^PY\n\Z", verify_step()["run"], re.MULTILINE | re.DOTALL
+        program = re.search(r"<<'PY'\n(.*?)^PY$", verify_step()["run"], re.MULTILINE | re.DOTALL)
+        assert program, "the step no longer runs a Python program"
+        envs = [
+            {
+                "JOBS": json.dumps({**dict.fromkeys(OPTIONAL, True), **runs}),
+                "NEEDS": json.dumps(
+                    {
+                        job: {"result": result}
+                        for job, result in {"changes": "success", **results}.items()
+                    }
+                ),
+            }
+            for runs, results in cases
+        ]
+        done = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", VERDICTS],
+            input=json.dumps([program[1], envs]),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
         )
-        assert program, "the step's last command is no longer its Python program"
-        env = {
-            "JOBS": json.dumps({**dict.fromkeys(OPTIONAL, True), **runs}),
-            "NEEDS": json.dumps(
-                {
-                    job: {"result": result}
-                    for job, result in {"changes": "success", **results}.items()
-                }
-            ),
-        }
-        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
-            try:
-                exec(compile(program[1], str(WORKFLOW), "exec"), {})  # noqa: S102
-            except SystemExit as stopped:
-                return int(stopped.code or 0)
-        return 0
+        return [int(status) for status in json.loads(done.stdout)]
 
     def test_every_job_that_should_run_rejects_failure_cancellation_and_skip(self) -> None:
         runs = dict.fromkeys(JOBS, True)
         successful = dict.fromkeys(JOBS, "success")
         self.assertEqual(0, self.aggregate(runs=runs, results=successful).returncode)
-        for job in JOBS:
-            for bad in ("failure", "cancelled", "skipped"):
-                with self.subTest(job=job, bad=bad):
-                    self.assertNotEqual(0, self.verdict(runs, {**successful, job: bad}))
+        bads = ("failure", "cancelled", "skipped")
+        for bad in bads:
+            with self.subTest(shipped=bad):
+                result = self.aggregate(runs=runs, results={**successful, "frontend": bad})
+                self.assertNotEqual(0, result.returncode, result.stdout)
+        cases = [(job, bad) for job in JOBS for bad in bads]
+        found = self.verdicts([(runs, {**successful, job: bad}) for job, bad in cases])
+        for (job, bad), status in zip(cases, found, strict=True):
+            with self.subTest(job=job, bad=bad):
+                self.assertNotEqual(0, status)
 
     def test_a_job_may_skip_only_when_the_detector_said_not_to_run_it(self) -> None:
         skipped = dict.fromkeys(JOBS, "skipped")
@@ -193,15 +222,28 @@ class FrontendAggregateControlsTest(unittest.TestCase):
             with self.subTest(detector=bad):
                 result = self.aggregate(runs=nothing, results=skipped, changes=bad)
                 self.assertNotEqual(0, result.returncode)
+        # Passes mixed with expected skips succeed through the shipped step.
+        mixed = self.aggregate(
+            runs={**nothing, "frontend": True}, results={**skipped, "frontend": "success"}
+        )
+        self.assertEqual(0, mixed.returncode, mixed.stdout + mixed.stderr)
+        cases: list[tuple[Mapping[str, object], dict[str, str]]] = []
         for job in JOBS:
-            with self.subTest(failed=job):
-                self.assertNotEqual(0, self.verdict(nothing, {**skipped, job: "failure"}))
             # Only this job should run: it must have, and every other job may skip.
             only = {**nothing, job: True}
-            ran = {**skipped, job: "success"}
+            cases += [
+                (nothing, {**skipped, job: "failure"}),
+                (only, {**skipped, job: "success"}),
+                (only, skipped),
+            ]
+        found = self.verdicts(cases)
+        for index, job in enumerate(JOBS):
+            failed, ran, unasked = found[index * 3 : index * 3 + 3]
+            with self.subTest(failed=job):
+                self.assertNotEqual(0, failed)
             with self.subTest(only=job):
-                self.assertEqual(0, self.verdict(only, ran))
-                self.assertNotEqual(0, self.verdict(only, skipped))
+                self.assertEqual(0, ran)
+                self.assertNotEqual(0, unasked)
 
     def test_a_lost_or_garbled_answer_fails_the_gate(self) -> None:
         # Every job skipped would pass if any of these read as "run nothing".

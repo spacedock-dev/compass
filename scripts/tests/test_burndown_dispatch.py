@@ -390,7 +390,10 @@ class LaunchTest(LaunchFixture):
 
     def test_the_cli_output_never_takes_the_hand_back_path_the_templates_name(self) -> None:
         # 2026-12-05: `codex -o` at out/<label>.md overwrote three builders' hand-backs.
-        job = dispatch.launch(self.run_dir, self.args("build-g1", "cat"), PROFILE)
+        # One real launch with the fixture's grace override taken away, as a run has it.
+        with mock.patch.dict(os.environ):
+            del os.environ["CAPPED_GRACE_SECONDS"]
+            job = dispatch.launch(self.run_dir, self.args("build-g1", "cat"), PROFILE)
         wait_for(Path(job["exit_file"]))
         self.assertEqual(job["output"], str(self.run_dir / "out" / "build-g1.final.md"))
         for name in ("builder.md", "fix-round.md"):

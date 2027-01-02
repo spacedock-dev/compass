@@ -194,15 +194,6 @@ class SizedSuitesTest(TempDirTest):
             mock.patch("affected_tests.affected") as scan,
             contextlib.redirect_stdout(io.StringIO()) as out,
         ):
-            # One real scope run, which takes seconds: both changes below turn on the same lanes.
-            answers: list[tuple[dict[str, bool], str]] = []
-            real = sized_suites.ask_scope
-
-            def once(*args: Any) -> tuple[dict[str, bool], str]:
-                answers[:] = answers or [real(*args)]
-                return answers[0]
-
-            self.enterContext(mock.patch.object(sized_suites, "ask_scope", once))
             argv = ["run", str(REPO_ROOT), "--base", "main", "--dry-run"]
             self.assertEqual(sized_suites.main(argv), 0)
             self.assertIn("run   scripts: fingerprint", out.getvalue())
