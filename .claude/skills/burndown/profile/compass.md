@@ -19,7 +19,7 @@ Repository facts; scripts read the JSON block. AGENTS.md is the authority.
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
 - `suite_lock.py --lock <run-dir>/suite.lock -- <command>`.
-  Run dashboard before hand-back, scripts for `scripts/` edits and `fingerprint_run`
+  CI runs dashboard. Run scripts for `scripts/` edits and `fingerprint_run`
   for other fingerprint edits.
 - One story file while iterating:
   `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`.
@@ -72,7 +72,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
   "weights": {"build": 1, "fix": 1, "arbiter": 1, "lens": 1, "lens_agy": 0.5, "plan": 0, "other": 0},
   "admission": {
     "min_free_pct": 30, "pause_free_pct": 20, "max_load_per_core": 1.5, "hard_load_per_core": 3,
-    "agy_half_slot_below_load": 15, "heavy_slots": 3, "swap_growth_mb": 256
+    "agy_half_slot_below_load": 15, "heavy_slots": 5, "swap_growth_mb": 256
   },
   "rss_ceiling_mb": 16384,
   "hang_minutes": 20,

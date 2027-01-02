@@ -134,5 +134,5 @@ The first arc here tests both.
 - `$S/affected_tests.py <worktree> --base <sha>` is advisory: it can list hundreds of modules.
   `$S/sized_suites.py run <worktree> --base <sha>` runs the suites a change can fail.
 - A full suite runs only through `$S/suite_lock.py`, one on the machine, so every builder and lens gets
-  the same RUN_DIR. At most three heavy jobs.
+  the same RUN_DIR. At most the profile's `heavy_slots` heavy jobs.
 - Servers use ports 4800 to 4899. Port 4553 is the owner's board: only GET it, to read a metric.

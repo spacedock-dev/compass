@@ -150,20 +150,19 @@ class AdmitTest(unittest.TestCase):
         self.assertEqual(over.reasons, ["load 31.0 > hard ceiling 30.0"])
         self.assertTrue(self.admit({}, load1=29, cores=10).ok)
 
-    def test_three_weighted_slots_with_an_agy_lens_as_half_below_load_fifteen(self) -> None:
-        two = {"a": running(1), "b": running(1)}
-        self.assertTrue(self.admit(two).ok)
-        three = {**two, "c": running(1)}
-        self.assertFalse(self.admit(three).ok)
-        two_and_half = {**two, "c": running(0.5)}
-        self.assertTrue(self.admit(two_and_half, kind="lens", cli="agy").ok)
-        self.assertFalse(self.admit(two_and_half, kind="lens", cli="codex").ok)
-        busy = self.admit(two_and_half, kind="lens", cli="agy", load1=15)
+    def test_five_weighted_slots_with_an_agy_lens_as_half_below_load_fifteen(self) -> None:
+        four = {name: running(1) for name in "abcd"}
+        self.assertTrue(self.admit(four).ok)
+        self.assertFalse(self.admit({**four, "e": running(1)}).ok)
+        four_and_half = {**four, "e": running(0.5)}
+        self.assertTrue(self.admit(four_and_half, kind="lens", cli="agy").ok)
+        self.assertFalse(self.admit(four_and_half, kind="lens", cli="codex").ok)
+        busy = self.admit(four_and_half, kind="lens", cli="agy", load1=15)
         self.assertEqual(busy.weight, 1)
         self.assertFalse(busy.ok)
 
     def test_planning_jobs_take_no_slot(self) -> None:
-        full = {"a": running(1), "b": running(1), "c": running(1)}
+        full = {name: running(1) for name in "abcde"}
         self.assertTrue(self.admit(full, kind="plan").ok)
 
     def test_a_second_job_in_the_same_worktree_is_refused(self) -> None:

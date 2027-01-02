@@ -115,8 +115,8 @@ it does is in [the plugin's design record](docs/design-paseo-plugin.md#what-the-
 ## Platform-specific behavior
 
 CI exercises the dashboard unit suite and the frontend development checks on Linux for every
-change that can affect them. For platform-sensitive code, every push to main and the nightly run it
-also starts macOS jobs, which do not hold a merge. Production-bundle parity proofs run on Linux. Windows is no longer exercised by CI for the dashboard
+change that can affect them. Every push to main and the nightly run also start macOS jobs, which do
+not hold a merge. Production-bundle parity proofs run on Linux. Windows is no longer exercised by CI for the dashboard
 unit suite or frontend. Local checks remain available; the capability matrix below describes the
 implementation, not continuous verification on every platform.
 
@@ -148,8 +148,7 @@ python_version`), `scripts/package-cli.sh` (which refuses an older build interpr
 guards three of them, the `SKILL.md` copy and both `pyproject.toml` fields; the workflow and release
 tests pin the CI interpreters, and the CLI script test pins the packaging refusal. The rest are on you.
 CI runs the dashboard suite on macOS twice, on 3.12 and on the newest stable CPython, because the exit
-watch in `supervise.py` takes a different branch on each. It does so for a change to the exit watch or
-other platform-sensitive code, and on every push to main and nightly run. Every Python change runs
+watch in `supervise.py` takes a different branch on each. It does so on every push to main and nightly run. Those runs also use
 the newest CPython on Linux.
 
 | Capability | macOS | Linux | Windows | WSL2 |

@@ -138,6 +138,7 @@ class PatternTest(unittest.TestCase):
         )
 
 
+OLD_REASON = "An older feature."
 AREA = {"area": "small", "suite": "scripts", "modules": ["test_*"]}
 FIRST = """
 import unittest
@@ -179,7 +180,7 @@ class GuardRunTest(unittest.TestCase):
             "import unittest\n\nclass Old(unittest.TestCase):\n"
             "    def test_nothing(self):\n        pass\n",
         )
-        self.budget(3)
+        self.budget(3, OLD_REASON)
         self.exceptions(before=[OLD])
         git(self.root, "init", "-q")
         git(self.root, "add", "-A")
@@ -190,8 +191,8 @@ class GuardRunTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def budget(self, tests: int) -> None:
-        area = {**AREA, "baseline": {"tests": tests, "cpu_seconds": 10.0}}
+    def budget(self, tests: int, raised: str = "") -> None:
+        area = {**AREA, "baseline": {"tests": tests, "cpu_seconds": 10.0}, "raised": raised}
         self.write("scripts/fitness/small.json", json.dumps(area))
 
     def exceptions(self, before: list[str], reasons: dict[str, str] | None = None) -> None:
@@ -216,13 +217,27 @@ class GuardRunTest(unittest.TestCase):
         self.assertNotIn("sees_the_clock", said)
         self.assertIn("Merge, adjust or remove", said)
         self.assertNotIn("raise", said.lower())
-        # A figure that moved, or stands above its count, is said and fails nothing.
+        # A bigger figure needs its reason; with one, it and a figure above its count are only said.
         self.write("scripts/tests/test_goals.py", FIRST)
-        for figure, words in ((4, "its figure went up from 3 to 4"), (4, "lower its figure to 3")):
-            self.budget(figure)
+        for raised, failed, words in (
+            ("", 1, "its figure went up from 3 to 4 with no new reason"),
+            (OLD_REASON, 1, "with no new reason"),
+            (" ", 1, 'say why in one line under "raised"'),
+            ("Two\nlines.", 1, "with no new reason"),
+            ("Shared goals.", 0, "its figure went up from 3 to 4. Shared goals."),
+            ("Shared goals.", 0, "lower its figure to 3"),
+        ):
+            with self.subTest(raised=raised, words=words):
+                self.budget(4, raised)
+                code, said = self.guard()
+                self.assertEqual(failed, code, said)
+                self.assertIn(words, said)
+        # A rename does not hide a raise.
+        for tests, failed in ((3, 0), (4, 1)):
+            area = {**AREA, "area": "renamed", "baseline": {"tests": tests}}
+            self.write("scripts/fitness/small.json", json.dumps(area))
             code, said = self.guard()
-            self.assertEqual(0, code, said)
-            self.assertIn(words, said)
+            self.assertEqual((failed, failed == 1), (code, "up from 3 to 4" in said), said)
         self.budget(3)
         self.write("frontend/unclaimed.test.ts", "")
         self.assertIn("unclaimed.test.ts has no area", self.guard()[1])

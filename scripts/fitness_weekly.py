@@ -520,6 +520,11 @@ def render(
     root: Path, found: dict[str, Any], before: dict[str, Any], date: str, run_url: str
 ) -> str:
     ceilings = read(root / test_fitness.AREAS / "ceilings.json")
+    # The areas' own figures, added up: one number to change when an area's figure does.
+    areas = test_fitness.load_areas(root)
+    for field, _, suites in COUNTS:
+        mine = [area.get("baseline", {}) for area in areas if area["suite"] in suites]
+        ceilings[field] = sum(baseline.get("tests", 0) for baseline in mine)
     fresh = new_slow(found, before)
     night, night_slipped = nightly_lines(found["nightly"])
     ceiling, over = ceiling_lines(found, before, ceilings)

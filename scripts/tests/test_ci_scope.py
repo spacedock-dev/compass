@@ -509,25 +509,28 @@ class EachEventRunsItsModeTest(unittest.TestCase):
     def on(self, scope: ci_scope.Scope) -> set[str]:
         return {job for job, run in scope.jobs().items() if run}
 
-    def test_a_pull_request_runs_every_job_its_lanes_turn_on_but_the_newest_python(self) -> None:
+    def test_a_pull_request_runs_every_job_its_lanes_turn_on_but_macos_and_the_newest_python(
+        self,
+    ) -> None:
         # Every lane but contract, which the whole frontend lane already covers.
         found = self.on(every_lane(ci_scope.PULL_REQUEST))
-        left_out = {"frontend-contract", "frontend-docs", "platform-tests-current"}
-        self.assertEqual(set(JOBS) - left_out, found)
-        self.assertEqual(found - MACOS, self.on(every_lane(ci_scope.PULL_REQUEST, platform=False)))
-        # Failing open turns every lane on, and a pull request still waits for no 3.15 leg.
+        after_the_merge = MACOS | {"platform-tests-current"}
+        self.assertEqual(
+            set(JOBS) - after_the_merge - {"frontend-contract", "frontend-docs"}, found
+        )
+        # Failing open turns every lane on, and a pull request still starts neither.
         unknown = ci_scope.decide("pull_request", "", "", ROOT)
         self.assertEqual("true", unknown.outputs()["python"])
-        self.assertNotIn("platform-tests-current", self.on(unknown))
-        # It runs after the merge, nightly and on a manual run.
+        self.assertFalse(after_the_merge & self.on(unknown))
+        # They run after the merge, nightly and on a manual run.
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
                 run = self.on(ci_scope.decide(event, "", "", ROOT))
-                self.assertIn("platform-tests-current", run)
+                self.assertLessEqual(after_the_merge, run)
 
     def test_the_contract_lane_on_platform_code_keeps_a_macos_run(self) -> None:
         # Its own job is required and runs on Linux.
-        scope = replace(every_lane(ci_scope.PULL_REQUEST), frontend=False, contract=True)
+        scope = replace(every_lane(ci_scope.FULL), frontend=False, contract=True)
         self.assertLessEqual({"frontend-contract", "frontend-macos"}, self.on(scope))
         self.assertNotIn("frontend-macos", self.on(replace(scope, platform=False)))
 
@@ -807,8 +810,7 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
 
     def test_a_merge_queue_entry_never_runs_macos_even_behind_platform_code(self) -> None:
         # The entry ahead touches platform-sensitive code, which turns `platform` on for its pull
-        # request. In the queue it stays off: the pull request ran macOS on its own head, and the
-        # push to main runs it again on what lands.
+        # request. In the queue it stays off: the push to main runs macOS on what lands.
         self.git("init", "-q", "-b", "main")
         write_builder(self.tmp)
         runtime = self.tmp / "compass/skills/compass/compass_runtime"

@@ -1,6 +1,3 @@
 {
- "coverage_points_under_baseline": 5,
- "python_tests": 11000,
- "storybook_tests": 1250,
- "vitest_tests": 3700
+ "coverage_points_under_baseline": 5
 }

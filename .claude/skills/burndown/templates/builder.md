@@ -26,8 +26,8 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 3. Run the modules you touch while iterating, and one story file at a time
    (`node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <file>`).
 4. Write the hand-back as soon as the fixes are committed, so review can start, then update its
-   **Suites** section as each run below finishes. Run the dashboard suite once through
-   the lock and the scripts suite only if you touched `scripts/`.
+   **Suites** section as each run below finishes. CI runs full suites.
+   Run changed modules, those importing them, and the scripts suite only if you touched `scripts/`.
    Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only
    `python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp`.
    Report any expected raw-stamp failure separately. Run `ruff check`,

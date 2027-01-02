@@ -14,10 +14,10 @@ name: Quality Gate
 # artifacts within the run.
 
 # Each event has its own mode; scripts/ci_scope.py owns them and why. A pull request runs its lanes
-# everywhere they apply, but for the 3.15 leg. A merge queue entry checks integration only: its lanes
+# on Linux, without the 3.15 leg. A merge queue entry checks integration only: its lanes
 # once on Linux, with no 3.12 floor, 3.15 or macOS leg. A push to main runs just those portability
-# legs, since the queue ran everything else on the exact commit that lands, so a failure only 3.15
-# shows is found just after the merge. The nightly schedule and a manual dispatch run every job, so a
+# legs, since the queue ran everything else on the exact commit that lands, so a failure only 3.15 or
+# macOS shows is found just after the merge. The nightly schedule and a manual dispatch run every job, so a
 # fail-open gap surfaces within a day.
 on:
   push:
@@ -87,7 +87,7 @@ jobs:
           set -uo pipefail
           # The script fails open on its own; this covers it not running at all, with what the
           # script writes for every lane. The merge queue still runs no portability leg, and neither
-          # it nor a pull request runs 3.15.
+          # it nor a pull request runs 3.15 or macOS.
           if ! python3 scripts/ci_scope.py; then
             echo "::warning::scripts/ci_scope.py failed; running every lane."
             PORT=true
@@ -95,7 +95,7 @@ jobs:
             NEWEST=true
             if [ "$EVENT" = "merge_group" ] || [ "$EVENT" = "pull_request" ]; then NEWEST=false; fi
             printf 'python=true\nlint=true\nfrontend=true\ncontract=false\npython_suites=true\nfrontend_docs=false\nfrontend_docs_tests=\nplatform=%s\nworkflows=true\nstudy=true\n' "$PORT" >> "$GITHUB_OUTPUT"
-            printf 'jobs={"actionlint":true,"lint":true,"typecheck":true,"test":true,"coverage":true,"runtime-floor":%s,"platform-tests":%s,"platform-tests-current":%s,"frontend":true,"frontend-macos":%s,"frontend-coverage":true,"frontend-production":true,"storybook":true,"frontend-contract":false,"frontend-docs":false}\n' "$PORT" "$PORT" "$NEWEST" "$PORT" >> "$GITHUB_OUTPUT"
+            printf 'jobs={"actionlint":true,"lint":true,"typecheck":true,"test":true,"coverage":true,"runtime-floor":%s,"platform-tests":%s,"platform-tests-current":%s,"frontend":true,"frontend-macos":%s,"frontend-coverage":true,"frontend-production":true,"storybook":true,"frontend-contract":false,"frontend-docs":false}\n' "$PORT" "$NEWEST" "$NEWEST" "$NEWEST" >> "$GITHUB_OUTPUT"
           fi
 
   # actionlint over every workflow, inside the required gate so a workflow edit cannot merge
@@ -505,9 +505,8 @@ jobs:
   # Coverage and its sticky comment stay Ubuntu-only; this job checks native
   # macOS behavior without repeating the Ubuntu suite from `test` and
   # `runtime-floor`. Windows CI was retired after the frontend refactor. It runs
-  # only when `platform` is on: a change to a reviewed platform-sensitive path, the
-  # gate's own wiring or a path the detector does not recognise, and every push to
-  # main, nightly run and manual dispatch. Optional: `quality-gate` does not need it.
+  # on every push to main, nightly run and manual dispatch, never on a pull request.
+  # Optional: `quality-gate` does not need it.
   platform-tests:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.suite }} ${{ matrix.shard }})
     needs: changes
@@ -566,7 +565,7 @@ jobs:
   # The dashboard suite on 3.15 (the newest stable minor on 2026-11-02), moved by hand when a new
   # minor ships. Not on a pull request or a queue entry (owner ruling): it runs on the push to main,
   # the nightly run and a manual run, so a failure only 3.15 shows is found just after the merge.
-  # `platform-tests` runs it on macOS, on pull requests too.
+  # `platform-tests` runs it on macOS at the same times.
   platform-tests-current:
     name: Tests (${{ matrix.os }}, Python 3.15, dashboard ${{ matrix.shard }})
     needs: changes
@@ -671,8 +670,8 @@ jobs:
         timeout-minutes: 3
         run: pnpm build:preview
 
-  # The same suite natively on macOS, where `pnpm test:dev`'s process handling differs, only when
-  # `platform` is on. Lint, types and the CSS ratchet read no platform, so they stay on Linux.
+  # The same suite natively on macOS, where `pnpm test:dev`'s process handling differs, after the
+  # merge and nightly. Lint, types and the CSS ratchet read no platform, so they stay on Linux.
   frontend-macos:
     # pnpm's script-denied wrapper must never download a missing optional binary.
     env:
@@ -726,7 +725,7 @@ jobs:
   # The frontend's coverage threshold, held the way the Python one is in `test` above. The thresholds live in
   # vitest.config.mts so `pnpm test:coverage` enforces the same gate locally, and a PR labeled
   # `coverage-exception` may merge below them. Ubuntu only, as the Python coverage is, and this is the Linux run of
-  # the Vitest suite; `frontend-macos` runs it natively when `platform` is on. The token here stays read-only, because this job runs the frontend's
+  # the Vitest suite; `frontend-macos` runs it natively after the merge. The token here stays read-only, because this job runs the frontend's
   # third-party test dependencies: the sticky comment is posted by `frontend-coverage-comment`, which runs none.
   frontend-coverage:
     # pnpm's script-denied wrapper must never download a missing optional binary.
@@ -1002,7 +1001,7 @@ jobs:
   # The frontend tests that start or read the Python runtime: `pnpm test:dev` launches server.py, the build
   # tests run Python against the plugin, and a few Vitest files import compass_runtime. A runtime change runs
   # these instead of the whole frontend lane; when that lane runs, it already includes them. Always on Linux,
-  # because it is required. With `platform` on, `frontend-macos` runs them on macOS too.
+  # because it is required. After the merge, `frontend-macos` runs them on macOS too.
   frontend-contract:
     # pnpm's script-denied wrapper must never download a missing optional binary.
     env:
