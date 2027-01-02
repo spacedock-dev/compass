@@ -39,6 +39,7 @@ class PartialPublicationTest(unittest.TestCase):
         self.config, self.state = self.base.config, self.base.state
         factory: Any = useful_tests.UsefulLongReconciliationTest
         self.producer = factory()
+        self.producer.borrowed_scale = useful_tests.scale_for(self)
         self.producer.setUp()
         self.addCleanup(self.producer.doCleanups)
         self.producer.collect_large()
@@ -159,6 +160,7 @@ class PartialPublicationTest(unittest.TestCase):
         }
         return finalize.completed(self.config, self.state, **{**options, **changes})
 
+    @useful_tests.production_sizes
     def test_actual_multi_map_partial_publishes_local_departure_and_counts_one_job(self) -> None:
         self.assertFalse(
             reading_rules.lines_on_a_check(self.assessment, self.producer.inputs.facts)
