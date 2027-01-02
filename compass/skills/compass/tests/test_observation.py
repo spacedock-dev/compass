@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime as dt
-import functools
 import json
 import os
 import tempfile
@@ -49,10 +48,6 @@ SESSION = "abcdef12-3456-7890-abcd-ef1234567890"
 OTHER = "beefcafe-3456-7890-abcd-ef1234567890"
 PREFIX = "abcdef12"
 OTHER_PREFIX = "beefcafe"
-
-
-def _recording(calls: list[str], cwd: str) -> None:
-    calls.append(cwd)
 
 
 class FakeStreams:
@@ -216,42 +211,28 @@ class SubmitTest(ObservationTestCase):
 
 
 class LedgerTest(ObservationTestCase):
-    def test_a_session_keeps_one_overlay_per_fact_however_often_it_reports(self) -> None:
-        # Last-writer-wins per kind, so the ledger cannot grow; each subagent is its own
-        # fact, and a full ledger still records for a session already in it.
-        rows: tuple[tuple[str, list[str], dict[str, Any], list[str]], ...] = (
-            (
-                "two-kinds",
-                ["input_requested", "turn_stopped"],
-                {},
-                [events.OVERLAY_IDLE, events.OVERLAY_NEEDS_INPUT],
-            ),
-            ("same-kind-50", ["turn_started"] * 50, {}, [events.OVERLAY_WORKING]),
-            (
-                "two-subagents",
-                ["subagent_started:child-1", "subagent_started:child-2"],
-                {},
-                [events.OVERLAY_SUBAGENT] * 2,
-            ),
-            (
-                "at-capacity",
-                ["turn_started", "input_requested"],
-                {"event_overlay_max_sessions": 1},
-                [events.OVERLAY_NEEDS_INPUT, events.OVERLAY_WORKING],
-            ),
+    def test_one_overlay_per_kind_per_session_so_the_ledger_cannot_grow(self) -> None:
+        # The reducer is last-writer-wins per kind, so an older overlay of the
+        # same kind could never have changed the outcome.
+        coordinator = self.build()
+        for _ in range(50):
+            coordinator.submit("claude", self.envelope(event="turn_started"))
+        self.assertEqual(1, len(coordinator.overlays_for("claude", PREFIX)))
+
+    def test_two_kinds_coexist_so_precedence_is_still_the_reducers_to_decide(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        self.assertEqual(
+            {events.OVERLAY_NEEDS_INPUT, events.OVERLAY_IDLE},
+            {item.kind for item in coordinator.overlays_for("claude", PREFIX)},
         )
-        for label, sent, changes, kinds in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build(**changes)
-                for item in sent:
-                    name, _, child = item.partition(":")
-                    extra = {"subagent_id": child} if child else {}
-                    coordinator.submit("claude", self.envelope(event=name, **extra))
-                self.assertEqual(
-                    sorted(kinds),
-                    sorted(item.kind for item in coordinator.overlays_for("claude", PREFIX)),
-                )
+
+    def test_two_subagents_are_two_facts_rather_than_one_superseding_the_other(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="subagent_started", subagent_id="child-1"))
+        coordinator.submit("claude", self.envelope(event="subagent_started", subagent_id="child-2"))
+        self.assertEqual(2, len(coordinator.overlays_for("claude", PREFIX)))
 
     def test_a_reordered_older_delivery_does_not_replace_a_newer_overlay(self) -> None:
         # At-least-once and possibly reordered. Keeping the newer overlay is what
@@ -265,57 +246,74 @@ class LedgerTest(ObservationTestCase):
         self.assertEqual(newest, coordinator.overlays_for("claude", PREFIX)[0])
         self.assertEqual(1, coordinator.counters["overlay.stale"])
 
-    def test_an_end_reads_and_is_stored_only_until_the_session_does_something_else(self) -> None:
-        # The end retires the ledger, so the mark lives apart from it and on disk;
-        # `session_started` makes no overlay and still has to lift it for `claude --resume`.
-        rows = (
-            ("stored", ["session_ended"], True),
-            ("ended", ["turn_stopped", "session_ended"], True),
-            ("gate-then-end", ["input_requested", "session_ended"], True),
-            ("stop-then-end", ["turn_stopped", "+", "session_ended"], True),
-            ("never-ended", ["turn_stopped"], False),
-            ("no-store", ["turn_started", "turn_stopped", "session_started"], False),
-            ("resumed", ["session_ended", "+", "session_started"], False),
-            ("working", ["session_ended", "+", "turn_started"], False),
-            ("gate", ["session_ended", "+", "input_requested"], False),
-            ("lifted-from-store", ["session_ended", "+", "session_started"], False),
-            ("stop-clears-store", ["session_ended", "+", "turn_stopped"], False),
-        )
-        for label, sent, ended in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                for name in sent:
-                    if name == "+":
-                        self.now += 60
-                        continue
-                    coordinator.submit("claude", self.envelope(event=name))
-                mark = self.now if ended else 0.0
-                self.assertEqual(mark, coordinator.ended_at("claude", PREFIX))
-                stored = ends.restored(ends.load(coordinator.config))
-                self.assertEqual({("claude", PREFIX): mark} if ended else {}, stored)
-                # Every exit retires the ledger, and only an exit ever makes the file.
-                exits = sent.count("session_ended")
-                self.assertEqual(exits, coordinator.counters.get("retired", 0))
-                self.assertEqual(bool(exits), os.path.exists(ends.store_path(coordinator.config)))
-                self.assertFalse(ended and coordinator.overlays_for("claude", PREFIX))
+    def test_session_ended_retires_the_ledger_without_removing_a_row(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
+        self.assertEqual(1, coordinator.counters["retired"])
 
-    def test_a_finished_session_is_remembered_until_it_works_again(self) -> None:
-        # `claude -p` stops and exits back to back, so the mark cannot live in the
-        # ledger the exit retires; a later turn or gate removes it.
-        rows = (
-            ("stop-then-end", ["turn_stopped", "session_ended"], NOW, 0),
-            ("works-again", ["turn_stopped", "turn_started"], 0.0, 2),
-            ("gate-after-stop", ["turn_stopped", "input_requested"], 0.0, 2),
-        )
-        for label, sent, finished, held in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                for name in sent:
-                    coordinator.submit("claude", self.envelope(event=name))
-                self.assertEqual(finished, coordinator.finished_at("claude", PREFIX))
-                self.assertEqual(held, len(coordinator.overlays_for("claude", PREFIX)))
+    def test_a_stop_is_remembered_outside_the_ledger_it_gets_retired_with(self) -> None:
+        # DRC-4035's motivating case is `claude -p`: the stop and the exit arrive
+        # back to back, so a mark held in the ledger is destroyed milliseconds
+        # after the only session it describes finished.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
+        self.assertEqual(NOW, coordinator.finished_at("claude", PREFIX))
+
+    def test_a_session_that_works_again_is_no_longer_finished(self) -> None:
+        # The DRC-4101 failure class: the mark outlives the ledger by design, so
+        # a resumption has to remove it rather than be outranked by it.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="turn_started"))
+        self.assertEqual(0.0, coordinator.finished_at("claude", PREFIX))
+
+    def test_a_gate_after_a_stop_is_not_a_finished_session(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        self.assertEqual(0.0, coordinator.finished_at("claude", PREFIX))
+
+    def test_an_end_is_remembered_for_the_session_id_that_ended(self) -> None:
+        # DRC-4036. The ledger is popped by the same event, so this mark cannot
+        # live in it any more than the completion mark can.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
+        self.assertEqual(NOW, coordinator.ended_at("claude", PREFIX))
+
+    def test_no_end_observed_reads_zero_and_never_a_guess(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
+
+    def test_a_resumed_session_id_stops_reading_ended(self) -> None:
+        # `session_started` produces NO overlay, so it reaches neither `_remember`
+        # nor `_mark_finished`: without an explicit lift, `claude --resume <id>`
+        # would leave the row reading ended for the rest of the run.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.now += 60
+        coordinator.submit("claude", self.envelope(event="session_started"))
+        self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
+
+    def test_a_session_working_after_its_end_stops_reading_ended(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.now += 60
+        coordinator.submit("claude", self.envelope(event="turn_started"))
+        self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
+
+    def test_a_gate_after_an_end_stops_reading_ended(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.now += 60
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
 
     def test_later_lifecycle_activity_clears_a_live_end_for_each_harness(self) -> None:
         for harness in ("claude", "codex", "gemini"):
@@ -397,6 +395,34 @@ class LedgerTest(ObservationTestCase):
         self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
         self.assertEqual(2, coordinator.overlays_for("claude", PREFIX)[0].arrival_seq)
 
+    def test_a_normal_stop_then_session_end_still_reads_ended(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        self.now += 1
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual(self.now, coordinator.ended_at("claude", PREFIX))
+
+    def test_an_observed_end_is_written_to_the_end_store(self) -> None:
+        # DRC-4547: the mark lived only here, so a restart forgot every end.
+        # Written through on the same event that sets it, and the assertion is
+        # on the file rather than on the accessor.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual({("claude", PREFIX): NOW}, ends.restored(ends.load(coordinator.config)))
+
+    def test_a_lifted_end_is_removed_from_the_end_store(self) -> None:
+        # Delete-through on the activity edges that lift an end;
+        # without it a `claude --resume <id>` would come back ended after the
+        # next restart even though this run had already lifted the mark.
+        for event in ("session_started", "turn_started", "input_requested"):
+            with self.subTest(event=event):
+                coordinator = self.build()
+                coordinator.submit("claude", self.envelope(event="session_ended"))
+                self.now += 60
+                coordinator.submit("claude", self.envelope(event=event))
+                self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
+                self.assertEqual({}, ends.restored(ends.load(coordinator.config)))
+
     def test_a_resume_after_a_restart_lifts_the_end_an_earlier_run_stored(self) -> None:
         # The memory is empty after a restart, so `_lift_ended` has nothing to
         # forget; the disk still carries the end an earlier run observed. A
@@ -416,15 +442,37 @@ class LedgerTest(ObservationTestCase):
         coordinator.submit("claude", self.envelope(event="session_started"))
         self.assertEqual({}, ends.restored(ends.load(coordinator.config)))
 
-    def test_an_end_refused_at_the_cap_is_counted_and_never_stored(self) -> None:
+    def test_a_stop_after_an_end_clears_the_stored_end(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.now += 60
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        self.assertEqual({}, ends.restored(ends.load(coordinator.config)))
+
+    def test_an_end_refused_at_the_cap_is_not_written(self) -> None:
+        # The file mirrors what memory accepted. Writing a refused end would have
+        # the next collection restore from disk what the cap just refused, so the
+        # counter would say refused and the row would say ended.
+        coordinator = self.build(event_overlay_max_sessions=1)
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        coordinator.submit("claude", self.envelope(event="session_ended", session_id=OTHER))
+        self.assertEqual(1, coordinator.counters["ended.refused"])
+        self.assertEqual({("claude", PREFIX): NOW}, ends.restored(ends.load(coordinator.config)))
+
+    def test_a_session_that_never_ended_creates_no_end_store(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_started"))
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="session_started"))
+        self.assertFalse(os.path.exists(ends.store_path(coordinator.config)))
+
+    def test_an_end_mark_is_capped_like_the_ledger_and_counts_the_refusal(self) -> None:
         coordinator = self.build(event_overlay_max_sessions=1)
         coordinator.submit("claude", self.envelope(event="session_ended"))
         coordinator.submit("claude", self.envelope(event="session_ended", session_id=OTHER))
         self.assertEqual(NOW, coordinator.ended_at("claude", PREFIX))
         self.assertEqual(0.0, coordinator.ended_at("claude", OTHER_PREFIX))
         self.assertEqual(1, coordinator.counters["ended.refused"])
-        # Writing a refused end would have the next collection restore what the cap refused.
-        self.assertEqual({("claude", PREFIX): NOW}, ends.restored(ends.load(coordinator.config)))
 
     def test_a_clear_followed_by_a_prompt_inside_one_window_reads_as_working(self) -> None:
         # Claude fires session_ended on /clear as well as on exit, so this exact
@@ -444,6 +492,14 @@ class LedgerTest(ObservationTestCase):
         self.assertEqual(1, len(coordinator.overlays_for("claude", PREFIX)))
         self.assertEqual([], coordinator.overlays_for("claude", OTHER_PREFIX))
         self.assertEqual(1, coordinator.counters["overlay.refused"])
+
+    def test_an_existing_session_can_still_record_at_capacity(self) -> None:
+        # The cap bounds how many sessions are tracked, not how a tracked session
+        # is allowed to change state.
+        coordinator = self.build(event_overlay_max_sessions=1)
+        coordinator.submit("claude", self.envelope(event="turn_started"))
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        self.assertEqual(2, len(coordinator.overlays_for("claude", PREFIX)))
 
 
 class LedgerReportTest(ObservationTestCase):
@@ -542,59 +598,73 @@ class LedgerReportTest(ObservationTestCase):
 
 
 class PendingTest(ObservationTestCase):
-    def test_an_overlay_waits_for_its_row_and_gives_up_after_its_time_limit(self) -> None:
-        ttl = self.config.event_pending_ttl_sec
-        row = {("claude", PREFIX)}
-        # label, (wait, rows collected)..., still pending, overlays kept, expiries counted
-        rows: tuple[tuple[str, list[tuple[float, set[tuple[str, str]]]], bool, int, int], ...] = (
-            ("collected", [(0, row)], False, 1, 0),
-            ("unknown", [(0, set())], True, 1, 0),
-            ("attaches-later", [(0, set()), (0, row)], False, 1, 0),
-            ("expires", [(0, set()), (ttl + 1, set())], False, 0, 1),
-            ("first-sight", [(0, set())] + [(ttl / 3, set())] * 4, False, 0, 1),
-        )
-        for label, collections_, pending, kept, expired in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                coordinator.submit("claude", self.envelope(event="input_requested"))
-                for wait, seen in collections_:
-                    self.now += wait
-                    coordinator.note_rows(seen)
-                self.assertEqual(pending, ("claude", PREFIX) in coordinator._pending)
-                self.assertEqual(kept, len(coordinator.overlays_for("claude", PREFIX)))
-                self.assertEqual(expired, coordinator.counters.get("pending.expired", 0))
+    def test_an_overlay_for_a_collected_row_leaves_no_pending_entry(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.note_rows({("claude", PREFIX)})
+        self.assertEqual({}, coordinator._pending)
+        self.assertEqual(1, len(coordinator.overlays_for("claude", PREFIX)))
 
-    def test_a_finished_or_ended_mark_goes_only_once_its_row_is_gone(self) -> None:
-        ttl = self.config.ended_mark_ttl_sec
-        row = {("claude", PREFIX)}
-        finished = ["turn_stopped", "session_ended"]
-        # label, events, mark, (wait, rows collected, still marked)...
-        rows: tuple[
-            tuple[str, list[str], str, list[tuple[float, set[tuple[str, str]], bool]]], ...
-        ] = (
-            ("finished-row-gone", finished, "finished_at", [(0, row, True), (0, set(), False)]),
-            ("finished-not-seen-yet", ["turn_stopped"], "finished_at", [(0, set(), True)]),
-            ("end-just-made", ["session_ended"], "ended_at", [(0, set(), True)]),
-            (
-                "end-window-gone",
-                ["session_ended"],
-                "ended_at",
-                [(ttl + 1, row, True), (0, set(), False)],
-            ),
-        )
-        for label, sent, mark, steps in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                for name in sent:
-                    coordinator.submit("claude", self.envelope(event=name))
-                stamped = self.now
-                for wait, seen, marked in steps:
-                    self.now += wait
-                    coordinator.note_rows(seen)
-                    read = getattr(coordinator, mark)("claude", PREFIX)
-                    self.assertEqual(stamped if marked else 0.0, read)
+    def test_an_overlay_for_an_unknown_row_waits_rather_than_rendering(self) -> None:
+        # A first-session permission prompt must survive until the collector sees
+        # the session, without letting a forged id invent one.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.note_rows(set())
+        self.assertIn(("claude", PREFIX), coordinator._pending)
+        self.assertEqual(1, len(coordinator.overlays_for("claude", PREFIX)))
+
+    def test_a_waiting_overlay_attaches_when_a_later_collection_produces_its_row(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.note_rows(set())
+        coordinator.note_rows({("claude", PREFIX)})
+        self.assertEqual({}, coordinator._pending)
+        self.assertEqual(1, len(coordinator.overlays_for("claude", PREFIX)))
+
+    def test_a_completion_mark_is_dropped_once_no_collection_produces_its_row(self) -> None:
+        # No event retires the mark, so this is its only bound: a session the
+        # collector has stopped publishing can never render it again.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        coordinator.note_rows({("claude", PREFIX)})
+        self.assertEqual(NOW, coordinator.finished_at("claude", PREFIX))
+        coordinator.note_rows(set())
+        self.assertEqual(0.0, coordinator.finished_at("claude", PREFIX))
+
+    def test_a_mark_survives_a_collection_that_had_not_seen_its_session_yet(self) -> None:
+        # A collection already in flight when the stop arrived reports a key set
+        # that predates it. Its overlay is pending, so the mark waits with it.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="turn_stopped"))
+        coordinator.note_rows(set())
+        self.assertEqual(NOW, coordinator.finished_at("claude", PREFIX))
+
+    def test_an_end_mark_survives_the_note_rows_that_follows_it(self) -> None:
+        # The trap `_finished`'s retirement rule walks straight into. Ending pops
+        # `_overlays[key]`, so straight afterwards the key is in neither the
+        # collected set nor the ledger — `_finished`'s two conditions — and a
+        # mark retired there can never be re-earned, because a session fires
+        # `session_ended` exactly once. A stop is re-supplied by the next
+        # `turn_stopped`, so its rule tolerates being wrong; this one does not.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        coordinator.note_rows(set())
+        self.assertEqual(NOW, coordinator.ended_at("claude", PREFIX))
+
+    def test_an_end_mark_is_retired_once_its_row_is_a_whole_window_gone(self) -> None:
+        # Its only bound besides the cap, and it is a time rule rather than a
+        # row-set rule for the reason above. A row is produced only while its
+        # activity is inside the display window, and the end is the last thing
+        # that happened to that id, so past the window the row cannot come back.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.now += self.config.ended_mark_ttl_sec + 1
+        coordinator.note_rows({("claude", PREFIX)})
+        self.assertEqual(NOW, coordinator.ended_at("claude", PREFIX), "still collected")
+        coordinator.note_rows(set())
+        self.assertEqual(0.0, coordinator.ended_at("claude", PREFIX))
 
     def test_completion_marks_are_capped_like_the_ledger_and_count_the_refusal(self) -> None:
         coordinator = self.build(event_overlay_max_sessions=1)
@@ -603,6 +673,26 @@ class PendingTest(ObservationTestCase):
         self.assertEqual(NOW, coordinator.finished_at("claude", PREFIX))
         self.assertEqual(0.0, coordinator.finished_at("claude", OTHER_PREFIX))
         self.assertEqual(1, coordinator.counters["finished.refused"])
+
+    def test_a_waiting_overlay_expires_after_the_ttl_with_a_counter(self) -> None:
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.note_rows(set())
+        self.now += self.config.event_pending_ttl_sec + 1
+        coordinator.note_rows(set())
+        self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
+        self.assertEqual(1, coordinator.counters["pending.expired"])
+
+    def test_the_ttl_is_measured_from_first_sight_not_from_the_last_attempt(self) -> None:
+        # Otherwise every collection would renew the clock and nothing would ever
+        # expire while collections kept happening.
+        coordinator = self.build()
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        coordinator.note_rows(set())
+        for _ in range(4):
+            self.now += self.config.event_pending_ttl_sec / 3
+            coordinator.note_rows(set())
+        self.assertEqual([], coordinator.overlays_for("claude", PREFIX))
 
     def test_the_pending_map_refuses_beyond_its_cap_and_counts_it(self) -> None:
         coordinator = self.build(event_pending_max=1, event_overlay_max_sessions=8)
@@ -624,35 +714,24 @@ class DueTest(ObservationTestCase):
         elapsed = 0.1
         self.assertEqual((True, "event"), coordinator._due())
 
-    def test_a_collection_is_due_for_an_event_or_a_watching_reader_and_never_early(self) -> None:
-        config = self.config
-        coalesce, memo, stream = (
-            config.event_coalesce_sec,
-            config.collect_memo_sec,
-            config.stream_producer_interval_sec,
-        )
-        self.assertGreater(stream, memo, "the gap the not-yet row samples has to exist")
-        no, event, tick = (False, ""), (True, "event"), (True, "tick")
-        # label, open streams, seconds since the last collection, event sent, (wait, answer)...
-        rows = (
-            ("coalescing-window", 0, 3600, "turn_started", [(0, no), (coalesce, event)]),
-            ("floor-gates", 0, 0, "turn_started", [(coalesce + 0.01, no), (memo, event)]),
-            ("stream-ticks", 1, 0, None, [(stream, tick)]),
-            ("stream-not-yet", 1, 0, None, [((memo + stream) / 2, no)]),
-            ("no-stream", 0, 0, None, [(86400, no)]),
-            ("event-outranks-tick", 1, 3600, "turn_started", [(coalesce, event)]),
-        )
-        for label, streams, ago, sent, steps in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                self.app.state.streams.count = streams
-                coordinator._last_collect_at = self.now - ago
-                if sent:
-                    coordinator.submit("claude", self.envelope(event=sent))
-                for wait, answer in steps:
-                    self.now += wait
-                    self.assertEqual(answer, coordinator._due())
+    def test_the_floor_gates_a_dirty_harness(self) -> None:
+        # The floor is the store-protection guarantee. A burst of events must not
+        # be able to drive collections faster than the memo ever allowed.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now
+        coordinator.submit("claude", self.envelope())
+        self.now += self.config.event_coalesce_sec + 0.01
+        self.assertEqual((False, ""), coordinator._due())
+        self.now += self.config.collect_memo_sec
+        self.assertEqual((True, "event"), coordinator._due())
+
+    def test_a_dirty_harness_waits_out_the_coalescing_window(self) -> None:
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        coordinator.submit("claude", self.envelope())
+        self.assertEqual((False, ""), coordinator._due())
+        self.now += self.config.event_coalesce_sec
+        self.assertEqual((True, "event"), coordinator._due())
 
     def test_the_window_is_fixed_rather_than_sliding(self) -> None:
         # A sliding window never closes under a sustained burst, and the board
@@ -667,27 +746,75 @@ class DueTest(ObservationTestCase):
         self.assertEqual(opened, coordinator._coalesce_until)
         self.assertEqual((True, "event"), coordinator._due())
 
+    def test_a_connected_stream_ticks_on_the_producer_interval(self) -> None:
+        coordinator = self.build()
+        self.app.state.streams.count = 1
+        coordinator._last_collect_at = self.now
+        self.now += self.config.stream_producer_interval_sec
+        self.assertEqual((True, "tick"), coordinator._due())
+
+    def test_a_connected_stream_does_not_tick_before_the_interval_elapses(self) -> None:
+        # The gap between the floor and the interval is the part that matters.
+        # Past the floor a tick is *permitted*, and only the interval stops it, so
+        # a test that checked one instant past the floor could not tell an
+        # interval-respecting tick from one that fires as fast as the floor
+        # allows. This asserts inside that gap.
+        self.assertGreater(
+            self.config.stream_producer_interval_sec,
+            self.config.collect_memo_sec,
+            "the gap this test samples has to exist",
+        )
+        coordinator = self.build()
+        self.app.state.streams.count = 1
+        coordinator._last_collect_at = self.now
+        self.now += (self.config.collect_memo_sec + self.config.stream_producer_interval_sec) / 2
+        self.assertEqual((False, ""), coordinator._due())
+
+    def test_with_no_stream_connected_nothing_ticks(self) -> None:
+        # An idle daemon costs nothing. A timer that collected regardless would be
+        # the exact regression the phase before this one existed to avoid.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now
+        self.now += 86_400
+        self.assertEqual((False, ""), coordinator._due())
+
+    def test_an_event_outranks_a_tick_so_the_reason_is_reported_honestly(self) -> None:
+        coordinator = self.build()
+        self.app.state.streams.count = 1
+        coordinator._last_collect_at = self.now - 3600
+        coordinator.submit("claude", self.envelope())
+        self.now += self.config.event_coalesce_sec
+        self.assertEqual((True, "event"), coordinator._due())
+
 
 class UrgencyTest(ObservationTestCase):
     """A permission alert does not wait out a window meant for batching."""
 
-    def test_only_a_request_for_the_reader_skips_the_window_and_never_the_floor(self) -> None:
-        memo = self.config.collect_memo_sec
-        no, event = (False, ""), (True, "event")
-        rows = (
-            ("urgent", "input_requested", 3600, [(0, event)]),
-            ("ordinary", "store_changed", 3600, [(0, no)]),
-            ("floor-holds", "input_requested", 0, [(0, no), (memo, event)]),
-        )
-        for label, sent, ago, steps in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                coordinator._last_collect_at = self.now - ago
-                coordinator.submit("claude", self.envelope(event=sent))
-                for wait, answer in steps:
-                    self.now += wait
-                    self.assertEqual(answer, coordinator._due())
+    def test_a_needs_input_event_skips_the_coalescing_window(self) -> None:
+        # The exemption this module documented for two phases without
+        # implementing it. Measured worth about 117 ms of the wait.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        self.assertEqual((True, "event"), coordinator._due())
+
+    def test_an_ordinary_event_still_waits_out_the_window(self) -> None:
+        # The other half: without this the exemption is indistinguishable from
+        # deleting the window.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        coordinator.submit("claude", self.envelope(event="store_changed"))
+        self.assertEqual((False, ""), coordinator._due())
+
+    def test_urgency_does_not_lift_the_floor(self) -> None:
+        # The floor is the store-protection guarantee, so it may not become a
+        # derived side effect of anything.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now
+        coordinator.submit("claude", self.envelope(event="input_requested"))
+        self.assertEqual((False, ""), coordinator._due())
+        self.now += self.config.collect_memo_sec
+        self.assertEqual((True, "event"), coordinator._due())
 
 
 class FloorReuseTest(ObservationTestCase):
@@ -1138,30 +1265,39 @@ class AskWakeTest(ObservationTestCase):
     exists for: 503 at t+321s and t+341s while the payload reported zero cards.
     """
 
-    def test_an_unanswered_question_alone_keeps_the_board_collecting(self) -> None:
-        coalesce, memo = self.config.event_coalesce_sec, self.config.collect_memo_sec
-        no, ask_due, event = (False, ""), (True, "ask"), (True, "event")
-        # label, seconds since the last collection, answered, event sent, (wait, answer)...
-        rows = (
-            ("asked", 3600, False, None, [(0, ask_due)]),
-            ("answered", 3600, True, None, [(0, no)]),
-            ("floor-holds", 0, False, None, [(0, no), (memo, ask_due)]),
-            ("event-outranks-ask", 3600, False, "turn_started", [(coalesce, event)]),
-        )
-        for label, ago, answered, sent, steps in rows:
-            with self.subTest(label):
-                self.setUp()
-                coordinator = self.build()
-                coordinator._last_collect_at = self.now - ago
-                ask = self.open_ask()
-                if answered:
-                    self.assertTrue(self.app.state.asks.answer(ask.id, 0))
-                if sent:
-                    coordinator.submit("claude", self.envelope(event=sent))
-                self.assertEqual(0, self.app.state.streams.count, "no tab, which is the point")
-                for wait, answer in steps:
-                    self.now += wait
-                    self.assertEqual(answer, coordinator._due())
+    def test_an_outstanding_ask_is_reason_enough_to_collect(self) -> None:
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        self.open_ask()
+        self.assertEqual(0, self.app.state.streams.count, "no tab, which is the whole point")
+        self.assertEqual((True, "ask"), coordinator._due())
+
+    def test_nothing_is_due_once_the_last_ask_is_resolved(self) -> None:
+        # The other half. An answered ask still waiting for its poller must not
+        # hold the coordinator in a collection loop for the rest of the process.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        ask = self.open_ask()
+        self.assertTrue(self.app.state.asks.answer(ask.id, 0))
+        self.assertEqual((False, ""), coordinator._due())
+
+    def test_an_ask_does_not_lift_the_floor(self) -> None:
+        # The floor is the store-protection guarantee, so it may not become a
+        # derived side effect of anything, this included.
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now
+        self.open_ask()
+        self.assertEqual((False, ""), coordinator._due())
+        self.now += self.config.collect_memo_sec
+        self.assertEqual((True, "ask"), coordinator._due())
+
+    def test_an_event_still_outranks_an_ask_so_the_reason_stays_honest(self) -> None:
+        coordinator = self.build()
+        coordinator._last_collect_at = self.now - 3600
+        self.open_ask()
+        coordinator.submit("claude", self.envelope())
+        self.now += self.config.event_coalesce_sec
+        self.assertEqual((True, "event"), coordinator._due())
 
     def test_an_ask_driven_collection_is_never_skipped_by_the_probe(self) -> None:
         # The probe answers "did a store move", and the sweep this pass exists to
@@ -1285,26 +1421,31 @@ class WaitDetailTest(unittest.TestCase):
         app._apply_overlays([session], now=support.SERVER_STARTED)
         return session
 
-    def test_the_question_stays_on_a_row_only_while_the_row_is_still_asking_it(self) -> None:
-        wait, work = events.OVERLAY_NEEDS_INPUT, events.OVERLAY_WORKING
-        rows = (
-            (
-                "agreeing",
-                wait,
-                "needs_input",
-                "Force push to main?",
-                "needs_input",
-                "Force push to main?",
-            ),
-            ("working", work, "needs_input", "Force push to main?", "working", None),
-            ("over-working", wait, "working", "running Bash", "needs_input", None),
-            ("no-detail", wait, "needs_input", None, "needs_input", None),
-        )
-        for label, kind, collected, detail, state, shown in rows:
-            with self.subTest(label):
-                session = self._apply(kind, collected, detail)
-                self.assertEqual((state, shown), (session["state"], session["state_detail"]))
-                self.assertEqual("event", session["acquisition"])
+    def test_an_agreeing_wait_overlay_leaves_the_question_on_the_row(self) -> None:
+        # No overlay constructor sets `detail`, so the patch always carried None
+        # and applying it blanked the one thing a person at a gate wants to read.
+        session = self._apply(events.OVERLAY_NEEDS_INPUT, "needs_input", "Force push to main?")
+        self.assertEqual("needs_input", session["state"])
+        self.assertEqual("Force push to main?", session["state_detail"])
+        self.assertEqual("event", session["acquisition"], "the rest of the patch still applied")
+
+    def test_a_working_overlay_still_clears_it(self) -> None:
+        # Otherwise a question that has been answered outlives the overlay that
+        # retired the wait, which is DRC-4095 and DRC-4097 territory.
+        session = self._apply(events.OVERLAY_WORKING, "needs_input", "Force push to main?")
+        self.assertEqual("working", session["state"])
+        self.assertIsNone(session["state_detail"])
+
+    def test_a_wait_overlay_over_a_working_row_does_not_carry_its_detail_in(self) -> None:
+        # `running Bash` is true of a session that is working and false of one
+        # stopped at a gate, so it must not follow the row into the wait.
+        session = self._apply(events.OVERLAY_NEEDS_INPUT, "working", "running Bash")
+        self.assertEqual("needs_input", session["state"])
+        self.assertIsNone(session["state_detail"])
+
+    def test_a_row_with_no_detail_of_its_own_is_unchanged(self) -> None:
+        session = self._apply(events.OVERLAY_NEEDS_INPUT, "needs_input", None)
+        self.assertIsNone(session["state_detail"])
 
 
 class RowOrderTest(unittest.TestCase):
@@ -1317,47 +1458,47 @@ class RowOrderTest(unittest.TestCase):
     def _sorted(self, rows: list[dict[str, Any]]) -> list[str]:
         return [r["sid"] for r in sorted(rows, key=board_rows.row_order)]
 
-    def test_the_queue_puts_the_longest_blocked_first_then_working_by_id(self) -> None:
-        asks, row = "needs_input", self._row
-        rows = (
-            (
-                "longest-first",
-                [
-                    row("aaa", asks, blocked_since=900),
-                    row("bbb", asks, blocked_since=100),
-                    row("ccc", asks, blocked_since=500),
-                ],
-                ["bbb", "ccc", "aaa"],
-            ),
-            (
-                "state-ranks",
-                [
-                    row("w2", "working", blocked_since=1),
-                    row("i1", "idle"),
-                    row("w1", "working", blocked_since=999),
-                    row("n1", asks, blocked_since=500),
-                    row("unknown", "something_else"),
-                ],
-                ["n1", "w1", "w2", "i1", "unknown"],
-            ),
-            (
-                "same-instant",
-                [row("bbb", asks, blocked_since=500), row("aaa", asks, blocked_since=500)],
-                ["aaa", "bbb"],
-            ),
-            (
-                "no-blocked-since",
-                [
-                    row("has", asks, blocked_since=100),
-                    row("none", asks, last_activity=50),
-                    row("null", asks, blocked_since=None, last_activity=900),
-                ],
-                ["none", "has", "null"],
-            ),
-        )
-        for label, given, order in rows:
-            with self.subTest(label):
-                self.assertEqual(order, self._sorted(given))
+    def test_blocked_rows_come_out_longest_blocked_first(self) -> None:
+        # Session id is an arbitrary order to be stopped in. The gate that has
+        # held someone up longest is the one still costing something, so it leads
+        # — and the ids here run the other way, so the sort cannot pass by
+        # accident.
+        rows = [
+            self._row("aaa", "needs_input", blocked_since=900),
+            self._row("bbb", "needs_input", blocked_since=100),
+            self._row("ccc", "needs_input", blocked_since=500),
+        ]
+        self.assertEqual(["bbb", "ccc", "aaa"], self._sorted(rows))
+
+    def test_the_states_keep_their_ranks_and_working_rows_keep_the_id_order(self) -> None:
+        # Blocked above working above idle is unchanged, and nothing but the
+        # blocked group gained a key: ranking working rows is D7's question.
+        rows = [
+            self._row("w2", "working", blocked_since=1),
+            self._row("i1", "idle"),
+            self._row("w1", "working", blocked_since=999),
+            self._row("n1", "needs_input", blocked_since=500),
+            self._row("unknown", "something_else"),
+        ]
+        self.assertEqual(["n1", "w1", "w2", "i1", "unknown"], self._sorted(rows))
+
+    def test_two_gates_blocked_at_the_same_instant_fall_through_to_the_id(self) -> None:
+        rows = [
+            self._row("bbb", "needs_input", blocked_since=500),
+            self._row("aaa", "needs_input", blocked_since=500),
+        ]
+        self.assertEqual(["aaa", "bbb"], self._sorted(rows))
+
+    def test_a_gate_with_no_blocked_since_is_ranked_by_its_last_activity(self) -> None:
+        # Only the Claude and Copilot collectors and the event overlays set
+        # `blocked_since`, so a harness that reports a wait without one must still
+        # take a place in the queue rather than sorting to the front on a zero.
+        rows = [
+            self._row("has", "needs_input", blocked_since=100),
+            self._row("none", "needs_input", last_activity=50),
+            self._row("null", "needs_input", blocked_since=None, last_activity=900),
+        ]
+        self.assertEqual(["none", "has", "null"], self._sorted(rows))
 
     def test_the_queue_ranks_on_the_timestamp_itself_not_an_elapsed_wait(self) -> None:
         # The property that keeps the queue from reshuffling under a reader as
@@ -1451,44 +1592,23 @@ class StateDisputeTest(unittest.TestCase):
         app._apply_overlays([session], now=support.SERVER_STARTED)
         return session
 
-    def test_only_an_overlay_that_overrules_a_wait_is_recorded_as_a_dispute(self) -> None:
-        # label, collected state, overlay, state published, disputes recorded
-        rows = (
-            ("wait-to-working", "needs_input", events.OVERLAY_WORKING, "working", 1),
-            ("patched", "needs_input", events.OVERLAY_WORKING, "working", 1),
-            ("wait-to-idle", "needs_input", events.OVERLAY_IDLE, "idle", 1),
-            ("idle-to-working", "idle", events.OVERLAY_WORKING, "working", 0),
-            ("agreeing", "needs_input", events.OVERLAY_NEEDS_INPUT, "needs_input", 0),
-        )
-        for label, collected, kind, published, count in rows:
-            with self.subTest(label):
-                self.setUp()
-                session = self._apply(collected, [kind])
-                self.assertEqual(published, session["state"])
-                self.assertEqual(count, self.state.dispute_total)
-                self.assertEqual(count, len(self.state.disputes))
-                record = ("claude", PREFIX, collected, published)
-                self.assertEqual(
-                    [record] * count,
-                    [
-                        (d["harness"], d["sid"], d["collector_state"], d["overlay_state"])
-                        for d in self.state.disputes
-                    ],
-                )
-
-    def test_a_dispute_record_says_what_decided_it_and_holds_no_session_content(self) -> None:
-        self._apply(
-            "needs_input", [events.OVERLAY_WORKING], own_activity=1234.0, last_activity=5678.0
-        )
+    def test_an_overlay_overruling_a_collected_wait_is_recorded(self) -> None:
+        self._apply("needs_input", [events.OVERLAY_WORKING])
+        self.assertEqual(1, self.state.dispute_total)
         record = self.state.disputes[0]
-        overlays = record["overlays"]
+        self.assertEqual(("claude", PREFIX), (record["harness"], record["sid"]))
+        self.assertEqual(
+            ("needs_input", "working"), (record["collector_state"], record["overlay_state"])
+        )
+
+    def test_the_record_carries_the_ledger_that_produced_it(self) -> None:
+        # Without the overlays a record says a disagreement happened and nothing
+        # about which of the four readings in N-5 it was.
+        self._apply("needs_input", [events.OVERLAY_WORKING])
+        overlays = self.state.disputes[0]["overlays"]
         self.assertEqual([events.OVERLAY_WORKING], [row["kind"] for row in overlays])
         self.assertEqual([1], [row["arrival_seq"] for row in overlays])
         self.assertIn("time_gate_open", overlays[0])
-        self.assertEqual((1234.0, 5678.0), (record["own_activity"], record["last_activity"]))
-        flattened = json.dumps(record)
-        self.assertNotIn("a prompt the user typed", flattened)
-        self.assertNotIn("ExitPlanMode", flattened)
 
     def test_the_recorded_ledger_is_in_arrival_order_like_the_live_one(self) -> None:
         # A ledger holds one overlay per kind, so re-recording a kind leaves it
@@ -1509,6 +1629,44 @@ class StateDisputeTest(unittest.TestCase):
         app.overlays = self.Source(out_of_order)
         app._apply_overlays([session], now=support.SERVER_STARTED)
         self.assertEqual([2, 3], [row["arrival_seq"] for row in self.state.disputes[0]["overlays"]])
+
+    def test_the_record_carries_the_activity_the_guards_read(self) -> None:
+        # The grace reading is only reconstructible with these two, and they are
+        # gone from the row by the time anybody looks.
+        self._apply(
+            "needs_input", [events.OVERLAY_WORKING], own_activity=1234.0, last_activity=5678.0
+        )
+        record = self.state.disputes[0]
+        self.assertEqual((1234.0, 5678.0), (record["own_activity"], record["last_activity"]))
+
+    def test_the_record_holds_no_session_content(self) -> None:
+        self._apply("needs_input", [events.OVERLAY_WORKING])
+        flattened = json.dumps(self.state.disputes[0])
+        self.assertNotIn("a prompt the user typed", flattened)
+        self.assertNotIn("ExitPlanMode", flattened)
+
+    def test_promoting_an_idle_row_to_working_is_not_a_dispute(self) -> None:
+        # The ordinary path. Counting it would bury the case this exists to find.
+        self._apply("idle", [events.OVERLAY_WORKING])
+        self.assertEqual(0, self.state.dispute_total)
+        self.assertEqual([], list(self.state.disputes))
+
+    def test_an_overlay_agreeing_with_a_collected_wait_is_not_a_dispute(self) -> None:
+        self._apply("needs_input", [events.OVERLAY_NEEDS_INPUT])
+        self.assertEqual(0, self.state.dispute_total)
+
+    def test_an_overlay_retiring_a_wait_to_idle_is_recorded_too(self) -> None:
+        # Idle is as wrong as Working for a session holding a question, and the
+        # dwell makes it the likelier of the two to arrive late.
+        self._apply("needs_input", [events.OVERLAY_IDLE])
+        self.assertEqual("idle", self.state.disputes[0]["overlay_state"])
+
+    def test_the_patch_is_applied_either_way(self) -> None:
+        # Recording is not deciding. Changing the outcome here is the follow-up,
+        # and it needs the counts this produces.
+        session = self._apply("needs_input", [events.OVERLAY_WORKING])
+        self.assertEqual("working", session["state"])
+        self.assertEqual(1, self.state.dispute_total)
 
     def test_a_standing_disagreement_is_one_record_however_often_it_is_collected(self) -> None:
         # Collections run at the memo floor, so a 90-second disagreement was
@@ -1586,40 +1744,64 @@ class StateDisputeTest(unittest.TestCase):
         self.assertEqual(1, self.state.dispute_total)
         self.assertEqual(5, self.state.disputes[0]["repeats"])
 
-    def test_a_disagreement_episode_closes_when_the_disagreement_does(self) -> None:
-        live = events.Overlay(
-            harness="claude",
-            sid=PREFIX,
-            arrival_seq=1,
-            kind=events.OVERLAY_WORKING,
-            at=support.SERVER_STARTED,
+    def test_an_episode_for_a_session_that_vanished_does_not_stay_open(self) -> None:
+        # A row that ages out reaches neither branch, so its episode would be
+        # held open forever, pinning a record the ring may already have evicted.
+        app = support.build_app()
+        app.overlays = self.Source(
+            [
+                events.Overlay(
+                    harness="claude",
+                    sid=PREFIX,
+                    arrival_seq=1,
+                    kind=events.OVERLAY_WORKING,
+                    at=support.SERVER_STARTED,
+                )
+            ]
         )
-        # label, then per collection: overlays published, the collected state or no row;
-        # the episodes left open and the disputes counted
-        rows = (
-            ("row-vanished", [([live], "needs_input"), ([live], None)], 0, 1),
-            ("ledger-emptied", [([live], "needs_input"), ([], "needs_input")], 0, 1),
-            (
-                "agreement",
-                [([live], "needs_input"), ([live], "working"), ([live], "needs_input")],
-                1,
-                2,
-            ),
+        session: dict[str, Any] = {"harness": "claude", "sid": PREFIX, "state": "needs_input"}
+        app._apply_overlays([session], now=support.SERVER_STARTED)
+        self.assertEqual(1, len(self.state.dispute_episodes))
+        app._apply_overlays([], now=support.SERVER_STARTED)
+        self.assertEqual({}, self.state.dispute_episodes)
+
+    def test_agreement_closes_the_episode_so_the_next_one_is_its_own_record(self) -> None:
+        app = support.build_app()
+        overlays = [
+            events.Overlay(
+                harness="claude",
+                sid=PREFIX,
+                arrival_seq=1,
+                kind=events.OVERLAY_WORKING,
+                at=support.SERVER_STARTED,
+            )
+        ]
+        app.overlays = self.Source(overlays)
+        for collected in ("needs_input", "working", "needs_input"):
+            session: dict[str, Any] = {"harness": "claude", "sid": PREFIX, "state": collected}
+            app._apply_overlays([session], now=support.SERVER_STARTED)
+        self.assertEqual(2, self.state.dispute_total)
+
+    def test_an_emptied_ledger_closes_the_episode_too(self) -> None:
+        # `_note_dispute` is not reached at all when a row has no overlays, so
+        # the close has to happen on that branch or the episode never ends.
+        app = support.build_app()
+        session: dict[str, Any] = {"harness": "claude", "sid": PREFIX, "state": "needs_input"}
+        app.overlays = self.Source(
+            [
+                events.Overlay(
+                    harness="claude",
+                    sid=PREFIX,
+                    arrival_seq=1,
+                    kind=events.OVERLAY_WORKING,
+                    at=support.SERVER_STARTED,
+                )
+            ]
         )
-        for label, collections_, open_episodes, total in rows:
-            with self.subTest(label):
-                self.setUp()
-                app = support.build_app()
-                for overlays, collected in collections_:
-                    app.overlays = self.Source(overlays)
-                    sessions = (
-                        []
-                        if collected is None
-                        else [{"harness": "claude", "sid": PREFIX, "state": collected}]
-                    )
-                    app._apply_overlays(sessions, now=support.SERVER_STARTED)
-                self.assertEqual(open_episodes, len(self.state.dispute_episodes))
-                self.assertEqual(total, self.state.dispute_total)
+        app._apply_overlays([dict(session)], now=support.SERVER_STARTED)
+        app.overlays = self.Source([])
+        app._apply_overlays([dict(session)], now=support.SERVER_STARTED)
+        self.assertEqual({}, self.state.dispute_episodes)
 
     def test_the_record_carries_the_drop_counters_and_the_grace_it_was_read_against(self) -> None:
         # Readings 3 and 4 in N-5 are a counter comparison, and the live counters
@@ -2728,29 +2910,49 @@ class GitProbeDispatchTest(ObservationTestCase):
         self.assertTrue(done.wait(timeout=30.0), "the probe never ran")
         self.assertEqual([False], held, "the probe ran while the lock was held")
 
-    def test_git_is_asked_only_when_it_can_help(self) -> None:
-        turns = [
-            self.envelope(event=name, cwd="/repo/somewhere")
-            for name in ("turn_stopped", "turn_started", "turn_stopped")
-        ]
-        end = self.end_envelope()
-        rows: tuple[tuple[str, list[dict[str, Any]], dict[str, Any], list[str]], ...] = (
-            ("turn-edges", [*turns, end], {}, [end["cwd"]]),
-            ("two-ends", [end, end], {}, [end["cwd"]] * 2),
-            ("no-git", [end], {"git_probe_enabled": False}, []),
-            ("no-cwd", [self.envelope(event="session_ended")], {}, []),
-        )
-        for label, sent, changes, asked in rows:
-            with self.subTest(label):
-                self.setUp()
-                calls: list[str] = []
-                coordinator = self.build(**changes)
-                coordinator._spawn = lambda run: run()
-                coordinator._git_prober = functools.partial(_recording, calls)
-                for envelope in sent:
-                    coordinator.submit("claude", envelope)
-                self.assertEqual(asked, calls)
-                self.assertIsNone(coordinator.git_for("claude", PREFIX))
+    def test_one_probe_per_session_end_and_on_no_other_edge(self) -> None:
+        # Bound 3: one-shot on `session_ended`. The falsifier is hanging the probe
+        # off `_mark_finished`, which pops on every working overlay and so re-arms
+        # every turn — this sequence would produce two invocations there, both at
+        # the wrong moment.
+        calls: list[str] = []
+        coordinator = self.build()
+        coordinator._spawn = lambda run: run()
+        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        for event in ("turn_stopped", "turn_started", "turn_stopped"):
+            coordinator.submit("claude", self.envelope(event=event, cwd="/repo/somewhere"))
+        self.assertEqual([], calls, "a turn edge fired the probe")
+        coordinator.submit("claude", self.end_envelope())
+        self.assertEqual(["/repo/somewhere"], calls)
+
+    def test_two_session_ends_probe_once_each_and_never_a_third(self) -> None:
+        # Claude fires `session_ended` on `/clear` as well as on exit, so "once
+        # per session" is not observable and must not be asserted. Once per edge is.
+        calls: list[str] = []
+        coordinator = self.build()
+        coordinator._spawn = lambda run: run()
+        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        coordinator.submit("claude", self.end_envelope())
+        coordinator.submit("claude", self.end_envelope())
+        self.assertEqual(2, len(calls))
+
+    def test_no_git_stops_the_probe_running_at_all(self) -> None:
+        calls: list[str] = []
+        coordinator = self.build(git_probe_enabled=False)
+        coordinator._spawn = lambda run: run()
+        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        coordinator.submit("claude", self.end_envelope())
+        self.assertEqual([], calls)
+        self.assertIsNone(coordinator.git_for("claude", PREFIX))
+
+    def test_an_event_with_no_cwd_is_not_probed(self) -> None:
+        calls: list[str] = []
+        coordinator = self.build()
+        coordinator._spawn = lambda run: run()
+        coordinator._git_prober = lambda cwd: calls.append(cwd) or None  # type: ignore[func-returns-value]
+        coordinator.submit("claude", self.envelope(event="session_ended"))
+        self.assertEqual([], calls)
+        self.assertIsNone(coordinator.git_for("claude", PREFIX))
 
     def test_a_reading_is_published_and_bounded_by_the_overlay_cap(self) -> None:
         coordinator = self.build()

@@ -403,32 +403,6 @@ class FailedAttemptsTest(unittest.TestCase):
         for call_id, failed in zip(ids, outcomes, strict=True):
             self._result(call_id, failed)
 
-    def play(self, script: str) -> None:
-        """Write the calls a row describes.
-
-        A run of `F` (failed) and `.` (worked) is one message's calls, `~` first where each
-        result follows its call. The words add one record, or move the clock or the message on.
-        """
-        for word in script.split():
-            kind, _, rest = word.partition(":")
-            if kind == "use":
-                call_id, sep, message = rest.partition(":")
-                self._use(call_id, message if sep else None)
-            elif kind in {"result", "helper"}:
-                call_id, _, mark = rest.partition(":")
-                (self._result if kind == "result" else self._helper)(call_id, mark == "F")
-            elif kind == "msg":
-                self.messages += 1
-            elif kind == "gap":
-                self.second += 1200
-            elif kind == "say":
-                self._append("assistant", [{"type": "text", "text": "waiting"}])
-            elif kind == "new":
-                self._append("user", [{"type": "text", "text": "again"}])
-            else:
-                outcomes = [mark == "F" for mark in word.lstrip("~")]
-                self.together(*outcomes, interleaved=word.startswith("~"))
-
     def signal(self, *, split: int | None = None, **overrides: Any) -> dict[str, Any] | None:
         config, state = make_runtime(**overrides)
         lines = [json.dumps(row) + "\n" for row in self.rows]
@@ -441,83 +415,91 @@ class FailedAttemptsTest(unittest.TestCase):
             scan = runtime_turns.scan_turns(config, state, str(path), "claude")
         return runtime_turns.loop_signal(scan, config)
 
-    def test_failures_from_one_attempt_or_a_broken_run_raise_nothing(self) -> None:
-        rows = (
-            ("one-attempt", ". FFFF"),
-            ("one-attempt", ". ~FFFF"),
-            *(
-                ("partly-worked", f"{'. ' * 8}F F F {mark}{attempt} F")
-                for attempt in ("F.", ".F", "F.F")
-                for mark in ("", "~")
-            ),
-            ("worked-before-sibling", f"{'. ' * 8}.F F F F"),
-            ("quiet-sibling", "F F F F msg use:slow use:fail result:fail:F gap result:slow:."),
-            (
-                "success-between",
-                (
-                    f"{'. ' * 12}use:a:msg_a use:b:msg_b use:c:msg_c F F F msg use:fails use:works "
-                    "result:fails:F result:a:. result:b:F result:c:F result:works:."
-                ),
-            ),
-        )
-        for index, (label, script) in enumerate(rows):
-            with self.subTest(label, row=index):
+    def test_a_reader_is_not_told_of_four_failures_that_were_one_attempt(self) -> None:
+        for interleaved in (False, True):
+            with self.subTest(interleaved=interleaved):
                 self.setUp()
-                self.play(script)
+                self.together(False)
+                self.together(True, True, True, True, interleaved=interleaved)
                 self.assertIsNone(self.signal())
 
-    def test_a_reader_is_told_how_many_attempts_failed_and_whether_calls_worked_since(self) -> None:
-        four = "F F F F"
-        # label, the calls (see `play`), what the signal says; None is a key it does not carry
-        rows: tuple[tuple[str, str, dict[str, Any]], ...] = (
-            ("all-together", "FFFF", {"errors": 1, "failures": 4, "together": True}),
-            ("one-after-another", four, {"errors": 4, "together": None, "recovered": None}),
-            ("later-worked", f"{four} .", {"errors": 4, "recovered": True}),
-            ("failed-again", f"{four} . F", {"recovered": None}),
-            ("older-result", ". " + "result:earlier:F " * 4, {"errors": 4, "together": None}),
-            ("all-failed-run", "F F F FF", {"errors": 4}),
-            ("mostly-failed", "FF. FF. FF. F.", {"errors": 1, "failures": 7, "recovered": True}),
-            ("quiet-gap", ". F F F F F F F gap say", {"recovered": None}),
-            ("new-request", f"FF . new {four}", {"recovered": None, "together": None}),
-            (
-                "partly-keeps-run",
-                (
-                    f"{'. ' * 7}use:old F F F msg use:fails use:works result:fails:F result:old:F "
-                    "result:works:."
-                ),
-                {"errors": 4, "failures": 5},
-            ),
-            ("grouped", f"F. {four}", {"together": True}),
-            (
-                "empty-id",
-                ". " + " ".join(f"use:{n}: result:{n}:F" for n in "abcd"),
-                {"errors": 4, "together": None},
-            ),
-            ("late-success", f"use:old {four} result:old:.", {"recovered": None}),
-            ("late-failure", f". use:old {four} . result:old:F", {"recovered": True}),
-            ("subagent-worked", f"{four} helper:child:.", {"recovered": None}),
-            (
-                "subagent-between",
-                f"{four} msg use:mine helper:child:F result:mine:.",
-                {"recovered": True},
-            ),
-            ("waiting", f"{four} . msg use:waiting", {"recovered": None}),
-            ("grows", f"{four} ~.F", {"recovered": True}),
-            ("request-forgets-worked", ". new " + "result:earlier:F " * 4, {"recovered": None}),
-            (
-                "waiting-no-id",
-                f"{four} use:worked: result:worked:. use:waiting:",
-                {"recovered": None},
-            ),
-            ("first-sibling", f"{four} .F", {"recovered": True}),
-        )
-        for label, script, want in rows:
-            with self.subTest(label):
-                self.setUp()
-                self.play(script)
-                signal = self.signal()
-                assert signal is not None
-                self.assertEqual(want, {key: signal.get(key) for key in want})
+    def test_a_reader_is_told_calls_that_all_failed_together_were_one_attempt(self) -> None:
+        self.together(True, True, True, True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((1, 4, True), (signal["errors"], signal["failures"], signal["together"]))
+
+    def test_a_reader_still_sees_four_failures_sent_one_after_another(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+        self.assertNotIn("recovered", signal)
+
+    def test_a_reader_is_told_later_calls_worked(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((4, True), (signal["errors"], signal["recovered"]))
+
+    def test_a_reader_is_not_told_of_recovery_once_calls_fail_again(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+
+    def test_an_attempt_that_partly_worked_does_not_extend_the_run(self) -> None:
+        for outcomes in ((True, False), (False, True), (True, False, True)):
+            for interleaved in (False, True):
+                with self.subTest(outcomes=outcomes, interleaved=interleaved):
+                    self.setUp()
+                    for _ in range(8):
+                        self.together(False)
+                    for _ in range(3):
+                        self.together(True)
+                    self.together(*outcomes, interleaved=interleaved)
+                    self.together(True)
+                    self.assertIsNone(self.signal())
+
+    def test_an_attempt_that_worked_before_its_sibling_failed_is_not_counted(self) -> None:
+        for _ in range(8):
+            self.together(False)
+        self.together(False, True)
+        for _ in range(3):
+            self.together(True)
+        self.assertIsNone(self.signal())
+
+    def test_a_result_of_an_older_call_is_its_own_attempt(self) -> None:
+        self.together(False)
+        for _ in range(4):
+            self._result("toolu_earlier", True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+
+    def test_an_attempt_that_all_failed_extends_the_run_by_one(self) -> None:
+        for _ in range(3):
+            self.together(True)
+        self.together(True, True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+
+    def test_a_reader_still_hears_of_a_turn_that_mostly_failed_in_mixed_attempts(self) -> None:
+        for _ in range(3):
+            self.together(True, True, False)
+        self.together(True, False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((1, 7, True), (signal["errors"], signal["failures"], signal["recovered"]))
 
     def test_a_scan_split_anywhere_says_the_same(self) -> None:
         for _ in range(3):
@@ -532,6 +514,38 @@ class FailedAttemptsTest(unittest.TestCase):
         for split in range(1, len(self.rows)):
             with self.subTest(split=split):
                 self.assertEqual(whole, self.signal(split=split))
+
+    def test_a_long_quiet_sibling_does_not_bring_back_a_cleared_run(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_slow")
+        self._use("toolu_fail")
+        self._result("toolu_fail", True)
+        self.second += 1200
+        self._result("toolu_slow", False)
+        self.assertIsNone(self.signal())
+
+    def test_a_quiet_gap_alone_is_not_recovery(self) -> None:
+        self.together(False)
+        for _ in range(7):
+            self.together(True)
+        self.second += 1200
+        self._append("assistant", [{"type": "text", "text": "waiting"}])
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+
+    def test_a_new_request_forgets_the_last_one(self) -> None:
+        self.together(True, True)
+        self.together(False)
+        self._append("user", [{"type": "text", "text": "again"}])
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertNotIn("recovered", signal)
+        self.assertNotIn("together", signal)
 
     def test_recovery_read_before_skipped_bytes_is_not_carried_over(self) -> None:
         for _ in range(4):
@@ -557,6 +571,109 @@ class FailedAttemptsTest(unittest.TestCase):
         self.assertEqual(expected, signal.get("recovered", False))
         return signal
 
+    def test_a_late_success_of_an_older_call_is_not_recovery(self) -> None:
+        self._use("toolu_old")
+        for _ in range(4):
+            self.together(True)
+        self._result("toolu_old", False)
+        self.assert_recovered(False)
+
+    def test_a_late_failure_of_an_older_call_does_not_take_recovery_back(self) -> None:
+        self.together(False)
+        self._use("toolu_old")
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self._result("toolu_old", True)
+        self.assert_recovered(True)
+
+    def test_a_subagent_call_that_worked_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self._helper("toolu_child", False)
+        self.assert_recovered(False)
+
+    def test_a_subagent_call_between_siblings_does_not_hide_that_one_worked(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_mine")
+        self._helper("toolu_child", True)
+        self._result("toolu_mine", False)
+        self.assert_recovered(True)
+
+    def test_a_call_still_waiting_for_its_result_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False)
+        self.messages += 1
+        self._use("toolu_waiting")
+        self.assert_recovered(False)
+
+    def test_an_attempt_with_a_call_that_worked_stays_recovered_as_it_grows(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False, True, interleaved=True)
+        self.assert_recovered(True)
+
+    def test_a_partly_worked_attempt_keeps_the_run_that_other_failures_made(self) -> None:
+        for _ in range(7):
+            self.together(False)
+        self._use("toolu_old")
+        for _ in range(3):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_fails")
+        self._use("toolu_works")
+        self._result("toolu_fails", True)
+        self._result("toolu_old", True)
+        self._result("toolu_works", False)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual((4, 5), (signal["errors"], signal["failures"]))
+
+    def test_a_success_between_siblings_still_ends_the_run_they_are_taken_out_of(self) -> None:
+        for _ in range(12):
+            self.together(False)
+        for call_id in ("toolu_a", "toolu_b", "toolu_c"):
+            self._use(call_id, f"msg_{call_id}")
+        for _ in range(3):
+            self.together(True)
+        self.messages += 1
+        self._use("toolu_fails")
+        self._use("toolu_works")
+        self._result("toolu_fails", True)
+        self._result("toolu_a", False)
+        self._result("toolu_b", True)
+        self._result("toolu_c", True)
+        self._result("toolu_works", False)
+        self.assertIsNone(self.signal())
+
+    def test_a_reader_is_told_tries_were_grouped_once_a_sibling_worked(self) -> None:
+        self.together(True, False)
+        for _ in range(4):
+            self.together(True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertIs(True, signal.get("together"))
+
+    def test_messages_with_an_empty_id_are_separate_attempts(self) -> None:
+        self.together(False)
+        for index in range(4):
+            self._use(f"toolu_{index}", "")
+            self._result(f"toolu_{index}", True)
+        signal = self.signal()
+        assert signal is not None
+        self.assertEqual(4, signal["errors"])
+        self.assertNotIn("together", signal)
+
+    def test_a_new_request_alone_forgets_that_calls_had_worked(self) -> None:
+        self.together(False)
+        self._append("user", [{"type": "text", "text": "again"}])
+        for _ in range(4):
+            self._result("toolu_earlier", True)
+        self.assert_recovered(False)
+
     def test_a_call_read_before_skipped_bytes_cannot_recover_the_session(self) -> None:
         for _ in range(4):
             self.together(True)
@@ -577,3 +694,17 @@ class FailedAttemptsTest(unittest.TestCase):
         signal = runtime_turns.loop_signal(scan, config)
         assert signal is not None
         self.assertNotIn("recovered", signal)
+
+    def test_a_waiting_call_with_no_message_id_is_not_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self._use("toolu_worked", "")
+        self._result("toolu_worked", False)
+        self._use("toolu_waiting", "")
+        self.assert_recovered(False)
+
+    def test_a_first_sibling_that_worked_after_the_others_were_sent_is_recovery(self) -> None:
+        for _ in range(4):
+            self.together(True)
+        self.together(False, True)
+        self.assert_recovered(True)
