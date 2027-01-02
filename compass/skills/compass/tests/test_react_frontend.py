@@ -417,32 +417,21 @@ class InstalledFrontendTest(unittest.TestCase):
             with socket.socket() as held:
                 held.bind(("127.0.0.1", 0))
                 port = str(held.getsockname()[1])
-                for name in ("react.html", "react.integrity.json", "react-licenses.txt"):
-                    original = (web / name).read_bytes()
-                    for mutation in (None, b"corrupt"):
-                        with self.subTest(name=name, mutation=mutation):
-                            if mutation is None:
-                                (web / name).unlink()
-                            else:
-                                (web / name).write_bytes(mutation)
-                            result = subprocess.run(
-                                [
-                                    sys.executable,
-                                    str(launcher),
-                                    "--daemon",
-                                    "--port",
-                                    port,
-                                ],
-                                capture_output=True,
-                                text=True,
-                                env=env,
-                                timeout=60,
-                                check=False,
-                            )
-                            self.assertEqual(1, result.returncode)
-                            self.assertIn("cannot load frontend assets", result.stderr)
-                            self.assertFalse((root / "state").exists())
-                            (web / name).write_bytes(original)
+                manifest = web / "react.integrity.json"
+                # Every other file, missing and corrupt, is in the loader's own table.
+                for damage in (manifest.unlink, lambda: manifest.write_bytes(b"corrupt")):
+                    damage()
+                    result = subprocess.run(
+                        [sys.executable, str(launcher), "--daemon", "--port", port],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        timeout=60,
+                        check=False,
+                    )
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn("cannot load frontend assets", result.stderr)
+                    self.assertFalse((root / "state").exists())
             (web / "react.html").unlink()
             for option in ("--help", "--status", "--stop"):
                 result = subprocess.run(
@@ -511,13 +500,11 @@ class InstalledFrontendTest(unittest.TestCase):
                         )
                         self.assertNotIn("frontend", payload)
                     finally:
-                        subprocess.run(
-                            stop,
-                            capture_output=True,
-                            env=env,
-                            timeout=30,
-                            check=False,
-                        )
+                        # The detached daemon is no child of this test, so only `--stop` ends it.
+                        if detach:
+                            subprocess.run(
+                                stop, capture_output=True, env=env, timeout=30, check=False
+                            )
                         if proc is not None:
                             self.close_owned_process(proc)
 

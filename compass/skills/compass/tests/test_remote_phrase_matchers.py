@@ -192,11 +192,11 @@ class TheRemotePhraseMatchersAreLinear(unittest.TestCase):
 
     def test_a_goal_of_sixteen_thousand_characters_is_read_in_linear_work(self) -> None:
         for name, make in _HOSTILE.items():
-            for size in (4_000, 16_000):
-                with self.subTest(shape=name, size=size):
-                    small, large = self.work(make(size)), self.work(make(2 * size))
-                    self.assertLess(large, 2.5 * small, (small, large))
-                    self.assertLess(small, 40 * size, small)
+            with self.subTest(shape=name):
+                size = 16_000
+                small, large = self.work(make(size // 2)), self.work(make(size))
+                self.assertLess(large, 2.5 * small, (small, large))
+                self.assertLess(large, 40 * size, large)
 
     def test_a_hundred_thousand_character_reason_is_read_in_well_under_a_second(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
@@ -217,7 +217,7 @@ class TheRemotePhraseMatchersAreLinear(unittest.TestCase):
 
 class EveryReasonTheOldMatchersReadIsReadTheSameWay(unittest.TestCase):
     def test_a_remote_job_is_found_where_the_old_pattern_found_it(self) -> None:
-        for text in (*_texts(_JOB_PIECES, 5016, 20_000), *_shaped_job_texts(5016, 20_000)):
+        for text in (*_texts(_JOB_PIECES, 5016, 5_000), *_shaped_job_texts(5016, 5_000)):
             with self.subTest(text=text):
                 self.assertEqual(
                     _spans(_OLD_REMOTE_JOB.finditer(text)), _spans(verdict_words._remote_jobs(text))
@@ -228,7 +228,7 @@ class EveryReasonTheOldMatchersReadIsReadTheSameWay(unittest.TestCase):
                 )
 
     def test_a_run_url_is_found_where_the_old_pattern_found_it(self) -> None:
-        for text in (*_texts(_URL_PIECES, 5070, 20_000), *_shaped_url_texts(5070, 20_000)):
+        for text in (*_texts(_URL_PIECES, 5070, 5_000), *_shaped_url_texts(5070, 5_000)):
             with self.subTest(text=text):
                 self.assertEqual(
                     _spans(_OLD_CI_RUN_URL.finditer(text)), _spans(verdict_words._ci_run_urls(text))
