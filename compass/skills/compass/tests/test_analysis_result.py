@@ -99,6 +99,15 @@ def _unverifiable(why: str = reading_wording.WHY_UNCITED) -> dict[str, Any]:
 
 
 class _Result(_Replay):
+    def long_gap(self) -> None:
+        """Put half a megabyte after what came before, past the tail and the newest page.
+
+        The bulk is in a field nothing reads: as message text, every request spends seconds
+        masking it.
+        """
+        for _ in range(64):
+            self.session._entry("assistant", [{"type": "text", "text": "x"}], padding="x" * 8192)
+
     def setUp(self) -> None:
         super().setUp()
         self.entries_saved: list[tuple[str, ...]] = []
@@ -499,8 +508,7 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
     def test_the_focused_page_withholds_a_departure_with_an_unsettled_direction(self) -> None:
         self.save_goal(lines=())
         self.session.prompt("Actually make the unrelated change first.")
-        for _ in range(64):
-            self.session._entry("assistant", [{"type": "text", "text": "x" * 8192}])
+        self.long_gap()
         self.record(self.departure())
         with self.serving() as port:
             (view,) = self.get(port, FOCUSED)["sources"]["work"]["drift_views"]
@@ -1324,10 +1332,6 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             "goal": row.get("annotation_goal"),
             "unreadable": row.get("annotate_unreadable"),
         }
-
-    def long_gap(self) -> None:
-        for _ in range(64):
-            self.session._entry("assistant", [{"type": "text", "text": "x" * 8192}])
 
     def direction_and_departure(self, **row: Any) -> None:
         """The reader's direction sits beyond the tail and the newest page: only history holds it."""

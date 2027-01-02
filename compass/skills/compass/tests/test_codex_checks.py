@@ -46,7 +46,7 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from .codex_fork_support import exec_meta, subagent_fork_meta
-from .test_claude_checks import CI_HELP_CASES
+from .test_claude_checks import CI_HELP_CASES, skip_git_where_there_is_no_repository
 
 SID = "019a2b3c-0000-7000-8000-000000000001"
 SHORT = SID[:8]
@@ -60,6 +60,10 @@ BOUND_GOAL = "https://github.com/acme/widgets/pull/7"
 # Text a patch carried. It must never reach anything Compass publishes.
 PATCH_BODY = "def handler():  # PATCHBODYMARKER"
 PATCH_DIFF = "@@ -1 +1 @@\n-old\n+DIFFBODYMARKER"
+
+
+def setUpModule() -> None:
+    skip_git_where_there_is_no_repository()
 
 
 class Rollout:

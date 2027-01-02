@@ -18,6 +18,11 @@ from compass_runtime import (
 from compass_runtime.redaction import patterns
 
 from .test_check_line_parser import CheckLineTestCase
+from .test_claude_checks import skip_git_where_there_is_no_repository
+
+
+def setUpModule() -> None:
+    skip_git_where_there_is_no_repository()
 
 
 class _CountedArguments(list[str]):

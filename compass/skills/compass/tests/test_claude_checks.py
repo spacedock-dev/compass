@@ -193,6 +193,30 @@ CI_HELP_CASES = (
 )
 
 
+def skip_git_where_there_is_no_repository() -> None:
+    """For a module's `setUpModule`: answer the committed-file read without starting git.
+
+    Every call read of a session folder asks git for the declared project scripts, and git can
+    only answer "not a repository" for the folders these tests make. A folder with a `.git`
+    above it still gets the real read.
+    """
+    real = git_status.read_committed
+
+    def read(cwd: str, *args: Any, **kwargs: Any) -> git_status.CommittedFiles | None:
+        folder = Path(cwd).resolve()
+        if any((above / ".git").exists() for above in (folder, *folder.parents)):
+            return real(cwd, *args, **kwargs)
+        return None
+
+    patcher = mock.patch.object(git_status, "read_committed", read)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def setUpModule() -> None:
+    skip_git_where_there_is_no_repository()
+
+
 class ClaudeChecksTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -2084,13 +2108,20 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertIn("FakeAlpha99", beta)
 
     def test_the_tail_cache_is_bounded_and_holds_no_value(self) -> None:
-        check_results._scrubbed_tails.clear()
-        limit = check_results.SCRUBBED_TAILS_MAX
-        for index in range(limit + 10):
-            check_results._scrubbed_tail(f"out {index}", [f"FakeBound{index:06d}"])
-        self.assertEqual(limit, len(check_results._scrubbed_tails))
-        for key in check_results._scrubbed_tails:
+        tails = check_results._scrubbed_tails
+        self.assertEqual(check_results.SCRUBBED_TAILS_MAX, tails._limit)
+        tails.clear()
+        # Filling the real limit runs the scrub thousands of times for the same eviction.
+        with mock.patch.object(tails, "_limit", 8):
+            for index in range(18):
+                check_results._scrubbed_tail(f"out {index}", [f"FakeBound{index:06d}"])
+        self.assertEqual(8, len(tails))
+        for key in tails:
             self.assertNotIn("FakeBound", repr(key))
+        # The shipped limit, filled without the scrub.
+        for index in range(check_results.SCRUBBED_TAILS_MAX + 10):
+            tails.put((index.to_bytes(4), b""), "")
+        self.assertEqual(check_results.SCRUBBED_TAILS_MAX, len(tails))
 
     def test_a_checks_trailer_free_tail_and_a_commands_raw_tail_are_kept_apart(self) -> None:
         # A check reads the output with Claude Code's trailer removed, a command reads it whole:
