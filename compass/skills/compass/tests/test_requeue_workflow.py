@@ -20,9 +20,7 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
-import yaml
-
-from .test_workflow_caches import holds_write_credential, restores_a_cache
+from .test_workflow_caches import holds_write_credential, parse_yaml, restores_a_cache
 
 ROOT = Path(__file__).resolve().parents[4]
 WORKFLOW = ROOT / ".github/workflows/requeue-after-ejection.yml"
@@ -34,7 +32,7 @@ AUTHORED = ("title", "body", "head.ref", "head.label", "user.login", "labels", "
 
 
 def workflow() -> dict[Any, Any]:
-    return cast("dict[Any, Any]", yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
+    return cast("dict[Any, Any]", parse_yaml(WORKFLOW.read_text(encoding="utf-8")))
 
 
 def triggers() -> dict[str, Any]:

@@ -334,6 +334,8 @@ class LaunchFixture(TempDirTest):
                 "BURNDOWN_FAKE_SYSTEM": str(fake),
                 "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                 "GH_TOKEN": "placeholder",
+                # capped.sh waits this long between TERM and KILL; nothing here needs the grace.
+                "CAPPED_GRACE_SECONDS": "0",
             },
         )
         patcher.start()
@@ -614,10 +616,6 @@ class StopAndRelaunchTest(LaunchFixture):
 
     def setUp(self) -> None:
         super().setUp()
-        # capped.sh waits this long between TERM and KILL; nothing here needs the grace.
-        patcher = mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
         # The builder's uncommitted work, which a stop must never touch.
         (self.worktree / "work-in-progress.txt").write_text("half done\n", encoding="utf-8")
 
@@ -746,8 +744,7 @@ class CappedJobTest(LaunchFixture):
             "--allow-empty -m 'fix: from the job' && exec sleep 30"
         )
         args = self.args("merge-g1", "sh", "-c", script, worktree=str(worktree), typical=3 / 120)
-        with mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"}):
-            job = dispatch.launch(self.run_dir, args, PROFILE)
+        job = dispatch.launch(self.run_dir, args, PROFILE)
         self.assertEqual(wait_for(Path(job["exit_file"]), seconds=20)["reason"], "timeout")
         made = git(worktree, "rev-parse", "--short=12", "HEAD").strip()
         watcher = supervise.Supervisor(self.run_dir, PROFILE, pause=False, auto_reroute=False)
@@ -771,9 +768,6 @@ class ProcessTreeTest(LaunchFixture):
 
     def setUp(self) -> None:
         super().setUp()
-        patcher = mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.pids_file = self.root / "pids.txt"
 
     def start_escaping_job(self, label: str, typical: float) -> tuple[dict[str, Any], list[int]]:

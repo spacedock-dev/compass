@@ -62,14 +62,20 @@ class ValidatorTests(unittest.TestCase):
             "notification reference": "skills/compass/reference/notifications.md",
             "option reference": "skills/compass/reference/options.md",
         }
+        plugin_root = self.copy_plugin()
         for category, relative in categories.items():
             with self.subTest(category=category):
-                plugin_root = self.copy_plugin()
-                (plugin_root / relative).unlink()
+                held = (plugin_root / relative).rename(plugin_root / "held")
                 validation = validator.Validation()
 
                 validator.validate_runtime_files(plugin_root, validation)
 
+                held.rename(plugin_root / relative)
+                self.assertEqual(
+                    [error for error in validation.errors if "is missing" in error],
+                    [error for error in validation.errors if relative in error],
+                    f"{category} not reported alone: {validation.errors}",
+                )
                 self.assertTrue(
                     any(relative in error and "is missing" in error for error in validation.errors),
                     f"{category} not reported: {validation.errors}",
@@ -416,6 +422,9 @@ class ValidatorTests(unittest.TestCase):
 
         with (
             mock.patch.object(validator, "load_json", load),
+            # The two slow whole-tree checks, which this wiring test does not read.
+            mock.patch.object(validator, "validate_repo_docs"),
+            mock.patch.object(validator, "check_js_adapters", return_value=[]),
             mock.patch.object(sys, "argv", ["validate_plugins.py"]),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
@@ -1074,6 +1083,9 @@ class DocBudgetTests(unittest.TestCase):
         # A guard that main() stops calling passes every direct test of it and every CI run.
         with (
             mock.patch.object(validator, "validate_doc_budgets") as budgets,
+            # The two slow whole-tree checks, which this wiring test does not read.
+            mock.patch.object(validator, "validate_repo_docs"),
+            mock.patch.object(validator, "check_js_adapters", return_value=[]),
             mock.patch.object(sys, "argv", ["validate_plugins.py"]),
             contextlib.redirect_stdout(io.StringIO()),
         ):
