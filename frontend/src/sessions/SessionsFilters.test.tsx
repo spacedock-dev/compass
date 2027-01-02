@@ -19,7 +19,7 @@ const result = () => document.querySelector('[data-sessions-result]')?.textConte
 const cue = () => document.querySelector('#next-cockpit-cue-status')?.textContent ?? '';
 const chips = () =>
   [...document.querySelectorAll('[data-sessions-chip]')].map((one) => one.textContent);
-const rows = () => document.querySelectorAll('article.next-operation-row').length;
+const rows = () => document.querySelectorAll('article[data-next-session]').length;
 const field = () => screen.getByRole('searchbox', { name: 'Search sessions' }) as HTMLInputElement;
 const preset = (name: string) => screen.getByRole('button', { name });
 const tab = (name: string) =>
