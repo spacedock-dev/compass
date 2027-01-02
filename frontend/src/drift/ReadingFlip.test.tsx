@@ -20,7 +20,7 @@ const cue = () => document.getElementById(REGION_IDS.cue)?.textContent ?? '';
 const change = () => textOf('.next-cockpit-reading-change');
 
 /* The other state of `change()`: a held close draws the line, so finding none above is an answer. */
-const drawsTheLineOnAClose = async () => {
+const remountAndDrawTheLineOnAClose = async () => {
   cleanup();
   const page = mountDrift({});
   await page.settle();
@@ -92,7 +92,7 @@ describe('Analyze closing and opening', () => {
     expect(cue()).toBe('Check progress closed: the session went quiet.');
     await page.advance(61_000);
     expect(cue()).toBe("Check progress is open: the session's last turn finished.");
-    await drawsTheLineOnAClose();
+    await remountAndDrawTheLineOnAClose();
   });
 
   it('says nothing for a change that reverts before it commits', async () => {
@@ -106,7 +106,7 @@ describe('Analyze closing and opening', () => {
     expect(inert()).toBe(false);
     expect(cue()).toBe('');
     expect(change()).toBe('');
-    await drawsTheLineOnAClose();
+    await remountAndDrawTheLineOnAClose();
   });
 
   it("answers a press during a held close with the board's refusal and sends nothing", async () => {
@@ -123,7 +123,7 @@ describe('Analyze closing and opening', () => {
     // The press learned the board's state, so the card shows it without a change line.
     expect(inert()).toBe(true);
     expect(change()).toBe('');
-    await drawsTheLineOnAClose();
+    await remountAndDrawTheLineOnAClose();
   });
 
   it('takes the change line down after thirty seconds', async () => {

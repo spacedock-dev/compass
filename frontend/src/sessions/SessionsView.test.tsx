@@ -504,12 +504,12 @@ describe('the groups', () => {
     expect(
       page.state.requests.some((request) => request.url.startsWith('/api/project-context')),
     ).toBe(false);
-    await drawsAMarkWhenThereIsOne();
+    await remountAndDrawAMark();
   });
 
   const ROUTES = { claude: { reason: '' }, codex: { reason: '' } };
   /* The other state of `progressMark`, so that finding nothing above is an answer. */
-  const drawsAMarkWhenThereIsOne = async () => {
+  const remountAndDrawAMark = async () => {
     cleanup();
     await open(
       board([{ harness: 'claude', sid: 'goal', state: 'working', annotation_goal: 'Ship it' }], {
@@ -574,7 +574,7 @@ describe('the groups', () => {
         expect(row?.querySelector('.next-operation-identity')?.textContent).not.toMatch(
           /No goal yet|Not checked yet/,
         );
-        await drawsAMarkWhenThereIsOne();
+        await remountAndDrawAMark();
       },
     ),
   );
@@ -667,7 +667,7 @@ describe('the groups', () => {
     expect(progressMark('44444444')).toBeNull();
     expect(row?.querySelector('[data-variant="progress"]')).toBeNull();
     expect(row?.textContent).not.toMatch(/No goal yet|Not checked yet/);
-    await drawsAMarkWhenThereIsOne();
+    await remountAndDrawAMark();
   });
 
   it.each([
@@ -678,7 +678,7 @@ describe('the groups', () => {
     const row = document.querySelector('article[data-next-session="read"]');
     expect(row).toBeInTheDocument();
     expect(progressMark('read')).toBeNull();
-    await drawsAMarkWhenThereIsOne();
+    await remountAndDrawAMark();
   });
 
   it('keeps State not published in the line below the title', async () => {
