@@ -1,7 +1,7 @@
 {
  "area": "events",
  "baseline": {
-  "cpu_seconds": 56.6,
+  "cpu_seconds": 52.3,
   "failed": 0,
   "lines_only_here": 1663,
   "lines_reached": 33098,

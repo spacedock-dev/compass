@@ -28,6 +28,7 @@ from compass_runtime.redaction.words import mask_words
 from . import redaction_compositions as compositions
 from . import steps
 from .redaction_surfaces import SURFACES, render
+from .shared_scans import shared_scans
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -74,21 +75,27 @@ def word() -> str:
 
 def answers(raw: str, echo: str) -> Iterator[tuple[str, str]]:
     """Every published surface, and the text as one quoted argument of a command."""
-    yield from render(raw, echo).items()
-    yield "argument", " ".join(redaction_words.mask_words(["cmd", raw]))
-    known = redaction_words.masked_values(["cmd", raw])
-    yield "argument echo", value_scrub.scrub_values("echo " + echo, known)
+    with shared_scans():
+        yield from render(raw, echo).items()
+        yield "argument", " ".join(redaction_words.mask_words(["cmd", raw]))
+        known = redaction_words.masked_values(["cmd", raw])
+        yield "argument echo", value_scrub.scrub_values("echo " + echo, known)
+
+
+def holds(shown: str, value: str) -> bool:
+    return any(value[i : i + 5] in shown for i in range(len(value) - 4))
 
 
 class HeaderCase(unittest.TestCase):
     def private(
-        self, raw: str, value: str, *, surfaces: str = "", echo: str = "", **case: str
+        self, raw: str, *values: str, surfaces: str = "", echo: str = "", **case: str
     ) -> None:
-        for surface, shown in answers(raw, echo or value):
+        for surface, shown in answers(raw, echo or values[0]):
             if surfaces and surface not in surfaces.split():
                 continue
-            with self.subTest(surface=surface, **case):
-                self.assertFalse(any(value[i : i + 5] in shown for i in range(len(value) - 4)))
+            for part, value in enumerate(values):
+                with self.subTest(surface=surface, part=part, **case):
+                    self.assertFalse(holds(shown, value))
 
     def readable(self, raw: str, *phrases: str, surfaces: str = "", **case: str) -> None:
         for phrase in phrases:
@@ -254,8 +261,11 @@ class HeaderLayoutTest(HeaderCase):
         for dash, name in itertools.product(("-", "--"), COOKIE_HEADERS):
             value = made()
             raw = f"The end is {dash}{name}:" + f"{dash}{name}:" * 1500 + f"\n{name}: id={value}"
-            self.readable(raw, "The end is", surfaces="page model direction", name=dash + name)
-            self.private(raw, value, surfaces="page model direction", name=dash + name)
+            for surface, shown in answers(raw, value):
+                if surface in ("page", "model", "direction"):
+                    with self.subTest(surface=surface, name=dash + name):
+                        self.assertTrue("The end is" in shown)
+                        self.assertFalse(holds(shown, value))
 
     def test_a_reader_still_sees_a_placeholder_where_a_value_would_be(self) -> None:
         for name, start, fold, held in itertools.product(
@@ -335,8 +345,8 @@ class PathAfterKeyTest(HeaderCase):
             wrapped = form.format(*parts)
             raw = f"{name}: {made()}{gap}{wrapped}"
             echo = wrapped.partition(" ")[0].rstrip("'\",")
-            for part in parts if "{2}" in form else parts[:2]:
-                self.private(raw, part, echo=echo, name=name, gap=gap, form=form)
+            held = parts if "{2}" in form else parts[:2]
+            self.private(raw, *held, echo=echo, name=name, gap=gap, form=form)
 
     def test_a_reader_never_sees_the_rest_of_a_wrapped_key_made_only_of_capitals(self) -> None:
         for gap, form in itertools.product(

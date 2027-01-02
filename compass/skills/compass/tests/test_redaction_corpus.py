@@ -50,6 +50,7 @@ from compass_runtime.redaction.view import _OPERAND_END, _cue_view, _CueView
 
 from . import steps
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
+from .shared_scans import shared_scans
 from .support import make_config
 
 if TYPE_CHECKING:
@@ -2581,7 +2582,7 @@ class LongTaggedMessages(unittest.TestCase):
             text = line.ljust(16384)
             for shown in (redaction_prose.mask_prose(text), direction_review(text, 4096)[0]):
                 self.assertTrue(shown == patterns.SECRET_MARKER)
-            for shown in render_text(text + " ", len(text) * 2).values():
+            for shown in render_long(text + " ", len(text) * 2).values():
                 self.assertTrue(not any(p[:5] in shown for p in parts))
 
     def test_repeated_role_candidates_and_unresolved_labels(self) -> None:
@@ -2669,7 +2670,7 @@ class LongTaggedMessages(unittest.TestCase):
     def refused(self, line: str) -> None:
         sentence = "Opening. <b>Ready</b> " + line + " Next sentence."
         text = sentence + " " * (16385 - 2 * len(sentence)) + sentence
-        for name, shown in render_text(text, len(text) * 2).items():
+        for name, shown in render_long(text, len(text) * 2).items():
             with self.subTest(surface=name):
                 self.assertTrue(shown == patterns.SECRET_MARKER)
 
@@ -2686,7 +2687,7 @@ class LongTaggedMessages(unittest.TestCase):
     def readable(self, line: str, parts: tuple[str, ...]) -> None:
         text = "Opening. " + line + " Next sentence. " + "ordinary words " * 1100
         text += "Opening. " + line + " Next sentence."
-        for name, shown in render_text(text, len(text) * 2).items():
+        for name, shown in render_long(text, len(text) * 2).items():
             with self.subTest(surface=name):
                 self.assertTrue(hidden(shown, parts))
                 self.assertTrue("Opening." in shown and "Next sentence." in shown)
@@ -3229,7 +3230,7 @@ class CorpusTest(unittest.TestCase):
             padding = " ordinary words " * 1100
             body = (line + padding) if at_start else (padding + line)
             text = "Start. <b> " + body + " Done."
-            for name, shown in render_text(text, len(text) * 2).items():
+            for name, shown in render_long(text, len(text) * 2).items():
                 with self.subTest(surface=name, at_start=at_start):
                     # Direction keeps the beginning and output keeps the end.
                     if (name == "direction" and not at_start) or (name == "output" and at_start):
@@ -3397,6 +3398,12 @@ def hidden(shown: str, parts: tuple[str, ...]) -> bool:
     return patterns.SECRET_MARKER in shown and not any(
         part[i : i + 5] in shown for part in parts for i in range(len(part) - 4)
     )
+
+
+def render_long(raw: str, limit: int) -> dict[str, str]:
+    """Each surface on the whole text. Only scans that repeat on the same text are shared."""
+    with shared_scans():
+        return render_text(raw, limit)
 
 
 def verdict(case: str) -> str:

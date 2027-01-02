@@ -10,6 +10,7 @@ outside the coverage matrix.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import random
@@ -110,6 +111,22 @@ def _held(record: dict[str, Any]) -> dict[str, list[str]]:
     return held
 
 
+_PLANS: dict[str, dict[Case, bool]] = {}
+
+
+def planned(*drawn: Any) -> dict[Case, bool]:
+    """The plan these arguments give, built once. Nothing that reads it may change it."""
+    drawn = drawn or (
+        compositions.axes(),
+        compositions.SHARES,
+        compositions.DRAWS,
+        tuple(compositions.PUBLISHED),
+    )
+    if (key := json.dumps(drawn)) not in _PLANS:
+        _PLANS[key] = compositions.plan(*drawn)
+    return _PLANS[key]
+
+
 def read_record(data: str, *, current: bool = True) -> Verdicts:
     """The recorded verdicts, one digit for each surface read now.
 
@@ -121,7 +138,7 @@ def read_record(data: str, *, current: bool = True) -> Verdicts:
     codes = record["codes"].split()
     rows = {name: iter(row) for name, row in record["verdicts"].items()}
     verdicts = {}
-    for case in compositions.plan(record["axes"], record["shares"], record["draws"], tuple(held)):
+    for case in planned(record["axes"], record["shares"], record["draws"], tuple(held)):
         try:
             row = rows[_group(case)]
             high, low = DIGITS.index(next(row)), DIGITS.index(next(row))
@@ -140,6 +157,12 @@ def read_record(data: str, *, current: bool = True) -> Verdicts:
     if current and record["revealed"] != counted(verdicts):
         raise AssertionError("The revealed counts do not match the verdicts. Run --update")
     return verdicts
+
+
+@functools.cache
+def recorded_now() -> Verdicts:
+    """The record as it is, read once for the tests that only look at it."""
+    return read_record(RECORD.read_text(encoding="utf-8"))
 
 
 def base_record() -> Verdicts | None:
@@ -309,7 +332,7 @@ class CompositionTest(unittest.TestCase):
                     read_record(json.dumps(broken))
 
     def test_the_plan_reaches_every_cue_joiner_and_layout(self) -> None:
-        plan = compositions.plan(compositions.axes())
+        plan = planned()
         sampled = [case for case, run in plan.items() if run]
         for cases in (list(plan), sampled):
             self.assertEqual(set(SHAPES), {name for case in cases for name in case.shapes})
@@ -328,8 +351,8 @@ class CompositionTest(unittest.TestCase):
                 self.assertTrue(all(compositions.visible(shown[name], w) for w in words.values()))
 
     def test_the_record_matches_the_plan_and_the_filter(self) -> None:
-        recorded = read_record(RECORD.read_text(encoding="utf-8"))
-        self.assertEqual(set(compositions.plan(compositions.axes())), set(recorded))
+        recorded = recorded_now()
+        self.assertEqual(set(planned()), set(recorded))
         for case in random.Random(1869).sample([c for c in recorded if c.plane != "tagged"], 60):
             # Both ways: a verdict of nothing would otherwise pass as everything hidden.
             self.assertFalse(differs(recorded[case], verdict(case)), case.name)
@@ -431,7 +454,7 @@ class CompositionTest(unittest.TestCase):
                     return base_record()
 
             self.assertIsNone(find(none, record))
-            self.assertEqual(read_record(record.read_text(encoding="utf-8")), find(one, record))
+            self.assertEqual(recorded_now(), find(one, record))
             with self.assertRaisesRegex(AssertionError, r"left its path: record\.json"):
                 find(one, root / "renamed.json")
 
