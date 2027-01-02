@@ -39,5 +39,6 @@
   "test_redaction_view",
   "test_steps"
  ],
- "suite": "dashboard"
+ "suite": "dashboard",
+ "raised": "Three tests for the new work counter, which replaces timing in the scaling tests."
 }

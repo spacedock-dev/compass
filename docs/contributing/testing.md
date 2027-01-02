@@ -187,11 +187,12 @@ measurement, so run `python3 scripts/test_fitness.py measure --suite dashboard` 
 
 | Modules (`test_` left off) | Why they are still slow |
 |---|---|
-| `reading_long_coordinator`, `reading_long_reconcile`, `reading_long_worker`, `reading_native`, `reading_partial_publication`, `reading_source_admission`, `reading_source_collect`, `reading_useful_long` | They run a check at the real size limits: records of several megabytes, sent in 512 KiB parts. |
-| `check_line_parser`, `header_redaction`, `history`, `nested_logins`, `records`, `redaction_canary`, `redaction_compositions`, `redaction_corpus` | Each tries many spellings of a hidden value on every surface. A smaller set would check less masking. |
-| `filter_chains`, `launch_and_send_pins`, `loopback_servers`, `security_primitives`, `frontend_quality_gate` | They read the whole source tree, or run the gate's scripts. |
-| `analysis_result`, `codex_holds`, `http_admission_matrix`, `http_api`, `live_lease` | They drive a local server, or spend a real limit to its end. |
-| `annotations`, `annotations_shared_home`, `claude_checks`, `git_status`, `listing_cache`, `plan_links`, `plan_summary_hook`, `session_outline`, `summary_store`, `unasked_spend_caps` | They fill a store or a record to its real bound, or start Git. |
+| `reading_long_reconcile`, `reading_long_worker`, `reading_native`, `reading_partial_publication`, `reading_source_admission`, `reading_source_collect`, `reading_useful_long` | They run a check at the real size limits: records of several megabytes, sent in 512 KiB parts. |
+| `check_line_parser`, `header_redaction`, `history`, `nested_logins`, `pasted_credentials`, `records`, `redaction_canary`, `redaction_compositions`, `redaction_corpus` | Each tries many spellings of a hidden value on every surface. A smaller set would check less masking. |
+| `filter_chains`, `git_status`, `launch_and_send_pins`, `security_primitives` | They read the whole source tree. |
+| `frontend_quality_gate`, `quality_gate` | They run the gate's own script, which reads every test to decide what a change needs. |
+| `analysis_result`, `codex_holds`, `http_admission_matrix`, `live_lease` | They drive a local server, or spend a real limit to its end. |
+| `plan_links`, `session_outline`, `summary_store` | They fill a store or a record to its real bound, or start Git. |
 
 ## Break the code to see the test fail
 

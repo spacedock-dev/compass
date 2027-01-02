@@ -1826,7 +1826,9 @@ class CommandReaders(unittest.TestCase):
                     run,
                     small=2_000,
                     big=100_000,
-                    once=100_000 if "redis-cli" in unit else None,
+                    # One long paste shows that values are collected to its end; each further
+                    # command here would add two seconds and nightly reads them all at this size.
+                    once=100_000 if unit.startswith("Try `redis-cli") else None,
                     check=check,
                 )
 
