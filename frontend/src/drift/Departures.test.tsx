@@ -16,7 +16,7 @@ const ROW = {
 
 describe('the departures section', () => {
   it('draws nothing for a session with no raise and no sentence about why', async () => {
-    const raised = () => screen.queryByRole('button', { name: /^Raised while you were away/ });
+    const raised = () => screen.queryByRole('button', { name: /^(Raised while you were away|About these checks)/ });
     const other = mountDrift({
       payload: { unasked: true },
       session: { departures: [ROW], departure_checked: true },
