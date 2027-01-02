@@ -17,7 +17,6 @@ from compass_runtime import (
 from compass_runtime.redaction import patterns, prose, recognition, rows
 from compass_runtime.redaction import words as redaction_words
 
-from . import steps
 from .redaction_surfaces import render_text
 
 MARK = patterns.SECRET_MARKER
@@ -510,20 +509,21 @@ class PastedTest(unittest.TestCase):
         self.check("Before <password>" + plant() + "</password> Done.", [plant()], ("Done.",))
 
     def test_readers_can_open_a_million_prefix_characters_and_repeated_near_misses(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
         for unit, count in (
             ("\u200bhf_", 250000),
             ("Cookie: sid=; <password> https://discord.com/api/no/ ", 12000),
         ):
-            with self.subTest(unit=unit):
-                steps.linear(
-                    self,
-                    lambda n: unit * n + " hf_" + plant(),  # noqa: B023 - called at once
-                    rows.redact_secrets,
-                    small=200,
-                    big=count // 2,
-                    seconds=4.0,
-                    check=lambda _, shown: self.assertTrue(shown.endswith(MARK)),
-                )
+            elapsed = []
+            for n in (count // 2, count):
+                raw = unit * n + " hf_" + plant()
+                start = time.process_time()
+                shown = rows.redact_secrets(raw)
+                elapsed.append(time.process_time() - start)
+                self.assertTrue(shown.endswith(MARK))
+            self.assertLess(elapsed[1], 4)
+            self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
 
 
 def vendors() -> list[tuple[str, str]]:
