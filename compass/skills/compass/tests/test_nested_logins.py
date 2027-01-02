@@ -28,6 +28,7 @@ from compass_runtime.redaction import patterns, rows
 from compass_runtime.redaction.words import EchoValues, mask_words, masked_values
 
 from .redaction_compositions import visible
+from .shared_scans import shared_scans
 from .test_reading import entry as ledger_entry
 from .test_reading import reply
 
@@ -618,8 +619,9 @@ class NestedLoginTest(unittest.TestCase):
                 found += len(known.nested)
                 for pad in (0, 29, 58):
                     output = older + raw + "\n" + "x" * pad
-                    shown = set(check_results._scrubbed_tail(output, known))
-                    cut = set(check_results._scrubbed_tail(output, before))
+                    with shared_scans():
+                        shown = set(check_results._scrubbed_tail(output, known))
+                        cut = set(check_results._scrubbed_tail(output, before))
                     with self.subTest(number=number, size=size, script=script, pad=pad):
                         self.assertFalse(shown & set(older) - cut)
         self.assertGreater(found, 0)

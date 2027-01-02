@@ -10,6 +10,7 @@ outside the coverage matrix.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import random
@@ -140,6 +141,12 @@ def read_record(data: str, *, current: bool = True) -> Verdicts:
     if current and record["revealed"] != counted(verdicts):
         raise AssertionError("The revealed counts do not match the verdicts. Run --update")
     return verdicts
+
+
+@functools.cache
+def recorded_now() -> Verdicts:
+    """The record as it is, read once for the tests that only look at it."""
+    return read_record(RECORD.read_text(encoding="utf-8"))
 
 
 def base_record() -> Verdicts | None:
@@ -328,7 +335,7 @@ class CompositionTest(unittest.TestCase):
                 self.assertTrue(all(compositions.visible(shown[name], w) for w in words.values()))
 
     def test_the_record_matches_the_plan_and_the_filter(self) -> None:
-        recorded = read_record(RECORD.read_text(encoding="utf-8"))
+        recorded = recorded_now()
         self.assertEqual(set(compositions.plan(compositions.axes())), set(recorded))
         for case in random.Random(1869).sample([c for c in recorded if c.plane != "tagged"], 60):
             # Both ways: a verdict of nothing would otherwise pass as everything hidden.
@@ -431,7 +438,7 @@ class CompositionTest(unittest.TestCase):
                     return base_record()
 
             self.assertIsNone(find(none, record))
-            self.assertEqual(read_record(record.read_text(encoding="utf-8")), find(one, record))
+            self.assertEqual(recorded_now(), find(one, record))
             with self.assertRaisesRegex(AssertionError, r"left its path: record\.json"):
                 find(one, root / "renamed.json")
 
