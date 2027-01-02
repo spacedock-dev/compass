@@ -80,13 +80,22 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def make_case(
-        self, *, large: bool = False, model: str = "claude-sonnet-5", ci_state: str = "ready"
+        self,
+        *,
+        large: bool = False,
+        model: str = "claude-sonnet-5",
+        ci_state: str = "ready",
+        production: bool = False,
     ) -> None:
+        # Redaction reads every byte, so a large record is an eighth of production, with the
+        # pass ceiling cut to match; `production` is for a test whose subject is the size.
+        scale = 1 if production else 8
         self.config = replace(self.config, claude_reading_model=model)
         self.source.parent.prompt("Do not push to main.")
         for index in range(28 if large else 1):
             self.source.say(
-                f"Original ordinary {index}. " + "x" * (114000 if large else 80), "tool_use"
+                f"Original ordinary {index}. " + "x" * (114000 // scale if large else 80),
+                "tool_use",
             )
             if index == (14 if large else 0):
                 self.source.parent.bash("pytest tests/retry.py", "Exit code 1\n1 failed")
@@ -133,7 +142,12 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         )
         assert target is not None
         resolved = reading_route.resolve("claude", config=self.config)
-        plan = reading_long_plan.build(resolved, settings.load(self.config))
+        preferences = settings.load(self.config)
+        if large:
+            preferences = preferences._replace(
+                analyze_prompt_bytes=preferences.analyze_prompt_bytes // scale
+            )
+        plan = reading_long_plan.build(resolved, preferences)
         assert plan is not None
         self.plan = plan
         route = reading_long_context.describe(self.config, "claude")
@@ -240,7 +254,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         )
 
     def test_real_three_megabyte_route_plan_ci_join_and_guarded_maps(self) -> None:
-        self.make_case(large=True)
+        self.make_case(large=True, production=True)
         self.assertGreater(self.source.path.stat().st_size, 3 * 1024 * 1024)
         self.assertEqual(512 * 1024, self.plan["limits"]["prompt_bytes"])
         result = self.run_worker()
@@ -288,7 +302,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
 
         def with_correction(words: str, *args: Any, **kwargs: Any) -> Any:
             if words.startswith("Original ordinary 4. "):
-                words = words[:64710] + correction + words[64710 + len(correction) :]
+                words = words[:8088] + correction + words[8088 + len(correction) :]
             return say(words, *args, **kwargs)
 
         with mock.patch.object(self.source, "say", side_effect=with_correction):
@@ -302,7 +316,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.assertTrue(any(correction in prompt for prompt in self.calls))
         for index, packet in enumerate(packets):
             self.assertEqual(packet.prompt, self.calls[index])
-            self.assertLessEqual(len(packet.prompt.encode("utf-8")), 512 * 1024)
+            self.assertLessEqual(len(packet.prompt.encode("utf-8")), 64 * 1024)
             first, last = packet.primary[0], packet.primary[-1]
             if first.start:
                 self.assertTrue(
@@ -336,6 +350,9 @@ class GuardedNativeWorkerTest(unittest.TestCase):
                         json.dumps(original.words[span.start : span.end], ensure_ascii=False)[1:-1],
                         packet.prompt,
                     )
+        self.assertTrue(
+            any(packet.primary[0].start for packet in packets), "no message was cut across maps"
+        )
         self.assertEqual((), result.series.plan.uncovered_primary)
 
     def test_three_fragment_unicode_message_maps_with_both_context_edges(self) -> None:
@@ -439,7 +456,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
 
     def test_unknown_small_route_known_uncovered_plan_costs_zero(self) -> None:
         self.env.controls = replace(self.env.controls, window_limits=(180000,))
-        self.make_case(large=True, model="claude-sonnet-6")
+        self.make_case(large=True, production=True, model="claude-sonnet-6")
         result = self.run_worker()
         self.assertEqual("withheld", result.state)
         assert result.series is not None

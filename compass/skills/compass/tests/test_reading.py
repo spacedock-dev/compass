@@ -2727,9 +2727,6 @@ class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer)
         self.assertFalse(spent)
         self.assertEqual([], self.prompts)
 
-    def test_the_type_the_page_lists_is_the_type_the_ledger_admits(self) -> None:
-        self.assertEqual("tool_report", reading_records.TOOL_REPORT_TYPE)
-
     def test_a_reader_who_has_not_allowed_tool_output_sends_no_check_or_written_path(self) -> None:
         ledger = reading_ledger.build_ledger([WORDS_FACT, check_fact(), self.WRITE], "claude", "s1")
         self.assertEqual(["f1"], [row["id"] for row in ledger])

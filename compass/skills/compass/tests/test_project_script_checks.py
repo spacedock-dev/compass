@@ -772,6 +772,7 @@ class ALaterEditOutsideTheRecipesWithdrawsAMakefileOrJustfile(ProjectScriptTestC
         return self.titles()
 
     def test_a_directive_added_to_a_makefile_withdraws_its_targets(self) -> None:
+        self.commit({"Makefile": self.MAKEFILE})
         for working in (
             ".IGNORE:\n" + self.MAKEFILE,
             self.MAKEFILE + ".IGNORE:\n",
@@ -787,22 +788,23 @@ class ALaterEditOutsideTheRecipesWithdrawsAMakefileOrJustfile(ProjectScriptTestC
             self.MAKEFILE + "%.o: %.c\n\ttrue\n",
         ):
             with self.subTest(working=working):
-                self.fresh_repo()
-                self.assertEqual(
-                    [], self.rewritten("Makefile", self.MAKEFILE, working, "make lint")
-                )
+                project_scripts.reset()
+                (self.cwd / "Makefile").write_text(working, encoding="utf-8")
+                self.ran("make lint")
+                self.assertEqual([], self.titles())
 
     def test_a_directive_added_to_a_justfile_withdraws_its_recipes(self) -> None:
+        self.commit({"justfile": self.JUSTFILE})
         for working in (
             "export PATH := '/tmp/fake'\n" + self.JUSTFILE,
             "set allow-duplicate-recipes\n" + self.JUSTFILE + "typecheck:\n    true\n",
             "alias tc := typecheck\n" + self.JUSTFILE,
         ):
             with self.subTest(working=working):
-                self.fresh_repo()
-                self.assertEqual(
-                    [], self.rewritten("justfile", self.JUSTFILE, working, "just typecheck")
-                )
+                project_scripts.reset()
+                (self.cwd / "justfile").write_text(working, encoding="utf-8")
+                self.ran("just typecheck")
+                self.assertEqual([], self.titles())
 
     def test_a_new_target_a_comment_or_a_phony_name_keeps_the_others(self) -> None:
         working = "# a note\n.PHONY: lint docs\nlint:\n\truff check .\ndocs:\n\tmkdocs build\n"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -13,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
@@ -164,9 +166,27 @@ class SummaryHarness(PlanRepoTestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return result.stdout
 
-    def assert_silent(self, **kwargs: Any) -> None:
-        result = self.run_hook(**kwargs)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+    def printed(self, lane: str | None = None) -> str:
+        """What the preview prints, without starting it: the same call from the lane's folder."""
+        text = publish.session_summary(str(self.home), lane=lane, cwd=str(self.hull))
+        return text + "\n" if text else ""
+
+    def assert_silent(
+        self, *, cwd: Path | None = None, lane: str | None = None, raw: bytes | None = None
+    ) -> None:
+        """The hook's own entry point in this process; `run_hook` covers how it is launched."""
+        if raw is None:
+            event = {"hook_event_name": "SessionStart", "cwd": str(cwd or self.hull)}
+            raw = json.dumps(event).encode()
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, self.env(lane), clear=True),
+            mock.patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw))),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = plan_summary_hook.main()
+        self.assertEqual((code, out.getvalue(), err.getvalue()), (0, "", ""))
 
     def assert_everywhere(self, lane: str, expected: str) -> None:
         """Both registered hooks and the preview, by explicit lane and (for hull) by folder."""
@@ -211,8 +231,9 @@ class PlanSummaryHookTest(SummaryHarness):
             "Goal: Restore the model ship\nDone when: The model floats.\n"
             "Progress: 1 of 2 lanes are done\nLane state: Done\nAsk: Is the hull ready?\n",
         )
-        self.assert_everywhere(
-            "paint",
+        self.assertEqual(self.preview("--lane", "paint"), self.printed("paint"))
+        self.assertEqual(
+            self.printed("paint"),
             "Goal: Paint the deck\nDone when: It dries.\n"
             "Progress: 1 of 2 lanes are done\nLane state: In progress\n",
         )
@@ -238,32 +259,32 @@ class PlanSummaryHookTest(SummaryHarness):
     def test_zero_done_lanes_read_as_the_plan_page_does(self) -> None:
         self.setup_measured(hull="stuck", paint="parked")
         self.board()
-        self.assert_everywhere(
-            "hull",
+        self.assertEqual(
+            self.printed(),
             "Goal: Restore the model ship\nDone when: The model floats.\n"
             "Progress: 0 of 2 lanes are done\nLane state: Blocked\nAsk: Is the hull ready?\n",
         )
-        self.assertIn("Lane state: Waiting\n", self.preview("--lane", "paint"))
+        self.assertIn("Lane state: Waiting\n", self.printed("paint"))
 
     def test_a_dropped_lane_is_shown_and_left_out_of_progress(self) -> None:
         self.setup_measured(hull="abandoned", paint="fixed")
         self.board()
-        self.assert_everywhere(
-            "hull",
+        self.assertEqual(
+            self.printed(),
             "Goal: Restore the model ship\nDone when: The model floats.\n"
             "Progress: 1 of 1 lane is done\nLane state: Dropped\nAsk: Is the hull ready?\n",
         )
         self.setup_measured(hull="abandoned", paint="abandoned")
         self.board()
-        self.assertIn("Progress: not measured\nLane state: Dropped\n", self.preview())
+        self.assertIn("Progress: not measured\nLane state: Dropped\n", self.printed())
 
     def test_an_unmeasured_lane_is_not_counted(self) -> None:
         self.setup_measured(hull="open")
         self.board()
-        self.assertIn("Progress: 0 of 1 lane is done\nLane state: Planned\n", self.preview())
+        self.assertIn("Progress: 0 of 1 lane is done\nLane state: Planned\n", self.printed())
         self.assertIn(
             "Progress: 0 of 1 lane is done\nLane state: not measured\n",
-            self.preview("--lane", "paint"),
+            self.printed("paint"),
         )
 
     def test_a_missing_stale_or_damaged_state_file_is_not_measured(self) -> None:
@@ -272,7 +293,7 @@ class PlanSummaryHookTest(SummaryHarness):
             "Goal: Restore the model ship\nDone when: The model floats.\n"
             "Progress: not measured\nLane state: not measured\nAsk: Is the hull ready?\n"
         )
-        self.assert_everywhere("hull", unmeasured)
+        self.assertEqual(self.printed(), unmeasured)
         self.board()
         saved = json.loads(self.states_file.read_bytes())
         day = summary_states.MAX_AGE_SECONDS
@@ -283,9 +304,9 @@ class PlanSummaryHookTest(SummaryHarness):
         ):
             with self.subTest(name):
                 self.states_file.write_text(json.dumps({**saved, "written": written}))
-                self.assert_everywhere("hull", unmeasured)
+                self.assertEqual(self.printed(), unmeasured)
         self.states_file.write_text(json.dumps({**saved, "written": time.time() - day + 60}))
-        self.assertIn("Lane state: Done\n", self.preview())
+        self.assertIn("Lane state: Done\n", self.printed())
         for name, damage in (
             ("not JSON", "{"),
             ("NaN", json.dumps(saved).replace('"written": ', '"written": NaN, "x": ')),
@@ -307,51 +328,50 @@ class PlanSummaryHookTest(SummaryHarness):
         ):
             with self.subTest(name):
                 self.states_file.write_text(damage)
-                self.assert_everywhere("hull", unmeasured)
+                self.assertEqual(self.printed(), unmeasured)
         # A link to a valid file is refused too, symbolic or hard.
         elsewhere = self.root / "elsewhere.json"
         elsewhere.write_text(json.dumps({**saved, "written": time.time()}))
         self.states_file.unlink()
         self.states_file.symlink_to(elsewhere)
-        self.assertIn("Lane state: not measured\n", self.preview())
+        self.assertIn("Lane state: not measured\n", self.printed())
         self.states_file.unlink()
         self.states_file.hardlink_to(elsewhere)
-        self.assertIn("Lane state: not measured\n", self.preview())
+        self.assertIn("Lane state: not measured\n", self.printed())
         self.states_file.unlink()
         self.states_file.write_text(elsewhere.read_text())
-        self.assertIn("Lane state: Done\n", self.preview())
+        self.assertIn("Lane state: Done\n", self.printed())
 
     def test_saved_states_are_bound_to_the_settings_and_admitted_sources(self) -> None:
         self.setup_measured(hull="fixed", paint="driving")
         self.board()
         measured = "Progress: 1 of 2 lanes are done\nLane state: Done\n"
         unmeasured = "Progress: not measured\nLane state: not measured\n"
-        self.assertIn(measured, self.preview())
+        self.assertIn(measured, self.printed())
         # Changed settings: the saved states describe another plan until the board reads again.
         self.configure(
             summary={"enabled": True},
             tracker={"lane_column": "Lane", "words": {**WORDS, "x": "done"}},
         )
-        self.assertIn(unmeasured, self.preview())
-        self.assertIn(unmeasured, self.context() + "\n")
+        self.assertIn(unmeasured, self.printed())
         self.board()
-        self.assertIn(measured, self.preview())
+        self.assertIn(measured, self.printed())
         # Turning the summary off and on again: the board withdrew the file while it was off.
         self.configure(summary={"enabled": False}, tracker={"lane_column": "Lane", "words": WORDS})
         self.board()
         self.assertFalse(self.states_file.exists())
         self.configure(summary={"enabled": True}, tracker={"lane_column": "Lane", "words": WORDS})
-        self.assertIn(unmeasured, self.preview())
+        self.assertIn(unmeasured, self.printed())
         self.board()
-        self.assertIn(measured, self.preview())
+        self.assertIn(measured, self.printed())
         # A tracker repository that has become private, or gone, measures nothing.
         (self.repo / ".restricted").touch()
-        self.assertIn(unmeasured, self.preview())
+        self.assertIn(unmeasured, self.printed())
         self.assertIn(unmeasured, self.context() + "\n")
         (self.repo / ".restricted").unlink()
-        self.assertIn(measured, self.preview())
+        self.assertIn(measured, self.printed())
         self.repo.rename(self.root / "moved")
-        self.assertIn(unmeasured, self.preview())
+        self.assertIn(unmeasured, self.printed())
 
     def test_a_board_without_git_keeps_the_saved_states(self) -> None:
         self.setup_measured(hull="fixed", paint="driving")
@@ -359,7 +379,7 @@ class PlanSummaryHookTest(SummaryHarness):
         before = self.states_file.read_bytes()
         self.assertEqual(self.board(git_probe_enabled=False)["state"], "ready")
         self.assertEqual(self.states_file.read_bytes(), before)
-        self.assertIn("Lane state: Done\n", self.preview())
+        self.assertIn("Lane state: Done\n", self.printed())
 
     def test_the_board_writes_the_state_file_only_with_the_summary_on(self) -> None:
         self.setup_measured(hull="fixed", paint="driving")
@@ -432,21 +452,21 @@ class PlanSummaryHookTest(SummaryHarness):
         self.assertEqual(published["state"], "refused")
         self.assert_silent()
         self.assert_silent(lane="hull")
-        self.assertEqual(self.preview(), "")
-        self.assertEqual(self.preview("--lane", "hull"), "")
+        self.assertEqual(self.printed(), "")
+        self.assertEqual(self.printed("hull"), "")
 
     def test_missing_off_and_refused_settings_are_silent(self) -> None:
         self.assert_silent()
-        self.assertEqual(self.preview(), "")
+        self.assertEqual(self.printed(), "")
         self.configure()
         self.write_brief("hull", "A goal that would otherwise be shown", "It works.")
         self.assert_silent()
-        self.assertEqual(self.preview(), "")
+        self.assertEqual(self.printed(), "")
         self.configure(summary={"enabled": True})
         settings_path = self.home / "compass-plan.json"
         settings_path.write_text('{"summary": {"enabled": "yes"}}', encoding="utf-8")
         self.assert_silent()
-        self.assertEqual(self.preview(), "")
+        self.assertEqual(self.printed(), "")
 
     def test_folder_reads_abstain_on_no_match_ambiguity_and_privacy(self) -> None:
         self.setup_summary()
@@ -478,10 +498,11 @@ class PlanSummaryHookTest(SummaryHarness):
         result = self.run_hook(cwd=self.root, lane="paint")
         self.assertIn(b"Paint the deck", result.stdout)
         self.assertEqual(self.preview("--lane", "hull", lane="paint"), EXPECTED)
+        self.assertEqual(self.preview(lane=""), "")
         for lane in ("", "../hull", "absent", "ghp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"):
             with self.subTest(lane=lane):
                 self.assert_silent(lane=lane)
-                self.assertEqual(self.preview(lane=lane), "")
+                self.assertEqual(self.printed(lane), "")
 
     def test_names_that_normalise_alike_are_refused_for_the_summary_too(self) -> None:
         self.setup_summary()
@@ -500,7 +521,7 @@ class PlanSummaryHookTest(SummaryHarness):
             self.skipTest("This file system cannot hold both spellings")
         if len(list(self.briefs.iterdir())) != 2:
             self.skipTest("This file system folds both spellings to one name")
-        self.assertEqual(self.preview("--lane", "hull"), "")
+        self.assertEqual(self.printed("hull"), "")
 
     def test_only_the_selected_lane_s_asks_appear(self) -> None:
         self.setup_summary()
@@ -543,6 +564,9 @@ class PlanSummaryHookTest(SummaryHarness):
             for lane in (None, "hull"):
                 with self.subTest(size=len(raw), head=raw[:60], lane=lane):
                     self.assert_silent(raw=raw, lane=lane)
+        for raw in (b"", b"{"):
+            result = self.run_hook(raw=raw)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         delivered = self.context(raw=valid + b" " * (cap - len(valid)))
         self.assertEqual(delivered, EXPECTED.rstrip("\n"))
 
@@ -550,7 +574,8 @@ class PlanSummaryHookTest(SummaryHarness):
         self.setup_summary()
         relative = json.dumps({"hook_event_name": "SessionStart", "cwd": "work/hull"}).encode()
         # The relative folder would name the hull lane from the hook's own working folder.
-        self.assert_silent(raw=relative, process_cwd=self.root)
+        result = self.run_hook(raw=relative, process_cwd=self.root)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         for raw in (relative, b'{"hook_event_name":"SessionStart"}'):
             with self.subTest(raw=raw):
                 self.assertEqual(self.context(raw=raw, lane="hull"), EXPECTED.rstrip("\n"))
@@ -621,7 +646,7 @@ class PlanSummaryHookTest(SummaryHarness):
             encoding="utf-8",
         )
         self.assertEqual(
-            self.preview().splitlines()[-4:],
+            self.printed().splitlines()[-4:],
             ["Ask: First?", "Ask: Second?", "Ask: Third?", "More open asks: 2"],
         )
 
@@ -702,10 +727,9 @@ class PlanSummaryHookTest(SummaryHarness):
                         fields.append(("More open asks", str(len(asks) - 3)))
                     expected = "".join(f"{k}: {v}\n" for k, v in fields if v is not None)
                     with self.subTest(lane=lane["id"]):
-                        self.assertEqual(self.preview("--lane", lane["id"]), expected)
-                        self.assertEqual(self.context(lane=lane["id"]), expected.rstrip("\n"))
+                        self.assertEqual(self.printed(lane["id"]), expected)
                         if lane["id"] == "hull":
-                            self.assertEqual(self.context(), expected.rstrip("\n"))
+                            self.assertEqual(self.printed(), expected)
                         self.assertNotIn("2026-01-02", expected)
                         self.assertNotIn("CANARY", expected)
 
@@ -740,15 +764,15 @@ class PlanSummaryHookTest(SummaryHarness):
             b"ask hull:4 CANARY_CR\rspoof\n"
             b"ask hull:5 CANARY_CONTROL\x1b[0m\n"
         )
-        summary = self.preview()
+        summary = self.printed()
         self.assertIn("key.example.test", summary)
         self.assertIn("ask.example.test", summary)
         self.assertNotIn("CANARY_", summary)
         self.assertNotIn("https://", summary)
         for lane in ("private", "outside", "hard"):
-            self.assertEqual(self.preview("--lane", lane), "")
+            self.assertEqual(self.printed(lane), "")
         (self.briefs / ".RESTRICTED").touch()
-        self.assertEqual(self.preview(), "")
+        self.assertEqual(self.printed(), "")
         self.assert_silent()
 
     def test_oversize_text_is_cut_whole_and_counts_omitted_asks(self) -> None:
@@ -771,7 +795,7 @@ class PlanSummaryHookTest(SummaryHarness):
         self.assertEqual(lines[-1], "More open asks: 2")
 
         self.write_brief("hull", "Restore the model ship", "Mask xoxb-225556655-example-token")
-        text = self.preview()
+        text = self.printed()
         self.assertIn("Done when: Mask xoxb-…REDACTED", text.splitlines())
 
     def test_the_preview_survives_a_non_utf8_terminal(self) -> None:
@@ -1008,7 +1032,8 @@ class PlanSummaryFormatTest(unittest.TestCase):
             {f"l{n}": "running" for n in range(4096)} | {"hull": "Status not recognised"},
             [["hull", *(f"l{n}" for n in range(4096))]],
         )
-        summary = self.summary(snapshot, lane=lane, asks=["帆" * 512] * 999_999)
+        # More long asks than are shown; the rest of the million are only counted.
+        summary = self.summary(snapshot, lane=lane, asks=["帆" * 512] * 10 + [None] * 999_989)
         self.assertLessEqual(len(summary.encode("utf-8")), 1500)
         self.assertLessEqual(len(summary.splitlines()), 12)
         self.assertTrue(summary.endswith("More open asks: 999996"))

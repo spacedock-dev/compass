@@ -34,7 +34,6 @@
       "compass/skills/compass/tests/test_stream.py::StreamRegistryTest.test_publish_with_no_clients_is_a_no_op"
     ],
     "readings": [
-      "compass/skills/compass/tests/test_reading.py::ACheckReachesAModelOnlyAfterYouAllowToolOutput.test_the_type_the_page_lists_is_the_type_the_ledger_admits",
       "compass/skills/compass/tests/test_reading.py::AStoredExplanationHoldsTheCallsMaskedValuesMasked.test_the_withheld_sentences_name_no_one_cause",
       "compass/skills/compass/tests/test_reading_lean.py::TheReplyMayCarryALean.test_the_rule_asks_for_a_lean_from_cited_entries_only"
     ],
