@@ -33,6 +33,7 @@ from .test_workflow_caches import (
     assert_locked_pnpm,
     holds_write_credential,
     names_a_secret,
+    parse_yaml,
     restores_a_cache,
     workflow_documents,
     workflow_nodes,
@@ -49,7 +50,7 @@ NODE_COMMAND = re.compile(
 
 
 def load(path: Path) -> dict[str, Any]:
-    return cast("dict[str, Any]", yaml.safe_load(path.read_text(encoding="utf-8")))
+    return cast("dict[str, Any]", parse_yaml(path.read_text(encoding="utf-8")))
 
 
 def jobs() -> dict[str, Any]:

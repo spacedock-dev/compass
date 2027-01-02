@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -321,17 +322,22 @@ class HomeCopyTest(ReplayTest):
 
 
 class WaitReadyTest(TempDirTest):
-    REAL_TIME_TESTS = True  # waits out a real two-second deadline on a port nothing serves
-
     def test_a_board_that_never_answers_is_refused_with_its_last_error_and_output(self) -> None:
         out = self.root / "out"
         out.mkdir()
         (out / "serve.out").write_text("board started\nstill importing\n", encoding="utf-8")
         board = mock.Mock(spec=subprocess.Popen)
         board.poll.return_value = None
-        with self.assertRaises(replay.ReplayError) as refused:
+        # A clock that only moves when the wait sleeps, so the two seconds cost nothing.
+        waits: list[float] = []
+        clock = SimpleNamespace(monotonic=lambda: sum(waits), sleep=waits.append)
+        with (
+            mock.patch.object(replay, "time", clock),
+            self.assertRaises(replay.ReplayError) as refused,
+        ):
             replay.wait_ready(board, free_port(), 2, out)
         message = str(refused.exception)
+        self.assertEqual(waits, [1, 1])
         self.assertIn("within 2 s; the last attempt raised", message)
         self.assertIn("--- serve.out ---\nboard started\nstill importing", message)
         self.assertNotIn("serve.log", message)

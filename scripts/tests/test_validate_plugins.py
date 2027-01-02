@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import json
 import os
@@ -62,14 +63,23 @@ class ValidatorTests(unittest.TestCase):
             "notification reference": "skills/compass/reference/notifications.md",
             "option reference": "skills/compass/reference/options.md",
         }
+        # One copy for all the rows: each puts its file back.
+        plugin_root = self.copy_plugin()
         for category, relative in categories.items():
             with self.subTest(category=category):
-                plugin_root = self.copy_plugin()
-                (plugin_root / relative).unlink()
+                held = (plugin_root / relative).rename(plugin_root / "held")
                 validation = validator.Validation()
 
-                validator.validate_runtime_files(plugin_root, validation)
+                try:
+                    validator.validate_runtime_files(plugin_root, validation)
+                finally:
+                    held.rename(plugin_root / relative)
 
+                self.assertEqual(
+                    [error for error in validation.errors if "is missing" in error],
+                    [error for error in validation.errors if relative in error],
+                    f"{category} not reported alone: {validation.errors}",
+                )
                 self.assertTrue(
                     any(relative in error and "is missing" in error for error in validation.errors),
                     f"{category} not reported: {validation.errors}",
@@ -416,6 +426,8 @@ class ValidatorTests(unittest.TestCase):
 
         with (
             mock.patch.object(validator, "load_json", load),
+            # The docs walk re-reads a file for every link into it, which takes seconds.
+            mock.patch.object(validator, "heading_slugs", functools.cache(validator.heading_slugs)),
             mock.patch.object(sys, "argv", ["validate_plugins.py"]),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
@@ -910,6 +922,7 @@ class ValidatorTests(unittest.TestCase):
                 ("image", "![alt](real.md)\n"),
                 ("link inside a tilde fence", "~~~\n[x](absent.md)\n~~~\n"),
                 ("fragment on a resolving target", "[x](real.md#heading)\n"),
+                ("bare prose placeholder", "Write [the link](url) there.\n"),
             ]:
                 with self.subTest(case=label):
                     (root / "doc.md").write_text(body, encoding="utf-8")
@@ -1074,6 +1087,8 @@ class DocBudgetTests(unittest.TestCase):
         # A guard that main() stops calling passes every direct test of it and every CI run.
         with (
             mock.patch.object(validator, "validate_doc_budgets") as budgets,
+            # The docs walk re-reads a file for every link into it, which takes seconds.
+            mock.patch.object(validator, "heading_slugs", functools.cache(validator.heading_slugs)),
             mock.patch.object(sys, "argv", ["validate_plugins.py"]),
             contextlib.redirect_stdout(io.StringIO()),
         ):

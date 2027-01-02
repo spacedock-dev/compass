@@ -47,9 +47,14 @@ RESTORES_NOTHING = frozenset(
 )
 
 
+def parse_yaml(text: str) -> Any:
+    """`yaml.safe_load`, by libyaml where it is built in: the workflow tests read these often."""
+    return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506
+
+
 def workflows() -> dict[str, dict[str, Any]]:
     return {
-        path.name: cast("dict[str, Any]", yaml.safe_load(path.read_text(encoding="utf-8")))
+        path.name: cast("dict[str, Any]", parse_yaml(path.read_text(encoding="utf-8")))
         for path in sorted(WORKFLOWS.glob("*.y*ml"))
     }
 
@@ -790,7 +795,7 @@ def workflow_documents() -> dict[str, dict[str, Any]]:
     documents = workflows()
     documents.update(
         {
-            path.relative_to(ROOT).as_posix(): yaml.safe_load(path.read_text(encoding="utf-8"))
+            path.relative_to(ROOT).as_posix(): parse_yaml(path.read_text(encoding="utf-8"))
             for path in (ROOT / ".github/actions").rglob("*.y*ml")
         }
     )
@@ -948,7 +953,7 @@ class WorkflowPrimitivePinsTest(unittest.TestCase):
 
 class DependencyAuditsTest(unittest.TestCase):
     def test_dependabot_covers_each_ecosystem_with_two_week_cooldown(self) -> None:
-        config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+        config = parse_yaml((ROOT / ".github/dependabot.yml").read_text())
         self.assertEqual(2, config["version"])
         entries = config["updates"]
         self.assertEqual(

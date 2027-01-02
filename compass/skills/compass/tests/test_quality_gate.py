@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-import yaml
+from .test_workflow_caches import parse_yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 BASH = shutil.which("bash")
@@ -74,7 +74,7 @@ def runs_if(job: str) -> str:
 
 
 def detect_step() -> str:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/quality-gate.yml").read_text())
+    workflow = parse_yaml((ROOT / ".github/workflows/quality-gate.yml").read_text())
     return str(
         next(
             step["run"]
@@ -144,7 +144,13 @@ class QualityGateDetectorTest(unittest.TestCase):
 
     def test_the_shipped_step_agrees_with_the_in_process_call(self) -> None:
         """The one real run of the workflow step the in-process cases stand in for."""
-        for changed in ("docs/promise-map.md", "docs/" + "design-harness-registry.md", "README.md"):
+        for changed in (
+            "docs/promise-map.md",
+            "docs/" + "design-harness-registry.md",
+            "README.md",
+            # Only the frontend lane claims it, so a fail-open answer would differ.
+            "frontend/src/main.tsx",
+        ):
             with self.subTest(changed=changed):
                 self.assertEqual(detect_in_process(changed), self.detect(changed))
 
@@ -285,7 +291,7 @@ class ActionlintInTheGateTest(unittest.TestCase):
 
 
 def gate_jobs() -> dict[str, Any]:
-    return dict(yaml.safe_load((ROOT / ".github/workflows/quality-gate.yml").read_text())["jobs"])
+    return dict(parse_yaml((ROOT / ".github/workflows/quality-gate.yml").read_text())["jobs"])
 
 
 class CoverageShardsTest(unittest.TestCase):
@@ -532,7 +538,7 @@ echo '[]'
 
 
 def _workflow(name: str) -> dict[Any, Any]:
-    loaded = yaml.safe_load((WORKFLOWS / name).read_text())
+    loaded = parse_yaml((WORKFLOWS / name).read_text())
     assert isinstance(loaded, dict)
     return loaded
 

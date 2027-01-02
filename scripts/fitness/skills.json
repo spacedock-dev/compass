@@ -1,7 +1,7 @@
 {
  "area": "skills",
  "baseline": {
-  "cpu_seconds": 144.5,
+  "cpu_seconds": 131.2,
   "failed": 0,
   "lines_only_here": 11377,
   "lines_reached": 27172,
