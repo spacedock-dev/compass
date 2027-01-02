@@ -842,13 +842,16 @@ COMPASS_RUNTIME_FILES = (
 class Validation:
     def __init__(self) -> None:
         self.errors: list[str] = []
-        self._slugs: dict[Path, set[str]] = {}
+        self._slugs: dict[tuple[Path, int, int, int], set[str]] = {}
 
     def slugs(self, path: Path) -> set[str]:
-        """`heading_slugs`, reading each linked file once in this run and no longer."""
-        if path not in self._slugs:
-            self._slugs[path] = heading_slugs(path)
-        return self._slugs[path]
+        """`heading_slugs`, read once for each version of a linked file in this run."""
+        # Keyed by version: a file rewritten mid-run must not pass on its old headings.
+        now = path.stat()
+        key = (path, now.st_ino, now.st_size, now.st_mtime_ns)
+        if key not in self._slugs:
+            self._slugs[key] = heading_slugs(path)
+        return self._slugs[key]
 
     def error(self, path: Path | str, message: str) -> None:
         candidate = Path(path)

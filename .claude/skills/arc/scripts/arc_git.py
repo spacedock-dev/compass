@@ -104,24 +104,13 @@ class Repo:
         found = re.search(r"(\d+)\.(\d+)", self.git("version"))
         if not found or (int(found[1]), int(found[2])) < (2, 45):
             raise ArcError(f"arc.py needs Git 2.45 or newer; this is {self.git('version')}")
-        root, self.common = self.places()
-        self.root = root
+        self.root = Path(self.git("rev-parse", "--show-toplevel"))
         # Every worktree shares the main checkout's `arcs/` and `.claude/worktrees/`.
+        self.common = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
         self.home = self.common.parent
         self.tips: dict[str, str] = {}
         self.derived: dict[tuple[str, str], str] = {}
         self.facts: dict[tuple[str, ...], subprocess.CompletedProcess[bytes]] = {}
-
-    def places(self) -> tuple[Path, Path]:
-        """The checkout and the git directory every worktree shares, in one question."""
-        asked = ("--show-toplevel", "--path-format=absolute", "--git-common-dir")
-        done = self.run("rev-parse", *asked)
-        lines = done.stdout.strip().split("\n")
-        if done.returncode == 0 and len(lines) == 2:
-            return Path(lines[0]), Path(lines[1])
-        # Asked one at a time, so that the failure reads as it always has.
-        top = Path(self.git("rev-parse", "--show-toplevel"))
-        return top, Path(self.git("rev-parse", *asked[1:], cwd=top))
 
     def fact(self, *args: str) -> subprocess.CompletedProcess[bytes]:
         """A read asked again and again. Between full hashes the answer can never change."""
@@ -223,35 +212,21 @@ class Repo:
         key = (treeish, main)
         if key not in self.derived:
             edits = []
-            # Only what differs needs an edit, and one comparison names it, with both blobs.
-            differing = self.differing(main, treeish)
-            for path in DERIVED:
-                if path not in differing:
-                    continue
-                main_mode, mode, main_blob, blob = differing[path].lstrip(":").split()[:4]
-                if path in BUILT:
-                    # Mode 000000, for a file main does not have, takes it out.
-                    edits.append(f"{main_mode} {main_blob}\t{path}")
-                elif mode != "000000" and main_mode != "000000":
-                    data = self.blob_of(blob)
-                    span = SPANS[path](data)
-                    new = self.part_of(path, self.blob_of(main_blob))
-                    # A file whose derived part does not have its known form is source, whole.
-                    if span and new is not None and data[slice(*span)] != new:
-                        done = self.raw("hash-object", "-w", "--stdin", "--no-filters",
-                                        data=data[:span[0]] + new + data[span[1]:])  # fmt: skip
-                        edits.append(f"{mode} {done.stdout.decode().strip()}\t{path}")
+            theirs = self.git("ls-tree", main, "--", *BUILT).splitlines()
+            if self.git("ls-tree", treeish, "--", *BUILT).splitlines() != theirs:
+                edits = [*(f"0 {'0' * 40}\t{path}" for path in BUILT), *theirs]
+            for line in self.git("ls-tree", treeish, "--", *PARTLY).splitlines():
+                mode, path = line.split()[0], line.partition("\t")[2]
+                old, new = self.derived_part(treeish, path), self.derived_part(main, path)
+                # A file whose derived part does not have its known form is source, whole.
+                if old is not None and new is not None and old != new:
+                    data = self.blob(treeish, path)
+                    start, end = SPANS[path](data) or (0, 0)
+                    done = self.raw("hash-object", "-w", "--stdin", "--no-filters",
+                                    data=data[:start] + new + data[end:])  # fmt: skip
+                    edits.append(f"{mode} {done.stdout.decode().strip()}\t{path}")
             self.derived[key] = self.replaced(treeish, edits)
         return self.derived[key]
-
-    def differing(self, main: str, treeish: str) -> dict[str, str]:
-        """`entries`, whose failure names the side that cannot be read, and Git's reason."""
-        try:
-            return self.entries(main, treeish)
-        except ArcError:
-            for side in (main, treeish):
-                self.git("ls-tree", side, "--", *BUILT)
-            raise
 
     def replaced(self, treeish: str, edits: list[str]) -> str:
         """The tree with these index lines put in."""
@@ -266,15 +241,9 @@ class Repo:
 
     def derived_part(self, treeish: str, path: str) -> bytes | None:
         """The derived part of a partly derived file, or None when it lacks its known form."""
-        return self.part_of(path, self.blob(treeish, path))
-
-    def part_of(self, path: str, data: bytes) -> bytes | None:
+        data = self.blob(treeish, path)
         span = SPANS[path](data)
         return data[slice(*span)] if span else None
-
-    def blob_of(self, name: str) -> bytes:
-        """A blob by its own hash, so that one content is read once."""
-        return self.fact("cat-file", "blob", name).stdout
 
     def blob(self, treeish: str, path: str) -> bytes:
         """What a file holds there; one that is not there is empty."""

@@ -57,13 +57,13 @@ class Tree:
 
     @property
     def note(self) -> dict[str, Any]:
-        with contextlib.suppress(ArcError):
-            return read_note(self._file())
+        with contextlib.suppress(ArcError, OSError, ValueError):
+            loaded = json.loads(self._file().read_text(encoding="utf-8"))
+            return loaded if isinstance(loaded, dict) else {}
         return {}
 
     def write(self, **values: object) -> None:
-        file = self._file()
-        file.write_text(json.dumps({**read_note(file), **values}), encoding="utf-8")
+        self._file().write_text(json.dumps({**self.note, **values}), encoding="utf-8")
 
     def _file(self) -> Path:
         return Path(self.repo.git("rev-parse", "--absolute-git-dir", cwd=self.path)) / "arc.json"
@@ -109,13 +109,6 @@ class Tree:
             code, text = attempt(command, self.path)
             if code:
                 raise ArcError(f"`{' '.join(command)}` failed in {self.path}:\n{text[-1500:]}")
-
-
-def read_note(file: Path) -> dict[str, Any]:
-    with contextlib.suppress(OSError, ValueError):
-        loaded = json.loads(file.read_text(encoding="utf-8"))
-        return loaded if isinstance(loaded, dict) else {}
-    return {}
 
 
 def plain(parts: Mapping[str, Part]) -> dict[str, list[str]]:

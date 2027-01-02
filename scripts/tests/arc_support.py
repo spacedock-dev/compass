@@ -66,7 +66,8 @@ for name in %r:
     pathlib.Path(name).write_text("BUILT\\n" + page)
 """
 # `plan.json` holds each answer. `fail` maps the start of a command to its exit status and error.
-STUB_GH = """import json, os, sys, time
+STUB_GH = """#!/usr/bin/env python3
+import json, os, sys, time
 folder = os.environ["GH_STUB"]
 args = sys.argv[1:]
 line = " ".join(args)
@@ -166,13 +167,7 @@ def seed() -> Path:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "files")
     git(repo, "push", "-q", "origin", "main")
-    git(repo, "worktree", "add", "-q", "--detach", str(folder / "line"), "main")
     return folder
-
-
-@functools.cache
-def seed_main() -> str:
-    return git(seed() / "clone", "rev-parse", "origin/main").strip()
 
 
 def moved_copy(source: Path, to: Path) -> None:
@@ -195,8 +190,7 @@ class ArcTest(TempDirTest):
         self.enterContext(mock.patch.dict(os.environ, {**GIT_ENV, **IDENTITY}))
         self.stub = self.root / "gh"
         self.stub.mkdir()
-        # This interpreter, without `site`: `env python3` can be a version manager's shim.
-        (self.stub / "gh").write_text(f"#!{sys.executable} -S\n{STUB_GH}", encoding="utf-8")
+        (self.stub / "gh").write_text(STUB_GH, encoding="utf-8")
         (self.stub / "gh").chmod(0o755 | stat.S_IXUSR)
         path = f"{self.stub}{os.pathsep}{os.environ['PATH']}"
         self.enterContext(mock.patch.dict(os.environ, {"PATH": path, "GH_STUB": str(self.stub)}))
@@ -209,10 +203,11 @@ class ArcTest(TempDirTest):
         self.repo = self.root / "clone"
         self.lines = self.root / "line"
         self.start()
+        self.main = self.rev("origin/main")
 
     def start(self) -> None:
         moved_copy(seed(), self.root)
-        self.main = seed_main()
+        git(self.repo, "worktree", "add", "-q", "--detach", str(self.lines), "main")
 
     def rev(self, name: str) -> str:
         return git(self.repo, "rev-parse", name).strip()
@@ -312,11 +307,11 @@ class SealedTest(ArcTest):
     """Starts with intent `a` sealed. Sealing is slow, so it is done once and copied."""
 
     _seed: Path | None = None
-    _sealed: tuple[str, str]
 
     def start(self) -> None:
         if SealedTest._seed is None:
             super().start()
+            self.main = self.rev("origin/main")
             self.intent("a", **{"src/n.txt": "1\n", "app.txt": edited(LINES, l3="a")})
             self.record(self.row("a"))
             self.sealed("a")
@@ -328,7 +323,6 @@ class SealedTest(ArcTest):
                 if path.name in ("gitdir", ".git") and path.is_file():
                     text = path.read_text().replace(source, str(SealedTest._seed))
                     path.write_text(text, encoding="utf-8")
-            SealedTest._sealed = (self.main, self.named("a"))
         else:
             moved_copy(SealedTest._seed, self.root)
-        self.main, self.name = SealedTest._sealed
+        self.name = self.named("a")
