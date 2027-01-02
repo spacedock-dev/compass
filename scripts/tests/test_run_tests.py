@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -265,30 +266,43 @@ class Guard(unittest.TestCase):
 
 class StudyTestsTest(unittest.TestCase):
     def test_only_the_detectors_false_skips_a_group_and_the_run_says_so(self) -> None:
-        for group, module in (("study", "test_score_abstention"), ("arc", "test_arc")):
-            # The stand-in has a real module's name, which the same process may have loaded.
-            with tempfile.TemporaryDirectory() as temp, mock.patch.dict(sys.modules):
+        # Real modules' names, which the same process may have loaded. Both in one suite, so an
+        # answer about one group that also drops the other shows.
+        modules = {"study": "test_score_abstention", "arc": "test_arc"}
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(sys.modules):
+            for module in modules.values():
                 sys.modules.pop(module, None)
-                root = Path(temp)
-                summary = root / "summary.md"
-                write_suite(root, {f"{module}.py": STUDY, "test_plain.py": PASSING_ONE})
-                for value, ran in (("false", 2), ("true", 3), ("", 3), ("flase", 3)):
-                    with self.subTest(group=group, value=value):
-                        summary.unlink(missing_ok=True)
-                        code, out = run(root, f"--{group}", value, summary=summary)
-                        self.assertEqual(0, code, out)
-                        self.assertIn(f"Ran {ran} tests", out)
-                        said = f"Skipped 1 {group} tests" in out
-                        self.assertEqual(value == "false", said, out)
-                        self.assertEqual(said, summary.exists())
-                        if said:
-                            self.assertIn("nightly", summary.read_text(encoding="utf-8"))
-                # Its always-run classes went with the import, so the run cannot pass.
-                write_suite(root, {f"{module}.py": "import a_module_that_is_not_there\n"})
-                sys.modules.pop(module, None)
-                code, out = run(root, f"--{group}", "false")
-                self.assertNotEqual(0, code, out)
-                self.assertIn("a_module_that_is_not_there", out)
+            root = Path(temp)
+            summary = root / "summary.md"
+            files = {f"{module}.py": STUDY for module in modules.values()}
+            write_suite(root, {**files, "test_plain.py": PASSING_ONE})
+            for study, arc in (
+                ("false", "true"),
+                ("true", "false"),
+                ("false", "false"),
+                ("true", ""),
+                ("flase", "true"),
+            ):
+                with self.subTest(study=study, arc=arc):
+                    summary.unlink(missing_ok=True)
+                    code, out = run(root, "--study", study, "--arc", arc, summary=summary)
+                    self.assertEqual(0, code, out)
+                    skipped = [g for g, v in (("study", study), ("arc", arc)) if v == "false"]
+                    self.assertIn(f"Ran {5 - len(skipped)} tests", out)
+                    noted = summary.read_text(encoding="utf-8") if summary.exists() else ""
+                    for text in (out, noted):
+                        said = re.findall(r"Skipped 1 (\w+) tests in 1 modules", text)
+                        self.assertEqual(skipped, said, text)
+                    self.assertEqual(len(skipped), noted.count("nightly"))
+            # Its always-run classes went with the import, so the run cannot pass.
+            for group, module in modules.items():
+                with self.subTest(broken=group):
+                    broken = {f"{module}.py": "import a_module_that_is_not_there\n"}
+                    write_suite(root, {**files, **broken})
+                    sys.modules.pop(module, None)
+                    code, out = run(root, f"--{group}", "false")
+                    self.assertNotEqual(0, code, out)
+                    self.assertIn("a_module_that_is_not_there", out)
 
     def test_every_module_a_group_names_is_in_the_scripts_suite(self) -> None:
         here = Path(__file__).resolve().parent

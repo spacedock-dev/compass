@@ -934,6 +934,8 @@ class TheWorkflowRunAsksGitTest(unittest.TestCase):
         )
         with redirect_stdout(out):
             ci_scope.main(["--root", str(ROOT), "--paths", "frontend/src/main.tsx"])
+        self.assertIn("\nstudy tests run: frontend/src/main.tsx ", out.getvalue())
+        self.assertIn("\narc tests skipped: ", out.getvalue())
         self.assertEqual(
             "python=false\nlint=false\nfrontend=true\ncontract=false\npython_suites=true\n"
             "frontend_docs=false\nfrontend_docs_tests=\nplatform=false\nworkflows=false\n"
