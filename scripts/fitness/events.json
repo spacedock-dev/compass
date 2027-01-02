@@ -1,15 +1,15 @@
 {
  "area": "events",
  "baseline": {
-  "cpu_seconds": 56.6,
+  "cpu_seconds": 42.9,
   "failed": 0,
-  "lines_only_here": 1663,
-  "lines_reached": 33098,
+  "lines_only_here": 1671,
+  "lines_reached": 33070,
   "no_line_reached": 64,
   "no_own_line": 1346,
-  "over_cpu_limit": 7,
+  "over_cpu_limit": 6,
   "same_lines_as_another": 490,
-  "seconds": 109.7,
+  "seconds": 90.2,
   "skipped": 1,
   "tests": 1582,
   "unrecorded": 0

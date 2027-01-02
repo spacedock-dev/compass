@@ -1,15 +1,15 @@
 {
  "area": "goals",
  "baseline": {
-  "cpu_seconds": 93.0,
+  "cpu_seconds": 65.2,
   "failed": 0,
   "lines_only_here": 2708,
-  "lines_reached": 37441,
-  "no_line_reached": 41,
+  "lines_reached": 37546,
+  "no_line_reached": 40,
   "no_own_line": 1690,
-  "over_cpu_limit": 10,
-  "same_lines_as_another": 305,
-  "seconds": 209.7,
+  "over_cpu_limit": 3,
+  "same_lines_as_another": 292,
+  "seconds": 125.7,
   "skipped": 4,
   "tests": 2056,
   "unrecorded": 0

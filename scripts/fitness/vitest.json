@@ -1,8 +1,11 @@
 {
  "area": "vitest",
  "baseline": {
+  "failed": 0,
   "seconds": 159.8,
-  "tests": 3527
+  "skipped": 0,
+  "tests": 3527,
+  "unrecorded": 0
  },
  "modules": [
   "frontend/*.test.ts",

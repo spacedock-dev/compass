@@ -1,15 +1,15 @@
 {
  "area": "sessions",
  "baseline": {
-  "cpu_seconds": 222.0,
+  "cpu_seconds": 104.4,
   "failed": 0,
-  "lines_only_here": 2557,
-  "lines_reached": 39843,
+  "lines_only_here": 2602,
+  "lines_reached": 39841,
   "no_line_reached": 33,
-  "no_own_line": 2376,
-  "over_cpu_limit": 18,
-  "same_lines_as_another": 371,
-  "seconds": 308.7,
+  "no_own_line": 2368,
+  "over_cpu_limit": 8,
+  "same_lines_as_another": 376,
+  "seconds": 161.0,
   "skipped": 1,
   "tests": 2662,
   "unrecorded": 0

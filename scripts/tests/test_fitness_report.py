@@ -92,6 +92,9 @@ class Skipped(unittest.TestCase):
 class Made(unittest.TestCase):
     def test_made_up_code(self):
         exec(compile("1 + 1", "<string>", "exec"), {})
+        # The slot the dashboard suite's step counter takes while it counts.
+        sys.monitoring.use_tool_id(4, "steps")
+        sys.monitoring.free_tool_id(4)
 
 
 class Again(unittest.TestCase):

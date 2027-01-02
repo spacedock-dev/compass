@@ -1,15 +1,15 @@
 {
  "area": "checks",
  "baseline": {
-  "cpu_seconds": 130.5,
+  "cpu_seconds": 66.2,
   "failed": 0,
   "lines_only_here": 1802,
-  "lines_reached": 35240,
+  "lines_reached": 35195,
   "no_line_reached": 33,
   "no_own_line": 2169,
-  "over_cpu_limit": 14,
-  "same_lines_as_another": 363,
-  "seconds": 212.4,
+  "over_cpu_limit": 2,
+  "same_lines_as_another": 371,
+  "seconds": 115.4,
   "skipped": 3,
   "tests": 2407,
   "unrecorded": 0

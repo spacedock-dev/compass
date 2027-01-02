@@ -33,7 +33,7 @@ if os.environ.get("FITNESS_OUT"):
         os.path.realpath(path) + os.sep for path in os.environ["FITNESS_TESTS"].split(os.pathsep)
     )
     _monitoring = getattr(sys, "monitoring", None) if os.environ.get("FITNESS_LINES") else None
-    _tool = 4
+    _tool = 3  # coverage takes 1, and the dashboard suite's step counter takes 4
     _self = os.path.realpath(__file__)
     _function = 0x2  # CO_NEWLOCALS: a function's code, not a module's or a class body's
     _reached: set[tuple[str, int]] = set()

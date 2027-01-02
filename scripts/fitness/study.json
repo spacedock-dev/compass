@@ -1,15 +1,15 @@
 {
  "area": "study",
  "baseline": {
-  "cpu_seconds": 960.9,
+  "cpu_seconds": 959.6,
   "failed": 0,
   "lines_only_here": 12022,
   "lines_reached": 25928,
   "no_line_reached": 38,
   "no_own_line": 1008,
-  "over_cpu_limit": 103,
-  "same_lines_as_another": 239,
-  "seconds": 1070.2,
+  "over_cpu_limit": 101,
+  "same_lines_as_another": 234,
+  "seconds": 1068.0,
   "skipped": 1,
   "tests": 1372,
   "unrecorded": 0
