@@ -2149,6 +2149,10 @@ class WeeklyTestReportJobTest(unittest.TestCase):
             scheduled = {w["name"] for w in every if "schedule" in (w[True] or {})}
             (follower,) = [w for w in every if "workflow_run" in (w[True] or {})]
             self.assertEqual(scheduled, set(follower[True]["workflow_run"]["workflows"]))
+            self.assertEqual(["completed"], follower[True]["workflow_run"]["types"])
+            # Two at once could each open an issue, and one cut short could leave half a change.
+            self.assertIs(False, follower["concurrency"]["cancel-in-progress"])
+            self.assertEqual({}, follower["permissions"])
             (job,) = follower["jobs"].values()
             self.assertEqual("github.event.workflow_run.event == 'schedule'", job["if"])
             self.assertEqual(
@@ -2157,6 +2161,8 @@ class WeeklyTestReportJobTest(unittest.TestCase):
             # The default branch, which a checkout with no `ref` is on this event.
             checkout, tell = job["steps"]
             self.assertEqual({"persist-credentials": False}, checkout["with"])
+            self.assertEqual("${{ github.event.workflow_run.id }}", tell["env"]["RUN"])
+            self.assertEqual("${{ github.token }}", tell["env"]["GH_TOKEN"])
             self.assertRegex(tell["run"], r"\Apython3 scripts/scheduled_failure\.py [^;&|\n]+\Z")
         workflow = load(WORKFLOWS / "weekly-tests.yml")
         self.assertEqual({"contents": "read"}, workflow["permissions"])

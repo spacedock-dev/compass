@@ -40,10 +40,14 @@ class GitHub:
         path = next(a for a in args if a.startswith("repos/")).removeprefix("repos/o/r/")
         if body is None:
             if "/jobs" in path:
-                return json.dumps([{"jobs": self.jobs}])
+                # Every page, and the latest attempt alone.
+                assert "--paginate" in args, args
+                assert "filter=latest" in path, path
+                return json.dumps([{"jobs": self.jobs[:1]}, {"jobs": self.jobs[1:]}])
             if path.startswith("actions/runs/"):
                 return json.dumps(self.run)
-            return json.dumps([[i for i in self.issues if i["state"] == "open"]])
+            wanted = "state=open" in path
+            return json.dumps([[i for i in self.issues if not wanted or i["state"] == "open"]])
         sent = json.loads(body)
         if path.endswith("/comments"):
             self.comments.append(sent["body"])
@@ -65,12 +69,16 @@ class GitHub:
 class AScheduledRunEndsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.github = GitHub()
+        self.night = 0
 
     def ended(self, *jobs: dict[str, Any], code: int = 0, **run: Any) -> None:
         red = any(j["conclusion"] != "success" for j in jobs)
         self.github.jobs = list(jobs)
+        self.night += 1
         self.github.run = {
             "name": "Quality Gate",
+            "run_number": self.night,
+            "status": "completed",
             "workflow_id": 5,
             "event": "schedule",
             "head_branch": "main",
@@ -91,11 +99,18 @@ class AScheduledRunEndsTest(unittest.TestCase):
             ),
             "2026-12-31, only macos jobs no runner took": ([PASSED, NO_RUNNER], {}, []),
             "a macos job that ran and failed": ([job(MAC, "failure")], {}, [f"- `{MAC}`"]),
+            "a macos job stopped at its time limit": ([job(MAC, "cancelled")], {}, [f"- `{MAC}`"]),
             "a job stopped at its time limit": ([job(FLOOR, "cancelled")], {}, [f"- `{FLOOR}`"]),
             "a run that broke before its first job": (
                 [],
                 {"conclusion": "startup_failure"},
                 ["- `the run itself`: `startup_failure`"],
+            ),
+            "a run cancelled before its first job": ([], {"conclusion": "cancelled"}, []),
+            "a run started again before this read it": (
+                [job(FLOOR, "failure")],
+                {"status": "in_progress", "conclusion": None},
+                [],
             ),
             "a clean run": ([PASSED], {}, []),
             "a run someone started by hand": (
@@ -127,16 +142,37 @@ class AScheduledRunEndsTest(unittest.TestCase):
         self.assertEqual(2, len(self.github.issues))
         first = self.github.issues[0]
         self.assertIn(f"- `{FLOOR}`: `failure`", first["body"])
-        self.assertIn(f"- `{MAC}`: failed earlier, no runner since", first["body"])
+        self.assertIn(f"- `{MAC}`: failed earlier, and has not passed since", first["body"])
         self.assertEqual([f"Failed again: `{FLOOR}`. {URL}"], self.github.comments)
-        # The macos job that failed still has not run, so nothing shows it is fixed.
-        self.ended(PASSED, NO_RUNNER)
-        self.assertEqual("open", first["state"])
-        self.ended(PASSED, job(MAC, "success"))
+        fixed, mac = job(FLOOR, "success"), job(MAC, "success")
+        # Jobs and run facts that do not show both jobs fixed, so the issue stays open.
+        for name, jobs, run in (
+            ("the macos job still has no runner", [fixed, NO_RUNNER], {}),
+            ("a job was skipped", [job(FLOOR, "skipped"), mac], {"conclusion": "success"}),
+            ("a cancelled run lists neither", [PASSED], {"conclusion": "cancelled"}),
+            ("a cancelled run has no jobs", [], {"conclusion": "cancelled"}),
+            ("an older run passed when started again", [fixed, mac], {"run_number": 1}),
+            ("a new attempt is under way", [fixed], {"status": "queued", "conclusion": None}),
+        ):
+            with self.subTest(name):
+                self.ended(*jobs, **run)
+                self.assertEqual("open", first["state"])
+        # A run that breaks before its first job forgets neither.
+        self.ended(conclusion="startup_failure")
+        for name in ("the run itself", FLOOR, MAC):
+            self.assertIn(f"- `{name}`: ", first["body"])
+        other = job("Frontend (macos-latest)", "cancelled", "")
+        self.ended(fixed, mac, other)
         self.assertEqual(["closed", "open"], [i["state"] for i in self.github.issues])
-        # A failure after that is news again.
+        self.assertEqual(
+            f"What failed has passed: {URL}\n\nDid not run, no runner: `Frontend (macos-latest)`",
+            self.github.comments[-1],
+        )
+        # A failure after that is news again, and a job that has since been renamed is not waited for.
         self.ended(job(FLOOR, "failure"))
         self.assertEqual(3, len(self.github.issues))
+        self.ended(job("Runtime floor (Python 3.13, scripts 2)", "success"), NO_RUNNER)
+        self.assertEqual("closed", self.github.issues[2]["state"])
 
     def test_an_issue_is_open_even_when_nobody_can_be_assigned(self) -> None:
         self.github.refuse_assignee = True

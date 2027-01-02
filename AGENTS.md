@@ -973,8 +973,8 @@ the workflow changes `LEGS` or `FAULT_SHARDS` with it. What holds the issue toke
 
 **A scheduled run that really fails opens an issue.** `scheduled-failure.yml` runs
 `scripts/scheduled_failure.py` after every scheduled run on `main`. Each workflow has at most one
-open issue, which the next failure updates and a passing run closes. A macOS job that no runner took
-is named there and opens nothing. A new scheduled workflow goes in its `workflows:` list.
+open issue. The next failure updates it, and it closes once every job it names has passed. A macOS
+job that no runner took opens nothing and closes nothing. A new scheduled workflow goes in its `workflows:` list.
 
 ## Measured Invariants
 
