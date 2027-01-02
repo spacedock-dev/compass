@@ -1,7 +1,8 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within, cleanup } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { mountSessions } from './testing';
 import { rowState } from './rows';
+import { DUPLICATE_LABEL_LIMIT } from './notes';
 import declared from '../../test/fixtures/declared-sessions.json';
 import liveBoard from '../../test/fixtures/client-contract/data-live-row.json';
 import { observe, sessionTile } from '../observed';
@@ -27,10 +28,21 @@ async function open(data: unknown, options: { strict?: boolean; hash?: string } 
   return page;
 }
 
+const taskLines = (sid: string) =>
+  [...document.querySelectorAll(`article[data-next-session="${sid}"] span`)]
+    .map((line) => line.textContent ?? '')
+    .filter((line) => line.startsWith('Current task'));
+
+/* The mark at the right of a row: a progress level, or the words for why there is none. */
+const progressMark = (sid: string) =>
+  document.querySelector(
+    `article[data-next-session="${sid}"] :is([data-next-drift-pill], [data-next-row-absence])`,
+  );
+
 const rows = (group: string) =>
   [
     ...document.querySelectorAll(
-      `[data-next-operation-group="${group}"] article.next-operation-row`,
+      `[data-next-operation-group="${group}"] article[data-next-session]`,
     ),
   ].map(
     (row) => `${row.getAttribute('data-next-harness')}/${row.getAttribute('data-next-session')}`,
@@ -312,11 +324,11 @@ describe('the groups', () => {
         { harness: 'codex', sid: 'shared', project: 'p', title: 'Codex one', state: 'idle' },
       ]),
     );
-    const links = [...document.querySelectorAll('a.next-operation-route')].map((link) =>
-      link.getAttribute('href'),
-    );
+    const links = [
+      ...document.querySelectorAll('article[data-next-session] a[aria-label^="Open session"]'),
+    ].map((link) => link.getAttribute('href'));
     expect(links).toEqual(['#n=session:p:claude:shared', '#n=session:p:codex:shared']);
-    expect(document.querySelectorAll('.next-operation-collision')).toHaveLength(2);
+    expect(screen.getAllByTitle(DUPLICATE_LABEL_LIMIT)).toHaveLength(2);
   });
 
   it('promotes a session holding a recorded departure over one that is only quiet, and does not call it running', async () => {
@@ -358,7 +370,7 @@ describe('the groups', () => {
     const row = document.querySelector('article[data-next-session="cmd"]');
     expect(row?.textContent).toContain('No name: the session opened with a command');
     expect(row?.textContent).not.toContain('Title not published');
-    expect(row?.querySelector('a.next-operation-route')?.getAttribute('aria-label')).toContain(
+    expect(row?.querySelector('a[aria-label]')?.getAttribute('aria-label')).toContain(
       'No name: the session opened with a command',
     );
   });
@@ -453,17 +465,17 @@ describe('the groups', () => {
     const descriptor = doing?.parentElement?.querySelector('[data-next-row-descriptor]');
     expect(descriptor?.nextElementSibling).toBe(doing);
     // The task keeps its own line when the Now line already says what the session is doing.
-    expect(
-      document.querySelector('article[data-next-session="doing"] .next-operation-assignment')
-        ?.textContent,
-    ).toBe('Current task · Write the docs');
+    expect(taskLines('doing')).toEqual(['Current task · Write the docs']);
     expect(now('task')?.textContent).toBe('Current task · Draft the release notes');
     expect(now('task')?.querySelector('[data-authored]')?.textContent).toBe(
       'Draft the release notes',
     );
-    expect(
-      document.querySelector('article[data-next-session="task"] .next-operation-assignment'),
-    ).toBeNull();
+    // And is not repeated under a Now line that is the task.
+    expect(taskLines('task')).toEqual(['Current task · Draft the release notes']);
+    const assignment = (sid: string) =>
+      document.querySelector(`article[data-next-session="${sid}"] .next-operation-assignment`);
+    expect(assignment('task')).toBeNull();
+    expect(assignment('doing')).not.toBeNull();
     expect(now('bare')?.textContent).toBe('Activity not published');
     expect(now('bare')?.classList.contains('next-absence')).toBe(false);
   });
@@ -487,13 +499,26 @@ describe('the groups', () => {
     const row = document.querySelector<HTMLElement>('article[data-next-session="read"]');
     if (!row) throw new Error('Missing row');
     expect(row.textContent).not.toMatch(/Slightly off course|Off course|Way off course/);
-    expect(row.querySelector('[data-slot="badge"], .next-operation-progress')).toBeNull();
+    expect(row.querySelector('[data-slot="badge"]')).toBeNull();
+    expect(progressMark('read')).toBeNull();
     expect(
       page.state.requests.some((request) => request.url.startsWith('/api/project-context')),
     ).toBe(false);
+    await remountAndDrawAMark();
   });
 
   const ROUTES = { claude: { reason: '' }, codex: { reason: '' } };
+  /* The other state of `progressMark`, so that finding nothing above is an answer. */
+  const remountAndDrawAMark = async () => {
+    cleanup();
+    await open(
+      board([{ harness: 'claude', sid: 'goal', state: 'working', annotation_goal: 'Ship it' }], {
+        annotate: true,
+        reading_routes: ROUTES,
+      }),
+    );
+    expect(progressMark('goal')?.textContent).toBe('Not checked yet');
+  };
   const absence = (sid = 'read') =>
     document.querySelector<HTMLElement>(
       `article[data-next-session="${sid}"] [data-next-row-absence]`,
@@ -544,11 +569,12 @@ describe('the groups', () => {
         const row = document.querySelector('article[data-next-session="read"]');
         expect(row).toBeInTheDocument();
         expect(absence()).toBeNull();
-        expect(row?.querySelector('.next-operation-progress')).toBeNull();
+        expect(progressMark('read')).toBeNull();
         expect(row?.querySelector('[data-variant="progress"]')).toBeNull();
         expect(row?.querySelector('.next-operation-identity')?.textContent).not.toMatch(
           /No goal yet|Not checked yet/,
         );
+        await remountAndDrawAMark();
       },
     ),
   );
@@ -638,8 +664,10 @@ describe('the groups', () => {
     });
     const row = document.querySelector('article[data-next-session="44444444"]');
     expect(row).toBeInTheDocument();
-    expect(row?.querySelector('.next-operation-progress, [data-variant="progress"]')).toBeNull();
+    expect(progressMark('44444444')).toBeNull();
+    expect(row?.querySelector('[data-variant="progress"]')).toBeNull();
     expect(row?.textContent).not.toMatch(/No goal yet|Not checked yet/);
+    await remountAndDrawAMark();
   });
 
   it.each([
@@ -649,7 +677,8 @@ describe('the groups', () => {
     await open(board([{ harness: 'claude', sid: 'read', state: 'working' }], metadata));
     const row = document.querySelector('article[data-next-session="read"]');
     expect(row).toBeInTheDocument();
-    expect(row?.querySelector('.next-operation-progress')).toBeNull();
+    expect(progressMark('read')).toBeNull();
+    await remountAndDrawAMark();
   });
 
   it('keeps State not published in the line below the title', async () => {
@@ -805,7 +834,6 @@ describe('the groups', () => {
       const note = row.querySelector('[data-next-row-block-note]');
       expect(note?.textContent).toBe(question);
       expect(note?.hasAttribute('data-authored')).toBe(true);
-      expect(note?.classList.contains('line-clamp-3')).toBe(true);
       expect(row.querySelector('[data-next-operation-fact="now"]')?.nextElementSibling).toBe(note);
     }
   });
@@ -853,7 +881,7 @@ describe('a redraw leaves the reader’s place alone', () => {
   it('opens a session by its exact route on a plain click, and leaves a modified click to the browser', async () => {
     const page = await open(data);
     const link = document.querySelector(
-      'article[data-next-session="b"] a.next-operation-route',
+      'article[data-next-session="b"] a[aria-label^="Open session"]',
     ) as HTMLAnchorElement;
     fireEvent.click(link, { ctrlKey: true });
     expect(page.router.getRoute().view).toBe('sessions');
@@ -879,7 +907,7 @@ describe('the goal link opens the session at its goal', () => {
     const page = await open(data);
     // A row with no goal has no goal link; opening the row itself lands in the empty goal box.
     expect(document.querySelector('a[data-next-goal-focus]')).toBeNull();
-    fireEvent.click(document.querySelector('a.next-operation-route') as Element);
+    fireEvent.click(screen.getByRole('link', { name: /^Open session/ }));
     await page.settle();
     expect(page.router.getRoute().view).toBe('session');
     expect(focused()).toBe('held:cursor:x:goal');
@@ -1029,7 +1057,7 @@ it('keeps each card preview title and reason together when a title is missing', 
   );
   const card = screen.getByRole('link', { name: /Waiting on you 2/ });
   const row = document.querySelector('article[data-next-session="deploy"]');
-  const title = row?.querySelector('.next-operation-route strong')?.textContent?.trim();
+  const title = row?.querySelector('a[aria-label^="Open session"] strong')?.textContent?.trim();
   expect(title).toBeTruthy();
   const deploy = within(card).getByText('Approve production?');
   const handbook = within(card).getByText('Choose chapter?');

@@ -16,10 +16,23 @@ const ROW = {
 
 describe('the departures section', () => {
   it('draws nothing for a session with no raise and no sentence about why', async () => {
+    const raised = () =>
+      screen.queryByRole('button', { name: /^(Raised while you were away|About these checks)/ });
+    const other = mountDrift({
+      payload: { unasked: true },
+      session: { departures: [ROW], departure_checked: true },
+    });
+    await other.settle();
+    await openSessionTechnicalTab('Evidence');
+    await other.settle();
+    expect(raised()).toBeInTheDocument();
+    expect(document.querySelector('.next-cockpit-departures')).not.toBeNull();
+    other.unmount();
     const page = mountDrift({});
     await page.settle();
     await openSessionTechnicalTab('Evidence');
     await page.settle();
+    expect(raised()).toBeNull();
     expect(document.querySelector('.next-cockpit-departures')).toBeNull();
     expect(page.state.requests.filter((r) => r.method !== 'GET')).toEqual([]);
   });
@@ -32,13 +45,9 @@ describe('the departures section', () => {
     await page.settle();
     await openSessionTechnicalTab('Evidence');
     await page.settle();
-    const section = document.querySelector('.next-cockpit-departures') as HTMLElement;
-    expect(section.querySelector(':scope > .next-cockpit-departure-part')).not.toBeNull();
-    expect(textOf('.next-cockpit-departures > .next-cockpit-departure-part')).toContain(
-      'Not checked yet.',
-    );
+    expect(screen.getByText('Not checked yet.')).toBeVisible();
     // Unmeasured is not zero: nothing was raised, and the lane never reached the session.
-    expect(section.textContent).not.toContain('Raised while you were away: 0');
+    expect(document.body.textContent).not.toContain('Raised while you were away: 0');
   });
 
   it('collapses the rows under their count, each against the intent it read, with the figures', async () => {
@@ -80,7 +89,7 @@ describe('the departures section', () => {
     // and the hand-over count the board never published.
     expect(textOf('.next-cockpit-departure-counts')).toContain('A notification service accepted');
     expect(
-      [...document.querySelectorAll('.next-cockpit-count-value[data-next-absent]')].map(
+      [...document.querySelectorAll('.next-cockpit-departure-counts [data-next-absent]')].map(
         (node) => node.textContent,
       ),
     ).toEqual(['not published', 'not published']);

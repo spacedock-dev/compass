@@ -52,7 +52,8 @@ describe('the words on the Intent card', () => {
     await page.settle();
     page.state.data = withRecorded(page.state.data as object);
     await page.poll(page.state.data);
-    const card = () => document.querySelector('.next-cockpit-held') as Element;
+    const card = () =>
+      document.querySelector('[aria-labelledby="next-session-intent-heading"]') as Element;
     fireEvent.click(screen.getByRole('button', { name: 'Edit goal' }));
     const menu = readerFacing(card());
     expect(menu.join(' ')).toContain('Discard everything');
@@ -90,7 +91,7 @@ describe('the words on the Intent card', () => {
     });
     await page.settle();
     await page.settle();
-    const card = document.querySelector('.next-cockpit-held');
+    const card = document.querySelector('[aria-labelledby="next-session-intent-heading"]');
     expect(card).not.toBeNull();
     const strings = readerFacing(card as Element);
     expect(strings).toContain('Ship the queue worker');

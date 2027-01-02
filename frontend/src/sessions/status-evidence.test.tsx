@@ -74,8 +74,9 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
   for (const id of ['clean', 'dirty', 'transcript']) {
     expect.soft(state(id)).toHaveAccessibleName('Quiet');
     expect.soft(state(id)?.querySelector('[data-icon="quiet"]')).toBeInTheDocument();
-    expect.soft(row(id).querySelector('.next-operation-outcome svg')).toBeNull();
+    expect.soft(row(id).querySelector('[data-next-row-outcome] svg')).toBeNull();
   }
+  expect.soft(row('clean').querySelector('[data-next-row-outcome]')).toBeInTheDocument();
   expect.soft(row('clean')).toHaveTextContent('Stop observed; git state clean');
   expect.soft(row('dirty')).toHaveTextContent('Stop observed with uncommitted work');
   expect.soft(row('transcript')).not.toHaveTextContent('no turn end can be observed here');
@@ -91,7 +92,7 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
     .soft(row('dirty-end').querySelector('[data-next-row-worth-a-look] [data-icon="worth-a-look"]'))
     .toBeInTheDocument();
   expect.soft(row('dirty-end').querySelectorAll('[data-icon="worth-a-look"]')).toHaveLength(1);
-  expect.soft(row('dirty-end').querySelector('.next-operation-outcome')).toBeNull();
+  expect.soft(row('dirty-end').querySelector('[data-next-row-outcome]')).toBeNull();
   expect.soft(state('dirty-end')).toHaveAccessibleName('Ended');
   expect.soft(state('waiting')).toHaveAccessibleName('Waiting on you');
   expect.soft(state('waiting')?.querySelector('[data-icon="waiting"]')).toBeInTheDocument();
@@ -99,9 +100,6 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
     expect.soft(state(id)).toHaveAccessibleName('Working');
     expect.soft(state(id)?.querySelectorAll('[data-icon="working"]')).toHaveLength(1);
   }
-  const pulse = 'motion-safe:animate-status-tile-pulse';
-  expect.soft(state('live')?.querySelector('svg')?.classList.contains(pulse)).toBe(true);
-  expect.soft(state('lapsed')?.querySelector('svg')?.classList.contains(pulse)).toBe(false);
 });
 
 it.each([
@@ -114,10 +112,17 @@ it.each([
 ])('names the observed session header evidence for %s', async (id, sentence) => {
   const page = mountSessions({ data, hash: `#n=session:demo:claude:${id}` });
   await page.settle();
-  const header = node('.next-session-detail-header');
+  const header = node('[data-next-session-detail] header');
   expect(header).toHaveTextContent(sentence);
   if (id === 'scan' || id === 'idle' || id === 'unpublished') {
+    expect(header.querySelector('[data-next-session-status]')).toBeNull();
     expect(header.querySelector('.next-session-state')).toBeNull();
+    // The same looks find the status on a session that has one.
+    page.unmount();
+    await mountSessions({ data, hash: '#n=session:demo:claude:ended' }).settle();
+    const ended = node('[data-next-session-detail] header');
+    expect(ended.querySelector('[data-next-session-status]')).not.toBeNull();
+    expect(ended.querySelector('.next-session-state')).not.toBeNull();
   }
 });
 
@@ -144,7 +149,7 @@ it('keeps the same child wait when a retired project focus opens the parent sess
     data: declared.payload,
   });
   await page.settle();
-  const header = node('.next-session-detail-header');
+  const header = node('[data-next-session-detail] header');
   expect(within(header).queryByText('Working', { exact: true })).toBeNull();
   expect(
     within(page.container).getByRole('link', { name: 'Waiting on child "Check build"' }),

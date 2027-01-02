@@ -21,6 +21,13 @@ import {
    Add opens one for review as a pending line, Keep settles every direction it was shown, and neither
    decides whether a direction conflicts. */
 
+const directionQuestion = () =>
+  document.querySelector<HTMLElement>('[data-next-cockpit-direction-question]') as HTMLElement;
+const laterSummary = () =>
+  screen
+    .getByRole('button', { name: /^Later directions:/ })
+    .textContent?.replace(/\s+/g, ' ')
+    .trim();
 const settle = async (page: { settle: () => Promise<void> }) => {
   await page.settle();
   await page.settle();
@@ -68,7 +75,9 @@ describe('the question before the press', () => {
     );
     expect(text('[data-next-cockpit-direction-whole]')).toContain('Do it the careful way');
     expect(
-      [...document.querySelectorAll('.next-cockpit-reading-ask button')].map((b) => b.textContent),
+      [...directionQuestion().querySelectorAll('.next-cockpit-reading-ask button')].map(
+        (b) => b.textContent,
+      ),
     ).toEqual(['Add as a line', 'Make it the goal', 'Leave it']);
     expect(page.posts('/api/annotate')).toBe(0);
   });
@@ -91,9 +100,9 @@ describe('the question before the press', () => {
       },
     });
     await settle(page);
-    expect(text('.next-cockpit-direction-question')).toContain('You sent this message later');
-    expect(text('.next-cockpit-direction-whole')).toContain('Legacy boundary');
-    expect(text('.next-cockpit-direction-whole')).not.toContain('careful way');
+    expect(text('[data-next-cockpit-direction-question]')).toContain('You sent this message later');
+    expect(text('[data-next-cockpit-direction-whole]')).toContain('Legacy boundary');
+    expect(text('[data-next-cockpit-direction-whole]')).not.toContain('careful way');
   });
 
   it('keeps a reader’s unseen message open at the reviewed time', async () => {
@@ -107,7 +116,7 @@ describe('the question before the press', () => {
       routes: { '/api/project-context': record(...ONE, fact('f2', 600, 'Unseen tied message')) },
     });
     await settle(page);
-    expect(text('.next-cockpit-direction-whole')).toContain('Unseen tied message');
+    expect(text('[data-next-cockpit-direction-whole]')).toContain('Unseen tied message');
   });
 
   it('asks nothing of a direction that was said before the words were saved, or already settled', async () => {
@@ -131,9 +140,7 @@ describe('the question before the press', () => {
     });
     await settle(settled);
     expect(document.querySelector('[data-next-cockpit-direction-question]')).toBeNull();
-    expect(text('.next-cockpit-conflict [data-slot=accordion-trigger]')).toMatch(
-      /^Later directions: settled /,
-    );
+    expect(laterSummary()).toMatch(/^Later directions: settled /);
   });
 
   it('does not count a correction the reader copied from Compass as something they said', async () => {
@@ -172,7 +179,7 @@ describe('the question before the press', () => {
     for (const label of labels) expect(label).not.toMatch(/#\d/);
     await chooseSelect(pick, 'f1');
     // The picker is the list; only the direction it holds is quoted, the one the buttons act on.
-    const quoted = [...document.querySelectorAll('.next-cockpit-direction-whole-item')];
+    const quoted = [...document.querySelectorAll('[data-next-cockpit-direction-whole] > li')];
     expect(quoted).toHaveLength(1);
     expect(quoted[0]?.textContent).toContain('First one.');
     expect(quoted[0]?.textContent).not.toContain('Second one.');
@@ -190,9 +197,7 @@ describe('the question before the press', () => {
       routes: { '/api/project-context': () => json({}, 500) },
     });
     await settle(page);
-    expect(text('.next-cockpit-conflict [data-slot=accordion-trigger]')).toBe(
-      'Later directions: unknown (record unread)',
-    );
+    expect(laterSummary()).toBe('Later directions: unknown (record unread)');
   });
 });
 
@@ -215,7 +220,7 @@ describe('Add as a line', () => {
     expect(presses(page)[0]?.body).toEqual({ harness: 'claude', sid: 's1', fact_id: 'f1' });
     const line = document.querySelector('[data-next-cockpit-direction-key]') as HTMLTextAreaElement;
     expect(line.value).toBe('Do it the careful way, with a flag');
-    expect(text('.next-cockpit-direction-line .next-cockpit-held-source')).toBe(
+    expect(text('[data-next-cockpit-direction-line] label')).toBe(
       `from your ${clock(600)} message · not saved`,
     );
     expect(document.activeElement).toBe(line);
@@ -331,7 +336,7 @@ describe('Add as a line', () => {
     expect(
       (document.querySelector('[data-next-cockpit-direction-key]') as HTMLTextAreaElement).value,
     ).toBe('Keep me');
-    expect(text('.next-cockpit-direction-line .next-cockpit-held-cue')).toBe(
+    expect(text('[data-next-cockpit-direction-line] small')).toBe(
       'Not saved. The server refused the write, and your words are still in the box.',
     );
   });
@@ -409,7 +414,7 @@ describe('Add as a line', () => {
     expect(
       (document.querySelector('[data-next-cockpit-direction-key]') as HTMLTextAreaElement).value,
     ).toBe('From the result card');
-    expect(text('.next-cockpit-direction-line .next-cockpit-held-source')).toBe(
+    expect(text('[data-next-cockpit-direction-line] label')).toBe(
       `from your ${clock(600)} message · not saved`,
     );
   });
@@ -463,8 +468,8 @@ describe('Leave it', () => {
     await settle(page);
     // All twenty are read before the press; the picker lists them and one is quoted whole.
     expect(screen.getByText(/^You sent 20 messages after your goal\./)).toBeTruthy();
-    expect(document.querySelectorAll('.next-cockpit-direction-whole-item')).toHaveLength(1);
-    expect(text('.next-cockpit-direction-whole')).toContain('Complete words.');
+    expect(document.querySelectorAll('[data-next-cockpit-direction-whole] > li')).toHaveLength(1);
+    expect(text('[data-next-cockpit-direction-whole]')).toContain('Complete words.');
     expect(page.posts('/api/annotate')).toBe(0);
     await press(control('direction-keep'));
     await settle(page);
@@ -504,10 +509,10 @@ describe('Leave it', () => {
     await settle(page);
     // The newest is quoted, from its summary while its whole words could not be opened, and Leave it refuses to
     // settle words it could not read.
-    expect(text('.next-cockpit-direction-whole')).toContain('Third.');
+    expect(text('[data-next-cockpit-direction-whole]')).toContain('Third.');
     await press(control('direction-keep'));
     await settle(page);
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Nothing was settled and no analysis was started',
     );
     expect(page.posts('/api/annotate')).toBe(0);
@@ -515,7 +520,7 @@ describe('Leave it', () => {
     await press(control('direction-keep'));
     await settle(page);
     expect(page.allPosts().at(-1)?.body?.['fact_ids']).toEqual(['f2', 'f3']);
-    expect(document.querySelectorAll('.next-cockpit-direction-whole-item')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-next-cockpit-direction-whole] > li')).toHaveLength(1);
     // Words the press just drew were not on screen when it was made, so they are read first.
     expect(page.posts('/api/annotate')).toBe(0);
     await press(control('direction-keep'));
@@ -545,7 +550,7 @@ describe('Leave it', () => {
     await settle(page);
     await press(control('direction-keep'));
     await settle(page);
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Kept your goal and settled all 2 directions. No analysis was started.',
     );
   });
@@ -581,7 +586,7 @@ describe('Leave it', () => {
       await settle(page);
       expect(page.posts('/api/annotate')).toBe(0);
       expect(page.posts('/api/direction')).toBe(0);
-      expect(text('.next-cockpit-direction-question')).not.toBe('');
+      expect(text('[data-next-cockpit-direction-question]')).not.toBe('');
     },
   );
 
@@ -589,7 +594,7 @@ describe('Leave it', () => {
     const page = mountSession({ store: SAVED, session: SAVED_AT, routes: oneDirection });
     await settle(page);
     // The summary quoted only its first words; the whole text is already drawn, so nothing waits on a second press.
-    expect(text('.next-cockpit-direction-whole')).toContain(WHOLE_WORDS);
+    expect(text('[data-next-cockpit-direction-whole]')).toContain(WHOLE_WORDS);
     expect(page.allPosts().map((p) => p.path)).toEqual(['/api/direction']);
     await press(control('direction-keep'));
     await settle(page);
@@ -601,7 +606,7 @@ describe('Leave it', () => {
       reviewed: [['f1', 600]],
       expected_revision: 1,
     });
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Kept your goal and settled the direction. No analysis was started.',
     );
   });
@@ -641,7 +646,7 @@ describe('Leave it', () => {
     await settle(page);
     await press(control('direction-keep'));
     await settle(page);
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Compass could not open that direction. Nothing was settled and no analysis was started.',
     );
     expect(presses(page).filter((p) => p.path === '/api/annotate')).toHaveLength(0);
@@ -668,7 +673,7 @@ describe('Leave it', () => {
     await press(control('direction-keep'));
     await settle(page);
     expect(page.allPosts()[1]?.body).toMatchObject({ expected_revision: 1, settle_through: 600 });
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Nothing was settled and no analysis was started: your goal changed since this page was drawn, or the store refused the mark.',
     );
     // A refused Leave it keeps the words it drew, so the next press acts on what is still on screen.
@@ -697,7 +702,7 @@ describe('Use this as my goal', () => {
     expect(goalBox().value).toBe('Do it the careful way');
     expect(presses(page)).toHaveLength(1);
     expect(inert(control('held-save'))).toBe(true);
-    expect(text('.next-cockpit-held-field[data-next-cockpit-held-field="goal"]')).toContain(
+    expect(text('[data-next-cockpit-held-field="goal"]')).toContain(
       'Keep your standing outcome lines with this goal?',
     );
     await press(control('direction-lines-clear'));
@@ -891,6 +896,6 @@ describe('a harness paste wrapper around a direction', () => {
       },
     });
     await settle(page);
-    expect(text('.next-cockpit-direction-question')).not.toContain('pasted_content');
+    expect(text('[data-next-cockpit-direction-question]')).not.toContain('pasted_content');
   });
 });

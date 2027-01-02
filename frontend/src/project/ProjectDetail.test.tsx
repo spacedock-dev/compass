@@ -323,7 +323,7 @@ describe('the workstream panel', () => {
     await page.settle();
     await page.poll(calm('idle', 1060));
     await page.poll(calm('working', 1120));
-    const rows = [...document.querySelectorAll('.next-project-change')].map(
+    const rows = [...document.querySelectorAll('[data-next-workstream-event]')].map(
       (row) => row.textContent,
     );
     expect(rows).toHaveLength(2);
@@ -331,7 +331,7 @@ describe('the workstream panel', () => {
     expect(rows[1]).toContain('agent resumed');
     // Going idle ran without the reader; resuming from idle is the reader's own prompt.
     expect(screen.getByText(/1 of 2 unattended/)).toBeTruthy();
-    expect(document.querySelectorAll('.next-project-change-dot--unattended')).toHaveLength(1);
+    expect(screen.getAllByRole('img', { name: 'unattended' })).toHaveLength(1);
   });
 });
 
@@ -459,7 +459,7 @@ describe('project instruction and authority evidence', () => {
       },
     });
     await page.settle();
-    const card = document.querySelector('.next-project-goal');
+    const card = document.querySelector('[data-variant="project-goal"]');
     expect(card?.querySelector('h2')?.textContent).toBe('Latest instruction');
     expect(card?.textContent).toContain('Fix COMMAND parsing new');
     expect(card?.textContent).not.toContain('Fix COMMAND parsing old');

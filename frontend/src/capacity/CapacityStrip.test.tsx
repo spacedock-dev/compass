@@ -98,7 +98,7 @@ describe('the selected window is the reader’s', () => {
     await page.settle();
     expect(rowKeys()).toHaveLength(3);
     expect(pressed()).toEqual([rowKeys()[0]]);
-    expect(document.querySelector('.next-capacity-more')?.textContent).toMatch(/^3 more windows/);
+    expect(screen.getByText(/^3 more windows/)).toBeInTheDocument();
     // A window ranked fifth is chosen through the lane the way a press would: it takes the last visible place.
     const lane = heldFor(page.shell.runtime).selection;
     const all = [...document.querySelectorAll('[data-next-capacity-row]')];
@@ -109,7 +109,7 @@ describe('the selected window is the reader’s', () => {
     expect(rowKeys()).toHaveLength(3);
     expect(rowKeys()).toContain('claude:week');
     // The rest are still counted, over the withheld rows only.
-    expect(document.querySelector('.next-capacity-more')?.textContent).toMatch(/^3 more windows/);
+    expect(screen.getByText(/^3 more windows/)).toBeInTheDocument();
   });
 
   it('survives a poll that reorders every window', async () => {
@@ -243,8 +243,17 @@ describe('absent, stale, expired and true zero are four different things', () =>
     expect(screen.getByText('Not projected')).toBeVisible();
     expect(screen.getByText('Not published', { exact: true })).toBeVisible();
     expect(screen.getByText('billing cycle · length not published')).toBeVisible();
-    // With no pace there is no prospect to state.
+    // With no pace there is no prospect to state; a paced window states one with the same words.
+    const prospect = () => screen.queryByText(/The remaining .* buys/);
+    expect(prospect()).toBeNull();
     expect(document.querySelector('.next-capacity-prospect')).toBeNull();
+    page.unmount();
+    const paced = only({ fiveH: window(30, 9000, 18000) });
+    await paced.settle();
+    fireEvent.click(screen.getByRole('button', { name: 'How the AI allowance works' }));
+    expect(prospect()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect')).not.toBeNull();
+    expect(document.querySelector('.next-capacity-tick')).not.toBeNull();
   });
 
   it('a reset already past leaves the window untimed rather than clamping it into a false all-clear', async () => {
@@ -258,6 +267,11 @@ describe('absent, stale, expired and true zero are four different things', () =>
     expect(screen.getByText('Not projected')).toBeVisible();
     expect(screen.getByText(/\(passed\)/)).toBeVisible();
     expect(document.body.textContent).not.toContain('spare');
+    // A window whose reset is still ahead draws the tick this one lacks.
+    page.unmount();
+    const ahead = only({ fiveH: window(30, 9000, 18000) });
+    await ahead.settle();
+    expect(document.querySelector('.next-capacity-tick')).not.toBeNull();
   });
 
   it('a spent budget says so and does not print the present minute as a deadline', async () => {
@@ -281,32 +295,49 @@ describe('absent, stale, expired and true zero are four different things', () =>
       fiveH: window(30, 9000, 18000, { recent: { pctPerMin: 0, samples: 4, spanSec: 1800 } }),
     });
     await flat.settle();
-    expect(document.querySelector('.next-capacity-prospect small')?.textContent).toBe(
-      'Recent pace measured at zero: nothing spent across 30m and 4 readings, so nothing is projected from it.',
-    );
+    expect(
+      screen.getByText(
+        'Recent pace measured at zero: nothing spent across 30m and 4 readings, so nothing is projected from it.',
+      ),
+    ).toBeInTheDocument();
     flat.unmount();
     const absent = only({ fiveH: window(30, 9000, 18000) });
     await absent.settle();
-    expect(document.querySelector('.next-capacity-prospect small')?.textContent).toBe(
-      'Recent pace not measured: no second reading yet from this vendor.',
-    );
+    expect(
+      screen.getByText('Recent pace not measured: no second reading yet from this vendor.'),
+    ).toBeInTheDocument();
   });
 
   it('prints neither caption when nothing says when the reading was taken', async () => {
+    const recentPace = () => screen.queryByText(/^Recent pace (not )?measured/);
+    const dated = only({ fiveH: window(30, 9000, 18000) });
+    await dated.settle();
+    expect(recentPace()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect small')).not.toBeNull();
+    dated.unmount();
     const page = only({ fiveH: window(30, 9000, 18000) }, { asOf: null });
     await page.settle();
+    expect(recentPace()).toBeNull();
     expect(document.querySelector('.next-capacity-prospect small')).toBeNull();
   });
 
   it('a recent pace that was published is a second projection, with its span, beside the average', async () => {
+    const recentPace = () => screen.queryByText(/^Recent pace (not )?measured/);
+    // With no recent pace, the same looks find the caption saying so.
+    const unmeasured = only({ fiveH: window(30, 9000, 18000) });
+    await unmeasured.settle();
+    expect(recentPace()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect small')).not.toBeNull();
+    unmeasured.unmount();
     const page = only({
       fiveH: window(30, 9000, 18000, { recent: { pctPerMin: 0.2, samples: 3, spanSec: 600 } }),
     });
     await page.settle();
-    const prospect = document.querySelector('.next-capacity-prospect')?.textContent ?? '';
+    const prospect = screen.getByText(/The remaining .* buys/).textContent;
     expect(prospect).toContain("at this window's average pace, or");
     expect(prospect).toContain('at the recent pace (last 10m)');
     expect(screen.getByText('Claude Code 5-hour plan · resets in 2h 30m.')).toBeVisible();
+    expect(recentPace()).toBeNull();
     expect(document.querySelector('.next-capacity-prospect small')).toBeNull();
   });
 

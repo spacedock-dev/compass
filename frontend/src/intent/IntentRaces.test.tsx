@@ -212,7 +212,7 @@ describe('Keep names the revision it drew, however the record moves', () => {
     await settle(page);
     // The clipped start is quoted, with its limit, before any press.
     expect(page.allPosts().map((post) => post.path)).toEqual(['/api/direction']);
-    expect(text('.next-cockpit-direction-whole')).toContain(
+    expect(text('[data-next-cockpit-direction-whole]')).toContain(
       'Only the start of this direction is shown; it is longer than Compass opens.',
     );
     await press(control('direction-keep'));
@@ -220,7 +220,7 @@ describe('Keep names the revision it drew, however the record moves', () => {
     await press(control('direction-keep'));
     await settle(page);
     expect(page.allPosts().filter((post) => post.path === '/api/annotate')).toHaveLength(0);
-    expect(text('.next-cockpit-direction-question')).toContain(
+    expect(text('[data-next-cockpit-direction-question]')).toContain(
       'Nothing was settled and no analysis was started: Compass could not open the whole text of every direction Keep would settle, so it cannot show you what you would keep. Press again to retry.',
     );
   });

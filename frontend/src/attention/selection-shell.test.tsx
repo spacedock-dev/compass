@@ -213,7 +213,8 @@ it('shows an ended session in both matching segments while its request remains a
     expect(within(row).getByRole('img', { name: 'Ended' })).toBeVisible();
   }
   await act(() => canvas.getByRole('link', { name: 'Open session clean-end' }).click());
-  expect(canvas.getByText('Approve?', { selector: '.next-session-ask-question' })).toBeVisible();
+  const ask = page.container.querySelector<HTMLElement>('[data-next-session-ask]');
+  expect(within(ask as HTMLElement).getByText('Approve?')).toBeVisible();
   expect(canvas.getByRole('button', { name: 'Yes' }).hasAttribute('disabled')).toBe(false);
   expect(canvas.getByRole('button', { name: 'No' }).hasAttribute('disabled')).toBe(false);
 });

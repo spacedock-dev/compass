@@ -20,6 +20,8 @@ import {
    acts on its first press. Add as a line and Make it the goal start from the rule in the message rather than
    the whole message, say so, and are saved by the card's one Save goal. */
 
+const directionQuestion = () =>
+  document.querySelector<HTMLElement>('[data-next-cockpit-direction-question]') as HTMLElement;
 const settle = async (page: { settle: () => Promise<void> }) => {
   await page.settle();
   await page.settle();
@@ -81,7 +83,9 @@ describe('a later direction is quoted where it is settled', () => {
     );
     expect(text('[data-next-cockpit-direction-whole]')).toContain(WHOLE);
     expect(
-      [...document.querySelectorAll('.next-cockpit-reading-ask button')].map((b) => b.textContent),
+      [...directionQuestion().querySelectorAll('.next-cockpit-reading-ask button')].map(
+        (b) => b.textContent,
+      ),
     ).toEqual(['Add as a line', 'Make it the goal', 'Leave it']);
   });
 
@@ -196,8 +200,8 @@ describe('Add as a line', () => {
     await settle(page);
     const line = document.querySelector('[data-next-cockpit-direction-key]') as HTMLTextAreaElement;
     expect(line.value).toBe(RULE);
-    expect(text('.next-cockpit-direction-line')).toContain(HINT);
-    expect(text('.next-cockpit-direction-line .next-cockpit-held-source')).toBe(
+    expect(text('[data-next-cockpit-direction-line]')).toContain(HINT);
+    expect(text('[data-next-cockpit-direction-line] label')).toBe(
       `from your ${clock(600)} message · not saved`,
     );
     const saves = [...document.querySelectorAll('button')].filter((b) =>

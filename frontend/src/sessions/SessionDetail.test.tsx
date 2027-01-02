@@ -59,19 +59,24 @@ describe('the session age in the header', () => {
 describe('the worktree in the header', () => {
   it('a reader sees which worktree the session ran in beside its project', async () => {
     await open(board([{ ...ONE, worktree: 'haiku-a' }]));
-    const identity = document.querySelector('.next-session-identity');
-    expect(identity?.textContent).toContain('worktree haiku-a');
+    expect(document.querySelector('.next-session-identity')?.textContent).toContain(
+      'worktree haiku-a',
+    );
   });
   it('a main checkout draws no worktree', async () => {
+    const identity = () => document.querySelector('.next-session-identity')?.textContent;
+    const inTree = await open(board([{ ...ONE, worktree: 'haiku-a' }]));
+    expect(identity()).toContain('worktree');
+    inTree.unmount();
     await open(board([ONE]));
-    expect(document.querySelector('.next-session-identity')?.textContent).not.toContain('worktree');
+    expect(identity()).not.toContain('worktree');
   });
 });
 
 const RATED = {
   harnesses: [{ key: 'claude', label: 'Claude Code', reports_rate: true, discovered: true }],
 };
-const header = () => document.querySelector('.next-session-detail-header') as HTMLElement;
+const header = () => document.querySelector('[data-next-session-detail] header') as HTMLElement;
 
 describe('session identity and activity', () => {
   it('a working session puts the published activity in Right now and its rate in technical details', async () => {
@@ -179,7 +184,7 @@ async function open(
   return page;
 }
 
-const failure = () => document.querySelector('.next-session-answer-failure');
+const failure = () => document.querySelector('[data-variant="answer-failure"]');
 
 it('names and opens Needs you from the native wait', async () => {
   const page = await open(board([{ ...ONE, state_detail: 'Permission prompt', resume_id: 'one' }]));
@@ -229,7 +234,7 @@ it('has no session copy controls, including beside a stored departure with a res
     page.router.navigate({ view: 'sessions' });
   });
   await page.settle();
-  expect(document.querySelector('.next-operation-row [data-copy-kind]')).toBeNull();
+  expect(document.querySelector('[data-copy-kind]')).toBeNull();
 });
 
 describe('answering a held request', () => {
@@ -508,19 +513,27 @@ describe('answering a held request', () => {
       ],
       { ask: true, asks: [{ ...ASK, harness: 'codex' }] },
     );
-    await open(data, { hash: '#n=session:p:claude:one' });
+    const page = await open(data, { hash: '#n=session:p:claude:one' });
     expect(document.querySelector('[data-next-session-section="ask"]')).toBeNull();
+    expect(document.querySelector('[data-next-session-status]')).toBeNull();
     expect(document.querySelector('.next-session-state')).toBeNull();
     expect(document.querySelector('[data-next-session-state-limit]')?.textContent).toBe(
       'Idle, no finished turn seen',
     );
+    // The same looks find a status on a session that has one.
+    page.unmount();
+    await open(board([{ ...ONE, state: 'working' }]));
+    expect(document.querySelector('[data-next-session-status]')).not.toBeNull();
+    expect(document.querySelector('.next-session-state')).not.toBeNull();
   });
 
   it('names the reported end and lets the reader answer a question still published for that session', async () => {
     const page = await open(
       board([{ ...ONE, state: 'idle', ended_at: NOW - 30 }], { ask: true, asks: [ASK] }),
     );
-    expect.soft(document.querySelector('.next-session-state')?.textContent).toBe('State: Ended');
+    expect
+      .soft(document.querySelector('[data-next-session-status]')?.textContent)
+      .toBe('State: Ended');
     const question = within(
       document.querySelector('[data-next-session-section="ask"]') as HTMLElement,
     );
@@ -532,7 +545,7 @@ describe('answering a held request', () => {
 
   it('names the reported end and its age when no question is published', async () => {
     await open(board([{ ...ONE, state: 'working', ended_at: NOW - 30 }]));
-    expect(document.querySelector('.next-session-state')?.textContent).toBe('State: Ended');
+    expect(document.querySelector('[data-next-session-status]')?.textContent).toBe('State: Ended');
     expect(document.querySelector('.next-session-detail-meta')?.textContent).toContain(
       'ended 30s ago',
     );

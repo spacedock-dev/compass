@@ -1,3 +1,4 @@
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { REGION_IDS } from '../shell/announcer';
 import { byAction, driftBoard, json, mountDrift, press, textOf } from './testing';
@@ -25,17 +26,21 @@ describe('a running analysis', () => {
     const page = mountDrift({ payload: withJob(JOB), session: { state: 'working' } });
     await page.settle();
     await page.settle();
-    const steps = [...document.querySelectorAll('.next-cockpit-reading-step')];
+    const steps = [...document.querySelectorAll('[data-next-analyzing] li[data-state]')];
     expect(steps.map((step) => step.getAttribute('data-state'))).toEqual([
       'done',
       'active',
       'todo',
     ]);
     expect(steps[1]?.getAttribute('aria-current')).toBe('step');
-    const box = document.querySelector('.next-cockpit-reading-job') as HTMLElement;
+    const box = document.querySelector('[data-next-analyzing]') as HTMLElement;
     expect(box.getAttribute('role')).toBeNull();
-    expect(textOf('.next-cockpit-reading-job-title')).toBe('Checking progress');
-    expect(textOf('.next-cockpit-reading-job-note')).toContain('Reads only the work so far');
+    expect(textOf('[data-next-analyzing] [data-next-focus^="reading:"]')).toBe('Checking progress');
+    expect(steps.map((step) => step.textContent)).toEqual(JOB.steps.map((step) => step.text));
+    // The scope note is a paragraph of its own under the steps, not one of them.
+    const note = document.querySelector('.next-cockpit-reading-job-note') as HTMLElement;
+    expect(note.textContent).toContain('Reads only the work so far');
+    expect(steps[2]?.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // No new press is offered while one runs.
     expect(byAction('reading-ask')).toBeNull();
   });
@@ -45,7 +50,7 @@ describe('a running analysis', () => {
     await page.settle();
     await page.settle();
     expect(
-      [...document.querySelectorAll('.next-cockpit-reading-step')].map((step) =>
+      [...document.querySelectorAll('[data-next-analyzing] li[data-state]')].map((step) =>
         step.getAttribute('data-state'),
       ),
     ).toEqual(['todo', 'todo', 'todo']);
@@ -97,12 +102,12 @@ describe('Cancel', () => {
     await page.settle();
     await press(byAction('reading-cancel'));
     await page.settle();
-    expect(textOf('.next-cockpit-reading-job')).toContain('Could not confirm the cancel');
+    expect(textOf('[data-next-analyzing]')).toContain('Could not confirm the cancel');
     await page.advance(60_000);
     expect(cancels(page)).toHaveLength(1);
     // Another job: the old failure is about the old job.
     await page.poll({ ...driftBoard({ payload: withJob({ ...JOB, id: 'j2' }) }), generated: 1200 });
-    expect(textOf('.next-cockpit-reading-job')).not.toContain('Could not confirm the cancel');
+    expect(textOf('[data-next-analyzing]')).not.toContain('Could not confirm the cancel');
   });
 
   it('treats a not-running answer as the board telling it the job ended', async () => {
@@ -114,11 +119,17 @@ describe('Cancel', () => {
     });
     await page.settle();
     await page.settle();
+    const card = () => document.querySelector('.next-cockpit-reading-job');
+    const title = () => screen.queryByText('Checking progress');
+    expect(document.querySelector('[data-next-analyzing]')).not.toBeNull();
+    expect(card()).not.toBeNull();
+    expect(title()).toBeInTheDocument();
     page.state.data = driftBoard();
     await press(byAction('reading-cancel'));
     await page.settle();
     expect(document.querySelector('[data-next-analyzing]')).toBeNull();
-    expect(textOf('.next-cockpit-reading-job')).toBe('');
+    expect(card()).toBeNull();
+    expect(title()).toBeNull();
   });
 });
 

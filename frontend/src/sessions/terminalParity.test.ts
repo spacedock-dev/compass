@@ -93,7 +93,7 @@ function sessionRow(root: HTMLElement, harness: string, sid: string) {
 }
 
 function rowProgress(row: HTMLElement) {
-  const pills = row.querySelectorAll('[data-next-drift-pill], .next-session-drift-pill');
+  const pills = row.querySelectorAll('[data-next-drift-pill]');
   expect(pills.length).toBeLessThanOrEqual(1);
   return pills[0]?.textContent?.trim() ?? null;
 }
@@ -136,7 +136,7 @@ describe('the board against the terminal listing', () => {
       const board = mountSessions({ data: { ...data, ...window } });
       await board.settle();
       const groups = board.container.querySelectorAll(
-        '.next-operation-group h2, .next-operation-group h3',
+        '[data-next-operation-group] h2, [data-next-operation-group] h3',
       );
       expect([...groups].map((heading) => heading.textContent)).toEqual(labels);
     }),
