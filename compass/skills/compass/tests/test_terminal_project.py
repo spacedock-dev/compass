@@ -916,13 +916,12 @@ class ProjectCommandTest(unittest.TestCase):
     )
 
     def test_a_person_reads_their_project_when_any_one_read_waits_for_the_board(self) -> None:
-        # Each route collects the board before it answers, so each can wait as long as the list.
+        # Each route collects the board before it answers, so each can wait as long as the list:
+        # the shipped 30 seconds, on a clock that moves only with the dashboard's replies.
         for path, _named in self.READS:
             with (
                 self.subTest(path=path),
-                mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
-                mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
-                ClockedDashboard(answers=self.answers(), delays={path: 0.4}) as fake,
+                ClockedDashboard(answers=self.answers(), delays={path: 29.5}) as fake,
             ):
                 code, out, err = self.run_project(fake)
                 self.assertEqual((0, ""), (code, err))
@@ -932,9 +931,7 @@ class ProjectCommandTest(unittest.TestCase):
         for path, named in self.READS:
             with (
                 self.subTest(path=path),
-                mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.1),
-                mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 0.5),
-                ClockedDashboard(answers=self.answers(), delays={path: 0.51}) as fake,
+                ClockedDashboard(answers=self.answers(), delays={path: 30.5}) as fake,
             ):
                 self.assertEqual(
                     (

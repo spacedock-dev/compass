@@ -215,8 +215,13 @@ class SummaryStoreTest(_StoreCase):
     def test_oversized_file_is_unavailable(self) -> None:
         self.transcript.prompt("Inspect")
         self.save(self.read())
-        small = dataclasses.replace(self.config, summary_store_max_bytes=10)
-        self.assertEqual("unavailable", self.store.load(small).state)
+        path = Path(self.store.store_path(self.config))
+        # The shipped 64 MiB, padded with the blank space JSON allows after a document.
+        path.write_bytes(path.read_bytes().ljust(64 * 1024 * 1024))
+        self.assertEqual("ok", self.store.load(self.config).state)
+        with path.open("ab") as handle:
+            handle.write(b" ")
+        self.assertEqual("unavailable", self.store.load(self.config).state)
 
     def test_unknown_schema_is_unavailable(self) -> None:
         self.transcript.prompt("Inspect")

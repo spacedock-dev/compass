@@ -124,7 +124,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
                     ):
                         sources.freeze_case(self.config, {**spec, field: value})
 
-    def test_a_person_cannot_freeze_rollouts_from_a_nested_checkout(self) -> None:
+    def test_a_person_cannot_freeze_a_rollout_that_is_not_plainly_their_own(self) -> None:
         spec = self.authored_spec()
         nested = Path(spec["sessions_root"]) / "checkout"
         nested.mkdir()
@@ -138,6 +138,46 @@ class CodexQualificationSourceTest(unittest.TestCase):
             ):
                 sources.freeze_case(self.config, selection)
             head.assert_not_called()
+
+        root = self.home / "codex/sessions"
+        recorded = entry(root, rollout(root / "2026/11/07"))
+        copied = self.home / "copied"
+        outside = str(rollout(copied))
+        # Another folder, and one inside or above the store, which could hide or add a helper.
+        for chosen in (copied, root / "2026", root.parent):
+            with (
+                self.subTest(sessions_root=chosen.name),
+                self.assertRaisesRegex(marker.FreezeError, "^codex-source-not-native-store$"),
+            ):
+                sources.freeze_case(self.config, {**recorded, "sessions_root": str(chosen)})
+        for field, value in (("transcript", outside), ("children", [outside])):
+            with (
+                self.subTest(outside=field),
+                self.assertRaisesRegex(marker.FreezeError, "^codex-source-outside-selection$"),
+            ):
+                sources.freeze_case(self.config, {**recorded, field: value})
+        source = Path(recorded["transcript"])
+        linked = source.with_name(f"rollout-linked-{CHILD}.jsonl")
+        linked.symlink_to(source)
+        with self.assertRaisesRegex(marker.FreezeError, "^codex-source-outside-selection$"):
+            sources.freeze_case(self.config, {**recorded, "transcript": str(linked)})
+        linked.unlink()
+
+        # Swapped for a link after it was selected, between the prefix read and the head read.
+        read = frozen_facts.codex_source_prefix
+
+        def swap(*args: Any) -> bytes:
+            prefix = read(*args)
+            if not source.is_symlink():
+                source.rename(self.home / "moved.jsonl")
+                source.symlink_to(self.home / "moved.jsonl")
+            return prefix
+
+        with (
+            mock.patch.object(frozen_facts, "codex_source_prefix", swap),
+            self.assertRaisesRegex(marker.FreezeError, "^codex-source-linked$"),
+        ):
+            sources.freeze_case(self.config, recorded)
 
     def test_a_person_cannot_reuse_marks_after_an_authored_case_changes(self) -> None:
         spec = self.authored_spec()

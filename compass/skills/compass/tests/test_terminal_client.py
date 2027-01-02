@@ -1212,21 +1212,19 @@ class SessionsCommandTest(_SessionsCase):
 
         self.assertEqual([], [path for _, path in fake.requests if "?" in path])
 
-    def test_a_person_can_read_their_sessions_when_the_cold_board_takes_six_seconds(self) -> None:
-        # Scale both budgets and the cold reply by ten; keep the real socket exchange.
-        with (
-            mock.patch.object(terminal_client, "REQUEST_TIMEOUT_SEC", 0.5),
-            mock.patch.object(terminal_client, "LIST_REQUEST_TIMEOUT_SEC", 3.0),
-            mock.patch.dict(terminal_client.request.__kwdefaults__, timeout=0.5),
-            mock.patch.dict(terminal_client.get.__kwdefaults__, timeout=0.5),
-            mock.patch.dict(terminal_client.read_sessions.__kwdefaults__, timeout=3.0),
-            FakeDashboard(answers=data_reply(BOARD), delays={"/api/sessions": 0.6}) as fake,
-        ):
-            code, out, err = self.run_sessions(port=fake.port)
-
-        self.assertEqual((0, ""), (code, err))
-        self.assertIn("Wire the parser", out)
-        self.assertNotIn("could not be read", out)
+    def test_a_person_waits_thirty_seconds_for_their_session_list_and_no_longer(self) -> None:
+        # The shipped allowance, on a clock that moves only with the dashboard's replies.
+        unreadable = terminal_client.sentence("unreadable_reply") + "\n"
+        for delay, code, error in ((29.5, 0, ""), (30.5, 1, unreadable)):
+            with (
+                self.subTest(delay=delay),
+                ClockedDashboard(
+                    answers=data_reply(BOARD), delays={"/api/sessions": delay}
+                ) as fake,
+            ):
+                found, out, err = self.run_sessions(port=fake.port)
+                self.assertEqual((code, error), (found, err))
+                self.assertEqual(code == 0, "Wire the parser" in out)
 
     def test_a_person_reads_both_lists_when_history_and_full_rows_exceed_the_cap(self) -> None:
         board = {

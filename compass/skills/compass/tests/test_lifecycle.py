@@ -1842,6 +1842,7 @@ real_restore = threading.Condition._acquire_restore
 def restore(self, state):
     if armed:
         armed.clear()
+        open(os.path.join(os.environ["COMPASS_HOME"], "sigterm-sent"), "w").close()
         os.kill(os.getpid(), signal.SIGTERM)
     return real_restore(self, state)
 threading.Condition._acquire_restore = restore
@@ -1895,6 +1896,7 @@ raise SystemExit(main(sys.argv[2:]))
                         break
                     time.sleep(0.05)
                 proc.wait(timeout=60)
+                self.assertTrue(Path(tmp, "sigterm-sent").exists(), "no SIGTERM was sent")
                 self.assertFalse(state_file.exists(), "state file was left behind")
             finally:
                 if proc.poll() is None:
