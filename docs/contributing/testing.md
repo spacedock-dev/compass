@@ -200,3 +200,7 @@ Before you keep a test, break the behavior it guards (change a `<` to `<=`, or d
 watch it fail. Put the code back from a saved copy, because `git checkout --` also discards your other
 uncommitted work. If the test still passes, fix the test. Often `assertIn(word, text)` matched part
 of a longer word, or the test built both sides of the comparison from the same data.
+
+When you join, shrink or remove a test, do this for each check it made, on `main` and on your branch.
+When a test patches a limit, a wait or a size to something small, keep one test at the real value:
+one input just inside it and one just past it. Otherwise nothing fails when the real value changes.
