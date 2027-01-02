@@ -8,6 +8,7 @@ Use --seed N to replay a full scheduled run. The six case indices below are appe
 from __future__ import annotations
 
 import argparse
+import contextlib
 import itertools
 import json
 import random
@@ -2584,6 +2585,37 @@ class LongTaggedMessages(unittest.TestCase):
                 self.assertTrue(shown == patterns.SECRET_MARKER)
             for shown in render_long(text + " ", len(text) * 2).values():
                 self.assertTrue(not any(p[:5] in shown for p in parts))
+        # Sharing must not show: callers edit what they are given, a caller that maps offsets is
+        # asked every time, and the scans are back when the block ends, by an error too.
+        alone = render_text(text, 4096)
+        asked: list[int] = []
+        operand = f"curl -u me:{parts[0]} host"
+
+        def read() -> _CueView:
+            return view._cue_view(text, tags=False, angles=True)
+
+        def source(first: int, last: int) -> str:
+            asked.append(first)
+            return operand[first:last]
+
+        kept = len(read().removed), len(read().layers)
+        with contextlib.suppress(ValueError), shared_scans():
+            for _ in range(2):
+                found = recognition._redaction_spans(operand)
+                self.assertEqual(len(found), 1)
+                found.clear()
+                mine = read()
+                mine.layers[0].cursor = len(text)
+                mine.removed.append(0)
+                mine.layers.clear()
+            self.assertTrue(render_text(text, 4096) == alone)
+            self.assertEqual((len(read().removed), len(read().layers)), kept)
+            self.assertEqual(read().layers[0].cursor, 0)
+            for _ in range(2):
+                recognition._redaction_spans(operand, source_slice=source)
+            self.assertEqual(len(asked), 2)
+            raise ValueError
+        self.assertIs(view._cue_view, _cue_view)
 
     def test_repeated_role_candidates_and_unresolved_labels(self) -> None:
         _, value, _ = spelling("b00000")

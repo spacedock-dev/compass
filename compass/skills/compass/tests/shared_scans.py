@@ -17,17 +17,17 @@ import pkgutil
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import redaction
-from compass_runtime.redaction import recognition, spans, view
+from compass_runtime.redaction import recognition, view
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 # Each one reads its arguments and nothing else, apart from the settings beside it in its module.
+# `_withhold_markup` and `_markup_spans` cost as much and stay out: the first decides whether a
+# surface hides the whole message, so each surface has to reach that decision itself.
 _SCANS: tuple[Callable[..., Any], ...] = (
     recognition._redaction_spans,
     recognition._long_markup_matches,
-    spans._withhold_markup,
-    view._markup_spans,
     view._cue_view,
 )
 # Every name the package's modules call them by.

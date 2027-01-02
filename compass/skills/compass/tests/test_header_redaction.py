@@ -261,11 +261,8 @@ class HeaderLayoutTest(HeaderCase):
         for dash, name in itertools.product(("-", "--"), COOKIE_HEADERS):
             value = made()
             raw = f"The end is {dash}{name}:" + f"{dash}{name}:" * 1500 + f"\n{name}: id={value}"
-            for surface, shown in answers(raw, value):
-                if surface in ("page", "model", "direction"):
-                    with self.subTest(surface=surface, name=dash + name):
-                        self.assertTrue("The end is" in shown)
-                        self.assertFalse(holds(shown, value))
+            self.readable(raw, "The end is", surfaces="page model direction", name=dash + name)
+            self.private(raw, value, surfaces="page model direction", name=dash + name)
 
     def test_a_reader_still_sees_a_placeholder_where_a_value_would_be(self) -> None:
         for name, start, fold, held in itertools.product(

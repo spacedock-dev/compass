@@ -1,7 +1,7 @@
 {
  "area": "redaction",
  "baseline": {
-  "cpu_seconds": 255.8,
+  "cpu_seconds": 319.6,
   "failed": 0,
   "lines_only_here": 945,
   "lines_reached": 39523,

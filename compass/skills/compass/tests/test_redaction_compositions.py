@@ -111,22 +111,6 @@ def _held(record: dict[str, Any]) -> dict[str, list[str]]:
     return held
 
 
-_PLANS: dict[str, dict[Case, bool]] = {}
-
-
-def planned(*drawn: Any) -> dict[Case, bool]:
-    """The plan these arguments give, built once. Nothing that reads it may change it."""
-    drawn = drawn or (
-        compositions.axes(),
-        compositions.SHARES,
-        compositions.DRAWS,
-        tuple(compositions.PUBLISHED),
-    )
-    if (key := json.dumps(drawn)) not in _PLANS:
-        _PLANS[key] = compositions.plan(*drawn)
-    return _PLANS[key]
-
-
 def read_record(data: str, *, current: bool = True) -> Verdicts:
     """The recorded verdicts, one digit for each surface read now.
 
@@ -138,7 +122,7 @@ def read_record(data: str, *, current: bool = True) -> Verdicts:
     codes = record["codes"].split()
     rows = {name: iter(row) for name, row in record["verdicts"].items()}
     verdicts = {}
-    for case in planned(record["axes"], record["shares"], record["draws"], tuple(held)):
+    for case in compositions.plan(record["axes"], record["shares"], record["draws"], tuple(held)):
         try:
             row = rows[_group(case)]
             high, low = DIGITS.index(next(row)), DIGITS.index(next(row))
@@ -332,7 +316,7 @@ class CompositionTest(unittest.TestCase):
                     read_record(json.dumps(broken))
 
     def test_the_plan_reaches_every_cue_joiner_and_layout(self) -> None:
-        plan = planned()
+        plan = compositions.plan(compositions.axes())
         sampled = [case for case, run in plan.items() if run]
         for cases in (list(plan), sampled):
             self.assertEqual(set(SHAPES), {name for case in cases for name in case.shapes})
@@ -352,7 +336,7 @@ class CompositionTest(unittest.TestCase):
 
     def test_the_record_matches_the_plan_and_the_filter(self) -> None:
         recorded = recorded_now()
-        self.assertEqual(set(planned()), set(recorded))
+        self.assertEqual(set(compositions.plan(compositions.axes())), set(recorded))
         for case in random.Random(1869).sample([c for c in recorded if c.plane != "tagged"], 60):
             # Both ways: a verdict of nothing would otherwise pass as everything hidden.
             self.assertFalse(differs(recorded[case], verdict(case)), case.name)

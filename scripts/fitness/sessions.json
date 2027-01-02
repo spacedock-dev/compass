@@ -1,7 +1,7 @@
 {
  "area": "sessions",
  "baseline": {
-  "cpu_seconds": 220.4,
+  "cpu_seconds": 222.0,
   "failed": 0,
   "lines_only_here": 2557,
   "lines_reached": 39843,

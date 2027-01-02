@@ -11,7 +11,6 @@ only that the subject is self-consistent.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io as std_io
 import itertools
 import json
@@ -41,7 +40,6 @@ from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 
 from . import steps
-from .shared_scans import shared_scans
 from .support import (
     SERVER_PATH,
     handler_sources,
@@ -2816,10 +2814,6 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 self.assertTrue(redaction_rows.redact_project_label(saved).endswith(close))
 
     def test_a_reader_sees_no_value_left_by_a_cue_an_old_label_cut(self) -> None:
-        # Every value is masked to the same label, and some cuts leave the same one, so each
-        # distinct label is filtered once and every case still checks its own answer.
-        stored = functools.cache(lambda saved: history._text(saved, project=True))
-        settled = functools.cache(redaction_rows.redact_project_label)
         for cue, comment, close in itertools.product(
             (
                 "pass" + "word=",
@@ -2841,17 +2835,16 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         ):
             # A cut inside the last pair name or scheme leaves nothing known.
             stop = max(cue.find(mark) for mark in (":", "=", "%3D")) if "dark" not in cue else 6
-            with shared_scans():
-                for value, at in itertools.product(
-                    ("hunter" + "2", "correcthorse" + "battery", "Zq7w" + "R4x"), range(1, stop + 1)
-                ):
-                    full = "team-" + cue[:at] + comment + cue[at:] + value + close
-                    saved = "-".join(full.split("-")[-2:])
-                    with self.subTest(cue=cue, at=at, comment=comment, value=value[:2]):
-                        shown = stored(saved)
-                        self.assertFalse(value in shown)
-                        self.assertTrue(shown.endswith(close[-14:]))
-                        self.assertTrue(settled(shown) == shown)
+            for value, at in itertools.product(
+                ("hunter" + "2", "correcthorse" + "battery", "Zq7w" + "R4x"), range(1, stop + 1)
+            ):
+                full = "team-" + cue[:at] + comment + cue[at:] + value + close
+                saved = "-".join(full.split("-")[-2:])
+                with self.subTest(cue=cue, at=at, comment=comment, value=value[:2]):
+                    shown = history._text(saved, project=True)
+                    self.assertFalse(value in shown)
+                    self.assertTrue(shown.endswith(close[-14:]))
+                    self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_sees_no_short_or_pieced_value_behind_a_clipped_comment(self) -> None:
         mark = patterns.SECRET_MARKER
