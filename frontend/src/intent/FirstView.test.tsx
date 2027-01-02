@@ -1,7 +1,8 @@
 import { openSessionTechnicalTab } from '../../test/sessionTechnical';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { check, mountDrift } from '../drift/testing';
+import { GLOSSARY } from '../language/glossary';
 import { control, editGoal, goalBox, lineBoxes, mountSession, text, type } from './panel.testing';
 
 const settle = async (page: { settle: () => Promise<void> }) => {
@@ -23,6 +24,7 @@ describe('the first view of a session', () => {
     const add = control('held-line-add');
     expect(add?.closest('[data-slot="accordion-content"]')).not.toBeNull();
     expect(add?.closest('.next-cockpit-held-footer')).toBeNull();
+    expect(control('held-save')?.closest('.next-cockpit-held-footer')).not.toBeNull();
     await act(async () => {
       fireEvent.click(outcomes() as HTMLElement);
     });
@@ -113,7 +115,9 @@ describe('the first view of a session', () => {
     expect(document.querySelector('[data-next-session-more]')).toBeNull();
     const intent = document.querySelector('[aria-labelledby="next-session-intent-heading"]');
     expect(control('held-clear')).not.toBeNull();
-    expect(intent?.querySelector('.next-session-drift-head')).toBeNull();
+    const driftHeading = { name: GLOSSARY.isItOnTrack.plain };
+    expect(within(intent as HTMLElement).queryByRole('heading', driftHeading)).toBeNull();
+    expect(screen.getByRole('heading', driftHeading)).toBeInTheDocument();
     expect(control('live-monitor')).toBeNull();
     await openSessionTechnicalTab('AI use and privacy');
     expect(control('live-monitor')).toBeVisible();
@@ -124,6 +128,11 @@ describe('the first view of a session', () => {
       fireEvent.click(control('held-undo') as Element);
     });
     expect(control('held-undo')?.getAttribute('aria-disabled')).toBe('true');
+    // The same look finds the line that says no terminal can be raised, on a session waiting for you.
+    page.unmount();
+    const waiting = mountSession({ session: { state: 'needs_input' } });
+    await settle(waiting);
+    expect(text('.next-session-reentry-none')).not.toBe('');
   });
 
   it('explains shortened prompt provenance in saved Goal read mode', async () => {
