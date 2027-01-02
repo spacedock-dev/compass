@@ -36,6 +36,7 @@ describe('a label is interpreted by measured locations', () => {
       const sessions = mountShell({ hash: '#n=sessions', data });
       await sessions.settle();
       expect(screen.queryAllByTitle(DUPLICATE_LABEL_LIMIT)).toHaveLength(0);
+      expect(document.querySelectorAll('.next-operation-collision')).toHaveLength(0);
       expect(
         document.querySelectorAll('article[data-next-session] a[aria-label^="Open session"]'),
       ).toHaveLength(9);
@@ -44,7 +45,21 @@ describe('a label is interpreted by measured locations', () => {
       const project = mountProject({ hash: '#n=project:audits', data });
       await project.settle();
       expect(document.body).not.toHaveTextContent('share this display label');
+      expect(document.querySelector('.next-project-detail-collision')).toBeNull();
       project.unmount();
+      // The same looks find both warnings once the label spans two measured locations. Nothing draws
+      // the retired project class any more, so only the words have a state that shows them.
+      const split = locationBoard(2);
+      locationRow(split, 1)['project_key'] = 'path:other';
+      const rows = mountShell({ hash: '#n=sessions', data: split });
+      await rows.settle();
+      expect(screen.queryAllByTitle(DUPLICATE_LABEL_LIMIT)).toHaveLength(2);
+      expect(document.querySelectorAll('.next-operation-collision')).toHaveLength(2);
+      rows.unmount();
+      const shared = mountProject({ hash: '#n=project:audits', data: split });
+      await shared.settle();
+      expect(document.body).toHaveTextContent('share this display label');
+      shared.unmount();
     },
   );
 

@@ -26,12 +26,14 @@ describe('the departures section', () => {
     await openSessionTechnicalTab('Evidence');
     await other.settle();
     expect(raised()).toBeInTheDocument();
+    expect(document.querySelector('.next-cockpit-departures')).not.toBeNull();
     other.unmount();
     const page = mountDrift({});
     await page.settle();
     await openSessionTechnicalTab('Evidence');
     await page.settle();
     expect(raised()).toBeNull();
+    expect(document.querySelector('.next-cockpit-departures')).toBeNull();
     expect(page.state.requests.filter((r) => r.method !== 'GET')).toEqual([]);
   });
 

@@ -246,11 +246,13 @@ describe('absent, stale, expired and true zero are four different things', () =>
     // With no pace there is no prospect to state; a paced window states one with the same words.
     const prospect = () => screen.queryByText(/The remaining .* buys/);
     expect(prospect()).toBeNull();
+    expect(document.querySelector('.next-capacity-prospect')).toBeNull();
     page.unmount();
     const paced = only({ fiveH: window(30, 9000, 18000) });
     await paced.settle();
     fireEvent.click(screen.getByRole('button', { name: 'How the AI allowance works' }));
     expect(prospect()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect')).not.toBeNull();
     expect(document.querySelector('.next-capacity-tick')).not.toBeNull();
   });
 
@@ -311,13 +313,22 @@ describe('absent, stale, expired and true zero are four different things', () =>
     const dated = only({ fiveH: window(30, 9000, 18000) });
     await dated.settle();
     expect(recentPace()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect small')).not.toBeNull();
     dated.unmount();
     const page = only({ fiveH: window(30, 9000, 18000) }, { asOf: null });
     await page.settle();
     expect(recentPace()).toBeNull();
+    expect(document.querySelector('.next-capacity-prospect small')).toBeNull();
   });
 
   it('a recent pace that was published is a second projection, with its span, beside the average', async () => {
+    const recentPace = () => screen.queryByText(/^Recent pace (not )?measured/);
+    // With no recent pace, the same looks find the caption saying so.
+    const unmeasured = only({ fiveH: window(30, 9000, 18000) });
+    await unmeasured.settle();
+    expect(recentPace()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-prospect small')).not.toBeNull();
+    unmeasured.unmount();
     const page = only({
       fiveH: window(30, 9000, 18000, { recent: { pctPerMin: 0.2, samples: 3, spanSec: 600 } }),
     });
@@ -326,7 +337,8 @@ describe('absent, stale, expired and true zero are four different things', () =>
     expect(prospect).toContain("at this window's average pace, or");
     expect(prospect).toContain('at the recent pace (last 10m)');
     expect(screen.getByText('Claude Code 5-hour plan · resets in 2h 30m.')).toBeVisible();
-    expect(screen.queryByText(/^Recent pace (not )?measured/)).toBeNull();
+    expect(recentPace()).toBeNull();
+    expect(document.querySelector('.next-capacity-prospect small')).toBeNull();
   });
 
   it('qualifies the spare at reset before the reader opens the explanation', async () => {

@@ -1,3 +1,4 @@
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { REGION_IDS } from '../shell/announcer';
 import { byAction, driftBoard, json, mountDrift, press, textOf } from './testing';
@@ -35,7 +36,11 @@ describe('a running analysis', () => {
     const box = document.querySelector('[data-next-analyzing]') as HTMLElement;
     expect(box.getAttribute('role')).toBeNull();
     expect(textOf('[data-next-analyzing] [data-next-focus^="reading:"]')).toBe('Checking progress');
-    expect(textOf('[data-next-analyzing]')).toContain('Reads only the work so far');
+    expect(steps.map((step) => step.textContent)).toEqual(JOB.steps.map((step) => step.text));
+    // The scope note is a paragraph of its own under the steps, not one of them.
+    const note = document.querySelector('.next-cockpit-reading-job-note') as HTMLElement;
+    expect(note.textContent).toContain('Reads only the work so far');
+    expect(steps[2]?.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // No new press is offered while one runs.
     expect(byAction('reading-ask')).toBeNull();
   });
@@ -114,11 +119,17 @@ describe('Cancel', () => {
     });
     await page.settle();
     await page.settle();
+    const card = () => document.querySelector('.next-cockpit-reading-job');
+    const title = () => screen.queryByText('Checking progress');
     expect(document.querySelector('[data-next-analyzing]')).not.toBeNull();
+    expect(card()).not.toBeNull();
+    expect(title()).toBeInTheDocument();
     page.state.data = driftBoard();
     await press(byAction('reading-cancel'));
     await page.settle();
     expect(document.querySelector('[data-next-analyzing]')).toBeNull();
+    expect(card()).toBeNull();
+    expect(title()).toBeNull();
   });
 });
 

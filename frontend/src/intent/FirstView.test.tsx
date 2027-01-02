@@ -24,7 +24,9 @@ describe('the first view of a session', () => {
     const add = control('held-line-add');
     expect(add?.closest('[data-slot="accordion-content"]')).not.toBeNull();
     expect(add?.closest('.next-cockpit-held-footer')).toBeNull();
-    expect(control('held-save')?.closest('.next-cockpit-held-footer')).not.toBeNull();
+    const save = control('held-save');
+    expect(save).not.toBeNull();
+    expect(save?.closest('.next-cockpit-held-footer')).not.toBeNull();
     await act(async () => {
       fireEvent.click(outcomes() as HTMLElement);
     });
@@ -118,6 +120,8 @@ describe('the first view of a session', () => {
     const driftHeading = { name: GLOSSARY.isItOnTrack.plain };
     expect(within(intent as HTMLElement).queryByRole('heading', driftHeading)).toBeNull();
     expect(screen.getByRole('heading', driftHeading)).toBeInTheDocument();
+    expect(intent?.querySelector('.next-session-drift-head')).toBeNull();
+    expect(document.querySelector('.next-session-drift-head')).not.toBeNull();
     expect(control('live-monitor')).toBeNull();
     await openSessionTechnicalTab('AI use and privacy');
     expect(control('live-monitor')).toBeVisible();

@@ -399,7 +399,7 @@ describe('the groups', () => {
     ).toBe('claude · p · start time not published · ended 20 seconds ago');
     expect(
       document.querySelectorAll(
-        '[data-next-operation-fact="where"], [data-next-operation-fact="next"], [data-next-operation-fact="blocked"]',
+        '.next-operations-columns, [data-next-operation-fact="where"], [data-next-operation-fact="next"], [data-next-operation-fact="blocked"]',
       ),
     ).toHaveLength(0);
   });
@@ -472,6 +472,10 @@ describe('the groups', () => {
     );
     // And is not repeated under a Now line that is the task.
     expect(taskLines('task')).toEqual(['Current task · Draft the release notes']);
+    const assignment = (sid: string) =>
+      document.querySelector(`article[data-next-session="${sid}"] .next-operation-assignment`);
+    expect(assignment('task')).toBeNull();
+    expect(assignment('doing')).not.toBeNull();
     expect(now('bare')?.textContent).toBe('Activity not published');
     expect(now('bare')?.classList.contains('next-absence')).toBe(false);
   });

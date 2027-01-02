@@ -1,5 +1,5 @@
 import { openSelect, chooseSelect } from '../../test/select';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { clock } from '../observed';
 import { openPendingDirection } from './api';
@@ -21,7 +21,7 @@ import {
    Add opens one for review as a pending line, Keep settles every direction it was shown, and neither
    decides whether a direction conflicts. */
 
-const asked = () =>
+const directionQuestion = () =>
   document.querySelector<HTMLElement>('[data-next-cockpit-direction-question]') as HTMLElement;
 const laterSummary = () =>
   screen
@@ -70,16 +70,14 @@ describe('the question before the press', () => {
       routes: { '/api/project-context': record(...ONE) },
     });
     await settle(page);
-    expect(
-      within(asked()).getByText(`You sent this message later, at ${clock(600)}.`),
-    ).toBeInTheDocument();
+    expect(text('.next-cockpit-direction-said')).toBe(
+      `You sent this message later, at ${clock(600)}.`,
+    );
     expect(text('[data-next-cockpit-direction-whole]')).toContain('Do it the careful way');
     expect(
-      [
-        ...document.querySelectorAll(
-          '[data-next-cockpit-direction-question] button[data-next-cockpit-action]',
-        ),
-      ].map((b) => b.textContent),
+      [...directionQuestion().querySelectorAll('.next-cockpit-reading-ask button')].map(
+        (b) => b.textContent,
+      ),
     ).toEqual(['Add as a line', 'Make it the goal', 'Leave it']);
     expect(page.posts('/api/annotate')).toBe(0);
   });
@@ -169,11 +167,9 @@ describe('the question before the press', () => {
       },
     });
     await settle(page);
-    expect(
-      within(asked()).getByText(
-        'You sent 2 messages after your goal. Choose one to add or make the goal, or leave them all:',
-      ),
-    ).toBeInTheDocument();
+    expect(text('.next-cockpit-direction-said')).toBe(
+      'You sent 2 messages after your goal. Choose one to add or make the goal, or leave them all:',
+    );
     const pick = document.querySelector('[data-next-direction-select]') as HTMLButtonElement;
     await openSelect(pick);
     const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '');
@@ -187,11 +183,9 @@ describe('the question before the press', () => {
     expect(quoted).toHaveLength(1);
     expect(quoted[0]?.textContent).toContain('First one.');
     expect(quoted[0]?.textContent).not.toContain('Second one.');
-    expect(
-      within(asked()).getByText(
-        'You sent 2 messages after your goal. Choose one to add or make the goal, or leave them all:',
-      ),
-    ).toBeInTheDocument();
+    expect(text('.next-cockpit-direction-said')).toBe(
+      'You sent 2 messages after your goal. Choose one to add or make the goal, or leave them all:',
+    );
     expect(pick.textContent).toContain('First');
     expect(page.posts('/api/annotate')).toBe(0);
   });

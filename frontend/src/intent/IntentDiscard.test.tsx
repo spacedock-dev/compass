@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json } from './testing';
 import { editGoal, board, control, goalBox, mountSession, text, type } from './panel.testing';
@@ -235,15 +235,19 @@ describe('Discard everything', () => {
     });
     await press(discard());
     await settle(page);
+    const goal = () =>
+      within(
+        document.querySelector('[aria-labelledby="next-session-intent-heading"]') as HTMLElement,
+      );
+    expect(goal().getByText(SENTENCES.stored)).toBeVisible();
     const said = text('[aria-labelledby="next-session-intent-heading"]');
-    expect(said).toContain(SENTENCES.stored);
     expect(said).not.toContain(SENTENCES.record);
     // The record stands once the result's own thirty seconds have lapsed.
     await act(async () => {
       page.clock.advance(31_000);
     });
     await page.settle();
-    expect(text('[aria-labelledby="next-session-intent-heading"]')).toContain(SENTENCES.record);
+    expect(goal().getByText(SENTENCES.record)).toBeVisible();
     expect(text('[aria-labelledby="next-session-intent-heading"]')).not.toContain(SENTENCES.stored);
   });
 

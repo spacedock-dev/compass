@@ -58,11 +58,13 @@ describe('before a board, and without one', () => {
     const emptyLine = () => screen.queryByText(/^No sessions in this /);
     const empty = await open({ generated: 1, sessions: [], harnesses: [] });
     expect(emptyLine()).toBeInTheDocument();
+    expect(document.querySelector('.next-attention-empty')).not.toBeNull();
     empty.unmount();
     await open({ generated: 1, harnesses: [] });
     expect(screen.getByText('The board published no session collection.')).toBeInTheDocument();
     expect(document.querySelector('[data-next-fleet-fact]')).toBeNull();
     expect(emptyLine()).toBeNull();
+    expect(document.querySelector('.next-attention-empty')).toBeNull();
     expect(document.body.textContent).not.toContain('sessions carry a subject');
   });
 

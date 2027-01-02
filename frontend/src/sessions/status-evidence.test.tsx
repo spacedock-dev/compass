@@ -116,8 +116,13 @@ it.each([
   expect(header).toHaveTextContent(sentence);
   if (id === 'scan' || id === 'idle' || id === 'unpublished') {
     expect(header.querySelector('[data-next-session-status]')).toBeNull();
-  } else {
-    expect(header.querySelector('[data-next-session-status]')).not.toBeNull();
+    expect(header.querySelector('.next-session-state')).toBeNull();
+    // The same looks find the status on a session that has one.
+    page.unmount();
+    await mountSessions({ data, hash: '#n=session:demo:claude:ended' }).settle();
+    const ended = node('[data-next-session-detail] header');
+    expect(ended.querySelector('[data-next-session-status]')).not.toBeNull();
+    expect(ended.querySelector('.next-session-state')).not.toBeNull();
   }
 });
 

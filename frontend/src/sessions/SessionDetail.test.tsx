@@ -59,15 +59,17 @@ describe('the session age in the header', () => {
 describe('the worktree in the header', () => {
   it('a reader sees which worktree the session ran in beside its project', async () => {
     await open(board([{ ...ONE, worktree: 'haiku-a' }]));
-    expect(screen.getByRole('article').textContent).toContain('worktree haiku-a');
+    expect(document.querySelector('.next-session-identity')?.textContent).toContain(
+      'worktree haiku-a',
+    );
   });
   it('a main checkout draws no worktree', async () => {
-    const page = () => screen.getByRole('article').textContent;
+    const identity = () => document.querySelector('.next-session-identity')?.textContent;
     const inTree = await open(board([{ ...ONE, worktree: 'haiku-a' }]));
-    expect(page()).toContain('worktree');
+    expect(identity()).toContain('worktree');
     inTree.unmount();
     await open(board([ONE]));
-    expect(page()).not.toContain('worktree');
+    expect(identity()).not.toContain('worktree');
   });
 });
 
@@ -260,8 +262,9 @@ describe('answering a held request', () => {
       ['Yes', 'No', 'Later'],
       ['A', 'B'],
     ]);
-    expect(within(cards[0] as HTMLElement).getByText('Approve the plan?')).toBeInTheDocument();
-    expect(within(cards[1] as HTMLElement).getByText('Second?')).toBeInTheDocument();
+    expect(
+      cards.map((card) => card.querySelector('.next-session-ask-question')?.textContent),
+    ).toEqual(['Approve the plan?', 'Second?']);
   });
 
   it('says when Compass shortened the question or dropped options, and only then', async () => {
@@ -510,12 +513,18 @@ describe('answering a held request', () => {
       ],
       { ask: true, asks: [{ ...ASK, harness: 'codex' }] },
     );
-    await open(data, { hash: '#n=session:p:claude:one' });
+    const page = await open(data, { hash: '#n=session:p:claude:one' });
     expect(document.querySelector('[data-next-session-section="ask"]')).toBeNull();
     expect(document.querySelector('[data-next-session-status]')).toBeNull();
+    expect(document.querySelector('.next-session-state')).toBeNull();
     expect(document.querySelector('[data-next-session-state-limit]')?.textContent).toBe(
       'Idle, no finished turn seen',
     );
+    // The same looks find a status on a session that has one.
+    page.unmount();
+    await open(board([{ ...ONE, state: 'working' }]));
+    expect(document.querySelector('[data-next-session-status]')).not.toBeNull();
+    expect(document.querySelector('.next-session-state')).not.toBeNull();
   });
 
   it('names the reported end and lets the reader answer a question still published for that session', async () => {
@@ -537,7 +546,9 @@ describe('answering a held request', () => {
   it('names the reported end and its age when no question is published', async () => {
     await open(board([{ ...ONE, state: 'working', ended_at: NOW - 30 }]));
     expect(document.querySelector('[data-next-session-status]')?.textContent).toBe('State: Ended');
-    expect(screen.getByText(/ended 30s ago/)).toBeInTheDocument();
+    expect(document.querySelector('.next-session-detail-meta')?.textContent).toContain(
+      'ended 30s ago',
+    );
   });
 });
 
@@ -654,7 +665,9 @@ describe('the raise control', () => {
   it('draws only with a minted capability and a terminal the session reported, and as the primary control while a request waits', async () => {
     await open(data);
     expect(document.querySelector('[data-control="raise"]')).toBeNull();
-    expect(within(header()).getByText(/Terminal raise off/)).toBeInTheDocument();
+    expect(document.querySelector('.next-session-reentry-clause')?.textContent).toContain(
+      'Terminal raise off',
+    );
     document.body.innerHTML = '';
     await open(data, { focusCapability: 'minted' });
     const raise = document.querySelector('[data-control="raise"]');
@@ -663,7 +676,9 @@ describe('the raise control', () => {
     document.body.innerHTML = '';
     await open(board([{ ...ONE, focusable: false }]), { focusCapability: 'minted' });
     expect(document.querySelector('[data-control="raise"]')).toBeNull();
-    expect(within(header()).getByText(/No terminal to raise/)).toBeInTheDocument();
+    expect(document.querySelector('.next-session-reentry-clause')?.textContent).toContain(
+      'No terminal to raise',
+    );
   });
 
   it('is not drawn for a session that is not waiting, where the header offers no raise', async () => {
