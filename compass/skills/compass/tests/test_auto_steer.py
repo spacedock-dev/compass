@@ -335,13 +335,13 @@ class PermissionAndCount(AutoSteerCase):
             self.save_goal("A second goal")
             self.switch(port)
             self.work()
-            self.now = sent + auto_steer_rule.GAP_SEC - 1
+            self.now = sent + 599  # the 10 minutes between checks that the setup guide promises
             self.quiet_but_on(port, "too-soon")
             self.later(1)
             self.assertTrue(self.speak()[0])
 
-    def spend_the_session(self, port: int, setting: str) -> None:
-        for n in range(auto_steer_rule.SESSION_CHECKS[setting]):
+    def spend_the_session(self, port: int, setting: str, checks: int) -> None:
+        for n in range(checks):
             self.save_goal(f"Goal number {n}")
             self.assertTrue(self.switch(port, setting=setting)["ok"])
             self.assertIn(f"Goal number {n}", self.speak()[0])
@@ -349,16 +349,16 @@ class PermissionAndCount(AutoSteerCase):
             self.work(auto_steer_rule.MIN_CALLS)
 
     def test_the_session_limit_pauses_until_the_person_approves_again(self) -> None:
-        for setting in ("finish", "keep"):
+        # The numbers the options reference promises, written out so a changed limit fails here.
+        for setting, full in (("finish", 6), ("keep", 12)):
             with (
                 self.subTest(setting=setting),
                 mock.patch.object(auto_steer_rule, "MACHINE_CHECKS", 99),
                 self.board() as port,
             ):
-                self.spend_the_session(port, setting)
+                self.spend_the_session(port, setting, full)
                 self.quiet_but_on(port, "session-limit")
                 state = self.state_of(port)
-                full = auto_steer_rule.SESSION_CHECKS[setting]
                 self.assertEqual(("session-limit", full), (state["limit"], state["automatic"]))
                 # A press still works, and does not use up an automatic check.
                 self.assertTrue(self.press(port)["ok"])
@@ -377,13 +377,14 @@ class PermissionAndCount(AutoSteerCase):
                 self.switch(port, on=False)
                 auto_steer_store.Store(self.config.state_home, SID).path.unlink()
 
-    def fill_the_machine(self) -> None:
-        for _ in range(auto_steer_rule.MACHINE_CHECKS):
+    def fill_the_machine(self, checks: int = 12) -> None:
+        # The 12 an hour the setup guide promises, written out so a changed limit fails here.
+        for _ in range(checks):
             counted = auto_steer_store.count_release(
                 str(self.config.state_home),
                 now=self.now,
-                limit=auto_steer_rule.MACHINE_CHECKS,
-                window=auto_steer_rule.MACHINE_WINDOW_SEC,
+                limit=12,
+                window=3_600,
             )
             self.assertIs(True, counted)
 
@@ -393,11 +394,13 @@ class PermissionAndCount(AutoSteerCase):
             self.assertIsNone(self.state_of(port)["machine_full_until"])
             self.press(port)
             note_id, filled = self.offer(), self.now
-            self.fill_the_machine()
+            self.fill_the_machine(11)
+            self.assertIsNone(self.state_of(port)["machine_full_until"])
+            self.fill_the_machine(1)
             # The last place went to another session between this one's offer and its claim.
             self.assertEqual(("", "machine-limit"), self.claim(note_id))
             self.quiet_but_on(port, "machine-limit")
-            until = filled + auto_steer_rule.MACHINE_WINDOW_SEC
+            until = filled + 3_600
             self.assertEqual(until, self.state_of(port)["machine_full_until"])
             # The press waits for room, and once it is cancelled no new one is taken.
             self.assertFalse(self.state_of(port)["press"]["expired"])

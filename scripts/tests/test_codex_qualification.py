@@ -1152,6 +1152,10 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
         calls = self.study()._state()[2]
         self.assertTrue(all(c["status"] == "semantic-failed" and not c["retry"] for c in calls))
+        # A call from an older ledger has no launch fields, so its status alone refuses the retry.
+        older = {key: calls[0][key] for key in calls[0] if key != "launch_armed"}
+        self.assertFalse(authority.codex_retry_eligible(older))
+        self.assertTrue(authority.codex_retry_eligible({**older, "status": "unusable"}))
         self.review_batch(1)
         self.semantic = False
         self.run_one(resume=True)

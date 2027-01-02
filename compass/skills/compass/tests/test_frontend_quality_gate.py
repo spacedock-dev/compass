@@ -208,6 +208,7 @@ class FrontendAggregateControlsTest(unittest.TestCase):
             with self.subTest(shipped=bad):
                 result = self.aggregate(runs=runs, results={**successful, "frontend": bad})
                 self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn(f"::error::frontend did not succeed (result={bad}", result.stdout)
         cases = [(job, bad) for job in JOBS for bad in bads]
         found = self.verdicts([(runs, {**successful, job: bad}) for job, bad in cases])
         for (job, bad), status in zip(cases, found, strict=True):

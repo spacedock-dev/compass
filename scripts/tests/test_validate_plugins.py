@@ -1093,17 +1093,24 @@ class DocBudgetTests(unittest.TestCase):
         self.assertIn("ceiling of 10 words", errors[0])
         self.assertIn("COMPATIBILITY.md", validator.TABLE_CELL_CEILINGS_WORDS)
 
-    def test_main_runs_the_doc_budget_check(self) -> None:
+    def test_main_runs_the_doc_budget_and_javascript_adapter_checks(self) -> None:
         # A guard that main() stops calling passes every direct test of it and every CI run.
         with (
             mock.patch.object(validator, "validate_doc_budgets") as budgets,
+            mock.patch.object(
+                validator, "check_js_adapters", return_value=["the adapter problem"]
+            ) as adapters,
+            # main() skips the adapters where there is no node, and this check runs none.
+            mock.patch("shutil.which", return_value="node"),
             # The docs walk re-reads a file for every link into it, which takes seconds.
             mock.patch.object(validator, "heading_slugs", functools.cache(validator.heading_slugs)),
             mock.patch.object(sys, "argv", ["validate_plugins.py"]),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as output,
         ):
-            validator.main()
+            self.assertNotEqual(0, validator.main())
         budgets.assert_called_once()
+        adapters.assert_called_once_with(validator.ROOT / "compass/skills/compass")
+        self.assertIn("the adapter problem", output.getvalue())
 
     def test_an_escaped_pipe_does_not_split_a_cell(self) -> None:
         row = "| a | " + "word " * 8 + "\\| " + "word " * 8 + "|\n"

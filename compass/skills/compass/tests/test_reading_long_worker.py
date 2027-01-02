@@ -677,6 +677,8 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.assertEqual("job-deadline", result.reason)
         self.assertEqual(1, len(self.calls))
         assert result.series is not None
+        # The stop came between the parts: a later part's own guard says "factory-refused".
+        self.assertEqual("job-deadline", result.series.reason)
         self.assertTrue(result.series.unassigned_primary)
 
     def test_deadline_exhausted_waiting_for_spawn_keeps_charge_without_launch(self) -> None:

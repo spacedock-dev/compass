@@ -245,22 +245,26 @@ class MapSeriesTest(unittest.TestCase):
         self.assertTrue(result.passes[0].snapshots[-1]["input"]["attempt_reserved"])
         self.assertEqual((3,), result.index.unresolved_ordinals)
 
-    def test_cancellation_between_calls_keeps_preplanned_uninvoked_ranges(self) -> None:
-        factory = self.model_for
+    def test_a_stop_between_calls_keeps_preplanned_uninvoked_ranges(self) -> None:
+        for stop in ("cancelled", "job-deadline"):
+            with self.subTest(stop=stop):
+                self.doCleanups()
+                self.setUp()
+                factory = self.model_for
 
-        def model_for(ordinal: int) -> guarded_model.GuardedModel:
-            model = factory(ordinal)
-            self.stop = "cancelled"
-            return model
+                def model_for(
+                    ordinal: int, factory: Any = factory, stop: str = stop
+                ) -> guarded_model.GuardedModel:
+                    model: guarded_model.GuardedModel = factory(ordinal)
+                    self.stop = stop
+                    return model
 
-        patcher = mock.patch.object(self, "model_for", model_for)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        result = self.run_series()
-        self.assertEqual([1], self.factories)
-        self.assertEqual("cancelled", result.reason)
-        self.assertEqual(["a02", "a03"], [s.fact_id for s in result.unassigned_primary])
-        self.assertEqual(1, self.fixture.spends())
+                with mock.patch.object(self, "model_for", model_for):
+                    result = self.run_series()
+                self.assertEqual([1], self.factories)
+                self.assertEqual(stop, result.reason)
+                self.assertEqual(["a02", "a03"], [s.fact_id for s in result.unassigned_primary])
+                self.assertEqual(1, self.fixture.spends())
 
     def test_end_observation_failure_stops_before_next_slot_and_keeps_charge_unresolved(
         self,

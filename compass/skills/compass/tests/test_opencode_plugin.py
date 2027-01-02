@@ -202,7 +202,6 @@ class OpenCodePluginTest(_OpenCodeCase):
         )
 
     def test_missing_invalid_or_disabled_state_sends_no_permission_content(self) -> None:
-        # The one bad state that holds a token goes first: the host reads it with nothing kept.
         states: tuple[Any, ...] = (
             {"capabilities": {"opencode": "bad\nheader"}},
             None,
@@ -214,8 +213,11 @@ class OpenCodePluginTest(_OpenCodeCase):
         )
         # One host for every state, each ask in its own session: the plugin reports only a
         # session's first open ask, so a shared one would leave every state after the first
-        # unchecked. The good state last shows the host was still able to send.
+        # unchecked. The first bad state, which holds a token, is read with nothing kept. The
+        # good state after it gives the plugin a token it must not use for any later bad one,
+        # and the good state last shows the host was still able to send.
         good = {"capabilities": {"opencode": TOKEN}}
+        ordered = (states[0], good, *states[1:], good)
         self.run_plugin(
             [
                 {
@@ -224,10 +226,13 @@ class OpenCodePluginTest(_OpenCodeCase):
                     # The plugin reads the state file in the background, after the event.
                     "delay": 200,
                 }
-                for index, state in enumerate((*states, good))
+                for index, state in enumerate(ordered)
             ]
         )
-        self.assertEqual([TOKEN], [record["token"] for record in self.records])
+        self.assertEqual(
+            [(TOKEN, f"ses_{index:026d}") for index in (1, len(ordered) - 1)],
+            [(record["token"], record["body"]["session_id"]) for record in self.records],
+        )
 
     def test_a_restarted_dashboard_gets_its_new_capability(self) -> None:
         self.run_plugin(

@@ -26,9 +26,8 @@
   "replace": "",
   "loses": "a linked file is read as one of the sessions",
   "tests": [
-   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_rollouts_from_a_nested_checkout"
-  ],
-  "note": "No behaviour test covers this refusal: only the source fingerprint notices, and it notices any edit."
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_a_rollout_that_is_not_plainly_their_own"
+  ]
  },
  {
   "id": "study-source-native",
@@ -37,9 +36,8 @@
   "replace": "    elif not native_roots:",
   "loses": "a folder that is not the session store is read into a study packet",
   "tests": [
-   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_rollouts_from_a_nested_checkout"
-  ],
-  "note": "No behaviour test covers this refusal: only the source fingerprint notices, and it notices any edit."
+   "scripts.tests.test_codex_case_sources.CodexQualificationSourceTest.test_a_person_cannot_freeze_a_rollout_that_is_not_plainly_their_own"
+  ]
  },
  {
   "id": "study-export-digest",

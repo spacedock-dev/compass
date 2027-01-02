@@ -342,6 +342,24 @@ class WaitReadyTest(TempDirTest):
         self.assertIn("--- serve.out ---\nboard started\nstill importing", message)
         self.assertNotIn("serve.log", message)
 
+        # A board that takes a request and never answers costs each attempt its own five
+        # seconds, and the last attempt is the one under way when the wait's time runs out.
+        waits.clear()
+
+        def hang(_port: int, _route: str, timeout: float) -> bytes:
+            waits.append(timeout)
+            if len(waits) > 20:
+                self.fail("the wait went on past its deadline")
+            raise TimeoutError
+
+        with (
+            mock.patch.object(replay, "time", clock),
+            mock.patch.object(replay, "get", hang),
+            self.assertRaisesRegex(replay.ReplayError, "within 8 s"),
+        ):
+            replay.wait_ready(board, free_port(), 8, out)
+        self.assertEqual(waits, [5, 1, 5, 1])
+
 
 class GuardTest(ReplayTest):
     REAL_TIME_TESTS = True  # starts the fake board as a real process and waits for its port
