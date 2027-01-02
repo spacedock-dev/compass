@@ -1,8 +1,7 @@
 # Delegate and supervise
 
-Stage rules still apply. Verify each delegate's "done". The coordinator keeps planning, tracker
-writes, walks, the real-session check, stacks, merges, small inline fixes and every decision a
-stage surfaces.
+Verify each delegate's "done". The coordinator keeps planning, tracker writes, walks, the
+real-session check, stacks, merges, small inline fixes and every decision a stage surfaces.
 
 | Work | Who |
 |---|---|
@@ -52,14 +51,16 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
 ## Without `--delegate`
 
 Stage work still goes through `dispatch.py`, with `--cli claude` at the plan's model and effort, so
-admission, the cap and the supervisor apply as they do to Codex. The two lenses are Claude models of
-two sizes; say the families matched. An inline subagent (the Agent tool) has no cap: use one only for a bounded read, such as a
-checkpoint, arm a wake-up for it, and stop it once it delivers. Never fork stage work.
+the same limits apply. The two lenses are Claude models of two sizes; say the families matched. An
+inline subagent has no cap: use one only for a bounded read, arm a wake-up for it, and stop it once
+it delivers. Never fork stage work.
 
 ## Supervisor events
 
-The coordinator watches `run_state.py watch`; every event is a checkpoint to ask what can start,
-what waits and what collides (`checkpoint.py status`).
+Keep `run_state.py watch` running; it exits after 20 minutes. At every event and exit ask what can
+start, waits or collides (`checkpoint.py status`), and read each job's diff and last commands (a
+Claude job's log stays empty: read its session in `~/.claude/projects/`). Stop and relaunch a job
+that drops a check, raises a limit, silences a lint, leaves its task or dodges a refusal.
 
 | Event | Do |
 |---|---|
@@ -78,6 +79,4 @@ what waits and what collides (`checkpoint.py status`).
   dependency. When a group is redesigned, recheck that turn what waits on it: a layer whose files no
   longer overlap builds from `main`. Build the independent parts of a layer before its dependency
   lands, and mark what was written from a proposed contract for checking once it lands.
-- Measure live facts the builders cannot (harness exports, a real payload) and hand them to the next
-  round as a notes file.
-- Keep a builder until its layer needs no further round.
+- Measure facts builders cannot, such as a real payload, and pass them on in a file.

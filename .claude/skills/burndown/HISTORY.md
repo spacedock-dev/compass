@@ -736,3 +736,15 @@ A nine-issue run took 9.5 hours of work against an estimate of 7.5 and closed al
   20 minutes. The rule named only caps. `ulimit -v`, the usual guard, is refused on macOS.
 - The hand-back check refused "Nothing passed only on retry" as a flake, and the coordinator deleted the
   sentence to pass. The check now reads it as no flake, unless an exception follows.
+
+## [Running jobs](cards/delegate.md#supervisor-events) and [refusals](templates/agent-rules.md), 2027-01-02
+
+A run that halved test times had jobs of an hour or more, and the owner asked for checks while they ran.
+
+- Waiting for a hand-back hid problems for up to 75 minutes. The watcher slept 28 minutes when nothing
+  happened, and a Claude job's log is empty until it ends, so there was nothing to read. It now wakes
+  every 20 minutes, and the card says where the commands are.
+- A safety guard refused commands that named a test file. One job dropped those files and said so,
+  which is what the rule now asks of every job.
+- Tests that patched a small limit passed with the shipped limit broken. The testing guide now asks for
+  one test on each side of the real value.

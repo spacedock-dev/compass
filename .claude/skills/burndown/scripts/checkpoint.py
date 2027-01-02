@@ -32,7 +32,7 @@ BUDGETS = {
 }
 CHECKPOINT_KINDS = ("plan-critic", "midpoint", "landings", "closeout", "event")
 SCOPE_WINDOW = 3
-# Longer than the watcher's default 1,700 s life, so a watcher re-armed when it exits never trips
+# Longer than the watcher's default 1,200 s life, so a watcher re-armed when it exits never trips
 # this; on 2026-12-05 a missed re-arm left two capped jobs unseen for 19 h.
 WATCHER_STALE_S = 1800
 
