@@ -654,7 +654,7 @@ describe('the raise control', () => {
   it('draws only with a minted capability and a terminal the session reported, and as the primary control while a request waits', async () => {
     await open(data);
     expect(document.querySelector('[data-control="raise"]')).toBeNull();
-    expect(screen.getByText(/Terminal raise off/)).toBeInTheDocument();
+    expect(within(header()).getByText(/Terminal raise off/)).toBeInTheDocument();
     document.body.innerHTML = '';
     await open(data, { focusCapability: 'minted' });
     const raise = document.querySelector('[data-control="raise"]');
@@ -663,7 +663,7 @@ describe('the raise control', () => {
     document.body.innerHTML = '';
     await open(board([{ ...ONE, focusable: false }]), { focusCapability: 'minted' });
     expect(document.querySelector('[data-control="raise"]')).toBeNull();
-    expect(screen.getByText(/No terminal to raise/)).toBeInTheDocument();
+    expect(within(header()).getByText(/No terminal to raise/)).toBeInTheDocument();
   });
 
   it('is not drawn for a session that is not waiting, where the header offers no raise', async () => {
