@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { parts } from './parts.mjs';
 
 const mode = process.argv[2];
 const commands = {
@@ -37,11 +38,7 @@ const commands = {
 };
 if (!Object.hasOwn(commands, mode)) throw new Error('Expected dev, build or test');
 const [entry, ...args] = commands[mode];
-/* One Chromium page ran every story file in turn, and on CI runners it ran out of memory late in
-   the suite ("Browser connection was closed", three times on 2026-11-22 and 23, each after about
-   two thirds of the files; docs/flaky-tests.md). Each shard is a separate Vitest run with a fresh
-   browser, so no page carries the whole suite. */
-const SHARDS = mode === 'test' ? 3 : 1;
+const plan = mode === 'test' ? parts(process.argv.slice(3)) : { batches: [], offline: false };
 const run = (extra) =>
   spawnSync(
     process.execPath,
@@ -63,14 +60,14 @@ const run = (extra) =>
       },
     },
   );
-for (let shard = 1; shard <= SHARDS; shard += 1) {
-  const result = run(SHARDS > 1 ? [`--shard=${shard}/${SHARDS}`] : []);
+for (const extra of mode === 'test' ? plan.batches.map((batch) => [`--shard=${batch}`]) : [[]]) {
+  const result = run(extra);
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
   if (process.exitCode !== 0) break;
 }
 
-if (mode === 'test' && process.exitCode === 0) {
+if (plan.offline && (process.exitCode ?? 0) === 0) {
   for (const args of [
     ['--test', 'frontend/storybook/browser.test.mjs'],
     ['frontend/storybook/offline.mjs'],

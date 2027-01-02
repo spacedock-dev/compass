@@ -224,21 +224,18 @@ class QualityGateDetectorTest(unittest.TestCase):
     def test_a_detector_that_cannot_run_turns_every_lane_on_and_none_of_portability_in_the_queue(
         self,
     ) -> None:
-        ci_scope = _ci_scope()
-        # The shell fallback writes what the script would have written for every lane, and for a
-        # queue entry it cannot read, what it decides for one.
-        for event, expected, platform in (
-            ("pull_request", ci_scope.EVERYTHING, "true"),
-            ("merge_group", ci_scope.decide("merge_group", "", "", ROOT), "false"),
-        ):
+        # The shell fallback writes what the script decides for a run it cannot scope.
+        for event in ("pull_request", "schedule", "merge_group"):
             with self.subTest(event=event):
                 found = self.detect(
                     "docs/" + "design-harness-registry.md",
                     python="#!/bin/sh\nexit 1\n",
                     event=event,
                 )
-                self.assertEqual({**expected.outputs(), "jobs": jobs_line(expected.jobs())}, found)
-                self.assertEqual(platform, found["platform"])
+                decided = _ci_scope().decide(event, "", "", ROOT)
+                jobs = jobs_line(decided.jobs())
+                self.assertEqual({**decided.outputs(), "jobs": jobs}, found)
+                self.assertEqual("false" if event == "merge_group" else "true", found["platform"])
 
 
 class ActionlintInTheGateTest(unittest.TestCase):
@@ -315,14 +312,21 @@ class CoverageShardsTest(unittest.TestCase):
             self.assertEqual("sysmon", step["env"]["COVERAGE_CORE"])
             self.assertNotIn("coverage report", step["run"], "the threshold is enforced once")
         self.assertIn("-s compass/skills/compass/tests -t .", dashboard["run"])
-        self.assertIn('--shard "$DASHBOARD_SHARD/2"', dashboard["run"])
+        self.assertIn('--shard "$DASHBOARD_SHARD/', dashboard["run"])
         self.assertEqual("${{ matrix.shard }}", dashboard["env"]["DASHBOARD_SHARD"])
         self.assertIn("-s scripts/tests -t scripts/tests", scripts["run"])
-        self.assertIn('--shard "$SCRIPT_SHARD/3"', scripts["run"])
+        self.assertIn('--shard "$SCRIPT_SHARD/', scripts["run"])
         self.assertEqual("${{ matrix.shard }}", scripts["env"]["SCRIPT_SHARD"])
-        # The shard count in the command is the count in the matrix, or a shard would never run.
-        shards = len(legs["strategy"]["matrix"]["shard"])
-        self.assertEqual(shards, int(scripts["run"].split("$SCRIPT_SHARD/")[1].split('"')[0]))
+        # The shard count in each command is the count of that suite's legs, or a shard never runs.
+        matrix = legs["strategy"]["matrix"]
+        for job in (floor, legs):
+            commands = " ".join(step.get("run", "") for step in job["steps"])
+            for suite, variable in (("dashboard", "DASHBOARD"), ("scripts", "SCRIPT")):
+                left_out = {e["shard"] for e in matrix["exclude"] if e["suite"] == suite}
+                shards = [shard for shard in matrix["shard"] if shard not in left_out]
+                count = int(commands.split(f"${variable}_SHARD/")[1].split('"')[0])
+                with self.subTest(job=job["name"], suite=suite):
+                    self.assertEqual(list(range(1, count + 1)), shards)
         python = next(s for s in legs["steps"] if "setup-python" in s.get("uses", ""))
         self.assertEqual("3.14", python["with"]["python-version"], "sysmon needs 3.14")
         self.assertNotIn("permissions", legs, "the legs run tests with the read-only token")

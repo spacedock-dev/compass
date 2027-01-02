@@ -8,6 +8,7 @@
     python3 scripts/test_fitness.py reach FILE[:FIRST[-LAST]] | TEST-ID
     python3 scripts/test_fitness.py slow [--over SECONDS]
     python3 scripts/test_fitness.py baseline [--area NAME]
+    python3 scripts/test_fitness.py shard-costs
 
 `measure` runs the suites and writes what it saw to `--out` (`.test-fitness/`); the other commands
 read that folder (`--from`). `--lines` records which source lines each Python test reaches, which
@@ -50,6 +51,9 @@ AREAS = "scripts/fitness"
 TOTALS = "totals.json"
 # What `fitness_weekly.py` holds the counts to. With `totals.json`, not an area.
 NOT_AREAS = (TOTALS, "ceilings.json")
+SHARD_COSTS = "scripts/shard_costs.json"
+# The cores of the Linux runners the gate's shards run on.
+RUNNER_CORES = 4
 # Where each suite's tests are: (start folder, top folder) for unittest, patterns for Vitest.
 PYTHON_SUITES = {
     "dashboard": ("compass/skills/compass/tests", "."),
@@ -60,8 +64,8 @@ FRONTEND_SUITES = {
     "storybook": ("frontend/stories/**/*.stories.tsx",),
 }
 SUITES = (*PYTHON_SUITES, *FRONTEND_SUITES)
-# `frontend/storybook/run.mjs` splits the story files in three, because one browser page ran out of
-# memory on the whole set.
+# `frontend/storybook/parts.mjs` splits the story files in three, because one browser page ran out
+# of memory on the whole set.
 STORY_SHARDS = 3
 SLOWEST = 5
 BLIND = (
@@ -186,14 +190,14 @@ def inventory(start: str, top: str) -> list[list[str]]:
     return sorted(found)
 
 
-def list_tests(root: Path, suite: str) -> list[list[str]]:
-    """The suite's `inventory`, taken in a process of its own."""
+def in_own_process(root: Path, question: str, suite: str) -> Any:
+    """What this script answers about a suite from a process of its own."""
     start, top = PYTHON_SUITES[suite]
     with tempfile.TemporaryDirectory(prefix="fitness-home-") as home:
         # Discovery imports the test modules, which must not reach the reader's own store.
         private = {**os.environ, "COMPASS_HOME": home}
         listing = subprocess.run(  # noqa: S603 - our own commands
-            [sys.executable, str(HERE / "test_fitness.py"), "_inventory", start, top],
+            [sys.executable, str(HERE / "test_fitness.py"), question, start, top],
             cwd=root,
             env=private,
             capture_output=True,
@@ -202,7 +206,12 @@ def list_tests(root: Path, suite: str) -> list[list[str]]:
         )
     if listing.returncode:
         raise FitnessError(listing.stderr.strip())
-    found: list[list[str]] = json.loads(listing.stdout.splitlines()[-1])
+    return json.loads(listing.stdout.splitlines()[-1])
+
+
+def list_tests(root: Path, suite: str) -> list[list[str]]:
+    """The suite's `inventory`, taken in a process of its own."""
+    found: list[list[str]] = in_own_process(root, "_inventory", suite)
     return found
 
 
@@ -266,6 +275,21 @@ def read_lines(path: Path) -> Lines:
         return {}
     found: Lines = json.loads(text, object_hook=packed)
     return found
+
+
+def run_alone(start: str, top: str) -> list[str]:
+    """The ids `run_tests.py` runs one at a time. Run in the measured tree."""
+    import run_tests  # noqa: PLC0415 - only this question needs the runner
+
+    units = run_tests.discover(start, top, "test*.py")
+    return sorted(
+        test.id() for tests in units.values() if run_tests.is_real_time(tests) for test in tests
+    )
+
+
+def list_alone(root: Path, suite: str) -> set[str]:
+    """The suite's `run_alone`, taken in a process of its own."""
+    return set(in_own_process(root, "_alone", suite))
 
 
 def read_records(raw: Path) -> tuple[dict[str, dict[str, Any]], Lines]:
@@ -966,6 +990,35 @@ def baseline_command(root: Path, areas: list[dict[str, Any]], args: argparse.Nam
     return 0
 
 
+# ---------------------------------------------------------------------------- shard costs
+
+
+def shard_costs_command(root: Path, _areas: list[dict[str, Any]], args: argparse.Namespace) -> int:
+    """Write what each measured module adds to a shard, which `run_tests.py --shard` balances by."""
+    run = load_run(root, args.source, with_lines=False)
+    import run_tests  # noqa: PLC0415 - only this question needs the runner
+
+    try:
+        run_tests.load_costs(root / SHARD_COSTS)
+        costs = read_json(root / SHARD_COSTS, {})
+    except SystemExit:  # the runner refuses this file, so it is written anew
+        costs = {}
+    for suite in PYTHON_SUITES:
+        if suite not in run["tests"]:
+            continue
+        alone = list_alone(root, suite)
+        found: collections.Counter[str] = collections.Counter()
+        # One row per test: a test another module imports is listed again, and its recorded
+        # time already sums every run of it.
+        for test, module in dict(run["tests"][suite]).items():
+            seconds = run["times"].get(test, {}).get("s", 0.0)
+            found[module] += seconds if test in alone else seconds / RUNNER_CORES
+        costs[suite] = {module: round(cost, 1) for module, cost in found.items()}
+    write_json(root / SHARD_COSTS, costs)
+    print(f"shard costs written to {SHARD_COSTS}")
+    return 0
+
+
 # ---------------------------------------------------------------------------- command line
 
 
@@ -988,6 +1041,7 @@ def parser() -> argparse.ArgumentParser:
         ("reach", "existing tests that reach the same lines"),
         ("slow", "tests over a time limit"),
         ("baseline", "commit the measured figures to the area files"),
+        ("shard-costs", "write what each module adds to a shard of the suite"),
     ):
         one = commands.add_parser(name, help=help_text)
         if name == "compare":
@@ -1000,7 +1054,7 @@ def parser() -> argparse.ArgumentParser:
             one.add_argument("--limit", type=int, default=25)
         if name == "baseline":
             one.add_argument("--area")
-        else:
+        elif name != "shard-costs":
             one.add_argument("--json", action="store_true")
         one.add_argument("--over", type=float, default=2.0, help="the slow limit, in seconds")
     return top
@@ -1010,6 +1064,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["_inventory"]:
         print(json.dumps(inventory(argv[1], argv[2])))
+        return 0
+    if argv[:1] == ["_alone"]:
+        sys.path.insert(0, str(Path(argv[2]).resolve()))
+        print(json.dumps(run_alone(argv[1], argv[2])))
         return 0
     args = parser().parse_args(argv)
     root = args.root.resolve()
@@ -1024,6 +1082,7 @@ def main(argv: list[str] | None = None) -> int:
             "reach": reach_command,
             "slow": slow_command,
             "baseline": baseline_command,
+            "shard-costs": shard_costs_command,
         }[args.command]
         return command(root, areas, args)
     except FitnessError as error:

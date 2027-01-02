@@ -4,8 +4,8 @@
 `quality-gate.yml` and `validate.yml` both run this before anything measurable, and each job
 runs only when a lane it belongs to is on. There are seven lanes:
 
-- ``python``: ruff, mypy, the coverage run and the dashboard suite on the newest CPython. On when
-  Python or what the Python suites assert on changed.
+- ``python``: ruff, mypy, the coverage run and, after the merge and nightly, the dashboard suite
+  on the newest CPython. On when Python or what the Python suites assert on changed.
 - ``frontend``: Biome, strict types, Vitest under coverage, the bundle rebuild and Storybook. On
   when the frontend's sources, its toolchain or a document its tests read changed.
 - ``python_suites``: the Python suites once on Linux, with no lint, types, coverage or macOS. On
@@ -52,17 +52,19 @@ union diff, so it never leaves out tests that one of its pull requests could aff
 Each event runs one of four modes (``Scope.mode``), and ``Scope.jobs`` turns lanes and mode into
 the one yes or no per gate job that both the job's ``if:`` and the aggregator read:
 
-- A pull request runs its lanes, on every interpreter and, with ``platform``, on macOS.
+- A pull request runs its lanes, on 3.12 and under coverage on 3.14, and with ``platform`` on
+  macOS. The 3.15 leg waits for the push to main (owner ruling), so a failure only 3.15 shows is
+  found just after the merge.
 - A merge queue entry checks integration, not portability. It runs its lanes once on Linux and
   skips the portability legs: the 3.12 floor (unless it is the entry's only suite run), the 3.15
-  leg and every macOS leg. The pull request already ran them on its own head, and the queue sat
+  leg and every macOS leg. The pull request ran all but 3.15 on its own head, and the queue sat
   waiting for macOS runners for hours on 2026-11-24 while nothing it would have measured had
   changed. ``platform`` is off in the queue even when the detector fails open.
 - A push to main runs only those portability legs, every lane and macOS included. The queue has
   just run everything else on that exact commit, which is what lands.
 - The nightly schedule and a manual dispatch run every job, so a fail-open gap surfaces within a
-  day. A pull request the detector cannot read runs every job too, and a queue entry every lane,
-  still without the portability legs.
+  day. A pull request the detector cannot read runs every lane too, macOS included but not the
+  3.15 leg, and a queue entry every lane without the portability legs.
 
 It FAILS OPEN. Anything it cannot compute, and any path it does not recognise, turns every lane
 on: a wrong "off" skips a job that could catch a regression, and a wrong "on" costs a runner. A
@@ -478,7 +480,8 @@ class Scope:
             # In the queue only when `test` runs no suite, so a document a test reads is still run.
             "runtime-floor": self.python_suites and (portability or not self.python),
             "platform-tests": self.python and macos,
-            "platform-tests-current": self.python and portability,
+            # The newest CPython runs after the merge and nightly, not on a pull request (owner).
+            "platform-tests-current": self.python and self.mode in (MAIN, FULL),
             "frontend": self.frontend and integration,
             # The whole Vitest suite, so it covers what the contract lane reads too.
             "frontend-macos": (self.frontend or self.contract) and macos,
@@ -786,7 +789,8 @@ def decide(event: str, base: str, head: str, root: Path, base_ref: str = "") -> 
         return MAIN_RUN
     if event != PULL_REQUEST:
         return EVERYTHING
-    return _from_paths(base, head, root)
+    # Failing open turns every lane on; the event is still a pull request.
+    return replace(_from_paths(base, head, root), mode=PULL_REQUEST)
 
 
 def _from_paths(base: str, head: str, root: Path) -> Scope:

@@ -16,7 +16,7 @@ fixtures and verdict, and spreads the work:
   worker pulls until it is empty. Measured 2026-09-23 on the same 3705 tests
   and verdict: 131s serial, 33.8s on four workers with whole classes, 19s once
   fixture-free classes were split. A timings file gained 0.2s at four workers,
-  so the queue orders on test count alone and nothing goes stale.
+  so the queue orders on test count alone; only `--shard` reads recorded times.
 - Workers are started with ``spawn`` everywhere, which is what Windows does
   anyway, so a pass on Linux says something about the other two.
 - ``--coverage`` starts coverage inside each worker with a data suffix; run
@@ -67,6 +67,7 @@ Usage mirrors ``python -m unittest discover``::
 from __future__ import annotations
 
 import argparse
+import json
 import multiprocessing
 import os
 import queue
@@ -77,6 +78,7 @@ import threading
 import time
 import traceback
 import unittest
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -97,53 +99,36 @@ REAL_TIME_MARKER = "REAL_TIME_TESTS"
 FLAKY_LINE = "FLAKY-RETRY-PASSED: "
 
 
-# Seconds one module took on a hosted Windows runner, the slowest platform (measured 2026-10-10
-# from the `--slowest` report of a passing run), used only to balance `--shard` legs. A module
-# not listed costs DEFAULT_COST. The numbers need not stay current: a stale table makes a shard
-# slower, never wrong, because every module lands in exactly one shard whatever it costs.
-MODULE_COST: dict[str, float] = {
-    "test_analyze_campaign": 450.0,
-    "test_qualification_conditional_priority": 212.0,
-    # Not measured on Windows: 140 s and 172 s on a loaded local macOS run (2026-10-30), scaled.
-    "test_qualification_tenth": 300.0,
-    "test_qualification_retry": 350.0,
-    "test_closure_qualification": 150.0,
-    "test_qualification_semantic_measurement": 137.0,
-    "test_release_transition": 130.0,
-    "test_claude_route_verification": 58.0,
-    # The dashboard suite, measured locally on macOS at three workers (2026-11-16, run_tests'
-    # `--slowest` report): serial-pass units at their own time, parallel units at a third.
-    "test_terminal_monitor_process": 29.8,
-    "test_supervise": 27.1,
-    "test_http_api": 26.2,
-    "test_lifecycle": 26.0,
-    "test_live_estimate": 22.0,
-    "test_annotations_shared_home": 19.8,
-    "test_frontend_dev": 11.5,
-    "test_records": 10.8,
-    "test_reading_long_worker": 9.8,
-    "test_opencode_plugin": 9.7,
-    "test_terminal_client": 8.4,
-    "test_interaction_prototype": 7.5,
-    "test_harness_contention": 7.2,
-    "test_launch": 7.0,
-    "test_ci_read": 6.8,
-    "test_reading_long_reconcile": 6.4,
-    "test_reading_jobs": 5.9,
-    "test_update_check": 5.7,
-    "test_project_script_checks": 5.1,
-    "test_reading_partial_publication": 4.7,
-    "test_ci_read_gitlab": 4.6,
-    "test_irreversible": 4.6,
-    "test_contracts": 4.3,
-    "test_observer": 3.8,
-    "test_reading_useful_long": 3.7,
-    "test_frontend_quality_gate": 3.5,
-    "test_react_frontend": 3.3,
-    "test_edge_bounds": 3.2,
-    "test_reading_long_coordinator": 3.2,
-}
+# What each module adds to a shard's wall time, in seconds, used only to balance `--shard` legs.
+# `test_fitness.py shard-costs` derives it from measured test times: a module's one-at-a-time tests
+# at their own time, plus its other tests over the runner's four cores. A module not listed costs
+# DEFAULT_COST. The figures need not stay current: stale ones make a shard slower, never wrong,
+# because every module lands in exactly one shard whatever it costs.
+COSTS_FILE = Path(__file__).with_name("shard_costs.json")
 DEFAULT_COST = 2.0
+
+
+def load_costs(path: Path) -> dict[str, float]:
+    """The recorded seconds by module, over both suites; none when no file is beside the runner.
+
+    A file that cannot be read stops the run, so a broken committed one turns CI red. A cost
+    with no place in the order, NaN above all, would let two legs disagree about who runs a
+    module and leave it run by neither.
+    """
+    try:
+        suites = json.loads(path.read_text(encoding="utf-8"))
+        entries = [(module, cost) for found in suites.values() for module, cost in found.items()]
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError) as error:
+        message = f"{path.name} cannot be read as shard costs: {error}"
+        raise SystemExit(message) from error
+    for module, cost in entries:
+        if type(cost) not in (int, float) or not 0 <= cost <= sys.float_info.max:
+            message = f"{path.name}: {module} costs {cost!r}, not a finite number of zero or more"
+            raise SystemExit(message)
+    return dict(entries)
+
 
 # The qualification study's test modules, over half the script suite's time. `--study false` leaves
 # them out; scripts/ci_scope.py decides when, from what they import and read. A class in one of them
@@ -219,13 +204,14 @@ def parse_shard(text: str) -> tuple[int, int]:
 
 def assign_shards(modules: Iterable[str], count: int) -> dict[str, int]:
     """Give each module one shard, heaviest first onto the lightest shard (zero-based)."""
+    costs = load_costs(COSTS_FILE)
     load = [0.0] * count
     shard_of: dict[str, int] = {}
-    ranked = sorted(set(modules), key=lambda name: (-MODULE_COST.get(name, DEFAULT_COST), name))
+    ranked = sorted(set(modules), key=lambda name: (-costs.get(name, DEFAULT_COST), name))
     for module in ranked:
         lightest = min(range(count), key=lambda index: (load[index], index))
         shard_of[module] = lightest
-        load[lightest] += MODULE_COST.get(module, DEFAULT_COST)
+        load[lightest] += costs.get(module, DEFAULT_COST)
     return shard_of
 
 

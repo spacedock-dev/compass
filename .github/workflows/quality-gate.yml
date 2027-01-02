@@ -14,10 +14,11 @@ name: Quality Gate
 # artifacts within the run.
 
 # Each event has its own mode; scripts/ci_scope.py owns them and why. A pull request runs its lanes
-# everywhere they apply. A merge queue entry checks integration only: its lanes once on Linux, with
-# no 3.12 floor, 3.15 or macOS leg, which run on pull requests when needed. A push to main runs just
-# those portability legs, since the queue ran everything else on the exact commit that lands. The
-# nightly schedule and a manual dispatch run every job, so a fail-open gap surfaces within a day.
+# everywhere they apply, but for the 3.15 leg. A merge queue entry checks integration only: its lanes
+# once on Linux, with no 3.12 floor, 3.15 or macOS leg. A push to main runs just those portability
+# legs, since the queue ran everything else on the exact commit that lands, so a failure only 3.15
+# shows is found just after the merge. The nightly schedule and a manual dispatch run every job, so a
+# fail-open gap surfaces within a day.
 on:
   push:
     branches: [main]
@@ -85,13 +86,16 @@ jobs:
         run: |
           set -uo pipefail
           # The script fails open on its own; this covers it not running at all, with what the
-          # script writes for every lane. The merge queue still runs no portability leg.
+          # script writes for every lane. The merge queue still runs no portability leg, and neither
+          # it nor a pull request runs 3.15.
           if ! python3 scripts/ci_scope.py; then
             echo "::warning::scripts/ci_scope.py failed; running every lane."
             PORT=true
             if [ "$EVENT" = "merge_group" ]; then PORT=false; fi
+            NEWEST=true
+            if [ "$EVENT" = "merge_group" ] || [ "$EVENT" = "pull_request" ]; then NEWEST=false; fi
             printf 'python=true\nlint=true\nfrontend=true\ncontract=false\npython_suites=true\nfrontend_docs=false\nfrontend_docs_tests=\nplatform=%s\nworkflows=true\nstudy=true\n' "$PORT" >> "$GITHUB_OUTPUT"
-            printf 'jobs={"actionlint":true,"lint":true,"typecheck":true,"test":true,"coverage":true,"runtime-floor":%s,"platform-tests":%s,"platform-tests-current":%s,"frontend":true,"frontend-macos":%s,"frontend-coverage":true,"frontend-production":true,"storybook":true,"frontend-contract":false,"frontend-docs":false}\n' "$PORT" "$PORT" "$PORT" "$PORT" >> "$GITHUB_OUTPUT"
+            printf 'jobs={"actionlint":true,"lint":true,"typecheck":true,"test":true,"coverage":true,"runtime-floor":%s,"platform-tests":%s,"platform-tests-current":%s,"frontend":true,"frontend-macos":%s,"frontend-coverage":true,"frontend-production":true,"storybook":true,"frontend-contract":false,"frontend-docs":false}\n' "$PORT" "$PORT" "$NEWEST" "$PORT" >> "$GITHUB_OUTPUT"
           fi
 
   # actionlint over every workflow, inside the required gate so a workflow edit cannot merge
@@ -177,15 +181,13 @@ jobs:
       - name: Mypy (strict)
         run: mypy
 
-  # Parallel legs, one runner each: the dashboard suite in two shards, and the script suite in three.
-  # The dashboard suite was one leg until 2026-11-16, when its macOS leg took 607 to 729 s and
-  # gated every Python change; each shard runs its own modules' serial pass, so splitting it halves
-  # both phases (scripts/run_tests.py balances the shards by MODULE_COST). Serial in one
-  # job they took 557 s (the dashboard suite 120 s, then the script suite 428 s, 2026-11-02), and the
-  # script suite is what set the wall clock. `QualificationRetry` is one class with a class fixture
-  # and cannot be split across legs, so the shard count is the one that keeps its shard from being
-  # the long pole by much. The job keeps its id, so the aggregator reads one result for all legs:
-  # a failed leg fails the job. In the merge queue it runs only when `test` runs no suite.
+  # Parallel legs, one runner each: the dashboard suite in five shards and the script suite in three,
+  # balanced by the measured seconds in scripts/shard_costs.json so that no leg runs much past the
+  # others. The counts are what hold each leg under five minutes: on 2027-01-02 the dashboard suite
+  # took about 1,100 runner seconds of tests in two legs (681 s and 458 s), and the script suite's
+  # heaviest of three 396 s, one of its classes alone taking a whole worker. The job keeps its id, so
+  # the aggregator reads one result for all legs: a failed leg fails the job. In the merge queue it
+  # runs only when `test` runs no suite.
   runtime-floor:
     name: Runtime floor (Python 3.12, ${{ matrix.suite }} ${{ matrix.shard }})
     needs: changes
@@ -197,10 +199,12 @@ jobs:
       fail-fast: false # a red leg must not hide the others
       matrix:
         suite: [dashboard, scripts]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
         exclude:
-          - suite: dashboard
-            shard: 3
+          - suite: scripts
+            shard: 4
+          - suite: scripts
+            shard: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -224,8 +228,8 @@ jobs:
         env:
           SEED: ${{ github.run_id }}
         run: python3 -m compass.skills.compass.tests.test_redaction_corpus --seed "$SEED"
-      # On the shortest leg (124 s on 2026-12-22, against 521 s for the leg above), because every
-      # case takes minutes. Its own limit names this step if it hangs. It took 234 to 400 s here until
+      # On a script leg, because every case takes minutes and the dashboard legs carry the redaction
+      # spellings above. Its own limit names this step if it hangs. It took 234 to 400 s here until
       # the header masks (#2025) added a third more cases and made each slower: 2.2 times as long on
       # one Mac, and past the 9 minutes it had on 2026-12-28.
       - name: Check every redaction composition
@@ -250,7 +254,7 @@ jobs:
         if: matrix.suite == 'dashboard'
         env:
           DASHBOARD_SHARD: ${{ matrix.shard }}
-        run: python scripts/run_tests.py --slowest 10 --shard "$DASHBOARD_SHARD/2" -s compass/skills/compass/tests -t .
+        run: python scripts/run_tests.py --slowest 10 --shard "$DASHBOARD_SHARD/5" -s compass/skills/compass/tests -t .
       - name: Run script unit tests on the floor
         if: matrix.suite == 'scripts'
         env:
@@ -287,10 +291,12 @@ jobs:
       fail-fast: false # a red leg must not hide the others
       matrix:
         suite: [dashboard, scripts]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
         exclude:
-          - suite: dashboard
-            shard: 3
+          - suite: scripts
+            shard: 4
+          - suite: scripts
+            shard: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -314,7 +320,7 @@ jobs:
         env:
           COVERAGE_CORE: sysmon
           DASHBOARD_SHARD: ${{ matrix.shard }}
-        run: python3 scripts/run_tests.py --coverage --slowest 10 --shard "$DASHBOARD_SHARD/2" -s compass/skills/compass/tests -t .
+        run: python3 scripts/run_tests.py --coverage --slowest 10 --shard "$DASHBOARD_SHARD/5" -s compass/skills/compass/tests -t .
       - name: Script suite shard under coverage
         if: matrix.suite == 'scripts'
         env:
@@ -558,8 +564,9 @@ jobs:
         run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY"
 
   # The dashboard suite on 3.15 (the newest stable minor on 2026-11-02), moved by hand when a new
-  # minor ships. Always on Linux, because it is required and no other required job runs this
-  # interpreter. `platform-tests` runs it on macOS beside this.
+  # minor ships. Not on a pull request or a queue entry (owner ruling): it runs on the push to main,
+  # the nightly run and a manual run, so a failure only 3.15 shows is found just after the merge.
+  # `platform-tests` runs it on macOS, on pull requests too.
   platform-tests-current:
     name: Tests (${{ matrix.os }}, Python 3.15, dashboard ${{ matrix.shard }})
     needs: changes
@@ -910,15 +917,23 @@ jobs:
         timeout-minutes: 3
         run: pnpm build:check
 
+  # The proofs and each batch of stories, one runner each. One after another they took 426 s and
+  # 327 s on 2027-01-02. The stories wait for the frontend lane, so a contract-only change runs the
+  # proofs leg alone. One job id, so the aggregator reads one result for every leg.
   storybook:
     # pnpm's script-denied wrapper must never download a missing optional binary.
     env:
       COREPACK_ENABLE_NETWORK: "0"
-    name: Storybook (ubuntu-latest)
+    name: Storybook (ubuntu-latest, ${{ matrix.part }})
     needs: changes
     if: fromJSON(needs.changes.outputs.jobs)['storybook']
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # a red leg must not hide the others
+      matrix:
+        # The numbers are the batches `frontend/storybook/parts.mjs` splits the stories into.
+        part: ${{ fromJSON(needs.changes.outputs.frontend == 'true' && '["proofs","1","2","3"]' || '["proofs"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -943,7 +958,7 @@ jobs:
         timeout-minutes: 5
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build offline component stories
-        if: needs.changes.outputs.frontend == 'true'
+        if: matrix.part == 'proofs' && needs.changes.outputs.frontend == 'true'
         timeout-minutes: 3
         run: pnpm build:storybook
       # No host packages are installed (owner ruling, 2026-11-06). Every library Chromium needs is already
@@ -962,19 +977,27 @@ jobs:
         timeout-minutes: 3
         run: pnpm exec playwright install chromium
       - name: Hostile inline artifact parser browser proof
+        if: matrix.part == 'proofs'
         timeout-minutes: 3
         run: pnpm test:parser
       - name: Installed Python-only artifact browser proof
+        if: matrix.part == 'proofs'
         timeout-minutes: 3
         env:
           COMPASS_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
         run: pnpm test:installed
-      # Measured on 2026-11-16: this step took 4 to 5 minutes across ten runs and timed out at 5 in two
-      # of them (43820712919, 43826170856) after every assertion had passed. 8 leaves room for a slow runner.
-      - name: Component assertions and offline runtime proof
-        if: needs.changes.outputs.frontend == 'true'
+      - name: Offline runtime proof of the built stories
+        if: matrix.part == 'proofs' && needs.changes.outputs.frontend == 'true'
+        timeout-minutes: 5
+        run: pnpm test:stories --offline
+      # Measured on 2026-11-16, before the split: all the stories took 4 to 5 minutes across ten runs and
+      # timed out at 5 in two of them (43820712919, 43826170856) after every assertion had passed.
+      - name: Component assertions
+        if: matrix.part != 'proofs'
         timeout-minutes: 8
-        run: pnpm test:stories
+        env:
+          PART: ${{ matrix.part }}
+        run: pnpm test:stories --shard="$PART/3"
 
   # The frontend tests that start or read the Python runtime: `pnpm test:dev` launches server.py, the build
   # tests run Python against the plugin, and a few Vitest files import compass_runtime. A runtime change runs

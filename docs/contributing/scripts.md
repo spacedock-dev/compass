@@ -84,6 +84,9 @@ source file or a test and names the tests that run the same lines, and `compare`
 folders side by side. Those four take `--json`. `reach` refuses a file that has changed since it was
 measured.
 
+`shard-costs` turns the measured times into `scripts/shard_costs.json`, which balances the CI
+shards; [AGENTS.md](../../AGENTS.md#shard-balance) says how to refresh it.
+
 A skipped, failed or unrecorded test is listed apart and never counted as reaching nothing. Lines
 run in `setUpClass` or `setUpModule` count for the tests of that class or module, and lines that run
 when a module loads count for no test. Two tests that reach the same lines may still check different

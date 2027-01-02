@@ -93,9 +93,8 @@ jobs:
       # prose edit that breaks a test merge green. Measured on
       # `docs/captures/README.md`, once prose to the detector and still read by
       # test_documentation.py: one stranded table row gave the validator exit 0
-      # and this suite red. When the gate runs the suites (three times, on
-      # Python and frontend changes alike) this copy only repeated them, so it
-      # skips. A failed or missing answer is not `true`, so it fails open.
+      # and this suite red. When the gate runs the suites this copy only repeated
+      # them, so it skips. A failed or missing answer is not `true`, so it fails open.
       - name: Run dashboard tests
         if: steps.scope.outputs.python_suites != 'true'
         run: python3 scripts/run_tests.py -s compass/skills/compass/tests -t .
