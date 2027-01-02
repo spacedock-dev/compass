@@ -1888,9 +1888,12 @@ raise SystemExit(main(sys.argv[2:]))
                 while not state_file.exists() and time.monotonic() < deadline:
                     time.sleep(0.05)
                 self.assertTrue(state_file.exists(), "state file was not written")
-                # One connection is what starts the request thread.
-                with contextlib.suppress(OSError):
-                    lifecycle.probe_port(port, timeout=5)
+                # One connection is what starts the request thread. The state file is
+                # published before the port opens, so a first try can be refused.
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if lifecycle.probe_port(port, timeout=5)[0] != "closed":
+                        break
+                    time.sleep(0.05)
                 proc.wait(timeout=60)
                 self.assertFalse(state_file.exists(), "state file was left behind")
             finally:
