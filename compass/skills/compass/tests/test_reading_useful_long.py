@@ -46,8 +46,12 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self.marker.setUp()
         self.addCleanup(self.marker.doCleanups)
         self.marker.declared.update(max_evidence_passes=16, max_calls=17)
+        # Redaction reads every byte, so only a test marked for production sizes pays for
+        # them; the others keep the same 24 messages and passes at an eighth.
+        case = getattr(self, self._testMethodName)
+        self.scale = 1 if getattr(case, "production_sizes", False) else 8
         self.marker.declared["limits"].update(
-            prompt_bytes=512 * 1024,
+            prompt_bytes=512 * 1024 // self.scale,
             input_bytes=17 * 512 * 1024,
             reply_bytes=8192,
             output_bytes=17 * 8192,
@@ -60,12 +64,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self.agent_hypothesis = False
 
     def collect_large(self, *, repair: bool = False, write: bool = False) -> None:
-        # Redaction reads every byte, so only a test marked for production sizes pays for
-        # them; the others keep the same 24 messages and passes at an eighth.
-        case = getattr(self, self._testMethodName, None)
-        scale = 1 if getattr(case, "production_sizes", False) else 8
-        message_bytes = 128 * 1024 // scale
-        self.marker.declared["limits"]["prompt_bytes"] = 512 * 1024 // scale
+        message_bytes = 128 * 1024 // self.scale
         for index in range(24):
             self.source.say(f"Context {index:02}. " + "x" * (message_bytes - 15), "tool_use")
             if index == 12:
@@ -244,6 +243,8 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self,
     ) -> None:
         self.collect_large()
+        self.assertGreater(self.source.path.stat().st_size, 3 * 1024 * 1024)
+        self.assertEqual(512 * 1024, self.marker.declared["limits"]["prompt_bytes"])
         series = self.run_maps()
         self.assertGreater(len(series.passes), 1)
         self.assertFalse(series.failed_primary or series.unassigned_primary)

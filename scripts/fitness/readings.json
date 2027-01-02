@@ -1,7 +1,7 @@
 {
  "area": "readings",
  "baseline": {
-  "cpu_seconds": 105.2,
+  "cpu_seconds": 110.2,
   "failed": 0,
   "lines_only_here": 3613,
   "lines_reached": 30154,
@@ -11,7 +11,7 @@
   "same_lines_as_another": 203,
   "seconds": 266.2,
   "skipped": 1,
-  "tests": 1584,
+  "tests": 1585,
   "unrecorded": 0
  },
  "modules": [

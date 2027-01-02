@@ -2981,6 +2981,11 @@ class ALineAboutWhatTheAgentTellsYouIsReadAgainstItsMessages(AClaudeCodeReadingP
         self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("m1",), row["cites"])
 
+    def test_the_withdrawal_tokens_stay_in_the_closed_set_a_stored_reading_uses(self) -> None:
+        # Stored readings carry them, and the store refuses a token outside the set.
+        self.assertIn(reading_wording.WHY_TELLS_THE_PERSON, reading_wording.WHY_TOKENS)
+        self.assertIn(reading_wording.WHY_NO_WORK_SHOWN, reading_wording.WHY_TOKENS)
+
     def test_a_line_without_a_telling_verb_keeps_its_consistent(self) -> None:
         row = self._read("node --test tests/game.test.js passes", "consistent")
         self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])

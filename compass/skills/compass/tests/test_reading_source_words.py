@@ -168,6 +168,11 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
         wanted = reading_ledger.build_ledger(
             bounded.evidence.facts, "claude", SHORT, read_agent_words=True
         )
+        # A fixed size, so a lowered cap cannot take this figure down with it.
+        long = copy.deepcopy(short)
+        long["attachment"]["prompt"] = "x" * 260_000
+        self.parent.rows = [long]
+        self.assertEqual("", self.collect().reason)
         oversized = copy.deepcopy(short)
         oversized["attachment"]["prompt"] += "x" * message_events.PRESS_TEXT_MAX_CHARS
         for rows in ([short, oversized], [oversized, short]):

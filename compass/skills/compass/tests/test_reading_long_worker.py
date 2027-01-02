@@ -86,7 +86,6 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         model: str = "claude-sonnet-5",
         ci_state: str = "ready",
         production: bool = False,
-        small_passes: bool = False,
     ) -> None:
         # Redaction reads every byte, so a large record is an eighth of production, with the
         # pass ceiling cut to match; `production` is for a test whose subject is the size.
@@ -144,7 +143,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         assert target is not None
         resolved = reading_route.resolve("claude", config=self.config)
         preferences = settings.load(self.config)
-        if large or small_passes:
+        if large:
             preferences = preferences._replace(
                 analyze_prompt_bytes=preferences.analyze_prompt_bytes // scale
             )
@@ -361,7 +360,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
 
         def unicode_message(words: str, *args: Any, **kwargs: Any) -> Any:
             return say(
-                "🙂" * 30000 if words.startswith("Original ordinary 0.") else words,
+                "🙂" * 260000 if words.startswith("Original ordinary 0.") else words,
                 *args,
                 **kwargs,
             )
@@ -378,7 +377,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
             mock.patch.object(self.source, "say", side_effect=unicode_message),
             mock.patch.object(self.source.parent, "save", side_effect=save_utf8),
         ):
-            self.make_case(small_passes=True)
+            self.make_case()
         self.assertLess(max(map(len, self.source.path.read_bytes().splitlines())), 1024 * 1024)
         real_popen = subprocess.Popen
         children: list[subprocess.Popen[Any]] = []
@@ -440,10 +439,10 @@ class GuardedNativeWorkerTest(unittest.TestCase):
                 if span.fact_id == middle.primary[0].fact_id
             ]
             self.assertEqual(
-                [(0, ranges[0].end), (ranges[0].end, ranges[1].end), (ranges[1].end, 30000)],
+                [(0, ranges[0].end), (ranges[0].end, ranges[1].end), (ranges[1].end, 260000)],
                 [(span.start, span.end) for span in ranges],
             )
-            self.assertTrue(all(len(packet.prompt.encode("utf-8")) <= 65536 for packet in packets))
+            self.assertTrue(all(len(packet.prompt.encode("utf-8")) <= 524288 for packet in packets))
             self.assertLessEqual(
                 result.series.plan.transmitted_bytes, self.plan["limits"]["input_bytes"]
             )

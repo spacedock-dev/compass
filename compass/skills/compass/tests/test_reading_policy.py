@@ -870,17 +870,15 @@ class ReadingPolicyTest(unittest.TestCase):
         worker = threading.Thread(
             target=lambda: reasons.append(reading_policy.reserve(self.config, now=100.0)["reason"])
         )
-        # A short read wait stands in for the 2 s one; the write wait stays as shipped.
-        with mock.patch.object(reading_policy, "READ_WAIT_SEC", 0.1):
-            try:
-                holder.execute("BEGIN IMMEDIATE")
-                worker.start()
-                worker.join(0.6)
-                waited = worker.is_alive()
-                holder.execute("COMMIT")
-            finally:
-                holder.close()
-            worker.join(reading_policy.WRITE_WAIT_SEC)
+        try:
+            holder.execute("BEGIN IMMEDIATE")
+            worker.start()
+            worker.join(reading_policy.READ_WAIT_SEC + 0.5)
+            waited = worker.is_alive()
+            holder.execute("COMMIT")
+        finally:
+            holder.close()
+        worker.join(reading_policy.WRITE_WAIT_SEC)
         self.assertTrue(waited, f"refused while the store was held: {reasons}")
         self.assertEqual([""], reasons)
 

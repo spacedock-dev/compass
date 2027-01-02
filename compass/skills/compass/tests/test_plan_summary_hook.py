@@ -498,6 +498,7 @@ class PlanSummaryHookTest(SummaryHarness):
         result = self.run_hook(cwd=self.root, lane="paint")
         self.assertIn(b"Paint the deck", result.stdout)
         self.assertEqual(self.preview("--lane", "hull", lane="paint"), EXPECTED)
+        self.assertEqual(self.preview(lane=""), "")
         for lane in ("", "../hull", "absent", "ghp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"):
             with self.subTest(lane=lane):
                 self.assert_silent(lane=lane)
@@ -563,6 +564,9 @@ class PlanSummaryHookTest(SummaryHarness):
             for lane in (None, "hull"):
                 with self.subTest(size=len(raw), head=raw[:60], lane=lane):
                     self.assert_silent(raw=raw, lane=lane)
+        for raw in (b"", b"{"):
+            result = self.run_hook(raw=raw)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         delivered = self.context(raw=valid + b" " * (cap - len(valid)))
         self.assertEqual(delivered, EXPECTED.rstrip("\n"))
 
@@ -777,7 +781,7 @@ class PlanSummaryHookTest(SummaryHarness):
         self.log.write_text(
             "".join(f"ask hull:{i} {'帆' * 160}{i}\n" for i in range(5)), encoding="utf-8"
         )
-        text = self.printed()
+        text = self.preview()
         lines = text.splitlines()
         self.assertLessEqual(len(text.encode()), 1500)
         self.assertLessEqual(len(lines), 12)
@@ -811,7 +815,7 @@ class PlanSummaryHookTest(SummaryHarness):
 
 class PlanSliceOptionsTest(unittest.TestCase):
     def test_plan_slice_refuses_other_operations(self) -> None:
-        refused = (
+        for extra in (
             ("--stop",),
             ("--daemon",),
             ("--sessions",),
@@ -821,25 +825,19 @@ class PlanSliceOptionsTest(unittest.TestCase):
             ("--window-hours", "24"),
             ("--status",),
             ("--forget",),
-        )
-        launched = [
-            subprocess.Popen(
-                [sys.executable, str(SERVER_PATH), "--plan-slice", *extra],
-                env={**os.environ, "COMPASS_HOME": "/nonexistent/compass-home"},
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                encoding="utf-8",
-            )
-            for extra in refused
-        ]
-        for process in launched:
-            self.addCleanup(process.kill)
-        for extra, process in zip(refused, launched, strict=True):
+        ):
             with self.subTest(extra=extra):
-                out, err = process.communicate(timeout=60)
-                self.assertEqual(process.returncode, 2, out + err)
-                self.assertEqual(out, "")
-                self.assertIn("--plan-slice", err)
+                result = subprocess.run(
+                    [sys.executable, str(SERVER_PATH), "--plan-slice", *extra],
+                    env={**os.environ, "COMPASS_HOME": "/nonexistent/compass-home"},
+                    capture_output=True,
+                    encoding="utf-8",
+                    timeout=20,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("--plan-slice", result.stderr)
 
     def test_lane_needs_plan_slice(self) -> None:
         result = subprocess.run(
