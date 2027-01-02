@@ -251,6 +251,7 @@ describe('absent, stale, expired and true zero are four different things', () =>
     await paced.settle();
     fireEvent.click(screen.getByRole('button', { name: 'How the AI allowance works' }));
     expect(prospect()).toBeInTheDocument();
+    expect(document.querySelector('.next-capacity-tick')).not.toBeNull();
   });
 
   it('a reset already past leaves the window untimed rather than clamping it into a false all-clear', async () => {
@@ -264,6 +265,11 @@ describe('absent, stale, expired and true zero are four different things', () =>
     expect(screen.getByText('Not projected')).toBeVisible();
     expect(screen.getByText(/\(passed\)/)).toBeVisible();
     expect(document.body.textContent).not.toContain('spare');
+    // A window whose reset is still ahead draws the tick this one lacks.
+    page.unmount();
+    const ahead = only({ fiveH: window(30, 9000, 18000) });
+    await ahead.settle();
+    expect(document.querySelector('.next-capacity-tick')).not.toBeNull();
   });
 
   it('a spent budget says so and does not print the present minute as a deadline', async () => {
@@ -316,7 +322,7 @@ describe('absent, stale, expired and true zero are four different things', () =>
       fiveH: window(30, 9000, 18000, { recent: { pctPerMin: 0.2, samples: 3, spanSec: 600 } }),
     });
     await page.settle();
-    const prospect = document.querySelector('.next-capacity-prospect')?.textContent ?? '';
+    const prospect = screen.getByText(/The remaining .* buys/).textContent;
     expect(prospect).toContain("at this window's average pace, or");
     expect(prospect).toContain('at the recent pace (last 10m)');
     expect(screen.getByText('Claude Code 5-hour plan · resets in 2h 30m.')).toBeVisible();

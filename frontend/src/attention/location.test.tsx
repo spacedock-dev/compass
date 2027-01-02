@@ -3,6 +3,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { locationBoard, locationRow, locationRows } from '../../test/location_boards';
 import { mountShell } from '../shell/testing';
+import { DUPLICATE_LABEL_LIMIT } from '../sessions/notes';
 import { mountProject } from '../project/testing';
 import { observe } from '../observed';
 import { buildSessionsScreen } from '../sessions/rows';
@@ -34,13 +35,15 @@ describe('a label is interpreted by measured locations', () => {
       page.unmount();
       const sessions = mountShell({ hash: '#n=sessions', data });
       await sessions.settle();
-      expect(document.querySelectorAll('.next-operation-collision')).toHaveLength(0);
-      expect(document.querySelectorAll('.next-operation-route')).toHaveLength(9);
+      expect(screen.queryAllByTitle(DUPLICATE_LABEL_LIMIT)).toHaveLength(0);
+      expect(
+        document.querySelectorAll('article[data-next-session] a[aria-label^="Open session"]'),
+      ).toHaveLength(9);
       if (layout === 'worktrees') expect(document.body).toHaveTextContent('target-8');
       sessions.unmount();
       const project = mountProject({ hash: '#n=project:audits', data });
       await project.settle();
-      expect(document.querySelector('.next-project-detail-collision')).toBeNull();
+      expect(document.body).not.toHaveTextContent('share this display label');
       project.unmount();
     },
   );
@@ -95,11 +98,11 @@ describe('a label is interpreted by measured locations', () => {
     locationRow(data, 8)['project_identity_source'] = 'inferred Claude worktree layout';
     const sessions = mountShell({ hash: '#n=sessions', data });
     await sessions.settle();
-    const notes = [...document.querySelectorAll('.next-operation-collision')].map(
-      (note) => note.textContent,
-    );
+    const notes = screen.getAllByTitle(DUPLICATE_LABEL_LIMIT).map((note) => note.textContent);
     expect(notes).toEqual(['Location not measured for 1 session with this display label']);
-    expect(document.querySelectorAll('.next-operation-route')).toHaveLength(9);
+    expect(
+      document.querySelectorAll('article[data-next-session] a[aria-label^="Open session"]'),
+    ).toHaveLength(9);
     sessions.unmount();
   });
 
@@ -123,9 +126,7 @@ describe('a label is interpreted by measured locations', () => {
     const sessions = mountShell({ hash: '#n=sessions', data });
     await sessions.settle();
     // A row says the unmeasured count only when it is one of the unmeasured members.
-    const notes = [...document.querySelectorAll('.next-operation-collision')].map(
-      (note) => note.textContent,
-    );
+    const notes = screen.getAllByTitle(DUPLICATE_LABEL_LIMIT).map((note) => note.textContent);
     expect(notes.sort()).toEqual(
       [
         '2 sessions share this display label across 2 measured locations',

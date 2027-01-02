@@ -250,11 +250,11 @@ describe('the rail draws the same line', () => {
   it('keyboard focus stays on the switch across a press', async () => {
     const page = mount({}, false);
     await page.settle();
-    const button = document.querySelector<HTMLElement>('.next-usage-switch button');
+    const button = document.querySelector<HTMLElement>('[data-next-usage-switch] button');
     button?.focus();
     press('declined');
     await page.settle();
-    expect(document.activeElement).toBe(document.querySelector('.next-usage-switch button'));
+    expect(document.activeElement).toBe(document.querySelector('[data-next-usage-switch] button'));
   });
 });
 
