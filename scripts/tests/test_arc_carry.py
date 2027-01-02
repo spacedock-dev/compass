@@ -96,6 +96,11 @@ class CarryTest(SealedTest):
         twin = Sealed(old.commit, old.tree, old.base, {"b": old.parts["a"]})
         both = mock.patch.object(arc_carry, "seals", return_value=[old, twin])
         lost = mock.patch.object(arc_carry, "own_change", side_effect=ArcError("no such object"))
+        with self.subTest("a commit that cannot be read is never no difference"):
+            missing = "1" * 40
+            for pair in ((missing, self.main), (self.main, missing)):
+                with self.assertRaisesRegex(ArcError, "git ls-tree 1{40} -- failed: fatal: "):
+                    repo.normal(*pair)
         with self.subTest("two of one name"), both:
             self.asks_again(self.status(), f"more than one candidate is named {self.name}")
         with self.subTest("unreadable"), lost:

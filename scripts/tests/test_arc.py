@@ -43,17 +43,12 @@ class RecordTest(ArcTest):
         self.assertTrue(shown.startswith("# wait-reasons\n"))
         self.assertEqual(git(self.repo, "rev-list", "--count", "refs/heads/arcs").strip(), "1")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        # Every worktree shares the main checkout's `arcs/`, an intent's own included.
+        self.repo = self.lines
         code, text = self.arc("new", "wait-reasons")
         self.assertEqual(code, 1)
         self.assertIn("already there", text)
         self.assertEqual(self.arc("new", "second")[0], 0)
-
-    def test_a_person_in_an_intents_worktree_is_shown_the_record_the_main_checkout_holds(
-        self,
-    ) -> None:
-        self.record()
-        self.repo = self.lines
-        self.assertIn("demo: Starved", self.status())
 
     def test_a_record_that_is_still_the_template_is_not_read_as_an_arc(self) -> None:
         self.arc("new", "fresh")

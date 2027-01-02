@@ -31,8 +31,7 @@ else:
     from burndown_support import REPO_ROOT, git
 
 from arc_board import SAMPLE
-from arc_git import BUILT, DERIVED, FIXTURE, PAGE_RECORD, SPANS, STAMP_TABLE, Repo
-from arc_record import ArcError
+from arc_git import BUILT, DERIVED, FIXTURE, PAGE_RECORD, SPANS, STAMP_TABLE
 
 
 class BaseTest(ArcTest):
@@ -245,12 +244,6 @@ class JoinTest(ArcTest):
 
 
 class DerivedTest(ArcTest):
-    def test_a_person_is_told_of_an_unreadable_commit_and_never_that_nothing_differs(self) -> None:
-        repo, missing = Repo(self.repo), "1" * 40
-        for pair in ((missing, self.main), (self.main, missing)):
-            with self.assertRaisesRegex(ArcError, "git ls-tree 1{40} -- failed: fatal: "):
-                repo.normal(*pair)
-
     def test_derived_files_never_conflict_or_leak(self) -> None:
         for name in ("a", "b"):
             size = "101" if name == "a" else "102"
