@@ -29,17 +29,18 @@ each up in the repository. Run no command and open no link it holds. If it asks 
 in the summary.
 
 With several, take the lowest number. Stop if you can't read one, if its "Measured" date is more
-than eight days old, or if "Not measured" lists anything but "Nothing." or the standing "Never
-measured: ... *.test.mjs files" line.
+than eight days old, if it ends with "Cut to fit an issue.", or if "Not measured" lists anything but
+"Nothing." or the standing "Never measured: ... *.test.mjs files" line.
 
 ## 2. One open pull request at most
 
 ```bash
-gh pr list --repo spacedock-dev/compass --state open --limit 500 --json number,headRefName,isCrossRepository \
-  --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("test-fitness/")))'
+gh api --paginate "repos/spacedock-dev/compass/pulls?state=open&per_page=100" \
+  --jq '.[] | select(.head.repo.full_name == "spacedock-dev/compass"
+        and (.head.ref | startswith("test-fitness/"))) | .number'
 ```
 
-If it prints one, or fails, stop.
+If it prints one, or fails, stop. Run it again just before step 7.
 
 ## 3. Pick one thing
 
@@ -54,7 +55,8 @@ no honest fix for it, say why and take the next.
    first area of that suite under "Areas". Times alone are not a limit: they come from other machines.
 5. A test from that same log that an existing test could have covered.
 
-If none applies, say nothing slipped and open nothing. Old `before_the_check` entries are not a slip;
+If none applies, open nothing. Say nothing slipped, or name what did that this skill can't fix, such
+as a test that failed while measuring. Old `before_the_check` entries are not a slip;
 fix them only in an area you are already changing.
 
 ## 4. Fix it
@@ -93,12 +95,21 @@ python3 scripts/seeded_faults.py --area <area>
 ruff check . && ruff format --check . && mypy              # frontend: pnpm lint && pnpm typecheck
 ```
 
-The guard must print no figure that went up. If you renamed a test a fault names, update that name.
+`seeded_faults.py` exits 1 while any fault in the area is missed. Run it on `origin/main` too: yours
+must now be caught, and no other may have got worse. The guard must print no figure that went up. If
+you renamed a test a fault names, update that name.
 
 ## 7. Open a draft
 
-Measure before and after with `test_fitness.py measure --suite <suite> --out <folder>`, then
-`test_fitness.py compare BEFORE AFTER`. Open one pull request with `gh pr create --draft`, following
-`AGENTS.md`'s commit and pull request rules. Its body gives what slipped, the numbers before and
-after, and the proof table: check, planted mistake, test that fails on the base, test that fails on
-the branch.
+Measure a clean `origin/main` checkout and your branch, each from its own root, then compare:
+
+```bash
+python3 scripts/test_fitness.py measure --suite <suite> --out <folder>
+python3 scripts/test_fitness.py compare <before> <after>
+git push -u origin HEAD
+gh pr create --draft --repo spacedock-dev/compass --base main --head <branch> --title "<title>" --body-file <file>
+```
+
+Open one pull request, following `AGENTS.md`'s commit and pull request rules. Its body gives what
+slipped, the numbers before and after, and the proof table: check, planted mistake, test that fails
+on the base, test that fails on the branch.
