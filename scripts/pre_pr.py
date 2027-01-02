@@ -92,6 +92,7 @@ KNOWN_OUTPUTS = frozenset(
         "platform",
         "workflows",
         "study",
+        "arc",
     }
 )
 
@@ -130,6 +131,7 @@ class Lanes:
     unknown: tuple[str, ...] = ()
     has_frontend_docs: bool = False
     study: bool = True
+    arc: bool = True
 
     @classmethod
     def read(cls, outputs: dict[str, str]) -> Lanes:
@@ -155,6 +157,7 @@ class Lanes:
             unknown=unknown,
             has_frontend_docs="frontend_docs" in outputs,
             study=outputs.get("study") != "false",
+            arc=outputs.get("arc") != "false",
         )
 
 
@@ -246,11 +249,13 @@ def _runtime_vitest_files(root: Path) -> list[str]:
     return sorted(found)
 
 
-SKIP_STUDY = " --study false"
+OPTIONAL_GROUPS = tuple(group.name for group in ci_scope.OPTIONAL_TESTS)
 
 
-def _study_flag(lanes: Lanes, every: bool) -> str:
-    return "" if every or lanes.study else SKIP_STUDY
+def _skip_flags(lanes: Lanes, every: bool) -> str:
+    return "".join(
+        f" --{group} false" for group in OPTIONAL_GROUPS if not every and not getattr(lanes, group)
+    )
 
 
 def _canonical(lanes: Lanes, options: Options) -> list[Item]:
@@ -308,7 +313,7 @@ def _canonical(lanes: Lanes, options: Options) -> list[Item]:
         # validate.yml runs the dashboard suite on a pull request the gate runs no Python suite on,
         # as the backstop for a document the detector misclassifies, so a run without one does too.
         (suite(f"{RUNNER} --coverage {DASHBOARD_ARGS}"), None),
-        (suite(f"{RUNNER} --coverage {SCRIPTS_ARGS}") + _study_flag(lanes, every), suites),
+        (suite(f"{RUNNER} --coverage {SCRIPTS_ARGS}") + _skip_flags(lanes, every), suites),
         ("coverage combine", coverage_step),
         ("coverage report", coverage_step),
     ]
@@ -709,8 +714,10 @@ def main(
         jobs=args.jobs,
     )
     # Read off the plan, which runs them all when it fails open.
-    if any(item.reason is None and item.text.endswith(SKIP_STUDY) for item in items):
-        print("Study tests skipped: no changed file is one they depend on (scripts/ci_scope.py).")
+    for group in OPTIONAL_GROUPS:
+        if any(item.reason is None and f" --{group} false" in item.text for item in items):
+            why = "no changed file is one they depend on (scripts/ci_scope.py)"
+            print(f"{group.capitalize()} tests skipped: {why}.")
     print()
     _print_plan(items)
     if args.dry_run:

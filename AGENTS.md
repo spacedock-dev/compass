@@ -286,8 +286,9 @@ uncommitted and untracked files included, and runs those lanes' commands from th
 - The scripts suite through `scripts/run_tests.py` when a Python suite lane is on. Both suites run
   **without coverage**. CI enforces the threshold; `--coverage` adds the coverage runs, here and
   for Vitest.
-  When `ci_scope.py` answers `study=false`, the scripts suite runs with `--study false`, which
-  leaves out the [study tests](#study-tests), and the run says so.
+  When `ci_scope.py` answers `study=false` or `arc=false`, the scripts suite runs with
+  `--study false` or `--arc false`, which leaves out the [study tests](#study-tests) or the
+  [arc tests](#arc-tests), and the run says so.
 - The pnpm steps and the frontend half of `test_guard.py` when the frontend lane is on, the Vitest files `ci_scope.py` names in
   `frontend_docs_tests` when it names any, and the `frontend-contract` job's commands when the
   runtime changed.
@@ -755,8 +756,9 @@ configuration is an unknown path to `ci_scope.py`, so changing it conservatively
 | `python_suites` | `runtime-floor`: both Python suites once, on 3.12, as parallel legs (dashboard; scripts in three shards) | data the Python tests read and nothing executes (docs a test or the runtime citation checker reads, Markdown in the plugin roots, `tests/`, `sample-session/`, `.claude/`, `.agents/`); any workflow under `.github/workflows/`, whose shape tests and release rehearsals the suites hold; and either full lane, because the Python suites read nearly every file under `frontend/` (measured 2026-11-01 with an audit hook) |
 | `workflows` | `actionlint`: a pinned, checksummed actionlint over every workflow | any file under `.github/workflows/` or `.github/actions/`. It replaced a path-filtered `Lint Workflows` workflow no ruleset required |
 
-`study` is not a lane either: it says whether the script suite in `runtime-floor`, `test` and
-`platform-tests` includes the [study tests](#study-tests).
+`study` and `arc` are not lanes either: they say whether the script suite in `runtime-floor`,
+`test` and `platform-tests` includes the [study tests](#study-tests) and the
+[arc tests](#arc-tests).
 
 `platform` is not a lane but a switch on three of them: a macOS job runs only when its lane and
 `platform` are both on. It is on for the reviewed `PLATFORM_PATHS` in `scripts/ci_scope.py` (the
@@ -864,6 +866,20 @@ request queued ahead of it, so it never leaves out tests that one of them could 
 
 A pull request that skips them measures less of the study scripts, and its coverage comment says
 so. A new study module goes in `STUDY_MODULES`; one that is not listed always runs.
+
+<a id="arc-tests"></a>
+
+**The `arc` skill's tests run on the same terms.** `arc=true` when a changed path is a file the
+modules in `run_tests.ARC_MODULES` import, a file name that code quotes, anything under
+`.claude/skills/arc/` or its Codex alias, the detector, runner, import resolver, a workflow,
+`pyproject.toml`, a requirements file or any `.gitattributes`, any deleted file (the tests check
+that the paths the skill names exist), or an unknown path. The parser fingerprint and the study's
+data do not count. One import is a reviewed exception: `from tests.arc_support` also matches the
+dashboard suite's `tests` package by name, which would pull in the whole runtime. The runs that
+include every study test include every arc test, `--arc false` leaves the modules out as
+`--study false` does, and a new arc test module goes in `ARC_MODULES`. Leaving them out does not
+change the coverage figure: they import nothing under `compass/skills/compass` or `scripts/`
+outside test folders.
 
 <a id="optional-macos-jobs"></a>
 

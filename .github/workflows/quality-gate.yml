@@ -48,9 +48,10 @@ jobs:
   # `frontend_docs` (only the Vitest files that read a changed document, named in
   # `frontend_docs_tests`), `python_suites` (the Python suites on Linux, which
   # also read nearly every frontend file), and `workflows` (actionlint, for any
-  # workflow file). `platform` adds the macOS legs to the python and frontend lanes. `study` says
-  # whether the script suite includes the qualification study tests. scripts/ci_scope.py owns the rules and why; it FAILS
-  # OPEN, so anything it cannot compute turns every lane on.
+  # workflow file). `platform` adds the macOS legs to the python and frontend lanes. `study` and
+  # `arc` say whether the script suite includes the qualification study tests and the arc skill's.
+  # scripts/ci_scope.py owns the rules and why; it FAILS OPEN, so anything it cannot compute turns
+  # every lane on.
   changes:
     name: Detect what the gate can measure
     runs-on: ubuntu-latest
@@ -66,6 +67,7 @@ jobs:
       platform: ${{ steps.detect.outputs.platform }}
       workflows: ${{ steps.detect.outputs.workflows }}
       study: ${{ steps.detect.outputs.study }}
+      arc: ${{ steps.detect.outputs.arc }}
       # One true or false per gate job, as JSON. Each job's `if:` and the aggregator read it.
       jobs: ${{ steps.detect.outputs.jobs }}
     steps:
@@ -94,7 +96,7 @@ jobs:
             if [ "$EVENT" = "merge_group" ]; then PORT=false; fi
             NEWEST=true
             if [ "$EVENT" = "merge_group" ] || [ "$EVENT" = "pull_request" ]; then NEWEST=false; fi
-            printf 'python=true\nlint=true\nfrontend=true\ncontract=false\npython_suites=true\nfrontend_docs=false\nfrontend_docs_tests=\nplatform=%s\nworkflows=true\nstudy=true\n' "$PORT" >> "$GITHUB_OUTPUT"
+            printf 'python=true\nlint=true\nfrontend=true\ncontract=false\npython_suites=true\nfrontend_docs=false\nfrontend_docs_tests=\nplatform=%s\nworkflows=true\nstudy=true\narc=true\n' "$PORT" >> "$GITHUB_OUTPUT"
             printf 'jobs={"actionlint":true,"lint":true,"typecheck":true,"test":true,"coverage":true,"runtime-floor":%s,"platform-tests":%s,"platform-tests-current":%s,"frontend":true,"frontend-macos":%s,"frontend-coverage":true,"frontend-production":true,"storybook":true,"frontend-contract":false,"frontend-docs":false}\n' "$PORT" "$NEWEST" "$NEWEST" "$NEWEST" >> "$GITHUB_OUTPUT"
           fi
 
@@ -260,7 +262,8 @@ jobs:
         env:
           SCRIPT_SHARD: ${{ matrix.shard }}
           STUDY: ${{ needs.changes.outputs.study }}
-        run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY"
+          ARC: ${{ needs.changes.outputs.arc }}
+        run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY" --arc "$ARC"
       # CPU time needs a run that records it, which no pull request makes, so the nightly run holds
       # each area's budget. One leg per suite measures that whole suite. `measure` exits non-zero
       # for a failed test, which the test steps report; `time` fails if nothing was recorded.
@@ -327,9 +330,10 @@ jobs:
           COVERAGE_CORE: sysmon
           SCRIPT_SHARD: ${{ matrix.shard }}
           STUDY: ${{ needs.changes.outputs.study }}
+          ARC: ${{ needs.changes.outputs.arc }}
         # Discovery arguments first: test_validate_plugins requires a discovering command in this file
         # with nothing but bare flags before them.
-        run: python3 scripts/run_tests.py --coverage -s scripts/tests -t scripts/tests --slowest 10 --shard "$SCRIPT_SHARD/3" --study "$STUDY"
+        run: python3 scripts/run_tests.py --coverage -s scripts/tests -t scripts/tests --slowest 10 --shard "$SCRIPT_SHARD/3" --study "$STUDY" --arc "$ARC"
 
       # The data files record absolute source paths, which match in `coverage` because every
       # ubuntu-latest checkout lands at the same workspace path.
@@ -560,7 +564,8 @@ jobs:
         env:
           SCRIPT_SHARD: ${{ matrix.shard }}
           STUDY: ${{ needs.changes.outputs.study }}
-        run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY"
+          ARC: ${{ needs.changes.outputs.arc }}
+        run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests --study "$STUDY" --arc "$ARC"
 
   # The dashboard suite on 3.15 (the newest stable minor on 2026-11-02), moved by hand when a new
   # minor ships. Not on a pull request or a queue entry (owner ruling): it runs on the push to main,

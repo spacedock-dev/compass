@@ -82,7 +82,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
     from multiprocessing.context import SpawnContext
     from multiprocessing.queues import Queue
 
@@ -173,6 +173,19 @@ STUDY_MODULES = frozenset(
         "test_tenth_replay",
     }
 )
+# The arc skill's test modules, which `--arc false` leaves out on the same terms. A new one not
+# listed here always runs.
+ARC_MODULES = frozenset(
+    {
+        "test_arc",
+        "test_arc_candidate",
+        "test_arc_carry",
+        "test_arc_compose",
+        "test_arc_land",
+    }
+)
+# The groups `scripts/ci_scope.py` answers for; each has an option here.
+OPTIONAL_GROUPS = ("study", "arc")
 EVERY_CHANGE_MARKER = "EVERY_CHANGE"
 
 
@@ -239,21 +252,27 @@ def is_real_time(tests: list[unittest.TestCase]) -> bool:
     return declared is True
 
 
-def left_out(test: unittest.TestCase) -> bool:
-    """Whether `--study false` leaves this test out."""
+def group_modules(group: str) -> frozenset[str]:
+    """The test modules in one optional group."""
+    return {"study": STUDY_MODULES, "arc": ARC_MODULES}[group]
+
+
+def left_out(test: unittest.TestCase, groups: Iterable[str]) -> bool:
+    """Whether leaving out these groups leaves this test out."""
     # A module that failed to import stays in, to fail the run: its marked classes went with it.
     if type(test).__module__ == "unittest.loader":
         return False
-    return module_of([test]) in STUDY_MODULES and not getattr(
+    module = module_of([test])
+    return any(module in group_modules(group) for group in groups) and not getattr(
         type(test), EVERY_CHANGE_MARKER, False
     )
 
 
-def skipped_line(tests: list[unittest.TestCase]) -> str:
-    """What a run that left the study tests out says about them."""
+def skipped_line(group: str, tests: list[unittest.TestCase]) -> str:
+    """What a run that left a group out says about it."""
     modules = len({module_of([test]) for test in tests})
     return (
-        f"Skipped {len(tests)} study tests in {modules} modules: no changed file is one they "
+        f"Skipped {len(tests)} {group} tests in {modules} modules: no changed file is one they "
         "depend on (scripts/ci_scope.py). The push to main and the nightly run include them."
     )
 
@@ -313,19 +332,21 @@ def discover(
     top: str | None,
     pattern: str,
     shard: tuple[int, int] | None = None,
+    skip: Sequence[str] = (),
     skipped: list[unittest.TestCase] | None = None,
 ) -> dict[str, list[unittest.TestCase]]:
     """Discover like ``unittest discover`` and group the cases by class.
 
     With ``shard`` (K, N) only the units of the modules assigned to leg K of N are kept. Parent and
     every worker discover with the same shard, so the inventory check still compares like with like.
-    With a ``skipped`` list the study tests are left out, before sharding, and collected into it.
+    The groups named in ``skip`` are left out, before sharding, and collected into ``skipped``.
     """
     suite = unittest.TestLoader().discover(start, pattern=pattern, top_level_dir=top)
     units: dict[str, list[unittest.TestCase]] = {}
     for test in iter_tests(suite):
-        if skipped is not None and left_out(test):
-            skipped.append(test)
+        if left_out(test, skip):
+            if skipped is not None:
+                skipped.append(test)
             continue
         units.setdefault(unit_of(test), []).append(test)
     if shard is None:
@@ -393,7 +414,7 @@ def worker(
             config["top"],
             config["pattern"],
             config["shard"],
-            None if config["study"] else [],
+            config["skip"],
         )
         results.put(("inventory", index, {unit: len(tests) for unit, tests in units.items()}))
         lookup = units
@@ -512,15 +533,17 @@ def write_step_summary(total: dict[str, Any], heading: str) -> None:
         summary.write("\n".join(lines) + "\n")
 
 
-def say_skipped(tests: list[unittest.TestCase]) -> None:
-    """Say which study tests a run left out, and why, in its output and the job summary."""
-    if not tests:
-        return
-    note = skipped_line(tests)
-    sys.stderr.write(f"\n{note}\n")
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a", encoding="utf-8") as handle:
-            handle.write(f"{note}\n\n")
+def say_skipped(tests: list[unittest.TestCase], groups: Sequence[str]) -> None:
+    """Say which tests a run left out, and why, in its output and the job summary."""
+    for group in groups:
+        found = [test for test in tests if left_out(test, (group,))]
+        if not found:
+            continue
+        note = skipped_line(group, found)
+        sys.stderr.write(f"\n{note}\n")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as handle:
+                handle.write(f"{note}\n\n")
 
 
 def new_total() -> dict[str, Any]:
@@ -709,12 +732,12 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
     buffer: bool = True,
     retry: bool = True,
     beside: bool = False,
-    study: bool = True,
+    skip: Sequence[str] = (),
 ) -> bool:
     """Discover, fan out across ``jobs`` workers, run the serial pass, retry, report."""
     started = time.perf_counter()
     skipped: list[unittest.TestCase] = []
-    units = discover(start, top, pattern, shard, None if study else skipped)
+    units = discover(start, top, pattern, shard, skip, skipped)
     serial = {unit: tests for unit, tests in units.items() if is_real_time(tests)}
     parallel = {unit: tests for unit, tests in units.items() if unit not in serial}
     expected = {unit: len(tests) for unit, tests in units.items()}
@@ -726,7 +749,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         "coverage": coverage,
         "shard": shard,
         "buffer": buffer,
-        "study": study,
+        "skip": skip,
     }
     total = new_total()
     timed = new_total()
@@ -769,7 +792,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         sys.stderr.write(f"\nSlowest {slowest} classes:\n")
         for seconds, unit in sorted(total["durations"], reverse=True)[:slowest]:
             sys.stderr.write(f"  {seconds:7.2f}s  {unit}\n")
-    say_skipped(skipped)
+    say_skipped(skipped, skip)
     return report(total, time.perf_counter() - started, max(jobs, 1), beside=beside)
 
 
@@ -814,12 +837,16 @@ def main(argv: list[str] | None = None) -> int:
         metavar="K/N",
         help="run only leg K of N, balancing whole modules by measured cost",
     )
-    parser.add_argument(
-        "--study",
-        default="true",
-        metavar="VALUE",
-        help="'false' leaves out the study tests (STUDY_MODULES); any other value runs them",
-    )
+    for group in OPTIONAL_GROUPS:
+        parser.add_argument(
+            f"--{group}",
+            default="true",
+            metavar="VALUE",
+            help=(
+                f"'false' leaves out the {group} tests ({group.upper()}_MODULES); "
+                "any other value runs them"
+            ),
+        )
     args = parser.parse_args(argv)
     # Every worker inherits this, so no test can resolve Compass's state to the
     # developer's real ~/.compass. The dashboard suite already gets one from
@@ -844,7 +871,7 @@ def main(argv: list[str] | None = None) -> int:
         buffer=args.buffer,
         retry=args.retry,
         beside=real_time_beside(args.real_time, args.jobs, os.cpu_count()),
-        study=args.study != "false",
+        skip=tuple(group for group in OPTIONAL_GROUPS if getattr(args, group) == "false"),
     )
     state_home.cleanup()
     return 0 if ok else 1

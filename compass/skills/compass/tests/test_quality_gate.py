@@ -195,6 +195,7 @@ class QualityGateDetectorTest(unittest.TestCase):
                 "platform": "false",
                 "workflows": "false",
                 "study": "false",
+                "arc": "false",
                 "jobs": jobs_line(dict.fromkeys(_ci_scope().EVERYTHING.jobs(), False)),
             },
             self.detect("docs/" + "design-harness-registry.md"),
@@ -411,28 +412,26 @@ class CoverageShardsTest(unittest.TestCase):
                     )
                     self.assertEqual(blocked, result.returncode != 0, result.stdout)
 
-    def test_every_script_suite_the_gate_runs_takes_the_detectors_answer_on_study_tests(
+    def test_every_script_suite_the_gate_runs_takes_the_detectors_answers_on_slow_tests(
         self,
     ) -> None:
-        found = {
-            name
+        running = [
+            (name, step)
             for name, job in gate_jobs().items()
             for step in job["steps"]
             if "-s scripts/tests" in step.get("run", "")
-            and '--study "$STUDY"' in step["run"]
-            and step["env"]["STUDY"] == "${{ needs.changes.outputs.study }}"
-        }
-        running = {
-            name
-            for name, job in gate_jobs().items()
-            for step in job["steps"]
-            if "-s scripts/tests" in step.get("run", "")
-        }
-        self.assertEqual({"runtime-floor", "test", "platform-tests"}, running)
-        self.assertEqual(running, found)
-        self.assertEqual(
-            "${{ steps.detect.outputs.study }}", gate_jobs()["changes"]["outputs"]["study"]
-        )
+        ]
+        self.assertEqual({"runtime-floor", "test", "platform-tests"}, {name for name, _ in running})
+        for group, variable in (("study", "STUDY"), ("arc", "ARC")):
+            answer = f"needs.changes.outputs.{group}"
+            for name, step in running:
+                with self.subTest(group=group, job=name):
+                    self.assertIn(f'--{group} "${variable}"', step["run"])
+                    self.assertEqual(f"${{{{ {answer} }}}}", step["env"][variable])
+            self.assertEqual(
+                f"${{{{ steps.detect.outputs.{group} }}}}",
+                gate_jobs()["changes"]["outputs"][group],
+            )
 
     @unittest.skipUnless(BASH, "the shipped step uses Bash")
     def test_the_coverage_comment_says_when_the_study_tests_were_left_out(self) -> None:

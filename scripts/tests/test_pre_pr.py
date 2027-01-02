@@ -178,23 +178,24 @@ class LanePlanTest(unittest.TestCase):
         # The scripts suite already runs the validator and bump-version tests.
         self.assertNotIn(pre_pr.VALIDATE_TESTS, commands)
 
-    def test_the_run_says_the_study_tests_are_skipped_only_when_its_plan_skips_them(self) -> None:
-        # The detector found no file the study tests read.
-        lanes = {**OFF, "python_suites": "true", "study": "false"}
-        for extra, argv, skips in (
-            ({}, [], True),
-            ({}, ["--coverage"], True),
-            ({}, ["--all"], False),
-            ({"a_lane_from_a_newer_detector": "true"}, [], False),
-        ):
-            with self.subTest(extra=extra, argv=argv):
-                out = io.StringIO()
-                found = ({**lanes, **extra}, list[str](), list[str]())
-                with redirect_stdout(out):
-                    pre_pr.main(["--dry-run", *argv], classify=mock.Mock(return_value=found))
-                text = out.getvalue()
-                self.assertEqual(skips, " --study false" in text, text)
-                self.assertEqual(skips, "Study tests skipped" in text, text)
+    def test_the_run_says_a_group_of_tests_is_skipped_only_when_its_plan_skips_it(self) -> None:
+        for group, said in (("study", "Study tests skipped"), ("arc", "Arc tests skipped")):
+            # The detector found no file the group's tests read.
+            lanes = {**OFF, "python_suites": "true", group: "false"}
+            for extra, argv, skips in (
+                ({}, [], True),
+                ({}, ["--coverage"], True),
+                ({}, ["--all"], False),
+                ({"a_lane_from_a_newer_detector": "true"}, [], False),
+            ):
+                with self.subTest(group=group, extra=extra, argv=argv):
+                    out = io.StringIO()
+                    found = ({**lanes, **extra}, list[str](), list[str]())
+                    with redirect_stdout(out):
+                        pre_pr.main(["--dry-run", *argv], classify=mock.Mock(return_value=found))
+                    text = out.getvalue()
+                    self.assertEqual(skips, f" --{group} false" in text, text)
+                    self.assertEqual(skips, said in text, text)
 
     def test_coverage_flag_runs_the_canonical_coverage_commands(self) -> None:
         commands = ran(plan({"python": "true", "python_suites": "true"}, coverage=True))

@@ -42,13 +42,15 @@ head of the entry ahead of it, so that SHA would show this pull request alone, w
 measured on every pull request queued ahead of it too. The merge base with the base branch makes
 the diff their union, so a queue run turns on the lanes its pull requests turned on, and no more.
 
-``study`` is not a lane either: it says whether the script suite includes the qualification study's
-tests (``run_tests.STUDY_MODULES``, over half that suite's time). They run when a changed path is
-one they depend on: a file in the import closure of those modules, a file that closure names, the
-Codex parser fingerprint, the study's data, the detector, runner, workflows or requirements, a
-deleted Python file or an unknown path. A closure that cannot be worked out runs them, and so does
-every push to main, nightly run and manual dispatch. A queue entry is answered from the same
-union diff, so it never leaves out tests that one of its pull requests could affect.
+``study`` and ``arc`` are not lanes either: each says whether the script suite includes one group
+of slow tests, the qualification study's (``run_tests.STUDY_MODULES``, over half that suite's
+time) or the arc skill's (``run_tests.ARC_MODULES``). A group runs when a changed path is one it
+depends on: a file in the import closure of its modules, a file that closure names, its data, the
+detector, runner, workflows or requirements, or an unknown path. The study also runs for the Codex
+parser fingerprint and a deleted Python file, and the arc tests for any deleted file, because they
+check that the paths the skill names exist. A closure that cannot be worked out runs the group, and
+so does every push to main, nightly run and manual dispatch. A queue entry is answered from the
+same union diff, so it never leaves out tests that one of its pull requests could affect.
 
 Each event runs one of four modes (``Scope.mode``), and ``Scope.jobs`` turns lanes and mode into
 the one yes or no per gate job that both the job's ``if:`` and the aggregator read:
@@ -277,9 +279,9 @@ LITERAL = re.compile(
 CITATION = re.compile(r"\(((?:\.\./)*docs/[^)\s]+\.md)#")
 
 
-# A change to one of these runs the study tests whatever their imports say: what chooses and runs
-# them, and what they run with. GATE_WIRING and every workflow do too.
-STUDY_ALWAYS = (
+# A change to one of these runs every optional group whatever its imports say: what chooses and
+# runs them, and what they run with. GATE_WIRING and every workflow do too.
+TESTS_ALWAYS = (
     "scripts/ci_scope.py",
     "scripts/run_tests.py",
     f"{_AFFECTED}/affected_tests.py",
@@ -290,20 +292,64 @@ STUDY_ALWAYS = (
     ".gitattributes",
     "*/.gitattributes",
 )
-# Data the study reads through composed paths and globs, which no scan of names finds.
-STUDY_DATA = (
-    "scripts/tests/fixtures/*",
-    "tests/*",
-    "docs/abstention/*",
-    "docs/drift-replay/*",
-    "docs/security/*",
-)
 # The registry imports every collector to register it, and no study code collects a board, so that
 # edge alone is not followed. A collector the study reaches any other way still counts.
 REGISTRY = "compass/skills/compass/compass_runtime/harness_registry.py"
+# The scripts tests' `from tests.x` is `scripts/tests`, and the resolver matches the name to the
+# dashboard suite's package too, whose `__init__` imports the whole runtime. No arc test loads it
+# (measured 2027-01-02 with an audit hook).
+DASHBOARD_PACKAGE = "compass/skills/compass/tests/__init__.py"
 # Imported by a study test for `heading_slugs`; the paths it quotes are the inventory of every file
 # it validates, not files the study reads.
 INVENTORY = "scripts/validate_plugins.py"
+
+
+def _past_the_registry(source: str, found: str) -> bool:
+    return source == REGISTRY and "/collectors/" in found
+
+
+def _dashboard_package(_source: str, found: str) -> bool:
+    return found == DASHBOARD_PACKAGE
+
+
+@dataclass(frozen=True)
+class OptionalTests:
+    """Script test modules, `run_tests.group_modules(name)`, that run only when affected."""
+
+    name: str  # the output, and `run_tests.py`'s option
+    # What the tests read through composed paths and globs, which no scan of names finds.
+    data: tuple[str, ...]
+    # An import, as (importer, imported), that the closure leaves out.
+    unfollowed: Callable[[str, str], bool]
+    # Whether `data` covers Python too. Study Python is answered by its imports.
+    python_data: bool = False
+    # The suffix of a deleted file that runs them: `""` is every file.
+    deleted: str = ".py"
+    fingerprint: bool = False
+
+
+STUDY = OptionalTests(
+    name="study",
+    data=(
+        "scripts/tests/fixtures/*",
+        "tests/*",
+        "docs/abstention/*",
+        "docs/drift-replay/*",
+        "docs/security/*",
+    ),
+    unfollowed=_past_the_registry,
+    fingerprint=True,
+)
+ARC = OptionalTests(
+    name="arc",
+    # Its tests glob the skill's pages and scripts, and read the Codex alias as a link.
+    data=(".claude/skills/arc/*", ".agents/skills/arc"),
+    python_data=True,
+    unfollowed=_dashboard_package,
+    deleted="",
+)
+OPTIONAL_TESTS = (STUDY, ARC)
+
 STAMP_SECONDS = 60
 # Loads the resolver does not read: a bare name passed to `import_module`, and the imports in a
 # program held in a string for a child process. Matched in the source text, so prose can add a
@@ -338,39 +384,52 @@ def _loaded_by_name(source: Path, index: dict[str, set[Path]]) -> set[Path]:
     }
 
 
-def _closure(root: Path) -> list[Path]:
-    """Every repository file the study modules import, directly or through another."""
-    # The burndown's import resolver and the runner that names the study modules, from this
-    # script's own tree whatever `--root` is. Imported here, where a failure runs the study tests:
-    # at the top, a tree without them would lose the lane answers too.
+@functools.cache
+def _module_index(root: Path) -> dict[str, set[Path]]:
+    """The repository's Python modules by name, read once for every group."""
+    import affected_tests  # noqa: PLC0415 - `_closure` put it on the path
+
+    return affected_tests.module_index(affected_tests.python_files(root), root)
+
+
+def _closure(root: Path, group: OptionalTests) -> list[Path]:
+    """Every repository file the group's modules import, directly or through another."""
+    # The burndown's import resolver and the runner that names the modules, from this script's own
+    # tree whatever `--root` is. Imported here, where a failure runs the tests: at the top, a tree
+    # without them would lose the lane answers too.
     here = Path(__file__).resolve()
     sys.path[:0] = [str(here.parent), str(here.parents[1] / _AFFECTED)]
     import affected_tests  # noqa: PLC0415
     import run_tests  # noqa: PLC0415
 
-    seeds = [root / f"scripts/tests/{name}.py" for name in sorted(run_tests.STUDY_MODULES)]
-    index = affected_tests.module_index(affected_tests.python_files(root), root)
+    modules = run_tests.group_modules(group.name)
+    seeds = [root / f"scripts/tests/{name}.py" for name in sorted(modules)]
+    index = _module_index(root)
     seen = set(seeds)
     stack = list(seeds)
     while stack:
         source = stack.pop()
         found = affected_tests.imports_of(source, index)  # raises on a file it cannot read
         found |= _loaded_by_name(source, index)
-        if source == root / REGISTRY:
-            found = {path for path in found if path.parent.name != "collectors"}
+        importer = source.relative_to(root).as_posix()
+        found = {
+            path
+            for path in found
+            if not group.unfollowed(importer, path.relative_to(root).as_posix())
+        }
         stack.extend(found - seen)
         seen |= found
     return sorted(seen)
 
 
 @functools.cache
-def study_inputs(root: Path) -> tuple[frozenset[str], str]:
-    """The files the study tests reach under `root`, and the text a name they read would be in.
+def group_inputs(root: Path, group: OptionalTests) -> tuple[frozenset[str], str]:
+    """The files the group's tests reach under `root`, and the text a name they read would be in.
 
     Read once. Raises when it cannot be worked out.
     """
     root = root.resolve()
-    files = {path.relative_to(root).as_posix(): path for path in _closure(root)}
+    files = {path.relative_to(root).as_posix(): path for path in _closure(root, group)}
     text = "\n".join(
         path.read_text(encoding="utf-8") for name, path in files.items() if name != INVENTORY
     )
@@ -390,36 +449,37 @@ def parser_fingerprint(root: Path) -> frozenset[str]:
     return frozenset(result.stdout.split())
 
 
-def _study_trigger(path: str, root: Path) -> str | None:  # noqa: PLR0911 - one per reason
-    """Why this changed path runs the study tests, or None when it cannot affect them."""
-    if _matches(path, (*STUDY_ALWAYS, *GATE_WIRING, WORKFLOW_FILES)):
+def _trigger(path: str, root: Path, group: OptionalTests) -> str | None:  # noqa: PLR0911 - one per reason
+    """Why this changed path runs the group's tests, or None when it cannot affect them."""
+    if _matches(path, (*TESTS_ALWAYS, *GATE_WIRING, WORKFLOW_FILES)):
         return "chooses or runs the tests"
     if not any(applies(path) for applies, _ in RULES):
         return "is an unknown path"
-    if not path.endswith(".py") and _matches(path, STUDY_DATA):
+    if (group.python_data or not path.endswith(".py")) and _matches(path, group.data):
         return "is data they read"
-    files, text = study_inputs(root)
+    files, text = group_inputs(root, group)
     if path in files:
         return "is a file they import"
-    if path.endswith(".py") and not (root / path).is_file():
-        return "is a deleted Python file"
+    if path.endswith(group.deleted) and not (root / path).exists():
+        return "is a deleted Python file" if group.deleted else "is a deleted file"
     # Quoted, whole or as the last part of a path: `"io.py"` does not name `radio.py`.
     if re.search(r"""["'/]""" + re.escape(path.rpartition("/")[2]) + r"""["']""", text):
         return "is a file they name"
-    if path in parser_fingerprint(root):
+    if group.fingerprint and path in parser_fingerprint(root):
         return "is in the Codex parser fingerprint"
     return None
 
 
-def study_scope(paths: list[str], root: Path) -> tuple[bool, str]:
-    """Whether these changed paths run the study tests, and the line that says why."""
+def optional_scope(paths: list[str], root: Path, group: OptionalTests) -> tuple[bool, str]:
+    """Whether these changed paths run the group's tests, and the line that says why."""
+    tests = f"{group.name} tests"
     try:
         for path in paths:
-            if why := _study_trigger(path, root):
-                return True, f"study tests run: {path} {why}"
+            if why := _trigger(path, root, group):
+                return True, f"{tests} run: {path} {why}"
     except Exception as error:  # noqa: BLE001 - any failure to work the list out runs them all
-        return True, f"study tests run: their inputs could not be worked out ({error!r})"
-    return False, "study tests skipped: no changed file is one they depend on"
+        return True, f"{tests} run: their inputs could not be worked out ({error!r})"
+    return False, f"{tests} skipped: no changed file is one they depend on"
 
 
 @dataclass(frozen=True)
@@ -439,6 +499,8 @@ class Scope:
     mode: str = PULL_REQUEST
     study: bool = True
     study_why: str = "study tests run: every run that is not scoped by paths includes them"
+    arc: bool = True
+    arc_why: str = "arc tests run: every run that is not scoped by paths includes them"
 
     @property
     def python_suites(self) -> bool:
@@ -461,6 +523,7 @@ class Scope:
         found["platform"] = str(self.platform).lower()
         found["workflows"] = str(self.workflows).lower()
         found["study"] = str(self.study).lower()
+        found["arc"] = str(self.arc).lower()
         return found
 
     def jobs(self) -> dict[str, bool]:
@@ -732,12 +795,18 @@ def scope(
         tests |= frontend_docs.tests.get(path, frozenset())
         reasons.append(f"{path}: {', '.join(sorted(found)) or 'prose'}")
     # The graph takes seconds to build, and with no Python suite on there is nothing to leave out.
-    study, study_why = False, "study tests not run: no Python suite runs"
-    if on & {PYTHON, FRONTEND, SUITES}:
-        study, study_why = study_scope(paths, root)
+    suites_run = bool(on & {PYTHON, FRONTEND, SUITES})
+    optional = {
+        group.name: optional_scope(paths, root, group)
+        if suites_run
+        else (False, f"{group.name} tests not run: no Python suite runs")
+        for group in OPTIONAL_TESTS
+    }
     return Scope(
-        study=study,
-        study_why=study_why,
+        study=optional[STUDY.name][0],
+        study_why=optional[STUDY.name][1],
+        arc=optional[ARC.name][0],
+        arc_why=optional[ARC.name][1],
         python=PYTHON in on,
         frontend=FRONTEND in on,
         contract=CONTRACT in on and FRONTEND not in on,
@@ -828,7 +897,7 @@ def main(argv: list[str] | None = None) -> int:
             result = EVERYTHING
     else:
         result = decide(args.event, args.base, args.head, args.root, args.base_ref)
-    for line in (*result.reasons, result.study_why):
+    for line in (*result.reasons, result.study_why, result.arc_why):
         print(line)
     lines = [f"{name}={value}" for name, value in result.outputs().items()]
     lines.append(f"jobs={json.dumps(result.jobs(), separators=(',', ':'))}")
