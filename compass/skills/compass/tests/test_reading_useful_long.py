@@ -37,7 +37,15 @@ def production_sizes(test: Callable[..., None]) -> Callable[..., None]:
     return test
 
 
+def scale_for(test: unittest.TestCase) -> int:
+    """How far to divide the record for `test`: not at all where it is marked `production_sizes`."""
+    return 1 if hasattr(getattr(test, test._testMethodName), "production_sizes") else 8
+
+
 class UsefulLongReconciliationTest(unittest.TestCase):
+    # What another module borrowing this fixture gets, unless it sets its own before `setUp`.
+    borrowed_scale = 1
+
     def setUp(self) -> None:
         self.source = source_tests.RetainedStrictFinalTest()
         self.source.setUp()
@@ -47,10 +55,9 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         self.addCleanup(self.marker.doCleanups)
         self.marker.declared.update(max_evidence_passes=16, max_calls=17)
         # Redaction reads every byte, so only a test marked for production sizes pays for
-        # them; the others keep the same 24 messages and passes at an eighth. Another module
-        # borrowing this fixture names no test here, and keeps the production sizes.
-        case = getattr(self, self._testMethodName, None)
-        self.scale = 1 if case is None or hasattr(case, "production_sizes") else 8
+        # them; the others keep the same 24 messages and passes at an eighth.
+        borrowed = not hasattr(self, self._testMethodName)
+        self.scale = self.borrowed_scale if borrowed else scale_for(self)
         self.marker.declared["limits"].update(
             prompt_bytes=512 * 1024 // self.scale,
             input_bytes=17 * 512 * 1024,
